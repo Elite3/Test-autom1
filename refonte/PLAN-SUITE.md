@@ -22,6 +22,7 @@ _Mis à jour le 2026-11-30 vers 22 h 30. Dernier commit poussé : voir `git log 
 - `interventions/spec-a.md` (documents), `spec-b.md` (écrans et gestes), `spec-c.md` (lien Suivi ↔ Interventions), `critique.md` (corrections, prioritaires).
 - `revue/` : constats et rapports de la revue photos/notes/CR (terminée).
 - `suivi/*.json` : brouillons des jeux de données du tableau de suivi.
+- Copie de secours (specs, suivi, revue) : `/root/.claude/projects/-home-user-Test-autom1/c115eb18-5172-5f4a-9518-a025cac380c6/sauvegarde/`.
 - Sources v19 : `src/`, `split/` (si le scratchpad a été vidé : redézipper le zip v19 des uploads, voir plus bas).
 
 **Décision attendue de l'utilisateur** : verrou Bureau/Terrain (déploiement unique recommandé, ou bibliothèque) ; Interventions puis Essais (ordre par défaut retenu).
