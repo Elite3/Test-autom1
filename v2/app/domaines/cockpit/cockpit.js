@@ -17,8 +17,8 @@
     var r = [];
     M.liste().filter(function (a) { return a.statut === 'en-cours'; }).forEach(function (a) {
       var doc = M.affaire(a.code);
-      (doc ? doc.projets : []).forEach(function (p) {
-        r.push({ code: a.code, nomAffaire: a.nom, projet: p.id, nomProjet: a.code + ' · ' + (p.lot ? p.lot + ' ' : '') + p.nom, libelle: a.code + ' · ' + (p.lot ? p.lot + ' · ' : '') + p.nom, chantier: M.chantier(a.code, p.id) || CHANTIER_.vide(a.code, p.id) });
+      AFFAIRES_.projetsActifs(doc).forEach(function (p) {   // projets archivés (🗑) exclus
+        r.push({ code: a.code, nomAffaire: a.nom, projet: p.id, nomProjet: a.code + ' · ' + p.nom, libelle: a.code + ' · ' + p.nom, chantier: M.chantier(a.code, p.id) || CHANTIER_.vide(a.code, p.id) });
       });
     });
     return r;

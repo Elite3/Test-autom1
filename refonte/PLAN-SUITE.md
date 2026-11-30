@@ -138,6 +138,7 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 - visuel HTML / SVG 🧩 (F26) ;
 - export Google Docs des CR (F72) ;
 - « 📤 Archiver » le CR, et 📎 pièces jointes venues des outils.
+- Affaires : « 📇 Mettre à jour l'index IA » (AT-F53, avec l'Administration) ; dans le rapport d'archivage d'une affaire, les publications par application et les retours AutoProcess / PLC IO Lite non repris (avec ces modules) ; usine et zones du « ＋ Nouveau chantier » (avec l'Organisation).
 
 **Choix v2 qui corrigent la v19 (photos et CR par responsable)** :
 - le rouge par personne repose sur des dates (`crResp[CLE].le` = heure d'impression), pas sur un booléen remis à zéro : un changement de casse d'un nom ne rend plus rouge, la légende n'apparaît que s'il y a du rouge, et l'aperçu est relu après « Générer » ;

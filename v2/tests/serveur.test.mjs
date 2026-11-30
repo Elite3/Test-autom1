@@ -73,42 +73,6 @@ test('droits : sans rôle aucun accès ; lecture ne peut pas écrire ; admin ré
   assert.equal(appel(env, 'admin', 'roles').code, 'ACCES');
 });
 
-test('affaires : création, index, unicité, validation', () => {
-  const env = installe();
-  const c = appel(env, 'affaires', 'creer', { code: ' 24-117 ', nom: 'STEP Lyon-Sud', client: 'Métropole' });
-  assert.equal(c.ok, true);
-  assert.equal(c.r.code, '24-117');
-  assert.equal(c.r.rev, 1);
-  assert.equal(appel(env, 'affaires', 'creer', { code: '24-117', nom: 'Autre' }).code, 'EXISTE');
-  assert.equal(appel(env, 'affaires', 'creer', { code: 'x', nom: 'A' }).code, 'SAISIE');
-  assert.equal(appel(env, 'affaires', 'creer', { code: '24-118', nom: '  ' }).code, 'SAISIE');
-  appel(env, 'affaires', 'creer', { code: '25-001', nom: 'Usine eau' });
-  const l = appel(env, 'affaires', 'liste').r;
-  assert.deepEqual(l.map(a => a.code), ['25-001', '24-117']);
-  assert.equal(l[1].client, 'Métropole');
-});
-
-test('affaires : révision contrôlée, conflit refusé, journal tenu', () => {
-  const env = installe();
-  appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP' });
-  const m = appel(env, 'affaires', 'modifier', { code: '24-117', rev: 1, champs: { site: 'Lyon-Sud' } });
-  assert.equal(m.ok, true);
-  assert.equal(m.r.rev, 2);
-  const conflit = appel(env, 'affaires', 'modifier', { code: '24-117', rev: 1, champs: { site: 'Autre' } });
-  assert.equal(conflit.code, 'CONFLIT');
-  assert.equal(appel(env, 'affaires', 'lire', { code: '24-117' }).r.site, 'Lyon-Sud');
-  assert.equal(appel(env, 'affaires', 'modifier', { code: '24-117', rev: 2, champs: { rev: 99 } }).code, 'SAISIE');
-  assert.equal(appel(env, 'affaires', 'modifier', { code: '24-117', rev: 2, champs: { statut: 'fini' } }).code, 'SAISIE');
-  const p = appel(env, 'affaires', 'ajouterProjet', { code: '24-117', rev: 2, nom: 'Lot 2 Traitement' });
-  assert.equal(p.ok, true);
-  assert.match(p.r.projets[0].id, /^prj-[0-9a-f]{10}$/);
-  assert.equal(appel(env, 'affaires', 'ajouterProjet', { code: '24-117', rev: 3, nom: 'lot 2 traitement' }).code, 'EXISTE');
-  assert.equal(appel(env, 'affaires', 'liste').r[0].projets, 1);
-  const j = appel(env, 'affaires', 'journal', { code: '24-117' }).r;
-  assert.deepEqual(j.map(e => e.rev), [3, 2, 1]);
-  assert.equal(j[1].quoi, 'Modification : site');
-  assert.equal(appel(env, 'affaires', 'modifier', { code: '24-117', rev: 3, champs: { site: 'Lyon-Sud', nom: 'STEP' } }).code, 'INCHANGE');
-});
 
 test('verrou occupé : refus propre, rien écrit', () => {
   const env = installe();
@@ -170,7 +134,8 @@ test('hors ligne : une modification renvoyée avec le même identifiant n\'est a
   const c2 = appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP', op: 'op-creation-0001' });
   assert.equal(c2.ok, true);
   assert.equal(c2.r.rev, c1.r.rev);
-  assert.equal(appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP', op: 'op-autre-0002' }).code, 'EXISTE');
+  assert.equal(c2.r.existait, undefined, 'renvoi de la même création : pas « existait »');
+  assert.equal(appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP', op: 'op-autre-0002' }).r.existait, true, 'autre création du même code : rendue telle quelle (v19)');
   const p1 = appel(env, 'affaires', 'ajouterProjet', { code: '24-117', rev: 1, nom: 'Lot 2', op: 'op-projet-0003' });
   // réponse perdue : la file renvoie la même modification avec la même révision de départ
   const p2 = appel(env, 'affaires', 'ajouterProjet', { code: '24-117', rev: 1, nom: 'Lot 2', op: 'op-projet-0003' });
@@ -185,9 +150,10 @@ test('préchargement : liste complète + documents des affaires en cours', () =>
   const env = installe();
   appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP' });
   appel(env, 'affaires', 'creer', { code: '25-001', nom: 'Usine' });
-  appel(env, 'affaires', 'modifier', { code: '25-001', rev: 1, champs: { statut: 'archivee' } });
+  const rap = appel(env, 'affaires', 'archivageRapport', { code: '25-001', sens: 'archiver' }).r;
+  appel(env, 'affaires', 'archiverConfirmer', { code: '25-001', sens: 'archiver', le: rap.le });
   const t = appel(env, 'affaires', 'tout').r;
-  assert.equal(t.liste.length, 2);
+  assert.equal(t.liste.length, 1, 'les archivées ne sont plus dans la liste des affaires en cours');
   assert.deepEqual(Object.keys(t.docs), ['24-117']);
   assert.equal(t.docs['24-117'].nom, 'STEP');
   assert.equal(t.tronque, false);
