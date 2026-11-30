@@ -106,6 +106,9 @@
       '<button role="tab" type="button" data-onglet="saisie">' + AP2.icone('plus') + ' Saisie</button>' +
       '<button role="tab" type="button" data-onglet="suivi">' + AP2.icone('chantier') + ' Suivi <span class="badge-urgent" id="badge-urgent" hidden></span></button>' +
       '<button role="tab" type="button" data-onglet="cr">' + AP2.icone('documents') + ' CR</button></div></section><div id="contenu" class="contenu-chantier"></div>';
+    // La zone est réutilisée par la vue suivante (autre chantier) : on garde CET élément, et une réponse tardive qui le
+    // trouve détaché ne repeint rien (sinon les cartes du chantier A s'afficheraient sous l'en-tête du chantier B).
+    var contenu = zone.querySelector('#contenu'), arreter = null, attente = false;
 
     zone.querySelector('#choix-chantier').addEventListener('change', function (e) {
       var v = e.target.value;
@@ -120,19 +123,68 @@
       peindre();
     });
 
-    function recharger() { doc = M.chantier(code, projet) || doc; peindre(); }
+    function recharger() { doc = M.chantier(code, projet) || doc; repeindreBientot(); }
     function ecrire(x, succes) { return CU.appliquer(code, projet, x, succes).then(function (r) { recharger(); return r; }); }
+    /** Vrai si l'opération a été enregistrée (document rendu) ; faux après un CONFLIT (CU.appliquer a relu sans écrire). */
+    var enregistre = function (r) { return !!(r && r.actions); };
+
+    /* ---- Saisies en cours et repeinture ----
+       Une écriture qui se termine, une relecture ou une synchronisation repeignent la vue. Si l'on tape dans un champ,
+       la repeinture attend que l'on en sorte ; et toute repeinture garde le texte non validé des champs (notes,
+       légendes, réunion, saisie) ainsi que le curseur. Un formulaire en cours d'envoi (data-envoi) n'est pas gardé. */
+    var estTexte = function (el) { return !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search)$/.test(el.type))); };
+    function cleChamp(el) {
+      var f = el.closest('.saisie-note');
+      if (f) return 'note:' + f.dataset.pour + ':' + (f.dataset.reponseA || '');
+      var v = el.matches('[data-legende]') && el.closest('.vignette');
+      if (v) return 'legende:' + v.dataset.el + ':' + v.dataset.photo;
+      return el.id ? '#' + el.id : '';
+    }
+    function enSaisie() {
+      var a = document.activeElement;
+      return contenu.contains(a) && estTexte(a) && !!a.value && !a.closest('[data-envoi]');
+    }
+    function garderSaisies() {
+      var g = { champs: {}, focus: '' }, actif = document.activeElement;
+      contenu.querySelectorAll('input,textarea').forEach(function (el) {
+        if (!estTexte(el) || el.closest('[data-envoi]')) return;
+        var k = cleChamp(el), focus = el === actif;
+        if (!k || (el.value === el.defaultValue && !focus)) return;
+        var s = { valeur: el.value, modifie: el.value !== el.defaultValue };
+        try { s.debut = el.selectionStart; s.fin = el.selectionEnd; } catch (e) { /* pas de sélection pour ce champ */ }
+        g.champs[k] = s; if (focus) g.focus = k;
+      });
+      return g;
+    }
+    function rendreSaisies(g) {
+      if (!Object.keys(g.champs).length) return;
+      contenu.querySelectorAll('input,textarea').forEach(function (el) {
+        var k = estTexte(el) && cleChamp(el), s = k && g.champs[k];
+        if (!s) return;
+        if (s.modifie) el.value = s.valeur;
+        if (k === g.focus) { el.focus({ preventScroll: true }); try { el.setSelectionRange(s.debut, s.fin); } catch (e) { /* idem */ } }
+      });
+    }
+    function repeindreBientot() { if (enSaisie()) attente = true; else peindre(); }
+    contenu.addEventListener('focusout', function () {
+      // après un court délai : un clic commencé sur un bouton doit pouvoir se terminer avant la repeinture
+      if (attente) setTimeout(function () { if (attente && !enSaisie()) peindre(); }, 300);
+    });
 
     function peindre() {
-      if (!zone.querySelector('#contenu')) return;   // vue quittée entre-temps (réponse tardive du serveur)
+      if (!contenu.isConnected) { if (arreter) arreter(); return; }   // vue quittée entre-temps (réponse tardive du serveur)
+      attente = false;
       var j = M.aujourdhui(), dernier = CHANTIER_.dernierCR(doc), n = (doc.cr && doc.cr.prochainNumero) || 1;
       zone.querySelector('#pastille-cr').innerHTML = '<span class="etat e-cours">CR n°' + n + '</span>' + (dernier ? '<span class="attenue">dernier : n°' + dernier.numero + ' du ' + esc(ui.jour(dernier.le)) + '</span>' : '<span class="attenue">aucun CR émis</span>') +
         (doc._local ? ui.etat('res', 'En attente de synchronisation') : '');
       var urgent = doc.actions.filter(function (a) { return !a.archive && CHANTIER_.etat(a, j) === 'retard'; }).length;
       var badge = zone.querySelector('#badge-urgent'); badge.hidden = !urgent; badge.textContent = urgent;
       zone.querySelectorAll('[data-onglet]').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.onglet === onglet); });
-      var z = zone.querySelector('#contenu'); z.innerHTML = '';
-      ({ saisie: peindreSaisie, suivi: peindreSuivi, cr: peindreCR })[onglet](z, j);
+      var g = garderSaisies();
+      contenu.innerHTML = '';
+      ({ saisie: peindreSaisie, suivi: peindreSuivi, cr: peindreCR })[onglet](contenu, j);
+      rendreSaisies(g);
+      if (onglet === 'suivi') rendreFocusNote(contenu);
     }
 
     /* ---- Saisie ---- */
@@ -158,12 +210,17 @@
       t.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); } });
       f.addEventListener('submit', function (e) {
         e.preventDefault();
-        var r = CHANTIER_.analyserSaisie(t.value, j), ty = /^\/[ai]\s/i.test(t.value.trim()) ? r.type : type;
+        if (f.dataset.envoi) return;   // déjà en cours d'envoi (2e Entrée)
+        var brut = t.value, r = CHANTIER_.analyserSaisie(brut, j), ty = /^\/[ai]\s/i.test(brut.trim()) ? r.type : type;
         if (!r.texte) { t.focus(); return; }
-        ecrire({ operation: 'ajouterAction', type: ty, texte: r.texte, responsable: r.responsable, echeance: r.echeance }).then(function () {
+        var b = f.querySelector('[type="submit"]'), fin = function () { delete f.dataset.envoi; t.readOnly = false; b.disabled = false; };
+        f.dataset.envoi = '1'; t.readOnly = true; b.disabled = true;
+        ecrire({ operation: 'ajouterAction', type: ty, texte: r.texte, responsable: r.responsable, echeance: r.echeance }).then(function (res) {
+          fin();
+          if (!enregistre(res)) { var t3 = contenu.querySelector('#saisie-texte'); if (t3 && !t3.value) t3.value = brut; return; }   // CONFLIT : texte rendu
           session.unshift({ type: ty, texte: r.texte, responsable: r.responsable, echeance: r.echeance });
-          t.value = ''; peindre(); var t2 = zone.querySelector('#saisie-texte'); if (t2) t2.focus();
-        }, function (err) { ui.toast(err.message, 'nok'); });
+          t.value = ''; peindre(); var t2 = contenu.querySelector('#saisie-texte'); if (t2) t2.focus();
+        }, function (err) { fin(); ui.toast(err.message, 'nok'); });
       });
       z.appendChild(f);
       z.appendChild(ui.groupe({ titre: 'Ajouté cette session', icone: 'note', compteur: session.length, vide: 'Ce que vous ajoutez ici s\'affiche dans cette liste ; tout est enregistré au fur et à mesure.',
@@ -224,20 +281,32 @@
         var r = e.target.closest('[data-repondre]');
         if (r) { var n = r.dataset.repondre; reponsesOuvertes[n] = !reponsesOuvertes[n]; if (reponsesOuvertes[n]) focusNote = { reponse: n }; peindre(); return; }
         var x = e.target.closest('[data-suppr-note]');
-        if (x) ecrire({ operation: 'supprimerNote', id: x.dataset.pour, note: x.dataset.supprNote }).catch(function (err) { ui.toast(err.message, 'nok'); });
+        if (x && !x.disabled) {
+          x.disabled = true;   // pas de second envoi pendant le premier
+          ecrire({ operation: 'supprimerNote', id: x.dataset.pour, note: x.dataset.supprNote }).catch(function (err) { x.disabled = false; ui.toast(err.message, 'nok'); });
+        }
       });
       racine.addEventListener('submit', function (e) {
         var f = e.target.closest('.saisie-note'); if (!f) return;
         e.preventDefault();
-        var t = f.querySelector('input').value.trim(); if (!t) return;
+        if (f.dataset.envoi) return;   // déjà en cours d'envoi (2e Entrée) : la note ne part qu'une fois
+        var i = f.querySelector('input'), b = f.querySelector('button'), t = i.value.trim(); if (!t) return;
         var x = { operation: 'commenterAction', id: f.dataset.pour, texte: t };
         if (f.dataset.reponseA) x.reponseA = f.dataset.reponseA;
         focusNote = f.dataset.reponseA ? { reponse: f.dataset.reponseA } : { id: f.dataset.pour };   // on enchaîne sans recliquer
-        ecrire(x).catch(function (err) { ui.toast(err.message, 'nok'); });
+        // lecture seule plutôt que désactivé : le champ garde le curseur (et le clavier du téléphone reste ouvert)
+        f.dataset.envoi = '1'; i.readOnly = true; b.disabled = true;
+        var sel = '.saisie-note[data-pour="' + f.dataset.pour + '"]' + (f.dataset.reponseA ? '[data-reponse-a="' + f.dataset.reponseA + '"]' : ':not([data-reponse-a])') + ' input';
+        ecrire(x).then(function (r) {
+          if (enregistre(r)) { i.value = ''; return; }
+          var n = contenu.querySelector(sel); if (n && !n.value) n.value = t;   // CONFLIT : la note n'est pas partie, on la rend
+        }, function (err) { ui.toast(err.message, 'nok'); }).then(function () { delete f.dataset.envoi; i.readOnly = false; b.disabled = false; });
       });
     }
     function rendreFocusNote(z) {
       if (!focusNote) return;
+      var a = document.activeElement;
+      if (z.contains(a) && estTexte(a) && !a.readOnly) { focusNote = null; return; }   // on tape déjà ailleurs : on n'y touche pas
       var sel = focusNote.reponse ? '.saisie-note[data-reponse-a="' + focusNote.reponse + '"] input' : '.saisie-note[data-pour="' + focusNote.id + '"]:not([data-reponse-a]) input';
       focusNote = null;
       var i = z.querySelector(sel); if (i) i.focus();
@@ -325,7 +394,6 @@
       brancherNotes(grille);
       z.appendChild(grille);
       CU.remplirVignettes(z, code, projet);
-      rendreFocusNote(z);
     }
 
     /* ---- CR ---- */
@@ -361,19 +429,60 @@
         return d ? { code: p.code, projet: p.projet, nom: p.code + ' · ' + (p.lot ? p.lot + ' · ' : '') + p.nom, doc: d } : null;
       }).filter(Boolean);
     }
+    /**
+     * Affaires en cours listées mais dont le document n'est pas sur l'appareil : au-delà du préchargement (60 affaires,
+     * drapeau « tronque » du serveur), ou ouvertes nulle part. Leurs projets manqueraient au CR par responsable.
+     */
+    function affairesNonLues() {
+      return M.liste().filter(function (a) { return a.statut === 'en-cours' && a.projets > 0 && !M.affaire(a.code); });
+    }
+    var texteNonLues = function (l) {
+      return l.length + ' affaire' + (l.length > 1 ? 's' : '') + ' en cours non chargée' + (l.length > 1 ? 's' : '') + ' sur cet appareil (' +
+        l.slice(0, 6).map(function (a) { return a.code; }).join(', ') + (l.length > 6 ? '…' : '') + ')';
+    };
+    /** En ligne : lit les affaires non chargées, puis les chantiers de leurs projets (un échec reste signalé). */
+    function lireNonLues() {
+      return affairesNonLues().reduce(function (p, a) {
+        return p.then(function () {
+          return M.lireAffaire(a.code).then(function (d) {
+            return (d.projets || []).reduce(function (q, pr) { return q.then(function () { return M.chantier(a.code, pr.id) ? null : M.lireChantier(a.code, pr.id); }); }, Promise.resolve());
+          }).catch(function () { /* affaire toujours signalée comme non lue */ });
+        });
+      }, Promise.resolve());
+    }
+    /** Avant de composer un CR par responsable : en ligne, relire tous les chantiers (la copie locale peut dater). */
+    function relireTout() {
+      if (!M.etat().enLigne) return Promise.resolve();
+      return M.rafraichir().catch(function () { /* hors ligne entre-temps : copie locale */ }).then(lireNonLues);
+    }
+    /**
+     * Référence du rouge pour un projet imprimé : la date SERVEUR de la copie imprimée (doc.modifie.le, posée par le
+     * serveur à chaque écriture et que la projection locale ne touche pas). Tout ce qui n'a pas été imprimé porte une
+     * date serveur postérieure et reste rouge, même si l'op part plus tard ou après un CONFLIT. Jamais l'heure de l'appareil.
+     */
+    function referenceImprimee(d) { return (d.modifie && d.modifie.le) || M.etat().le || '2000-01-01T00:00:00Z'; }
 
     /* ---- CR par responsable (v19 AT-F68) : tous projets confondus, non numéroté ---- */
     function peindreCRResp(z, j) {
-      var tous = chantiersConnus(), liste = CHANTIER_.responsables(tous), ecr = ctx.peut('ecriture');
+      var tous = chantiersConnus(), liste = CHANTIER_.responsables(tous), ecr = ctx.peut('ecriture'), nonLues = affairesNonLues();
       if (respChoisi && !liste.some(function (r) { return r.cle === respChoisi; })) respChoisi = '';
       var tete = ui.el('<section class="carte"><header>Compte rendu par responsable</header><div class="corps"><div class="rang" style="align-items:flex-end">' +
         '<label class="champ" style="min-width:240px">Responsable<select id="cr-resp"><option value="">— choisir —</option>' +
         liste.map(function (r) { return '<option value="' + esc(r.cle) + '"' + (r.cle === respChoisi ? ' selected' : '') + '>' + esc(r.libelle) + '</option>'; }).join('') + '</select></label>' +
         '<span class="attenue">toutes ses actions, tous projets confondus</span>' +
         (ecr ? '<button class="btn prim" type="button" data-generer-resp' + (respChoisi ? '' : ' disabled') + '>Générer</button>' : '') + '</div>' +
-        '<p class="attenue">Non numéroté. « Générer » imprime le compte rendu, puis le rouge de cette personne est effacé dans chacun de ses projets ; le CR par projet n\'est pas touché.</p></div></section>');
+        '<p class="attenue">Non numéroté. « Générer » relit les chantiers (en ligne) et imprime le compte rendu ; une fois l\'impression confirmée, le rouge de cette personne est effacé dans chacun de ses projets, pour ce qui a été imprimé ; le CR par projet n\'est pas touché.</p></div></section>');
       tete.querySelector('#cr-resp').addEventListener('change', function (e) { respChoisi = e.target.value; peindre(); });
       z.appendChild(tete);
+      // Affaires non chargées : signalées, avec « Réessayer » (lecture en ligne)
+      var avertLus = ui.el('<div class="avert-photos avert-non-lus" role="status"' + (nonLues.length ? '' : ' hidden') + '><span></span> <button class="btn petit" type="button">Réessayer</button></div>');
+      avertLus.querySelector('span').textContent = nonLues.length ? '⚠ ' + texteNonLues(nonLues) + ' : leurs actions manquent à ce compte rendu.' : '';
+      avertLus.querySelector('button').addEventListener('click', function () {
+        if (!M.etat().enLigne) { ui.toast('Réseau requis pour lire ces affaires.', 'info'); return; }
+        var b = this; b.disabled = true; b.textContent = 'Lecture…';
+        lireNonLues().then(peindre);
+      });
+      z.appendChild(avertLus);
       if (!respChoisi) { z.appendChild(ui.el('<div>' + ui.vide(liste.length ? 'Choisissez un responsable ci-dessus.' : 'Aucun responsable pour le moment (aucune action ne porte de responsable).') + '</div>')); return; }
       var c = CHANTIER_.contenuCRResponsable(tous, respChoisi, j, new Date().toISOString());
       var refs = CU.photosDuCRResp(c), taille = CU.tailleCR();
@@ -399,28 +508,54 @@
       z.appendChild(apercu);
       peindreApercu({}); chargerPhotos();
       var bg = tete.querySelector('[data-generer-resp]');
-      if (bg) bg.addEventListener('click', function () {
-        if (!c.projets.length) return;
-        ui.modale({ titre: 'Générer le compte rendu de ' + c.responsable + ' ?', corps: '<p>Le compte rendu est imprimé (' + c.compte.projets + ' projet' + (c.compte.projets > 1 ? 's' : '') + '). Ensuite, ce qui était en rouge pour ' + esc(c.responsable) + ' ne le sera plus au prochain compte rendu par responsable.</p><p class="attenue">Le CR par projet et son rouge ne changent pas.</p>',
-          actions: [{ libelle: 'Annuler' }, { libelle: 'Générer', prim: true, fn: function () {
-            var c2 = CHANTIER_.contenuCRResponsable(chantiersConnus(), respChoisi, M.aujourdhui(), new Date().toISOString());
+      if (bg) bg.addEventListener('click', function () { genererCRResp(c.responsable, respChoisi); });
+    }
+
+    /**
+     * « Générer » le CR d'une personne : (1) en ligne, relire les chantiers et les affaires non chargées ; (2) composer
+     * et imprimer ; (3) demander si l'impression a réussi ; (4) seulement alors effacer son rouge, projet par projet,
+     * avec pour référence la date serveur de la copie imprimée.
+     */
+    function genererCRResp(nom, cle) {
+      var nl = affairesNonLues(), enLigne = M.etat().enLigne;
+      ui.modale({ titre: 'Générer le compte rendu de ' + nom + ' ?', corps: '<p>Les chantiers sont relus' + (enLigne ? '' : ' (sans réseau : copie de cet appareil)') + ', puis le compte rendu est imprimé. Une fois l\'impression confirmée, ce qui y figurait en rouge pour ' + esc(nom) + ' ne le sera plus au prochain compte rendu par responsable.</p>' +
+        (nl.length ? '<p class="avert-photos">⚠ ' + esc(texteNonLues(nl)) + (enLigne ? ' : elles seront lues avant l\'impression.' : ' : sans réseau, leurs actions ne figureront pas dans ce compte rendu.') + '</p>' : '') +
+        '<p class="attenue">Le CR par projet et son rouge ne changent pas.</p>',
+        actions: [{ libelle: 'Annuler' }, { libelle: 'Générer', prim: true, fn: function () {
+          return relireTout().then(function () {
+            var tous2 = chantiersConnus(), c2 = CHANTIER_.contenuCRResponsable(tous2, cle, M.aujourdhui(), new Date().toISOString());
+            if (!c2.projets.length) throw new Error('Aucune action attribuée à ' + nom + ' : rien à imprimer.');
+            var refsRouge = {};
+            tous2.forEach(function (t) { refsRouge[t.code + '/' + t.projet] = referenceImprimee(t.doc); });
+            var restent = affairesNonLues();
             return CU.imagesCR(CU.photosDuCRResp(c2), CU.tailleCR()).then(function (r) {
-              if (!CU.imprimer(CU.documentCRResponsable(c2, { images: r.images, taille: CU.tailleCR() }))) throw new Error('Impression impossible ici : le rouge n\'a pas été effacé.');
-              var x = { operation: 'noterCRResponsable', responsable: c2.cle, libelle: c2.responsable, le: c2.edite };
-              var une = function (pr, encore) {
-                return M.chantierAppliquer(pr.code, pr.projet, x).catch(function (e) {
-                  if (e.code === 'CONFLIT' && encore) return M.rafraichir().then(function () { return une(pr, false); });
-                  throw e;
-                });
-              };
-              return c2.projets.reduce(function (p, pr) { return p.then(function () { return une(pr, true); }); }, Promise.resolve()).then(function () {
-                var local = M.etat().attente > 0;
-                ui.toast('Compte rendu de ' + c2.responsable + ' généré : rouge effacé dans ' + c2.projets.length + ' projet' + (c2.projets.length > 1 ? 's' : '') + (local ? ' (envoi au retour du réseau)' : ''), local ? 'info' : 'ok');
-                doc = M.chantier(code, projet) || doc; peindre();
-              });
+              return CU.imprimerPuis(CU.documentCRResponsable(c2, { images: r.images, taille: CU.tailleCR() }));
+            }).then(function () {
+              setTimeout(function () { confirmerImpression(c2, refsRouge, restent); }, 0);   // une fois cette fenêtre fermée
+            }, function (e) { throw new Error(e.message + ' Le rouge n\'a pas été effacé.'); });
+          });
+        } }] });
+    }
+    function confirmerImpression(c2, refsRouge, restent) {
+      ui.modale({ titre: 'Le compte rendu de ' + c2.responsable + ' est-il imprimé ?', corps: '<p>Si oui, ce qui y figure en rouge ne le sera plus au prochain compte rendu de ' + esc(c2.responsable) + ' (' + c2.projets.length + ' projet' + (c2.projets.length > 1 ? 's' : '') + '). Ce qui a été noté après l\'impression reste en rouge.</p>' +
+        (restent.length ? '<p class="attenue">⚠ ' + esc(texteNonLues(restent)) + ' : absentes de ce compte rendu, leur rouge n\'est pas touché.</p>' : '') +
+        '<p class="attenue">Impression annulée ou ratée : gardez le rouge, puis générez à nouveau.</p>',
+        actions: [{ libelle: 'Non, garder le rouge' }, { libelle: 'Oui, effacer le rouge', prim: true, fn: function () {
+          var une = function (pr, encore) {
+            var x = { operation: 'noterCRResponsable', responsable: c2.cle, libelle: c2.responsable, le: refsRouge[pr.code + '/' + pr.projet] };
+            return M.chantierAppliquer(pr.code, pr.projet, x).catch(function (e) {
+              // Révision dépassée (un collègue a écrit depuis) : on relit et on renvoie la MÊME référence, celle de la copie
+              // imprimée ; ce qui a été écrit depuis porte une date serveur postérieure et reste donc rouge.
+              if (e.code === 'CONFLIT' && encore) return M.rafraichir().then(function () { return une(pr, false); });
+              throw e;
             });
-          } }] });
-      });
+          };
+          return c2.projets.reduce(function (p, pr) { return p.then(function () { return une(pr, true); }); }, Promise.resolve()).then(function () {
+            var local = M.etat().attente > 0;
+            ui.toast('Compte rendu de ' + c2.responsable + ' : rouge effacé dans ' + c2.projets.length + ' projet' + (c2.projets.length > 1 ? 's' : '') + (local ? ' (envoi au retour du réseau)' : ''), local ? 'info' : 'ok');
+            doc = M.chantier(code, projet) || doc; peindre();
+          });
+        } }] });
     }
 
     function peindreCR(z, j) {
@@ -499,16 +634,14 @@
     }
 
     var vuLe = M.etat().le;
-    var arreter = M.sur(function (r) {
-      if (!document.body.contains(zone.querySelector('#contenu'))) { arreter(); return; }
-      if (r.le !== vuLe) {
-        vuLe = r.le;
-        var actif = document.activeElement, enSaisie = actif && zone.contains(actif) && /^(INPUT|TEXTAREA)$/.test(actif.tagName) && actif.value;
-        if (!enSaisie) recharger();
-      }
+    arreter = M.sur(function (r) {
+      if (!contenu.isConnected) { arreter(); return; }
+      if (r.le !== vuLe) { vuLe = r.le; recharger(); }   // recharger attend la fin d'une saisie en cours
     });
     peindre();
-    M.lireChantier(code, projet).then(function (d) { if (d.rev !== doc.rev || !!d._local !== !!doc._local) { doc = d; peindre(); } }).catch(function () { /* copie locale affichée */ });
+    M.lireChantier(code, projet).then(function (d) {
+      if (contenu.isConnected && (d.rev !== doc.rev || !!d._local !== !!doc._local)) { doc = d; repeindreBientot(); }
+    }).catch(function () { /* copie locale affichée */ });
   }
 
   AP2.domaine({ id: 'chantier', vues: { chantiers: vueEntree, chantier: vueChantier } });
