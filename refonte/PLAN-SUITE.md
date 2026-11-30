@@ -20,6 +20,13 @@ _Mis à jour le 2026-11-30 vers 22 h 30. Dernier commit poussé : voir `git log 
 
 **Audit de conformité terminé (wf_5f505934-d4a)** : 69 écarts confirmés + 7 du critique, répartis en lots dans `…/sauvegarde/audit/lot-{affaires,navigation,suivi,documents,cockpit}.md` (liste complète : `ecarts.md`). Correction lancée : workflow « corrections-conformite » (run wf_236fefcf-381, reprise possible avec resumeFromRunId) (vague A en parallèle : affaires, navigation + C3, cockpit + C2 ; intégration ; vague B en série : suivi, documents ; puis nouvel audit). Si interrompu : relancer les lots non commités (voir `git log`).
 
+**Interventions : conception terminée (wf_90d9caaa-d4c)**, plan corrigé dans `…/sauvegarde/interventions/plan-relu.md` (partie 2 = plan à suivre ; partie 1 = corrections déjà intégrées). Tranches T1 à T7. **Choix provisoires (réversibles, à confirmer par l'utilisateur)** :
+1. Interventions dans Bureau ET Terrain, comme le Suivi chantier (le bouton « 📋 Faire en intervention » existe donc des deux côtés).
+2. « 🗑 Archiver le projet » : réutiliser l'archivage de projet ajouté par la correction de conformité Affaires (E4).
+3. Rapport complet déposé (📤) : contenu identique à la v19, REX compris (fidélité) ; à revoir si l'utilisateur veut le retirer des documents client.
+4. Pas de retour automatique d'une action « À valider » vers « En cours » (comme la v19).
+Démarrage du codage (T1) **après** le workflow de correction de conformité (il touche chantier, magasin et serveur, que T1 généralise).
+
 **Fichiers de travail (scratchpad, éphémère, jamais dans le dépôt)** : `/tmp/claude-0/-home-user-Test-autom1/c115eb18-5172-5f4a-9518-a025cac380c6/scratchpad/`
 - `interventions/spec-a.md` (documents), `spec-b.md` (écrans et gestes), `spec-c.md` (lien Suivi ↔ Interventions), `critique.md` (corrections, prioritaires).
 - `revue/` : constats et rapports de la revue photos/notes/CR (terminée).
