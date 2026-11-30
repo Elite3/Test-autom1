@@ -2,7 +2,19 @@
   "id": "affaires",
   "titre": "Affaires",
   "ordre": 10,
-  "cibles": ["bureau", "terrain"],
-  "routes": ["affaires", "affaire"],
-  "fichiers": { "js": ["affaires.js"], "css": [] }
+  "cibles": [
+    "bureau",
+    "terrain"
+  ],
+  "routes": [
+    "affaires",
+    "affaire"
+  ],
+  "fichiers": {
+    "js": [
+      "affaires.js"
+    ],
+    "css": []
+  },
+  "icone": "dossier"
 }

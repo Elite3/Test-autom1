@@ -86,6 +86,7 @@ td{padding:0 10px;height:calc(var(--cible) - 4px);border-bottom:1px solid color-
 
 
 /* ---------- coquille ---------- */
+.nowrap{white-space:nowrap}
 #zone:focus{outline:none}
 .empilable td.mono::before{font-family:var(--police)}
 html,body{margin:0;min-height:100%;background:var(--fond)}

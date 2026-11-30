@@ -22,7 +22,7 @@ const plat = chemin => chemin.split('/').join('__');
 const VERSION = JSON.parse(lire(path.join(RACINE, 'version.json')));
 
 /** Ordre de chargement du noyau : fixe et explicite. */
-const NOYAU = { css: ['ui/jetons.css', 'ui/couleurs.css', 'ui/skins.css', 'ui/polices.css', 'ui/composants.css'], js: ['noyau/rpc.js', 'noyau/ui.js', 'noyau/apparence.js', 'noyau/app.js'] };
+const NOYAU = { css: ['ui/jetons.css', 'ui/couleurs.css', 'ui/skins.css', 'ui/polices.css', 'ui/composants.css', 'ui/coque.css'], js: ['noyau/rpc.js', 'noyau/ui.js', 'noyau/icones.js', 'noyau/apparence.js', 'noyau/app.js'] };
 
 function erreur(m) { console.error('✗ ' + m); process.exit(1); }
 
@@ -50,7 +50,7 @@ export function construireCible(cible) {
     construit: new Date().toISOString(), coquille: ajouter('coquille.html'),
     noyau: { css: NOYAU.css.map(ajouter), js: NOYAU.js.map(ajouter) },
     domaines: domainesDe(cible).map(d => ({
-      id: d.id, titre: d.titre, ordre: d.ordre, routes: d.routes, menu: d.menu !== false,
+      id: d.id, titre: d.titre, icone: d.icone || 'dossier', ordre: d.ordre, routes: d.routes, menu: d.menu !== false,
       fichiers: { js: (d.fichiers.js || []).map(f => ajouter(`domaines/${d.id}/${f}`)), css: (d.fichiers.css || []).map(f => ajouter(`domaines/${d.id}/${f}`)) }
     })),
     fichiers: {}

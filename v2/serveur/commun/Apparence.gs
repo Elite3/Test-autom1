@@ -4,9 +4,9 @@
  * Les valeurs admises sont la liste blanche AXES_APPARENCE_ ; l'interface doit proposer les mêmes.
  */
 var AXES_APPARENCE_ = {
-  c: ['atelier', 'cockpit', 'controle', 'etudes', 'soleil', 'foret'],
+  c: ['atelier', 'signal', 'cockpit', 'controle', 'etudes', 'soleil', 'foret'],
   s: ['moderne', 'classique', 'industriel', 'epure', 'arrondi'],
-  p: ['inter', 'plex', 'atkinson', 'source', 'barlow', 'hanken', 'systeme'],
+  p: ['inter', 'dmsans', 'plex', 'atkinson', 'source', 'barlow', 'hanken', 'systeme'],
   d: ['compacte', 'confort', 'tactile'],
   n: ['cote', 'haut']
 };

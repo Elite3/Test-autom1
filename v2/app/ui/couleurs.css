@@ -11,3 +11,5 @@
   --ok:#005A1F;--ok-f:#C6EFD0;--nok:#A00000;--nok-f:#FFD0D0;--res:#5E3A00;--res-f:#FFDE7A;--cours:#003FB3;--cours-f:#CFE0FF;--bloq:#4B1E8C;--bloq-f:#E3D6FF}
 :root[data-c=foret]{--fond:#F3F5F1;--panneau:#E6EBE3;--carte:#FFF;--bord:#C3CCBE;--texte:#17201A;--discret:#4D5A50;--prim:#2F5D46;--prim-texte:#FFF;--entete:#2F5D46;--entete-texte:#FFF;--lien:#2F5D46;--focus:#B45309;--select:#D7E6DB;
   --ok:#1B7A40;--ok-f:#E1F1E5;--nok:#A3261E;--nok-f:#F9E1DE;--res:#8A4B08;--res-f:#FBEFC9;--cours:#245A8C;--cours-f:#DFEAF5;--bloq:#6A3D8F;--bloq-f:#ECE3F3}
+:root[data-c=signal]{--fond:#F6F7F9;--panneau:#F0F1F4;--carte:#FFF;--bord:#E2E4E9;--texte:#202126;--discret:#666A73;--prim:#C8091F;--prim-texte:#FFF;--entete:#FFF;--entete-texte:#202126;--lien:#C8091F;--focus:#C8416B;--select:#FFF0F2;
+  --ok:#1F7A50;--ok-f:#EAF6EF;--nok:#B4081D;--nok-f:#FDE8EA;--res:#8F5606;--res-f:#FCF2DF;--cours:#2F5F96;--cours-f:#EDF3FC;--bloq:#6D28D9;--bloq-f:#EDE9FE}

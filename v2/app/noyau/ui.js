@@ -22,6 +22,8 @@
     return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   };
 
+  ui.jour = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }); };
+
   ui.chargement = function (zone, texte) { zone.innerHTML = '<div class="chargement" role="status">' + esc(texte || 'Chargement…') + '</div>'; };
 
   ui.vide = function (texte, actionHtml) { return '<div class="vide"><p>' + esc(texte) + '</p>' + (actionHtml || '') + '</div>'; };
@@ -142,5 +144,52 @@
     });
     peindre();
     return { racine: racine, filtrer: function (t) { filtre = t || ''; peindre(); } };
+  };
+  /** En-tête de page : surtitre à tiret, titre (+ partie atténuée), sous-titre, actions à droite. */
+  ui.entete = function (o) {
+    return '<section class="entete-page"><div>' + (o.surtitre ? '<div class="surtitre">' + esc(o.surtitre) + '</div>' : '') +
+      '<h1>' + esc(o.titre) + (o.accent ? ' <span>' + esc(o.accent) + '</span>' : '') + '</h1>' +
+      (o.sousTitre ? '<p>' + esc(o.sousTitre) + '</p>' : '') + '</div>' + (o.actions ? '<div class="rang">' + o.actions + '</div>' : '') + '</section>';
+  };
+
+  /** Champ de recherche avec rappel du raccourci « / ». */
+  ui.recherche = function (id, indice) {
+    return '<label class="boite-recherche">' + AP2.icone('recherche') + '<input type="search" id="' + esc(id) + '" data-raccourci="/" placeholder="' + esc(indice) + '" aria-label="' + esc(indice) + '"><span class="touche" aria-hidden="true">/</span></label>';
+  };
+
+  /**
+   * Liste groupée. g = { titre, icone, compteur, lignes: [{ code, libelle, detail, valeur (HTML), href, deplier (HTML) }] }.
+   * Une ligne avec href est un lien ; avec deplier, elle s'ouvre sur place.
+   */
+  ui.groupe = function (g) {
+    var lignes = g.lignes.map(function (l) {
+      var contenu = (l.code ? '<span class="code">' + esc(l.code) + '</span>' : '') +
+        '<span class="libelle">' + esc(l.libelle) + (l.detail ? '<small>' + esc(l.detail) + '</small>' : '') + '</span>' +
+        (l.valeur ? '<span class="valeur">' + l.valeur + '</span>' : '');
+      if (l.href) return '<div class="rangee"><a class="rangee-ligne" href="#' + esc(l.href) + '">' + contenu + '</a></div>';
+      if (l.deplier) return '<div class="rangee"><button class="rangee-ligne" type="button" aria-expanded="false" data-deplier>' + contenu + '<span class="deplier">' + AP2.icone('chevron') + '</span></button><div class="rangee-detail">' + l.deplier + '</div></div>';
+      return '<div class="rangee"><div class="rangee-ligne">' + contenu + '</div></div>';
+    }).join('');
+    var el = ui.el('<section class="groupe"><header><span class="pastille-ico">' + AP2.icone(g.icone || 'dossier') + '</span><h3>' + esc(g.titre) + '</h3><span class="compteur">' + esc(g.compteur === undefined ? g.lignes.length : g.compteur) + '</span></header>' +
+      (lignes || ui.vide(g.vide || 'Rien pour l\'instant.')) + '</section>');
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-deplier]'); if (!b) return;
+      var r = b.parentNode, o = !r.classList.contains('ouverte');
+      r.classList.toggle('ouverte', o); b.setAttribute('aria-expanded', o);
+    });
+    return el;
+  };
+
+  /** Cartes de sélection : options = [{ id, titre, detail }], choisi = id ; surChoix(id). */
+  ui.choix = function (options, choisi, surChoix) {
+    var el = ui.el('<div class="cartes-choix" role="group">' + options.map(function (o) {
+      return '<button class="choix" type="button" data-id="' + esc(o.id) + '" aria-pressed="' + (o.id === choisi) + '"><span><strong>' + esc(o.titre) + '</strong>' + (o.detail ? '<small>' + esc(o.detail) + '</small>' : '') + '</span><span class="radio"></span></button>';
+    }).join('') + '</div>');
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest('.choix'); if (!b) return;
+      el.querySelectorAll('.choix').forEach(function (x) { x.setAttribute('aria-pressed', x === b); });
+      surChoix(b.dataset.id);
+    });
+    return el;
   };
 })();

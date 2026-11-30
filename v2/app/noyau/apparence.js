@@ -6,14 +6,15 @@
   var esc = AP2.ui.esc;
 
   var AXES = AP2.AXES_APPARENCE = {
-    c: { nom: 'Couleurs', v: [['atelier', 'Atelier', ['#FAFAF9', '#1F3A5F', '#1B7A40', '#8A4B08', '#9B1C1C']], ['cockpit', 'Cockpit', ['#0F141C', '#1F2937', '#38BDF8', '#22C55E', '#F59E0B']], ['controle', 'Salle de contrôle', ['#D5DBE0', '#E8ECEF', '#2B3640', '#1D6B3A', '#B3140B']], ['etudes', 'Bureau d\'études', ['#FFFFFF', '#0E0E0E', '#FFE600', '#1F4FD8', '#B00020']], ['soleil', 'Plein soleil', ['#FFFFFF', '#000000', '#FFE600', '#005A1F', '#A00000']], ['foret', 'Forêt', ['#F3F5F1', '#2F5D46', '#D7E6DB', '#B45309', '#A3261E']]] },
+    c: { nom: 'Couleurs', v: [['atelier', 'Atelier', ['#FAFAF9', '#1F3A5F', '#1B7A40', '#8A4B08', '#9B1C1C']], ['signal', 'Signal', ['#F6F7F9', '#FFFFFF', '#C8091F', '#1F7A50', '#8F5606']], ['cockpit', 'Cockpit', ['#0F141C', '#1F2937', '#38BDF8', '#22C55E', '#F59E0B']], ['controle', 'Salle de contrôle', ['#D5DBE0', '#E8ECEF', '#2B3640', '#1D6B3A', '#B3140B']], ['etudes', 'Bureau d\'études', ['#FFFFFF', '#0E0E0E', '#FFE600', '#1F4FD8', '#B00020']], ['soleil', 'Plein soleil', ['#FFFFFF', '#000000', '#FFE600', '#005A1F', '#A00000']], ['foret', 'Forêt', ['#F3F5F1', '#2F5D46', '#D7E6DB', '#B45309', '#A3261E']]] },
     s: { nom: 'Skin', v: [['moderne', 'Moderne', 'Plat, arrondi léger'], ['classique', 'À l\'ancienne', 'Reliefs, dégradés, biseaux'], ['industriel', 'Industriel', 'Angles vifs, traits épais'], ['epure', 'Épuré', 'Sans cadres, boutons texte'], ['arrondi', 'Arrondi', 'Pilules, ombres douces']] },
-    p: { nom: 'Police', v: [['inter', 'Inter', 'Inter'], ['plex', 'IBM Plex Sans', '\'IBM Plex Sans\''], ['atkinson', 'Atkinson Hyperlegible', '\'Atkinson Hyperlegible\''], ['source', 'Source Sans 3', '\'Source Sans 3\''], ['barlow', 'Barlow', 'Barlow'], ['hanken', 'Hanken Grotesk', '\'Hanken Grotesk\''], ['systeme', 'Police du système', 'system-ui']] },
+    p: { nom: 'Police', v: [['inter', 'Inter', 'Inter'], ['dmsans', 'DM Sans + Manrope', '\'DM Sans\''], ['plex', 'IBM Plex Sans', '\'IBM Plex Sans\''], ['atkinson', 'Atkinson Hyperlegible', '\'Atkinson Hyperlegible\''], ['source', 'Source Sans 3', '\'Source Sans 3\''], ['barlow', 'Barlow', 'Barlow'], ['hanken', 'Hanken Grotesk', '\'Hanken Grotesk\''], ['systeme', 'Police du système', 'system-ui']] },
     d: { nom: 'Densité', v: [['compacte', 'Compacte', 'Plus d\'infos à l\'écran'], ['confort', 'Confort', 'Équilibrée'], ['tactile', 'Tactile', 'Gros boutons, gants']] },
     n: { nom: 'Disposition', v: [['cote', 'Menu sur le côté'], ['haut', 'Menu en haut']] }
   };
   var PRESETS = [
     ['Bureau', { c: 'atelier', s: 'moderne', p: 'inter', d: 'confort', n: 'cote' }],
+    ['Signal', { c: 'signal', s: 'moderne', p: 'dmsans', d: 'confort', n: 'cote' }],
     ['Cockpit', { c: 'cockpit', s: 'moderne', p: 'inter', d: 'confort', n: 'cote' }],
     ['Chantier plein soleil', { c: 'soleil', s: 'industriel', p: 'atkinson', d: 'tactile', n: 'haut' }],
     ['Pupitre à l\'ancienne', { c: 'controle', s: 'classique', p: 'systeme', d: 'compacte', n: 'cote' }],

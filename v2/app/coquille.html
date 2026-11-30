@@ -4,19 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Barlow:wght@400;500;600;700&family=Hanken+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Barlow:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700&family=Hanken+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Manrope:wght@600;700;800&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
 <style>/*@NOYAU_CSS@*/</style>
 </head>
 <body>
-<div class="ecran coquille">
-  <header class="barre">
-    <span class="marque" id="marque">AutoPilot</span>
-    <nav class="fil" id="fil" aria-label="Fil d'Ariane"></nav>
-    <span class="moi" id="moi"></span>
-    <button class="btn" type="button" id="btn-apparence">Apparence</button>
-  </header>
-  <nav class="nav" id="nav" aria-label="Menu principal"></nav>
-  <main class="zone" id="zone" tabindex="-1"></main>
+<a class="evitement" href="#zone">Aller au contenu</a>
+<div class="appli">
+  <aside class="lateral" id="lateral" aria-label="Navigation">
+    <a class="marque" href="#"><span class="logo" aria-hidden="true">AP</span><span class="sep" aria-hidden="true"></span><span class="nom">AutoPilot<br><b id="nom-cible">Bureau</b></span></a>
+    <div class="etiquette">Votre espace</div>
+    <nav class="nav" id="nav" aria-label="Menu principal"></nav>
+    <div class="contexte" id="contexte" hidden></div>
+    <div class="pied-lateral"><span class="trait-accent" aria-hidden="true"></span><div class="statut" id="statut"><i></i><span>Connecté au Drive</span></div><small id="version"></small></div>
+  </aside>
+  <div class="voile-menu" id="voile-menu" hidden></div>
+  <div class="corps-appli">
+    <header class="haut">
+      <div class="fil-ariane"><button class="icone-btn menu-mobile" type="button" id="btn-menu" aria-label="Ouvrir le menu" aria-expanded="false"></button><nav id="fil" aria-label="Fil d'Ariane"></nav></div>
+      <div class="actions-haut"><span class="statut-court"><i></i><span id="statut-court">Drive</span></span><button class="btn petit contour" type="button" id="btn-apparence"></button><button class="avatar" type="button" id="avatar" aria-haspopup="true" aria-expanded="false"></button></div>
+    </header>
+    <main class="zone-page" id="zone" tabindex="-1"></main>
+  </div>
 </div>
 <script>/*@AMORCE@*/</script>
 <script>/*@NOYAU_JS@*/</script>
