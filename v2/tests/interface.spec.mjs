@@ -399,6 +399,29 @@ const gestesTexte = await r.evaluate(async () => {
 assert.deepEqual(gestesTexte, { over: true, drop: true, colle: true, toastNok: false }, 'texte glissé ou collé laissé au navigateur');
 await r.click('.modale button:text-is("Annuler")');
 assert.equal(await r.evaluate(s => { eval(s); return (lire(1).actions.find(x => /V-410/.test(x.texte)).photos || []).length; }, SRV), 0, 'pas de photo ajoutée par un collage de texte');
+// Y5 : CONFLIT (un collègue a écrit depuis l'affichage) : rien n'est enregistré, la vue est relue ; la fenêtre reste
+// ouverte avec l'erreur, et une note refusée revient dans son champ
+await collegue('Action du collègue pendant la modification');
+await r.click(V410 + ' [data-geste="modifier"]');
+await r.waitForSelector('.modale #ch-texte');
+await r.fill('.modale #ch-texte', 'Vanne V-410 : texte refusé par conflit');
+await r.click('.modale button:text-is("Enregistrer")');
+await r.waitForSelector('.modale .message-erreur:not([hidden])', { timeout: 5000 });
+assert.match(await r.textContent('.modale .message-erreur'), /Modifié entre-temps.*pas été enregistrés/);
+assert.equal(await r.evaluate(s => { eval(s); return lire(1).actions.some(x => /texte refusé/.test(x.texte)); }, SRV), false, 'rien d\'écrit sur le serveur');
+await r.waitForSelector('.carte-action:has-text("Action du collègue pendant la modification")', { timeout: 5000 });   // vue relue
+await r.click('.modale button:text-is("Enregistrer")');   // la vue est à jour : le second essai passe
+await r.waitForFunction(() => !document.querySelector('.modale'), null, { timeout: 5000 });
+assert.equal(await r.evaluate(s => { eval(s); return lire(1).actions.some(x => /texte refusé par conflit/.test(x.texte)); }, SRV), true);
+await collegue('Autre action du collègue');
+if (!(await r.$(noteLT))) await r.click(LT + ' [data-notes]');
+await r.fill(noteLT, 'Note refusée par conflit');
+await r.press(noteLT, 'Enter');
+await r.waitForSelector('.toast:has-text("pas été enregistrés")', { timeout: 5000 });
+await r.waitForSelector('.carte-action:has-text("Autre action du collègue")', { timeout: 5000 });
+assert.equal(await r.inputValue(noteLT), 'Note refusée par conflit', 'la note non enregistrée revient dans son champ');
+assert.equal(await r.evaluate(s => { eval(s); return lire(1).actions.find(x => /LT-101/.test(x.texte)).notes.some(n => /refusée par conflit/.test(n.texte)); }, SRV), false);
+await r.fill(noteLT, '');
 // Constats 7, 21, 22 : CR par responsable. En ligne, on relit avant de composer ; le rouge ne s'efface qu'après une impression
 // confirmée, et seulement pour ce qui a été imprimé (référence = date serveur de la copie imprimée, pas l'heure de l'appareil).
 await r.click('[data-onglet="cr"]');

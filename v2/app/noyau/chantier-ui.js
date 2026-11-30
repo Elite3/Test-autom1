@@ -33,13 +33,19 @@
     return { code: opts.contexte ? it.code : '', libelle: a.texte, detail: detail + (a._local ? ' · en attente de synchronisation' : ''), valeur: gestes };
   };
 
+  /**
+   * Écrit une opération et annonce le succès. Rend le document écrit (ou projeté s'il attend son envoi).
+   * CONFLIT (un collègue a écrit depuis) : la vue est relue, puis la promesse est REJETÉE (rien n'est enregistré) ;
+   * l'appelant garde la fenêtre ouverte ou rend le texte saisi, et affiche l'erreur.
+   */
   function appliquer(code, projet, x, succes) {
     return M.chantierAppliquer(code, projet, x).then(function (doc) {
-      if (succes) ui.toast(doc._local ? succes + ' (sur cet appareil, envoi au retour du réseau)' : succes, doc._local ? 'info' : 'ok');
+      if (succes) ui.toast(doc._local ? succes + ' (sur cet appareil, ' + M.quandEnvoi() + ')' : succes, doc._local ? 'info' : 'ok');
       return doc;
     }, function (e) {
-      if (e.code === 'CONFLIT') { ui.toast(e.message, 'nok'); return M.rafraichir().catch(function () {}); }
-      throw e;
+      if (e.code !== 'CONFLIT') throw e;
+      e.message = e.message.replace(/ Rechargez avant de recommencer : vos changements n'ont pas été enregistrés\./, ' Vos changements n\'ont pas été enregistrés ; la vue est à jour, recommencez si besoin.');
+      return M.rafraichir().catch(function () {}).then(function () { throw e; });
     });
   }
   C.appliquer = appliquer;
@@ -142,8 +148,12 @@
       if (!r.texte) { ui.toast('Écrivez l\'action.', 'nok'); champ.focus(); return; }
       var p = projets[projets.length > 1 ? +el.querySelector('#sr-projet').value : 0];
       try { localStorage.setItem('ap2:saisie:projet', p.code + '/' + p.projet); } catch (err) { /* facultatif */ }
+      var brut = champ.value;
       appliquer(p.code, p.projet, { operation: 'ajouterAction', type: r.type, texte: r.texte, responsable: r.responsable, echeance: r.echeance }, r.type === 'info' ? 'Info ajoutée' : 'Action ajoutée')
-        .then(function () { champ.value = ''; champ.dispatchEvent(new Event('input')); if (apres) apres(); }, function (err) { ui.toast(err.message, 'nok'); });
+        .then(function () { champ.value = ''; champ.dispatchEvent(new Event('input')); if (apres) apres(); }, function (err) {
+          ui.toast(err.message, 'nok');
+          var c = document.querySelector('#sr-texte'); if (c && !c.value) c.value = brut;   // non enregistrée (CONFLIT…) : texte rendu
+        });
     });
     return el;
   };
@@ -245,7 +255,7 @@
     }, Promise.resolve()).then(function () {
       if (n) {
         var doc = M.chantier(code, projet), local = doc && doc._local;
-        ui.toast((n > 1 ? n + ' photos ajoutées ✓' : '1 photo ajoutée ✓') + (local ? ' (sur cet appareil, envoi au retour du réseau)' : ''), local ? 'info' : 'ok');
+        ui.toast((n > 1 ? n + ' photos ajoutées ✓' : '1 photo ajoutée ✓') + (local ? ' (sur cet appareil, ' + M.quandEnvoi() + ')' : ''), local ? 'info' : 'ok');
       }
       if (apres) apres();
       return n;

@@ -44,7 +44,7 @@
   }, function (x) { return 'Ajout du projet ' + x.nom; });
 
   var attente = function (d) { return d && (d._local || d.local) ? ui.etat('res', 'En attente de synchronisation') : ''; };
-  var annonce = function (d, texteOk) { ui.toast(d && d._local ? texteOk + ' sur cet appareil : envoi au retour du réseau' : texteOk, d && d._local ? 'info' : 'ok'); };
+  var annonce = function (d, texteOk) { ui.toast(d && d._local ? texteOk + ' sur cet appareil : ' + M.quandEnvoi() : texteOk, d && d._local ? 'info' : 'ok'); };
 
   function formAffaire(a, creation) {
     return '<div class="formulaire">' +

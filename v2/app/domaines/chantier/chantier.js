@@ -64,7 +64,7 @@
           return M.ecrire('ajouterProjet', { code: code, rev: a.rev, nom: v.nom, lot: v.lot });
         }).then(function (a) {
           var p = a.projets[a.projets.length - 1];
-          ui.toast(a._local ? 'Chantier créé sur cet appareil : envoi au retour du réseau' : 'Chantier créé', a._local ? 'info' : 'ok');
+          ui.toast(a._local ? 'Chantier créé sur cet appareil : ' + M.quandEnvoi() : 'Chantier créé', a._local ? 'info' : 'ok');
           surChoix(code, p.id);
         });
       } }] });
@@ -124,9 +124,8 @@
     });
 
     function recharger() { doc = M.chantier(code, projet) || doc; repeindreBientot(); }
-    function ecrire(x, succes) { return CU.appliquer(code, projet, x, succes).then(function (r) { recharger(); return r; }); }
-    /** Vrai si l'opération a été enregistrée (document rendu) ; faux après un CONFLIT (CU.appliquer a relu sans écrire). */
-    var enregistre = function (r) { return !!(r && r.actions); };
+    /** Écrit une opération ; après un CONFLIT, CU.appliquer a relu la vue et la promesse est rejetée (rien d'écrit). */
+    function ecrire(x, succes) { return CU.appliquer(code, projet, x, succes).then(function (r) { recharger(); return r; }, function (e) { recharger(); throw e; }); }
 
     /* ---- Saisies en cours et repeinture ----
        Une écriture qui se termine, une relecture ou une synchronisation repeignent la vue. Si l'on tape dans un champ,
@@ -215,12 +214,14 @@
         if (!r.texte) { t.focus(); return; }
         var b = f.querySelector('[type="submit"]'), fin = function () { delete f.dataset.envoi; t.readOnly = false; b.disabled = false; };
         f.dataset.envoi = '1'; t.readOnly = true; b.disabled = true;
-        ecrire({ operation: 'ajouterAction', type: ty, texte: r.texte, responsable: r.responsable, echeance: r.echeance }).then(function (res) {
+        ecrire({ operation: 'ajouterAction', type: ty, texte: r.texte, responsable: r.responsable, echeance: r.echeance }).then(function () {
           fin();
-          if (!enregistre(res)) { var t3 = contenu.querySelector('#saisie-texte'); if (t3 && !t3.value) t3.value = brut; return; }   // CONFLIT : texte rendu
           session.unshift({ type: ty, texte: r.texte, responsable: r.responsable, echeance: r.echeance });
           t.value = ''; peindre(); var t2 = contenu.querySelector('#saisie-texte'); if (t2) t2.focus();
-        }, function (err) { fin(); ui.toast(err.message, 'nok'); });
+        }, function (err) {
+          fin(); ui.toast(err.message, 'nok');
+          var t3 = contenu.querySelector('#saisie-texte'); if (t3 && !t3.value) t3.value = brut;   // non enregistré (CONFLIT…) : texte rendu
+        });
       });
       z.appendChild(f);
       z.appendChild(ui.groupe({ titre: 'Ajouté cette session', icone: 'note', compteur: session.length, vide: 'Ce que vous ajoutez ici s\'affiche dans cette liste ; tout est enregistré au fur et à mesure.',
@@ -297,10 +298,10 @@
         // lecture seule plutôt que désactivé : le champ garde le curseur (et le clavier du téléphone reste ouvert)
         f.dataset.envoi = '1'; i.readOnly = true; b.disabled = true;
         var sel = '.saisie-note[data-pour="' + f.dataset.pour + '"]' + (f.dataset.reponseA ? '[data-reponse-a="' + f.dataset.reponseA + '"]' : ':not([data-reponse-a])') + ' input';
-        ecrire(x).then(function (r) {
-          if (enregistre(r)) { i.value = ''; return; }
-          var n = contenu.querySelector(sel); if (n && !n.value) n.value = t;   // CONFLIT : la note n'est pas partie, on la rend
-        }, function (err) { ui.toast(err.message, 'nok'); }).then(function () { delete f.dataset.envoi; i.readOnly = false; b.disabled = false; });
+        ecrire(x).then(function () { i.value = ''; }, function (err) {
+          ui.toast(err.message, 'nok');
+          var n = contenu.querySelector(sel); if (n && !n.value) n.value = t;   // la note n'est pas partie (CONFLIT…) : on la rend
+        }).then(function () { delete f.dataset.envoi; i.readOnly = false; b.disabled = false; });
       });
     }
     function rendreFocusNote(z) {
@@ -552,7 +553,7 @@
           };
           return c2.projets.reduce(function (p, pr) { return p.then(function () { return une(pr, true); }); }, Promise.resolve()).then(function () {
             var local = M.etat().attente > 0;
-            ui.toast('Compte rendu de ' + c2.responsable + ' : rouge effacé dans ' + c2.projets.length + ' projet' + (c2.projets.length > 1 ? 's' : '') + (local ? ' (envoi au retour du réseau)' : ''), local ? 'info' : 'ok');
+            ui.toast('Compte rendu de ' + c2.responsable + ' : rouge effacé dans ' + c2.projets.length + ' projet' + (c2.projets.length > 1 ? 's' : '') + (local ? ' (' + M.quandEnvoi() + ')' : ''), local ? 'info' : 'ok');
             doc = M.chantier(code, projet) || doc; peindre();
           });
         } }] });

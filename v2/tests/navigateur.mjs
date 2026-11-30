@@ -36,6 +36,8 @@ export function serveur() {
  * o.perdue() vrai : la connexion ouverte est perdue (toute transaction lève, comme WebKit au retour d'arrière-plan),
  *   une nouvelle ouverture redonne une connexion valide si o.perdue() est redevenu faux.
  * o.plein(stock) vrai : une écriture échoue (QuotaExceededError).
+ * o.avortee() vrai : la connexion ouverte est perdue, mais l'échec arrive par t.onabort (UnknownError), sans
+ *   exception ; toutes les transactions suivantes de cette connexion avortent aussi, une nouvelle ouverture répare.
  */
 export function fauxIDB(stock, o = {}) {
   const compte = { ouvertures: 0 };
@@ -45,14 +47,18 @@ export function fauxIDB(stock, o = {}) {
       const req = {};
       setTimeout(() => {
         compte.ouvertures++;
-        let morte = false;
+        let morte = false, avortee = false;
         const db = {
           close() { morte = true; },
           transaction() {
             if (o.perdue && o.perdue()) morte = true;
             if (morte) { const e = new Error('Connection to Indexed Database server lost. Refresh the page to try again'); e.name = 'InvalidStateError'; throw e; }
+            if (o.avortee && o.avortee()) avortee = true;
             const t = { error: null };
-            const fin = (ok) => setTimeout(() => { if (ok) t.oncomplete && t.oncomplete(); else { t.error = { name: 'QuotaExceededError' }; t.onabort && t.onabort(); } }, 0);
+            const fin = (ok) => setTimeout(() => {
+              if (avortee) { t.error = { name: 'UnknownError' }; t.onabort && t.onabort(); return; }
+              if (ok) t.oncomplete && t.oncomplete(); else { t.error = { name: 'QuotaExceededError' }; t.onabort && t.onabort(); }
+            }, 0);
             const req = (v) => { const r = { result: v }; return r; };
             const st = {
               put(v) { if (o.plein && o.plein(stock, v)) { fin(false); return {}; } stock.set(v.id, JSON.parse(JSON.stringify(v))); fin(true); return req(v.id); },

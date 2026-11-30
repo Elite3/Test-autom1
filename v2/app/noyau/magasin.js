@@ -19,9 +19,12 @@
      (réappliquer sur la version actuelle, ou abandonner). Rien n'est écrasé en silence.
    - Erreur passagère (serveur occupé, erreur inattendue, fichier momentanément illisible, délai dépassé pour une
      image, IndexedDB momentanément illisible) : l'op reste en attente et repart seule un peu plus tard.
+     Après 3 essais en échec (hors serveur occupé et réseau), l'op passe « refusée » pour ne pas tourner sans fin.
      Refus définitif (saisie, droits, élément absent) : l'op est « refusée », l'utilisateur réessaie ou abandonne.
    - Une photo prise n'est jamais effacée de l'appareil sans l'accord de l'utilisateur : abandon confirmé, ou
-     suppression de la photo (annulée sur place si elle n'était pas encore envoyée, sinon acceptée par le serveur).
+     suppression de la photo (annulée sur place si son envoi n'a jamais été tenté, sinon acceptée par le serveur).
+   - Une photo en cours de téléversement ne retient pas les gestes suivants du même document : ils sont projetés et
+     rangés derrière elle aussitôt.
    Limite Apps Script : la page ne peut pas être rechargée sans réseau ; tant que l'onglet reste ouvert, tout marche. */
 (function () {
   var AP2 = window.AP2 = window.AP2 || {};
@@ -32,6 +35,7 @@
   var REESSAI_MS = 30000;                       // nouvel essai après une erreur passagère
   var DELAI_MS = 45000, OCTETS_PAR_S = 4096;    // envoi d'une image : 45 s + 1 s par 4 Ko (liaison montante lente)
   var PASSAGERES = { OCCUPE: 1, ERREUR: 1, DONNEES: 1, PHOTO_ILLISIBLE: 1 };
+  var ESSAIS_MAX = 3;                           // erreur passagère qui revient : « refusée » après 3 essais (sauf OCCUPE)
   var etat = { liste: [], docs: {}, file: [], copies: {}, le: null, aOublier: [] };
   var enLigne = true, synchro = false, relancer = false, ping = null, reessai = null, ecouteurs = [], projections = {};
   var pause = {};        // clé → heure avant laquelle on ne retente pas (erreur passagère)
@@ -47,7 +51,8 @@
       var s = JSON.parse(localStorage.getItem(CLE) || 'null');
       if (s && s.docs && Array.isArray(s.file)) {
         etat = s; etat.copies = etat.copies || {}; etat.aOublier = etat.aOublier || [];
-        // envoi interrompu par la fermeture de l'onglet : on renverra (le serveur reconnaît un op déjà appliqué)
+        // envoi interrompu par la fermeture de l'onglet : on renverra (le serveur reconnaît un op déjà appliqué) ;
+        // la marque « tente » (envoi peut-être reçu par le serveur) est sauvée avec l'op et donc conservée
         etat.file.forEach(function (o) { if (o.etat === 'envoi') { o.etat = 'attente'; delete o.direct; if (o.a === 'envoyerPhoto') o.expire = true; } });
       }
     } catch (e) { /* copie illisible : on repart du serveur */ }
@@ -56,7 +61,9 @@
     var parEtat = function (x) { return etat.file.filter(function (o) { return o.etat === x; }); };
     // une écriture faite en ligne et en cours d'envoi (direct) n'est pas « en attente » pour l'utilisateur
     var enCours = function (o) { return o.etat === 'attente' || (o.etat === 'envoi' && !o.direct); };
-    return { enLigne: enLigne, synchro: synchro, attente: etat.file.filter(enCours).length, conflits: parEtat('conflit'), refusees: parEtat('refusee'), le: etat.le,
+    // ops en attente d'un nouvel essai automatique (erreur passagère alors que l'appli est en ligne)
+    var reessai = etat.file.filter(function (o) { return o.etat === 'attente' && pause[o.cle] > Date.now(); }).length;
+    return { enLigne: enLigne, synchro: synchro, attente: etat.file.filter(enCours).length, conflits: parEtat('conflit'), refusees: parEtat('refusee'), le: etat.le, reessai: reessai,
       photos: etat.file.filter(function (o) { return o.a === 'envoyerPhoto' && enCours(o); }).length };
   }
   function signaler() { var r = resume(); ecouteurs.slice().forEach(function (f) { try { f(r); } catch (e) { console.error(e); } }); }
@@ -174,16 +181,17 @@
 
   function rafraichir() {
     return appel('affaires', 'tout').then(function (t) {
-      var anciens = etat.docs, connus = {};
+      var anciens = etat.docs, connus = {}, relus = Object.keys(t.docs).concat(Object.keys(t.chantiers || {}));
       t.liste.forEach(function (a) { connus[a.code] = true; });
       etat.liste = t.liste;
       etat.docs = {};
       Object.keys(t.docs).forEach(function (k) { etat.docs[k] = t.docs[k]; });
       Object.keys(t.chantiers || {}).forEach(function (k) { etat.docs[k] = t.chantiers[k]; });
-      // documents déjà ouverts mais hors préchargement : gardés tant que l'affaire existe
+      // documents déjà ouverts mais hors préchargement : gardés tant que l'affaire existe (déjà projetés : on n'y
+      // rejoue pas la file, ce qui doublerait les saisies)
       Object.keys(anciens).forEach(function (k) { var code = k.replace(/^chantier:/, '').split('/')[0]; if (!etat.docs[k] && connus[code]) etat.docs[k] = anciens[k]; });
       etat.le = t.le;
-      reprojeter(); sauver(); signaler();
+      reprojeter(relus); sauver(); signaler();
       return etat.liste;
     });
   }
@@ -198,20 +206,43 @@
     if (reessai) return;
     reessai = setTimeout(function () { reessai = null; synchroniser(); }, REESSAI_MS + 100);
   }
-  /** Erreur passagère : l'op reste en attente, son document attend un peu, puis un nouvel essai est fait. */
+  /**
+   * Erreur passagère : l'op reste en attente, son document attend un peu, puis un nouvel essai est fait.
+   * Une erreur qui revient (bogue serveur, fichier illisible…) ne tourne pas sans fin : après ESSAIS_MAX essais,
+   * l'op passe « refusée » (Réessayer ou Abandonner). Serveur occupé et délai dépassé ne sont pas comptés.
+   * Renvoie faux si l'op a été refusée.
+   */
   function mettreEnPause(op, e) {
     if (e.code === 'RESEAU') op.expire = true;   // délai dépassé : l'image est peut-être déjà arrivée
-    op.message = 'Nouvel essai automatique dans un instant : ' + e.message;
+    if (e.code !== 'OCCUPE' && e.code !== 'RESEAU' && (op.essais = (op.essais || 0) + 1) >= ESSAIS_MAX) {
+      op.etat = 'refusee'; delete op.direct;
+      op.message = 'Échec après ' + op.essais + ' essais : ' + e.message + ' Réessayez plus tard, ou abandonnez cette modification.';
+      return false;
+    }
+    op.message = 'Nouvel essai automatique dans 30 s : ' + e.message;
     pause[op.cle] = Date.now() + REESSAI_MS;
     planifierReessai();
+    return true;
+  }
+  /**
+   * Op refusée. Un refus du serveur prouve que la requête n'a pas été appliquée (il reconnaît un op déjà appliqué
+   * avant tout contrôle) : la marque « tente » tombe. Pas pour un refus local (image absente de l'appareil).
+   */
+  function refuser(op, e) {
+    op.etat = 'refusee'; delete op.direct; delete op.essais;
+    if (e.code !== 'PHOTO_ABSENTE') { delete op.tente; delete op.expire; }
+    op.message = e.message;
   }
   /** Écriture acceptée par le serveur. */
   function reussi(op, revEnvoyee, doc) {
+    delete op.expire; delete op.message; delete op.essais;
     retirerDeFile(op);
     avancer(op.cle, revEnvoyee, doc.rev);
     poser(op.cle, doc); reprojeter([op.cle]);
     envoye(op); sauver(); signaler();
   }
+  /** La requête part : le serveur l'aura peut-être appliquée même sans réponse (marque sauvée avec la file). */
+  function tenter(op) { if (!op.tente) { op.tente = true; sauver(); } }
   /** Image dont l'envoi a expiré : si le serveur l'a déjà, inutile de la renvoyer (renvoie le document, ou null). */
   function dejaRecue(op) {
     return AP2.rpcBrut('chantier', 'lire', { code: op.x.code, projet: op.x.projet }).then(function (doc) {
@@ -239,21 +270,22 @@
         x.rev = revSuivie(op.cle, x.rev);
         op.etat = 'envoi';
         return (op.expire ? dejaRecue(op) : Promise.resolve(null)).then(function (doc) {
-          return doc || preparer(op, x).then(function (x2) { return AP2.rpcBrut(op.d, op.a, x2, delaiPour(op.a, x2)); });
+          return doc || preparer(op, x).then(function (x2) { tenter(op); return AP2.rpcBrut(op.d, op.a, x2, delaiPour(op.a, x2)); });
         }).then(function (doc) {
-          delete op.expire; delete op.message;
           reussi(op, x.rev, doc);
         }, function (e) {
           op.etat = 'attente';
           var c = classer(op, e);
           if (c === 'coupure') { coupure = true; return; }
-          if (c === 'passager') { mettreEnPause(op, e); bloques[op.cle] = true; return; }
+          if (c === 'passager') {
+            if (mettreEnPause(op, e)) bloques[op.cle] = true;   // refusée après trop d'essais : n'arrête pas les suivantes
+            return;
+          }
+          if (c === 'refusee') { refuser(op, e); return; }
           op.etat = c;
-          op.message = c === 'conflit'
-            ? e.message.replace(/^Modifié entre-temps/, 'Modifié sur le serveur pendant que vous étiez hors ligne').replace(/\. Rechargez.*$/, '.') + ' Réappliquer : votre saisie est rejouée sur la version actuelle, le reste de ses changements est conservé.'
-            : e.message;
+          op.message = e.message.replace(/^Modifié entre-temps/, 'Modifié sur le serveur pendant que vous étiez hors ligne').replace(/\. Rechargez.*$/, '.') + ' Réappliquer : votre saisie est rejouée sur la version actuelle, le reste de ses changements est conservé.';
           // un conflit arrête le document (les saisies suivantes en dépendent) ; un refus n'arrête pas les suivantes
-          if (c === 'conflit') bloques[op.cle] = true;
+          bloques[op.cle] = true;
         });
       });
     }, Promise.resolve());
@@ -280,14 +312,15 @@
   function relancerCle(cle) { if (etat.file.some(function (o) { return o.cle === cle && o.etat === 'attente'; })) synchroniser(); }
 
   /**
-   * Suppression d'une photo pas encore envoyée : son envoi est annulé sur place (avec ses légendes), rien ne part
-   * au serveur, et l'image est effacée (c'est ce que l'utilisateur demande). Renvoie null si la photo est déjà
-   * envoyée ou en cours d'envoi : la suppression suit alors le chemin normal.
+   * Suppression d'une photo dont l'envoi n'a jamais été tenté : son envoi est annulé sur place (avec ses légendes),
+   * rien ne part au serveur, et l'image est effacée (c'est ce que l'utilisateur demande). Renvoie null si la photo
+   * est déjà envoyée, en cours d'envoi, ou si un envoi est parti sans réponse (réponse perdue, délai dépassé, onglet
+   * fermé) : le serveur l'a peut-être, la suppression suit alors le chemin normal, rangée derrière la photo.
    */
   function annulerEnvoiPhoto(op) {
     var cle = op.cle, idPh = op.x.photo;
     var envoi = etat.file.filter(function (o) { return o.cle === cle && o.a === 'envoyerPhoto' && idPhoto(o.id) === idPh; })[0];
-    if (!envoi || envoi.etat === 'envoi') return null;
+    if (!envoi || envoi.etat === 'envoi' || envoi.tente || envoi.expire) return null;
     etat.file = etat.file.filter(function (o) { return o !== envoi && !(o.cle === cle && o.d === 'chantier' && o.x.photo === idPh); });
     var doc = copie(etat.docs[cle]);
     if (doc) {
@@ -310,14 +343,14 @@
     if (!enLigne || enAttente(cle)) return enFile(op);
     op.etat = 'envoi'; op.direct = true; etat.file.push(op); sauver();
     var envoi = copie(op.x);
-    return preparer(op, envoi).then(function (x2) { return appel(op.d, op.a, x2, delaiPour(op.a, x2)); }).then(function (doc) {
+    return preparer(op, envoi).then(function (x2) { tenter(op); return appel(op.d, op.a, x2, delaiPour(op.a, x2)); }).then(function (doc) {
       reussi(op, envoi.rev, doc); relancerCle(cle);
       return copie(etat.docs[cle]);
     }, function (e) {
       var c = classer(op, e);
       if (c === 'coupure') return enFile(op);
       if (c === 'passager') {
-        mettreEnPause(op, e);
+        mettreEnPause(op, e);   // premier essai : jamais refusée ici
         return enFile(op).catch(function () { delete pause[cle]; throw e; });
       }
       if (op.a === 'envoyerPhoto' && c === 'conflit') {
@@ -327,7 +360,7 @@
       }
       if (op.a === 'envoyerPhoto') {
         // refus définitif : la photo reste sur l'appareil, rangée « refusée » (Réessayer ou Abandonner)
-        op.etat = 'refusee'; delete op.direct; op.message = e.message; sauver(); signaler();
+        refuser(op, e); sauver(); signaler();
         e.message = e.message + ' La photo reste sur cet appareil (fenêtre Synchronisation).';
         throw e;
       }
@@ -336,14 +369,22 @@
     });
   }
 
-  /** Écriture générique : cle du document, rpc d/a, x (avec rev = révision vue), quoi = libellé pour la file ; idOp imposé (photo). */
+  /**
+   * Écriture générique : cle du document, rpc d/a, x (avec rev = révision vue), quoi = libellé pour la file ; idOp imposé (photo).
+   * Mise en série par document : chaque écriture attend la précédente. Une photo ne retient les suivantes que le
+   * temps d'entrer dans la file (« envoi ») : pendant son téléversement, elles sont projetées et rangées derrière elle
+   * (enAttente), et partiront avec la révision qu'elle rendra.
+   */
   function ecrireDoc(cle, d, a, x, quoi, opImpose) {
     x = copie(x);
     x.op = opImpose || idOp();
     var op = { id: x.op, d: d, a: a, x: x, cle: cle, code: x.code, etat: 'attente', le: new Date().toISOString(), quoi: quoi };
     var tour = function () { return ecrireMaintenant(op); };
-    var p = (chaines[cle] || Promise.resolve()).then(tour, tour);
-    var fin = chaines[cle] = p.then(rien, rien);
+    var prec = chaines[cle] || Promise.resolve();
+    var p = prec.then(tour, tour);
+    // ecrireMaintenant inscrit l'op dans la file avant sa première attente : ce rappel, enregistré après celui du
+    // tour, passe juste après cette inscription
+    var fin = chaines[cle] = (a === 'envoyerPhoto' ? prec : p).then(rien, rien);
     fin.then(function () { if (chaines[cle] === fin) delete chaines[cle]; });
     return p;
   }
@@ -384,6 +425,12 @@
     projeter: function (action, fn, quoi) { projections['affaires.' + action] = fn; fn.quoi = quoi; },
     sur: function (fn) { ecouteurs.push(fn); return function () { ecouteurs = ecouteurs.filter(function (f) { return f !== fn; }); }; },
     etat: resume,
+    /**
+     * Où en est l'envoi d'une saisie gardée sur l'appareil (doc._local), pour les messages : hors ligne « envoi au
+     * retour du réseau » ; en ligne, « nouvel essai dans 30 s » (erreur passagère) ou « envoi en cours » (rangée
+     * derrière un envoi en cours).
+     */
+    quandEnvoi: function () { return !enLigne ? 'envoi au retour du réseau' : resume().reessai ? 'nouvel essai dans 30 s' : 'envoi en cours'; },
     file: function () { return copie(etat.file); },
     estCharge: function () { return !!etat.le; },
     liste: function () { return copie(etat.liste); },
@@ -479,7 +526,7 @@
         });
       }
       if (choix === 'reessayer') {
-        op.etat = 'attente'; delete op.message; delete pause[op.cle];
+        op.etat = 'attente'; delete op.message; delete op.essais; delete pause[op.cle];
         try { poser(op.cle, projeter(op, copie(etat.docs[op.cle]))); } catch (e) { /* le serveur tranchera */ }
         sauver(); signaler();
         return synchroniser();

@@ -202,7 +202,10 @@
           e.preventDefault();
           var t = form.querySelector('#note-texte').value, p = vus[+form.querySelector('#note-projet').value];
           if (!t.trim()) return;
-          CU.appliquer(p.code, p.projet, { operation: 'noter', texte: t }, 'Note ajoutée').then(peindre, function (err) { ui.toast(err.message, 'nok'); });
+          CU.appliquer(p.code, p.projet, { operation: 'noter', texte: t }, 'Note ajoutée').then(peindre, function (err) {
+            ui.toast(err.message, 'nok');
+            var n = document.querySelector('#note-texte'); if (n && !n.value) n.value = t;   // non enregistrée (CONFLIT…) : texte rendu
+          });
         });
         g.appendChild(form);
       }

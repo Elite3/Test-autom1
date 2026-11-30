@@ -49,8 +49,11 @@
         var t, r;
         try { t = db.transaction('photos', mode); r = fn(t.objectStore('photos')); } catch (e) { base = null; ko(erreurStockage(null)); return; }   // connexion perdue : rouverte au prochain appel
         t.oncomplete = function () { ok(r ? r.result : undefined); };
-        t.onerror = function () { ko(erreurStockage(t)); };
-        t.onabort = function () { ko(erreurStockage(t)); };
+        // échec signalé sans exception (UnknownError, InvalidStateError : connexion perdue) : la base sera rouverte au
+        // prochain appel ; un stockage plein ne demande pas de rouvrir
+        var echec = function () { if (!estPlein(t)) base = null; ko(erreurStockage(t)); };
+        t.onerror = echec;
+        t.onabort = echec;
       });
     });
   }

@@ -52,13 +52,32 @@ test('photo en ligne : un geste sur le même projet pendant l\'envoi part après
   await attendre(10);
   const g1 = o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'terminerAction', id: srv.act2 });
   const [r, rg] = await Promise.all([p, g1]);
-  assert.equal(r._local, undefined, 'photo acceptée par le serveur');
-  assert.equal(rg._local, undefined, 'geste accepté par le serveur');
+  assert.equal(r.actions[0].photos.length, 1, 'photo dans la vue');
+  assert.equal(rg.actions[1].statut, 'termine', 'geste visible tout de suite (projeté, rangé derrière la photo)');
   await vider();
   assert.equal(photosServeur(srv).length, 1);
   assert.equal(srv.doc().actions[1].statut, 'termine');
   assert.deepEqual(etatsFile(o), []);
   assert.equal(o.reseau.journal.filter(x => x.code === 'CONFLIT').length, 0);
+});
+
+test('Y2 envoi lent d\'une photo en ligne : un geste du même projet répond sans attendre la fin du téléversement', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  o.reseau.delai = (d, a) => (a === 'envoyerPhoto' ? 600 : 5);
+  const p = o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  await attendre(20);
+  const t0 = Date.now();
+  const rg = await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'terminerAction', id: srv.act2 });
+  const dt = Date.now() - t0;
+  assert.ok(dt < 300, 'geste résolu après ' + dt + ' ms (téléversement : 600 ms)');
+  assert.equal(rg.actions[1].statut, 'termine', 'projeté sur la vue');
+  assert.deepEqual(etatsFile(o), [['ajouterPhoto', 'envoi'], ['terminerAction', 'attente']], 'rangé derrière la photo');
+  await p; await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(photosServeur(srv).length, 1);
+  assert.equal(srv.doc().actions[1].statut, 'termine');
+  assert.equal(o.reseau.journal.filter(x => x.code === 'CONFLIT').length, 0, 'le geste part avec la révision rendue par la photo');
 });
 
 test('photos prises coup sur coup (appels séparés) avec un envoi lent : toutes arrivent, chaque image une seule fois', async () => {
@@ -68,7 +87,7 @@ test('photos prises coup sur coup (appels séparés) avec un envoi lent : toutes
   const res = [];
   for (let i = 0; i < 4; i++) { res.push(o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '').then(() => 'ok', e => e.code)); await attendre(15); }
   assert.deepEqual(await Promise.all(res), ['ok', 'ok', 'ok', 'ok']);
-  await vider();
+  await attendre(250); await vider();   // les suivantes, rangées derrière la première, partent une à une
   assert.equal(photosServeur(srv).length, 4);
   assert.equal(envoisImage(o), 4);
   assert.equal(srv.fichiers().length, 4);
@@ -336,6 +355,117 @@ test('conflit sur une photo puis « Réappliquer » : sa légende suit sans faux
   await o.M.resoudre(o.M.file()[0].id, 'reappliquer'); await vider();
   assert.deepEqual(etatsFile(o), []);
   assert.deepEqual(photosServeur(srv).map(p => [p.legende, !!p.fichier]), [['Vue face', true]]);
+});
+
+test('Y1 réponse perdue sur l\'envoi direct d\'une photo, puis suppression : la suppression part derrière la photo', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  o.reseau.perdreReponse = (d, a) => a === 'envoyerPhoto';
+  const d = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  o.reseau.perdreReponse = null;
+  const idPh = d.actions[0].photos[0].id;
+  assert.equal(photosServeur(srv).length, 1, 'le serveur a appliqué la photo');
+  assert.equal(o.M.file()[0].tente, true, 'l\'op est marquée « tentée »');
+  const apres = await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'retirerPhoto', id: srv.act, photo: idPh });
+  assert.equal((apres.actions[0].photos || []).length, 0, 'la photo disparaît de la vue');
+  assert.deepEqual(etatsFile(o), [['ajouterPhoto', 'attente'], ['retirerPhoto', 'attente']], 'pas d\'annulation sur place');
+  assert.equal(o.stock.has(idPh), true, 'image gardée tant que la suppression n\'est pas acceptée');
+  await retablir(o); await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(photosServeur(srv).length, 0, 'la photo supprimée disparaît du serveur');
+  assert.equal(o.stock.has(idPh), false, 'image effacée une fois la suppression acceptée');
+});
+
+test('Y1 délai dépassé (le serveur a reçu l\'image), suppression aussitôt en ligne : la photo est retirée du serveur', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  o.reseau.expirer = (d, a) => (a === 'envoyerPhoto' ? 'apres' : null);
+  const d = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  o.reseau.expirer = null;
+  const idPh = d.actions[0].photos[0].id;
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'retirerPhoto', id: srv.act, photo: idPh });
+  await vider(); await o.M.synchroniser(); await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(photosServeur(srv).length, 0, 'la photo supprimée disparaît du serveur');
+  assert.equal(envoisImage(o), 1, 'image envoyée une seule fois');
+});
+
+test('Y1 « tentée » survit au rechargement de l\'onglet : la suppression ne peut plus annuler l\'envoi sur place', async () => {
+  const srv = serveur();
+  const ls = new Map(), stock = new Map();
+  const o = await ouvert(srv, { ls, stock });
+  o.reseau.perdreReponse = (d, a) => a === 'envoyerPhoto';
+  const d = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  const idPh = d.actions[0].photos[0].id;
+  const o2 = onglet(srv, { ls, stock, reseau: { coupe: true } });
+  o2.M.demarrer().catch(() => {}); await vider();
+  assert.equal(o2.M.file()[0].tente, true);
+  await o2.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'retirerPhoto', id: srv.act, photo: idPh });
+  await retablir(o2); await vider();
+  assert.equal(photosServeur(srv).length, 0);
+  assert.deepEqual(etatsFile(o2), []);
+});
+
+test('Y3 erreur qui revient à chaque essai : après 3 essais l\'op est « refusée » (Réessayer, Abandonner), la suite du document part', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  let panne = true;
+  const brut = o.AP2.rpcBrut;
+  o.AP2.rpcBrut = (d, a, x, dl) => (panne && x && x.operation === 'commenterAction' ? Promise.reject(Object.assign(new Error('Erreur inattendue du serveur : bogue'), { code: 'ERREUR' })) : brut(d, a, x, dl));
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'commenterAction', id: srv.act2, texte: 'note' });
+  assert.equal(o.M.etat().reessai, 1, 'nouvel essai annoncé (pas « envoi au retour du réseau »)');
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'terminerAction', id: srv.act2 });
+  for (let i = 0; i < 3; i++) { await o.M.synchroniser(); await vider(); }
+  const f = o.M.file();
+  assert.deepEqual(f.map(x => [x.x.operation, x.etat]), [['commenterAction', 'refusee']]);
+  assert.match(f[0].message, /bogue/);
+  assert.match(f[0].message, /3 essais/);
+  assert.equal(srv.doc().actions[1].statut, 'termine', 'la saisie suivante n\'est plus bloquée');
+  panne = false;
+  await o.M.resoudre(f[0].id, 'reessayer'); await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(srv.doc().actions[1].notes.length, 1, 'Réessayer renvoie la note');
+});
+
+test('Y3 serveur occupé à chaque essai : l\'op reste en attente (jamais refusée pour OCCUPE)', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  o.reseau.avant = (d, a, x) => { srv.env.etat.verrouLibre = !(x && x.operation === 'commenterAction'); };
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'commenterAction', id: srv.act2, texte: 'note' });
+  for (let i = 0; i < 4; i++) { await o.M.synchroniser(); await vider(); }
+  assert.deepEqual(etatsFile(o), [['commenterAction', 'attente']]);
+});
+
+test('Y4 connexion IndexedDB perdue signalée par onabort (sans exception) : la base est rouverte au prochain essai', async () => {
+  const srv = serveur();
+  let avortee = false;
+  const o = await ouvert(srv, { idb: { avortee: () => avortee } });
+  couper(o);
+  await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  avortee = true;
+  await retablir(o);
+  avortee = false;
+  assert.deepEqual(etatsFile(o), [['ajouterPhoto', 'attente']], 'lecture en échec : en attente, pas refusée');
+  const avant = o.idb.compte.ouvertures;
+  await o.M.synchroniser(); await vider();
+  assert.ok(o.idb.compte.ouvertures > avant, 'base rouverte');
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(photosServeur(srv).length, 1);
+});
+
+test('Y6 rafraîchir ne rejoue pas une saisie en attente sur un document gardé hors préchargement (déjà projeté)', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  const brut = o.AP2.rpcBrut;
+  const cle = 'chantier:24-117/' + PRJ(srv);
+  o.AP2.rpcBrut = (d, a, x, dl) => {
+    if (x && x.operation === 'commenterAction') return Promise.reject(Object.assign(new Error('Erreur inattendue du serveur'), { code: 'ERREUR' }));
+    return brut(d, a, x, dl).then(t => { if (d === 'affaires' && a === 'tout') delete t.chantiers[cle]; return t; });
+  };
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'commenterAction', id: srv.act, texte: 'une seule fois' });
+  assert.equal(o.M.chantier('24-117', PRJ(srv)).actions[0].notes.length, 1);
+  await o.M.rafraichir(); await vider();
+  assert.equal(o.M.chantier('24-117', PRJ(srv)).actions[0].notes.length, 1, 'la note n\'est pas doublée dans la vue');
 });
 
 test('rpc : délai propre à l\'appel ; un délai dépassé est signalé (RESEAU, delai = vrai)', async () => {
