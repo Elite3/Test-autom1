@@ -13,6 +13,8 @@ _Mis à jour le 2026-11-30 vers 22 h 30. Dernier commit poussé : voir `git log 
 - Régler l'`effort` et le modèle de chaque agent selon la tâche (voir § 6).
 - Tableau de suivi à mettre à jour à chaque étape (§ 5), démo à republier.
 - Autocompaction à 500 k : tenir ce § 0 à jour à chaque étape.
+- Démos : l'utilisateur veut des artefacts démo pour juger la refonte. Republier la démo (§ 5) à chaque lot livré, et pour chaque module neuf (Interventions…) publier aussi une page « parcours guidé » : captures commentées v2 à côté du déroulé v19 attendu, pour qu'il valide d'un coup d'œil. Il peut commenter les artefacts : un commentaire réveille la session (read_comments, reply_comment).
+- Limite d'usage : si elle approche, mettre en pause proprement (fusionner et pousser ce qui est fini, noter l'état ici) et reprogrammer une reprise (send_later).
 
 **Workflows lancés (résultats dans le journal du workflow, `.../subagents/workflows/<run>/journal.jsonl`)**
 1. `wf_5f505934-d4a` « audit-conformite-v19 » : 5 zones (navigation, affaires, suivi, documents, cockpit), écarts contre-vérifiés, puis critique. → À FAIRE ENSUITE : corriger les écarts confirmés (workflow de correction, puis nouvel audit jusqu'à « aucun écart non justifié »).
