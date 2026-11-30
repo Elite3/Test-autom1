@@ -112,14 +112,26 @@ Avec le principe P4 (calculs côté client), **plus de 90 % des évolutions sont
 | `carte-bilan` | CA | Carte des sites, bilan |
 | `documents` | Socle (Pret, Propositions), modules | Propositions d'étude, PDF, exports Sheets et CSV, gabarits |
 
-**Bureau et Terrain** deviennent **une seule application** avec deux points d'entrée (`?espace=terrain`, ou automatiquement sur mobile) et des droits par rôle. Il n'y a plus deux projets Apps Script à tenir. *(À confirmer : y a-t-il une raison, par exemple des comptes ou des droits différents, d'avoir deux projets distincts ?)*
+**Bureau et Terrain restent deux projets Apps Script** (décision : la limite de taille d'un projet Apps Script a imposé la séparation, et on ne pourra pas l'éviter). Mais il y aura **une seule base de code** : le même dépôt produit les deux projets. Le serveur commun est identique à l'octet, et chaque projet ne reçoit que ses domaines (cible bureau / terrain). Les deux lisent le même référentiel Drive. Une correction commune se fait une seule fois dans le dépôt, puis elle est publiée sur les deux projets par le même script. Les pages étant hébergées sur Drive, le serveur reste petit et la limite ne gêne plus la croissance de l'interface.
+
+**Références de conception** : **Suivi chantier** (AT, le module terrain le plus abouti et le plus utilisé) et **Essais** sont les modèles de la v2. Leurs écrans (rubriques par échéance avec bord d'état, agenda du jour, puces de compteurs, essai boucle avec OK / Réserve / NOK) servent de patrons pour les autres domaines. Ils sont refaits en premier côté terrain.
 
 ---
 
 ## 6. Interface (P3)
 
 - `ui/jetons.css` contient les jetons, avec le même contrat que la planche d'essais (`refonte/design/essais-themes.html`) : `--fond`, `--carte`, `--texte`, `--prim`, les 5 états métier (`--ok`, `--nok`, `--res`, `--cours`, `--bloq`), `--cible`, les rayons et les polices.
-- `ui/themes/*.css` : un fichier par thème, qui ne fait que redéfinir les jetons. La densité (compacte, confort, tactile) se combine avec n'importe quel thème.
+- **Apparence libre, choisie par chaque utilisateur** dans un panneau « Apparence » de l'application. Elle a 5 axes indépendants, et toute combinaison est valide :
+
+  | Axe | Rôle | Valeurs actuelles (planche) |
+  |---|---|---|
+  | Couleurs | palette uniquement | Atelier, Cockpit, Salle de contrôle, Bureau d'études, Plein soleil, Forêt |
+  | Skin | formes et reliefs : angles, bordures, boutons, onglets, champs, majuscules | Moderne, À l'ancienne, Industriel, Épuré, Arrondi |
+  | Police | texte + mono assortie | Inter, IBM Plex Sans, Atkinson Hyperlegible, Source Sans 3, Barlow, Hanken Grotesk, Police du système |
+  | Densité | tailles, cibles tactiles | Compacte, Confort, Tactile |
+  | Disposition | emplacement du menu | Sur le côté, En haut |
+
+  Des **préréglages** combinent les 5 axes (Bureau, Cockpit, Chantier plein soleil, Pupitre à l'ancienne, Bureau d'études). Le choix est enregistré dans `UserProperties`, donc il suit l'utilisateur sur tous ses appareils. L'administrateur fixe un préréglage par défaut par projet (par exemple Terrain = Chantier plein soleil). Ajouter une palette ou un skin revient à déposer un fichier CSS de jetons sur Drive, sans toucher aux composants. Fichiers : `ui/couleurs/*.css`, `ui/skins/*.css`, `ui/polices.css`. Une palette ne fixe **que** des couleurs ; un skin ne fixe **que** des formes.
 - `ui/composants.js` : Tableau (tri, filtre, sélection, édition en ligne, export), Modale, Toast, Fiche, Formulaire (validation), Carte d'état, Arbre, Onglets, Fil d'Ariane, Recherche, Barre d'actions, États vides, d'erreur et de chargement. **Chaque domaine n'utilise que ces composants.**
 - Accessibilité reprise de la v19 : cibles de 44 px minimum, contrastes mesurés, focus visible, mode plein soleil.
 - Impression et PDF : feuille `@media print` commune, indépendante du thème.
@@ -153,7 +165,7 @@ La **v19 reste en service** pendant toute la refonte. La bascule se fait quand l
 
 ## 9. Décisions attendues
 
-1. Thème ou thèmes retenus : planche `refonte/design/essais-themes.html`, publiée en lien privé.
-2. Un seul projet (Bureau + Terrain) ou deux ?
+1. Valeurs à garder sur chaque axe d'apparence, et préréglage par défaut de chaque projet (planche `refonte/design/essais-themes.html`).
+2. ~~Un seul projet ou deux~~ : **deux projets, une seule base de code** (décidé).
 3. Serveur : option A (`clasp`, recommandée) ou B (chargé depuis Drive) ?
 4. Terrain : faut-il un vrai mode **hors ligne**, avec saisie sans réseau et synchronisation au retour ?
