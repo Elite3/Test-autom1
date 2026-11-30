@@ -73,3 +73,40 @@ test('forçages, notes promues, rendez-vous et mails rattachés', () => {
   appliquer(d, { operation: 'detacherMail', id: d.mails[0].id });
   assert.equal(d.mails.length, 0);
 });
+
+test('compte rendu : n°, instantané, marquages nouveau / clôturée / était depuis le dernier CR', () => {
+  const d = C.vide('24-117', 'prj-a');
+  const op = (x, o, le = '2026-11-30T08:00:00.000Z') => C.appliquer(d, x, { par: 'tech@x.fr', le, op: o });
+  op({ operation: 'ajouterAction', texte: 'A1', echeance: '2026-12-01' }, 'op-a1', '2026-11-25T08:00:00.000Z');
+  op({ operation: 'ajouterAction', texte: 'A2', echeance: '2026-12-02' }, 'op-a2', '2026-11-25T09:00:00.000Z');
+  op({ operation: 'majReunion', presents: 'Damien, Thomas, M. Martin', prochaine: 'jeudi 9 h', libelle: 'Réunion de chantier' }, 'op-r1');
+  let c = C.contenuCR(d, '2026-11-26', '2026-11-26T10:00:00.000Z');
+  assert.equal(c.numero, 1);
+  assert.equal(c.requises.length, 2);
+  assert.ok(c.requises.every(r => !r.nouveau), 'rien n\'est marqué au CR n°1');
+  op({ operation: 'emettreCR', aujourdhui: '2026-11-26' }, 'op-cr1', '2026-11-26T10:00:00.000Z');
+  assert.equal(d.cr.emis[0].numero, 1);
+  assert.equal(d.cr.emis[0].instantane.requises.length, 2);
+  assert.equal(d.cr.prochainNumero, 2);
+  assert.equal(d.cr.prochaine, '', 'prochaine réunion vidée');
+  assert.equal(d.cr.presents, 'Damien, Thomas, M. Martin', 'présents gardés');
+  // après le CR n°1 : une nouvelle action, une clôture, un report
+  op({ operation: 'ajouterAction', texte: 'A3' }, 'op-a3', '2026-11-27T08:00:00.000Z');
+  op({ operation: 'terminerAction', id: 'act-a1' }, 'op-t1', '2026-11-27T09:00:00.000Z');
+  op({ operation: 'modifierAction', id: 'act-a2', champs: { echeance: '2026-12-09' } }, 'op-m2', '2026-11-27T10:00:00.000Z');
+  const m = C.depuisCR(d);
+  assert.equal(m.nouveau(d.actions[2]), true);
+  assert.equal(m.nouveau(d.actions[1]), false);
+  c = C.contenuCR(d, '2026-11-30', '2026-11-30T10:00:00.000Z');
+  assert.equal(c.numero, 2);
+  assert.deepEqual(c.precedent.numero, 1);
+  assert.equal(c.requises.find(r => r.texte === 'A3').nouveau, true);
+  assert.equal(c.requises.find(r => r.texte === 'A2').etait, '2026-12-02');
+  assert.equal(c.terminees.find(r => r.texte === 'A1').cloturee, true);
+  assert.deepEqual(J(c.compte), { requises: 2, terminees: 1, notes: 0, clotures: 1, reports: 1, nouvelles: 1 });
+  op({ operation: 'fixerNumeroCR', numero: 1 }, 'op-n1');
+  assert.equal(C.contenuCR(d, '2026-11-30').numeroDejaEmis, true);
+  assert.throws(() => op({ operation: 'fixerNumeroCR', numero: 0 }, 'op-n0'), /invalide/);
+  op({ operation: 'noterPdfCR', id: d.cr.emis[0].id, fichier: 'f1', nom: 'CR1.pdf', lien: 'https://drive.google.com/file/d/f1' }, 'op-pdf');
+  assert.equal(d.cr.emis[0].pdf.lien, 'https://drive.google.com/file/d/f1');
+});

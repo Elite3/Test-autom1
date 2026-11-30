@@ -244,3 +244,22 @@ test('agenda et mails : lecture seule de l\'utilisateur, refus d\'autorisation e
   assert.match(env.etat.derniereRecherche, /^newer_than:14d \("24-117" OR "25-031"\)$/, 'code invalide écarté de la requête');
   assert.deepEqual(appel(env, 'mails', 'lies', { codes: [] }).r, []);
 });
+
+test('compte rendu : émission puis dépôt du PDF sur Drive, rejouable sans doublon', () => {
+  const env = installe();
+  const prj = avecProjet(env);
+  let r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-cr-action01', operation: 'ajouterAction', texte: 'Câblage' }).r;
+  r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: r.rev, op: 'op-cr-emis0001', operation: 'emettreCR' }).r;
+  const cr = r.cr.emis[0];
+  assert.equal(cr.numero, 1);
+  const d1 = appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: cr.id, html: '<h1>CR n°1</h1><script>alert(1)</script>' });
+  assert.equal(d1.ok, true);
+  assert.match(d1.r.cr.emis[0].pdf.nom, /^CR1 24-117 prj-projet-traitement \d{4}-\d{2}-\d{2}\.pdf$/);
+  const racine = env.ctx.DriveApp.getFolderById(env.script.getProperty('AP2_RACINE_ID'));
+  const dossierCR = racine.getFoldersByName('Affaires').next().getFoldersByName('24-117').next().getFoldersByName('Suivi chantier').next().getFoldersByName('CR').next();
+  assert.equal(dossierCR.fichiers.length, 1);
+  assert.doesNotMatch(dossierCR.fichiers[0].contenu, /<script/);
+  appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: cr.id, html: '<h1>CR n°1</h1>' });
+  assert.equal(dossierCR.fichiers.length, 1, 'pas de second PDF');
+  assert.equal(appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: 'cr-inconnu', html: '<p>x</p>' }).code, 'ABSENT');
+});

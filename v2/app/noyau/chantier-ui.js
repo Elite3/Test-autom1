@@ -152,4 +152,66 @@
     ui.modale({ titre: titre, corps: '<div class="formulaire">' + ui.champ('projet', 'Projet', String(Math.max(0, suggere)), { choix: projets.map(function (p, i) { return [String(i), p.libelle]; }) }) + '</div>',
       actions: [{ libelle: 'Annuler' }, { libelle: 'Rattacher', prim: true, fn: function (m) { return valider(projets[+m.racine.querySelector('#ch-projet').value]); } }] });
   };
+
+  /* ---------- Compte rendu : document imprimable (aperçu, impression, PDF déposé) ---------- */
+  var jour = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }); };
+  var jourHeure = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : jour(iso) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
+  var jj = function (j) { return j ? j.slice(8, 10) + '/' + j.slice(5, 7) : ''; };
+  var LIB = CHANTIER_.LIBELLES;
+
+  /**
+   * Corps HTML du CR. c = CHANTIER_.contenuCR(...) ou l'instantané d'un CR émis ;
+   * m = { affaire, nomAffaire, projet, client, site, controle (bool), emis (bool) }.
+   */
+  C.prochaine = function (c) { return c.prochaine || (c.prochaineRdv ? c.prochaineRdv.titre + ' — ' + (c.prochaineRdv.journee ? jour(c.prochaineRdv.debut) : jourHeure(c.prochaineRdv.debut)) : ''); };
+  C.corpsCR = function (c, m) {
+    var marques = function (r) {
+      return (r.nouveau ? ' <span class="cr-m cr-nouveau">● nouveau</span>' : '') + (r.etait ? ' <span class="cr-m">● était le ' + esc(jj(r.etait)) + '</span>' : '') +
+        (r.cloturee && c.precedent ? ' <span class="cr-m cr-clos">● clôturée depuis le CR n°' + c.precedent.numero + '</span>' : '');
+    };
+    var quand = function (r) { return r.echeance ? esc(jj(r.echeance)) + (r.reports ? ' <span class="cr-gris">(reportée ' + r.reports + '×' + (r.echeanceInitiale ? ' depuis le ' + esc(jj(r.echeanceInitiale)) : '') + ')</span>' : '') : '—'; };
+    var statut = function (r) { return r.etat === 'retard' ? '<b class="cr-retard">EN RETARD</b>' : r.statut === 'en-cours' ? '<b class="cr-encours">EN COURS</b>' : esc(LIB[r.statut] || r.statut); };
+    return '<article class="cr-doc">' + (m.controle ? '<div class="cr-controle">DOCUMENT DE CONTRÔLE — NON ÉMIS</div>' : '') +
+      '<header class="cr-tete"><div><div class="cr-affaire">' + esc(m.affaire + ' · ' + m.nomAffaire) + '</div><h1>Compte rendu n°' + c.numero + (c.libelle ? ' — ' + esc(c.libelle) : '') + '</h1>' +
+      '<div class="cr-projet">' + esc(m.projet) + (m.site ? ' · ' + esc(m.site) : '') + (m.client ? ' · client : ' + esc(m.client) : '') + '</div></div>' +
+      '<div class="cr-meta">Édité le ' + esc(jourHeure(c.edite)) + '<br>État du projet à cette heure' + (c.precedent ? '<br>CR précédent : n°' + c.precedent.numero + ' du ' + esc(jour(c.precedent.le)) : '<br>Premier compte rendu') + '</div></header>' +
+      (c.numeroDejaEmis ? '<p class="cr-alerte">Attention : le n°' + c.numero + ' a déjà été émis pour ce projet (numéro repris volontairement).</p>' : '') +
+      '<section><h2>Présents</h2><p>' + (esc(c.presents) || '—') + '</p>' + (C.prochaine(c) ? '<p><b>Prochaine réunion :</b> ' + esc(C.prochaine(c)) + '</p>' : '') + '</section>' +
+      (c.forcages.length ? '<section><h2>Forçages actifs</h2><table><thead><tr><th>Adresse</th><th>Automate / zone</th><th>Motif et risque</th><th>Posé le</th></tr></thead><tbody>' +
+        c.forcages.map(function (f) { return '<tr><td><b>' + esc(f.adresse) + '</b></td><td>' + esc([f.automate, f.zone].filter(Boolean).join(' · ')) + '</td><td>' + esc(f.motif) + '</td><td>' + esc(jour(f.pose)) + '</td></tr>'; }).join('') + '</tbody></table></section>' : '') +
+      '<section><h2>Actions requises (' + c.requises.length + ')</h2>' + (c.requises.length ? '<table><thead><tr><th>Qui</th><th>Quoi</th><th>Quand</th><th>Statut</th></tr></thead><tbody>' +
+        c.requises.map(function (r) { return '<tr' + (r.nouveau ? ' class="cr-ligne-nouvelle"' : '') + '><td>' + (esc(r.responsable) || '—') + '</td><td>' + esc(r.texte) + marques(r) + '</td><td>' + quand(r) + '</td><td>' + statut(r) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p>Aucune action ouverte.</p>') + '</section>' +
+      (c.terminees.length ? '<section><h2>Actions terminées (' + c.terminees.length + ')</h2><table><thead><tr><th>Qui</th><th>Quoi</th><th>Terminée le</th></tr></thead><tbody>' +
+        c.terminees.map(function (r) { return '<tr><td>' + (esc(r.responsable) || '—') + '</td><td>' + esc(r.texte) + marques(r) + '</td><td>' + esc(jour(r.termine)) + (r.echeance ? ' <span class="cr-gris">éch. ' + esc(jj(r.echeance)) + '</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table></section>' : '') +
+      (c.journal.length ? '<section><h2>Journal de bord</h2><ul>' + c.journal.map(function (j) { return '<li>' + (j.nouveau ? '<span class="cr-m cr-nouveau">●</span> ' : '') + '<b>' + esc(jour(j.le)) + '</b> — ' + esc(j.texte) + ' <span class="cr-gris">(' + esc(j.par) + ')</span></li>'; }).join('') + '</ul></section>' : '') +
+      (c.rdv.length ? '<section><h2>Réunions et rendez-vous</h2><ul>' + c.rdv.map(function (r) { return '<li><b>' + esc(r.journee ? jour(r.debut) : jourHeure(r.debut)) + '</b> — ' + esc(r.titre) + (r.lieu ? ' · ' + esc(r.lieu) : '') + (r.avenir ? ' <span class="cr-gris">(à venir)</span>' : '') + '</li>'; }).join('') + '</ul></section>' : '') +
+      '<footer class="cr-pied">' + esc(m.affaire + ' · ' + m.projet) + ' — Compte rendu n°' + c.numero + (m.emis ? '' : m.controle ? ' — contrôle, non émis' : ' — aperçu') + '</footer></article>';
+  };
+
+  var STYLE_CR = '.cr-doc{font:12px/1.45 Arial,Helvetica,sans-serif;color:#111;max-width:780px;margin:0 auto}' +
+    '.cr-doc h1{font-size:19px;margin:2px 0}.cr-doc h2{font-size:13px;margin:16px 0 6px;padding-bottom:3px;border-bottom:1.5px solid #111;text-transform:uppercase;letter-spacing:.03em}' +
+    '.cr-tete{display:flex;justify-content:space-between;gap:16px;border-bottom:3px solid #111;padding-bottom:8px}.cr-affaire{font-weight:700}.cr-projet{color:#444}.cr-meta{text-align:right;color:#444;font-size:11px}' +
+    '.cr-doc table{width:100%;border-collapse:collapse}.cr-doc th{text-align:left;font-size:11px;font-weight:700;color:#111;background:#eee;padding:4px 6px;border:1px solid #bbb;height:auto}.cr-doc td{padding:4px 6px;border:1px solid #bbb;vertical-align:top;height:auto;color:#111}.cr-doc tr:hover td{background:none}' +
+    '.cr-m{font-size:11px;font-weight:700;white-space:nowrap}.cr-nouveau{color:#8b0000}.cr-clos{color:#14632e}.cr-gris{color:#666;font-size:11px}.cr-retard{color:#b00020}.cr-encours{color:#8a5a00}' +
+    '.cr-ligne-nouvelle td{background:#fff1f1}.cr-controle{border:3px solid #b00020;color:#b00020;font-weight:700;text-align:center;padding:6px;margin-bottom:10px;letter-spacing:.08em}' +
+    '.cr-alerte{color:#b00020;font-weight:700}.cr-pied{margin-top:20px;border-top:1px solid #999;padding-top:4px;color:#666;font-size:10px}.cr-doc ul{margin:0;padding-left:18px}' +
+    '@page{size:A4;margin:14mm}';
+  C.STYLE_CR = STYLE_CR;
+
+  /** Document HTML complet (impression et PDF). */
+  C.documentCR = function (c, m) {
+    return '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>CR n°' + c.numero + ' — ' + esc(m.affaire) + '</title><style>' + STYLE_CR + 'body{margin:0;padding:12px}</style></head><body>' + C.corpsCR(c, m) + '</body></html>';
+  };
+
+  /** Imprime un document HTML (cadre caché). Renvoie false si le navigateur refuse. */
+  C.imprimer = function (html) {
+    try {
+      var f = document.createElement('iframe');
+      f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+      document.body.appendChild(f);
+      f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+      setTimeout(function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { ui.toast('Impression refusée par le navigateur : utilisez le PDF déposé sur Drive.', 'nok'); } setTimeout(function () { f.remove(); }, 4000); }, 150);
+      return true;
+    } catch (e) { ui.toast('Impression indisponible ici : utilisez le PDF déposé sur Drive.', 'nok'); return false; }
+  };
 })();

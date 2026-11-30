@@ -136,7 +136,8 @@
       return null;
     }
     function peindreAgenda(res) {
-      var za = zone.querySelector('#agenda'); za.innerHTML = '';
+      var za = zone.querySelector('#agenda'); if (!za) return;   // vue quittée entre-temps
+      za.innerHTML = '';
       if (!res) { za.appendChild(ui.groupe({ titre: 'Agenda', icone: 'agenda', lignes: [], vide: 'Agenda indisponible hors ligne (pas encore lu sur cet appareil).' })); return; }
       var evs = res.valeur, dues = {};
       projets.forEach(function (p) { p.chantier.actions.forEach(function (a) { if (a.echeance && a.statut !== 'termine' && !a.archive) dues[a.echeance] = (dues[a.echeance] || 0) + 1; }); });
@@ -160,7 +161,8 @@
 
     /* ---- Mails liés aux affaires en cours (lecture seule) ---- */
     function peindreMails(res) {
-      var zm = zone.querySelector('#mails'); zm.innerHTML = '';
+      var zm = zone.querySelector('#mails'); if (!zm) return;   // vue quittée entre-temps
+      zm.innerHTML = '';
       if (!res) { zm.appendChild(ui.groupe({ titre: 'Mails liés', icone: 'mail', lignes: [], vide: 'Mails indisponibles hors ligne (pas encore lus sur cet appareil).' })); return; }
       var deja = function (m) { return projets.some(function (p) { return p.chantier.mails.some(function (x) { return x.threadId === m.threadId; }); }); };
       var mails = res.valeur.filter(function (m) { return !f.affaire || m.codes.indexOf(f.affaire) >= 0; });
@@ -220,8 +222,8 @@
     });
     peindre();
     var codes = projets.map(function (p) { return p.code; }).filter(function (c, i, t) { return t.indexOf(c) === i; });
-    M.copieLue('agenda', 'agenda', 'evenements', {}).then(peindreAgenda, function (e) { zone.querySelector('#agenda').innerHTML = ''; zone.querySelector('#agenda').appendChild(ui.groupe({ titre: 'Agenda', icone: 'agenda', lignes: [], vide: e.message })); });
-    M.copieLue('mails', 'mails', 'lies', { codes: codes }).then(peindreMails, function (e) { zone.querySelector('#mails').innerHTML = ''; zone.querySelector('#mails').appendChild(ui.groupe({ titre: 'Mails liés', icone: 'mail', lignes: [], vide: e.message })); });
+    M.copieLue('agenda', 'agenda', 'evenements', {}).then(peindreAgenda, function (e) { if (!zone.querySelector('#agenda')) return; zone.querySelector('#agenda').innerHTML = ''; zone.querySelector('#agenda').appendChild(ui.groupe({ titre: 'Agenda', icone: 'agenda', lignes: [], vide: e.message })); });
+    M.copieLue('mails', 'mails', 'lies', { codes: codes }).then(peindreMails, function (e) { if (!zone.querySelector('#mails')) return; zone.querySelector('#mails').innerHTML = ''; zone.querySelector('#mails').appendChild(ui.groupe({ titre: 'Mails liés', icone: 'mail', lignes: [], vide: e.message })); });
   }
 
   AP2.domaine({ id: 'cockpit', vues: { cockpit: vue } });

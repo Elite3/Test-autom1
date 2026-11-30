@@ -166,3 +166,44 @@ a.btn{text-decoration:none}
 .groupe>.corps,.groupe>form.corps{padding:10px 14px}
 @media(max-width:1000px){.cockpit-grille{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.groupe .rangee-ligne{flex-wrap:wrap}.groupe .rangee-ligne .valeur{flex:1 1 100%;text-align:left}.gestes{justify-content:flex-start}}
+/* ---- Suivi chantier : Saisie → Suivi → CR ---- */
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.tete-chantier{display:grid;gap:10px}
+.tete-ligne{justify-content:space-between}
+.selecteur-chantier{appearance:none;display:inline-flex;align-items:center;gap:10px;max-width:100%;padding:8px 12px;min-height:var(--cible);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:var(--r-btn);background:var(--carte);color:var(--texte);font:inherit;cursor:pointer;text-align:left}
+.selecteur-chantier b{font:700 clamp(17px,2.4vw,22px)/1.2 var(--police-titre);letter-spacing:-.4px;overflow-wrap:anywhere}
+.selecteur-chantier:hover{border-color:var(--prim)}
+.pastille-cr{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.onglets-etapes button{display:inline-flex;align-items:center;gap:8px;font-size:var(--corps)}
+.badge-urgent{min-width:20px;height:20px;border-radius:10px;background:var(--nok);color:var(--fond);font:700 12px/20px var(--mono);text-align:center;padding:0 5px}
+.contenu-chantier{display:grid;gap:14px}
+.liste-chantiers{display:grid;margin-top:12px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:var(--r-carte);overflow:hidden;background:var(--carte)}
+.ligne-chantier{appearance:none;display:flex;align-items:center;gap:12px;width:100%;padding:10px 14px;min-height:calc(var(--cible) + 10px);border:0;border-bottom:1px solid color-mix(in srgb,var(--bord) 60%,transparent);background:none;color:var(--texte);font:inherit;text-align:left;cursor:pointer}
+.ligne-chantier:last-child{border-bottom:0}
+.ligne-chantier:hover{background:color-mix(in srgb,var(--select) 50%,transparent)}
+.modale .choix-chantier .liste-chantiers{max-height:55vh;overflow:auto}
+.saisie-terrain .corps{display:grid;gap:12px;padding:14px}
+.saisie-terrain textarea{font-size:max(17px,var(--corps));min-height:96px}
+.segments{display:inline-flex;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:var(--r-btn);overflow:hidden;width:max-content}
+.segments button{appearance:none;border:0;background:var(--carte);color:var(--texte);font:inherit;font-weight:600;min-height:var(--cible);padding:0 18px;cursor:pointer}
+.segments button[aria-checked=true]{background:var(--prim);color:var(--prim-texte)}
+.suivi-grille{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(280px,1fr);gap:14px;align-items:start}
+.suivi-principal,.suivi-cote{display:grid;gap:14px;align-content:start}
+.liste-actions{list-style:none;margin:0;padding:0}
+.carte-action{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:start;padding:12px 15px;border-bottom:1px solid color-mix(in srgb,var(--bord) 60%,transparent);border-left:4px solid transparent}
+.carte-action:last-child{border-bottom:0}
+.carte-action.nouveau{border-left-color:var(--nok);background:color-mix(in srgb,var(--nok-f) 55%,var(--carte))}
+.carte-action.terminee .texte-action{text-decoration:line-through;color:var(--discret)}
+.case-fait{display:grid;place-items:center;min-width:var(--cible);min-height:var(--cible);margin:-8px 0 -8px -8px;cursor:pointer}
+.case-fait input{width:22px;height:22px;accent-color:var(--ok);cursor:pointer}
+.texte-action{font-weight:600;overflow-wrap:anywhere}
+.marque-nouveau{font:700 11px var(--police);color:var(--nok);border:1px solid var(--nok);border-radius:999px;padding:0 6px;vertical-align:middle}
+.meta-action,.note-action{font-size:var(--second);color:var(--discret);margin-top:3px;overflow-wrap:anywhere}
+.txt-retard{color:var(--nok)}
+.gestes-action{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.gestes-action .etat{cursor:pointer;font:inherit;font-size:12px;font-weight:600}
+.icone-btn.petit{width:36px;height:36px}
+details.archives summary{cursor:pointer;color:var(--discret);font-weight:600;padding:6px 0}
+.apercu-cr .feuille{background:#fff;color:#111;padding:20px;max-height:70vh;overflow:auto;border-top:1px solid var(--bord)}
+@media(max-width:900px){.suivi-grille{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.carte-action{grid-template-columns:auto minmax(0,1fr)}.gestes-action{grid-column:2;justify-content:flex-start}.apercu-cr .feuille{padding:10px}}

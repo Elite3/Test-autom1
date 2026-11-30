@@ -17,6 +17,7 @@ class Fichier {
   getBlob() { const c = this.contenu; return { getDataAsString: () => c }; }
   setContent(t) { this.contenu = t; return this; }
   getDateCreated() { return this.cree; }
+  getUrl() { return 'https://drive.google.com/file/d/' + this.id; }
 }
 
 class Dossier {
@@ -27,7 +28,7 @@ class Dossier {
   getFolders() { return new Iter(this.dossiers.slice()); }
   getFilesByName(n) { return new Iter(this.fichiers.filter(f => f.nom === n)); }
   createFolder(n) { const d = new Dossier(n); this.dossiers.push(d); index.set(d.id, d); return d; }
-  createFile(n, c) { const f = new Fichier(n, c); this.fichiers.push(f); index.set(f.id, f); return f; }
+  createFile(n, c) { if (typeof n === 'object') { c = n.contenu; n = n.nom; } const f = new Fichier(n, c); this.fichiers.push(f); index.set(f.id, f); return f; }
 }
 
 const index = new Map();
@@ -81,7 +82,8 @@ export function environnement(fichiersGs) {
           getMessages: () => [{ getFrom: () => f.de, getPlainBody: () => f.corps }] }));
       }
     },
-    HtmlService: { createHtmlOutput: h => ({ contenu: h, setTitle() { return this; }, addMetaTag() { return this; } }) }
+    HtmlService: { createHtmlOutput: h => ({ contenu: h, setTitle() { return this; }, addMetaTag() { return this; },
+      getAs: mime => ({ contenu: '%PDF ' + h, type: mime, nom: '', setName(n) { this.nom = n; return this; } }) }) }
   };
   vm.createContext(ctx);
   for (const f of fichiersGs) vm.runInContext(readFileSync(f, 'utf8'), ctx, { filename: path.basename(f) });

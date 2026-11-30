@@ -173,23 +173,24 @@ const srv = await k.evaluate(() => {
   return { borniers: c.actions.some(x => x.texte === 'Contrôler les borniers X12' && x.responsable === 'Paul'), rdv: c.rdv.length, mails: c.mails.length, leve: !!c.forcages[0].leve };
 });
 assert.deepEqual(srv, { borniers: true, rdv: 1, mails: 1, leve: true });
-// Suivi chantier du projet : onglets, modification, commentaire, hors ligne
+// Suivi chantier : Saisie → Suivi → CR (déroulé v19), ouvert depuis le Cockpit
 await k.click('#rub-aujourdhui .rangee:has-text("Contrôler les borniers") a[href^="#chantier/"]');
-await k.waitForSelector('h1:has-text("Traitement eaux")');
-await k.click('.rangee:has-text("Contrôler les borniers") [data-geste="commenter"]');
+await k.waitForSelector('#changer:has-text("Traitement eaux")');
+await k.waitForSelector('[data-onglet="suivi"][aria-selected="true"]');
+assert.match(await k.textContent('.carte-action:has-text("Contrôler les borniers")'), /nouveau/, 'aucun CR émis : tout est nouveau');
+await k.click('.carte-action:has-text("Contrôler les borniers") [data-geste="commenter"]');
 await k.fill('#ch-texte', 'Borniers X12 vérifiés à 50 %');
 await k.click('.modale button:text-is("Ajouter")');
-await k.waitForSelector('.rangee:has-text("Contrôler les borniers") >> text=1 commentaire');
-await k.click('[data-onglet="liens"]');
-await k.waitForSelector('#contenu >> text=Planning des essais');
-await k.click('[data-onglet="forcages"]');
-await k.waitForSelector('#contenu >> text=Registre (levés)');
-await k.click('[data-onglet="actions"]');
+await k.waitForSelector('.carte-action:has-text("Contrôler les borniers") >> text=Borniers X12 vérifiés à 50 %');
+// Saisie hors ligne, puis case « Terminée » dans le Suivi
 await k.evaluate(() => window.AP2_DEMO.reseau(true));
-await k.fill('#sr-texte', 'Photo du tableau TGBT @Thomas');
-await k.click('.saisie-rapide >> text=Ajouter');
-await k.waitForSelector('.rangee:has-text("Photo du tableau TGBT") >> text=en attente de synchronisation');
-await k.click('.rangee:has-text("Photo du tableau TGBT") [data-geste="fait"]');
+await k.click('[data-onglet="saisie"]');
+await k.fill('#saisie-texte', 'Photo du tableau TGBT @Thomas');
+await k.press('#saisie-texte', 'Enter');
+await k.waitForSelector('.groupe:has-text("Ajouté cette session") >> text=Photo du tableau TGBT');
+await k.click('[data-onglet="suivi"]');
+await k.waitForSelector('.carte-action:has-text("Photo du tableau TGBT") >> text=en attente de synchronisation');
+await k.check('.carte-action:has-text("Photo du tableau TGBT") input[data-fait]');
 await k.waitForSelector('#statut:has-text("2 en attente")');
 await shot(k, '10-chantier-hors-ligne');
 await k.evaluate(() => window.AP2_DEMO.reseau(false));
@@ -199,6 +200,38 @@ assert.equal(await k.evaluate(() => {
   const x = c.actions.find(z => z.texte === 'Photo du tableau TGBT');
   return x && x.statut;
 }), 'termine', 'action créée hors ligne puis terminée hors ligne : même id côté serveur');
+// CR : présents, génération du CR n°1, PDF déposé, le rouge disparaît
+await k.click('[data-onglet="cr"]');
+await k.fill('#ch-presents', 'Damien, Thomas, M. Martin');
+await k.press('#ch-presents', 'Tab');
+await k.waitForSelector('.apercu-cr >> text=Damien, Thomas, M. Martin');
+await k.click('[data-generer]');
+await k.click('.modale button:text-is("Générer le CR n°1")');
+await k.waitForSelector('.groupe:has-text("Derniers CR émis") >> text=PDF ✓', { timeout: 10000 });
+await k.waitForSelector('#pastille-cr >> text=CR n°2');
+await shot(k, '11-cr-emis');
+const crSrv = await k.evaluate(() => {
+  const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id });
+  return { n: c.cr.emis.length, numero: c.cr.emis[0].numero, presents: c.cr.emis[0].presents, pdf: !!c.cr.emis[0].pdf, prochain: c.cr.prochainNumero };
+});
+assert.deepEqual(crSrv, { n: 1, numero: 1, presents: 'Damien, Thomas, M. Martin', pdf: true, prochain: 2 });
+await k.click('[data-onglet="suivi"]');
+assert.equal(await k.locator('.carte-action.nouveau').count(), 0, 'après le CR, plus rien n\'est nouveau');
+await k.click('[data-onglet="saisie"]');
+await k.fill('#saisie-texte', 'Vérifier le sens de rotation de P-302');
+await k.press('#saisie-texte', 'Enter');
+await k.click('[data-onglet="suivi"]');
+await k.waitForSelector('.carte-action.nouveau:has-text("P-302")');
+// « Suivi chantier » du menu ouvre directement le dernier chantier ; sélecteur de l'en-tête
+await k.click('nav#nav >> text=Cockpit');
+await k.waitForSelector('#rubriques .groupe');
+await k.click('nav#nav >> text=Suivi chantier');
+await k.waitForSelector('#changer:has-text("Traitement eaux")');
+await k.click('#changer');
+await k.fill('#cherche-chantier', 'boues');
+assert.equal(await k.locator('.modale .ligne-chantier').count(), 1);
+await k.click('.modale .ligne-chantier');
+await k.waitForSelector('#changer:has-text("Boues")');
 
 // Terrain sur téléphone : apparence par défaut du terrain
 const t = await page('terrain', 390);

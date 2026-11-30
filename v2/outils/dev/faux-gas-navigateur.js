@@ -8,7 +8,8 @@
   Fichier.prototype = {
     getId: function () { return this.id; }, getName: function () { return this.nom; }, isTrashed: function () { return false; },
     getBlob: function () { var c = this.c; return { getDataAsString: function () { return c; } }; },
-    setContent: function (t) { this.c = t; return this; }, getDateCreated: function () { return this.cree; }
+    setContent: function (t) { this.c = t; return this; }, getDateCreated: function () { return this.cree; },
+    getUrl: function () { return 'https://drive.google.com/file/d/' + this.id; }
   };
   var index = {};
   function Dossier(nom) { this.id = 'd' + (++n); this.nom = nom; this.d = []; this.f = []; this.cree = new Date(); index[this.id] = this; }
@@ -19,7 +20,7 @@
     getFolders: function () { return Iter(this.d.slice()); },
     getFilesByName: function (x) { return Iter(this.f.filter(function (f) { return f.nom === x; })); },
     createFolder: function (x) { var d = new Dossier(x); this.d.push(d); return d; },
-    createFile: function (x, c) { var f = new Fichier(x, c); this.f.push(f); return f; }
+    createFile: function (x, c) { if (typeof x === 'object') { c = x.contenu; x = x.nom; } var f = new Fichier(x, c); this.f.push(f); return f; }
   };
   function Props() { this.m = {}; }
   Props.prototype = {
@@ -39,6 +40,7 @@
   g.Session = { getActiveUser: function () { return { getEmail: function () { return g.FAUX_GAS.email; } }; }, getEffectiveUser: function () { return { getEmail: function () { return g.FAUX_GAS.email; } }; } };
   g.Utilities = { getUuid: function () { return (g.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2) + String(Date.now()); } };
   g.Logger = { log: function () {} };
+  g.HtmlService = { createHtmlOutput: function (h) { return { getAs: function (mime) { return { contenu: h, type: mime, nom: '', setName: function (n) { this.nom = n; return this; } }; } }; } };
   g.FAUX_GAS.evenements = []; g.FAUX_GAS.fils = [];
   g.CalendarApp = { getDefaultCalendar: function () { return { getEvents: function (debut, fin) {
     return g.FAUX_GAS.evenements.filter(function (e) { return e.debut < fin && e.fin > debut; }).map(function (e) {

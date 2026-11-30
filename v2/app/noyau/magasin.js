@@ -214,6 +214,12 @@
       return ecrireDoc(cle, 'chantier', 'appliquer', x, (prj ? prj.nom + ' · ' : '') + CHANTIER_.decrire(x));
     },
 
+    /** Dépose le PDF d'un CR émis (réseau requis). */
+    deposerCR: function (code, projet, id, html) {
+      var cle = cleChantier(code, projet);
+      return appel('chantier', 'deposerCR', { code: code, projet: projet, id: id, html: html }).then(function (doc) { poser(cle, doc); reprojeter(); sauver(); signaler(); return copie(etat.docs[cle]); });
+    },
+
     /** Copie de lecture seule (agenda, mails) : en ligne on relit, hors ligne on rend la dernière copie avec sa date. */
     copieLue: function (nom, d, a, x) {
       if (!enLigne) { var c = etat.copies[nom]; return Promise.resolve(c ? { valeur: c.valeur, le: c.le, ancienne: true } : null); }
