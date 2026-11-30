@@ -222,23 +222,19 @@
 
   /**
    * Ajoute des fichiers image à un élément : réduction (1400 px, JPEG), garde sur l'appareil, envoi.
-   * Une à une, dans l'ordre (chaque envoi part de la révision laissée par le précédent).
+   * Une à une, dans l'ordre ; le magasin met en série les écritures du projet (révision enchaînée, aussi entre
+   * deux prises successives à la caméra) et garde la photo en file sur toute erreur passagère ou conflit :
+   * une erreur ici veut dire que la photo n'a pas pu être rangée, ou qu'elle est refusée (elle reste alors dans
+   * la fenêtre Synchronisation).
    */
   C.ajouterPhotos = function (code, projet, id, fichiers, apres) {
     var liste = Array.prototype.slice.call(fichiers || []);
     var images = liste.filter(function (f) { return /^image\//.test(f.type || ''); });
     if (liste.length && !images.length) { ui.toast('Ce fichier n\'est pas une image : rien n\'a été ajouté.', 'nok'); return Promise.resolve(0); }
     var n = 0;
-    function envoyer(donnees, encore) {
-      return M.chantierPhoto(code, projet, id, donnees, '').then(function () { n++; }, function (e) {
-        // révision dépassée (un collègue a écrit) : on relit puis on renvoie une fois, la photo n'est pas perdue
-        if (e.code === 'CONFLIT' && encore) return M.rafraichir().then(function () { return envoyer(donnees, false); });
-        throw e;
-      });
-    }
     return images.reduce(function (p, f) {
       return p.then(function () {
-        return AP2.photos.preparer(f).then(function (r) { return envoyer(r.donnees, true); })
+        return AP2.photos.preparer(f).then(function (r) { return M.chantierPhoto(code, projet, id, r.donnees, ''); }).then(function () { n++; })
           .catch(function (e) { ui.toast('Photo non enregistrée : ' + e.message, 'nok'); });
       });
     }, Promise.resolve()).then(function () {
@@ -278,7 +274,9 @@
         var idPh = f.dataset.photo, idEl = f.dataset.el;
         ui.modale({ titre: 'Supprimer cette photo ?', corps: '<p>La photo est retirée de l\'élément ; son fichier part à la corbeille de Drive (récupérable 30 jours).</p>',
           actions: [{ libelle: 'Annuler' }, { libelle: 'Supprimer', danger: true, fn: function () {
-            return appliquer(opts.code, opts.projet, { operation: 'retirerPhoto', id: idEl, photo: idPh }, 'Photo supprimée').then(function (r) { AP2.photos.oublier(idPh); if (opts.apres) opts.apres(); return r; });
+            // l'image de l'appareil est effacée par le magasin : sur place si la photo n'était pas encore envoyée
+            // (son envoi est annulé), sinon une fois la suppression acceptée par le serveur
+            return appliquer(opts.code, opts.projet, { operation: 'retirerPhoto', id: idEl, photo: idPh }, 'Photo supprimée').then(function (r) { if (opts.apres) opts.apres(); return r; });
           } }] });
       }
     });

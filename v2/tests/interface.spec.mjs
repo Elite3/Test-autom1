@@ -229,6 +229,34 @@ await k.click('.carte-action:has-text("Valider l\'échelle LT-101") .vignette .r
 await k.click('.modale button:text-is("Supprimer")');
 await k.waitForFunction(() => !document.querySelector('.carte-action[data-carte-el] .vignette') || ![...document.querySelectorAll('.carte-action')].some(c => /LT-101/.test(c.textContent) && c.querySelector('.vignette')));
 assert.equal(await k.evaluate(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); return c.actions.find(x => /LT-101/.test(x.texte)).photos.length; }), 0);
+// Photo ratée prise puis supprimée hors ligne : son envoi est annulé sur place, rien ne part au serveur
+const sansVignetteLT = () => ![...document.querySelectorAll('.carte-action')].some(c => /LT-101/.test(c.textContent) && c.querySelector('.vignette'));
+await k.evaluate(() => window.AP2_DEMO.reseau(true));
+await photoSur('Valider l\'échelle LT-101', 'ratee.png');
+await k.waitForSelector('.carte-action:has-text("Valider l\'échelle LT-101") .vignette >> text=à envoyer');
+await k.click('.carte-action:has-text("Valider l\'échelle LT-101") .vignette .retirer');
+await k.click('.modale button:text-is("Supprimer")');
+await k.waitForFunction(sansVignetteLT);
+assert.equal(await k.evaluate(() => AP2.magasin.file().length), 0, 'ni envoi, ni suppression en file');
+await k.evaluate(() => window.AP2_DEMO.reseau(false));
+await k.waitForSelector('#statut:has-text("Synchronisé")', { timeout: 10000 });
+// Photo refusée par le serveur : gardée sur l'appareil ; l'abandon demande confirmation ; « Réessayer » la renvoie
+await k.evaluate(() => { const vrai = window.AP2_FAUX_SERVEUR; window.AP2_REFUS = true; window.AP2_FAUX_SERVEUR = r => (window.AP2_REFUS && r.a === 'envoyerPhoto' ? { ok: false, code: 'SAISIE', message: 'Refus de test.' } : vrai(r)); });
+await photoSur('Valider l\'échelle LT-101', 'refusee.png');
+await k.waitForSelector('#statut:has-text("1 modification refusée")', { timeout: 10000 });
+assert.match(await k.textContent('body'), /La photo reste sur cet appareil/);
+await k.click('#statut');
+await k.click('.modale button:text-is("Abandonner (effacer la photo)")');
+await k.waitForSelector('.modale header:text-is("Effacer cette photo ?")');
+await k.click('.modale button:text-is("Garder la photo")');
+assert.equal(await k.evaluate(() => AP2.magasin.file().filter(o => o.etat === 'refusee').length), 1, 'photo toujours là après « Garder la photo »');
+await k.evaluate(() => { window.AP2_REFUS = false; });
+await k.click('.modale button:text-is("Réessayer")');
+await k.waitForSelector('#statut:has-text("Synchronisé")', { timeout: 10000 });
+await k.waitForFunction(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); const p = c.actions.find(x => /LT-101/.test(x.texte)).photos[0]; return p && !!p.fichier; });
+await k.click('.carte-action:has-text("Valider l\'échelle LT-101") .vignette .retirer');
+await k.click('.modale button:text-is("Supprimer")');
+await k.waitForFunction(sansVignetteLT);
 // Saisie hors ligne, puis case « Terminée » dans le Suivi
 await k.evaluate(() => window.AP2_DEMO.reseau(true));
 await k.click('[data-onglet="saisie"]');
