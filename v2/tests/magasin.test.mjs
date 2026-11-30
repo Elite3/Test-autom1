@@ -1,0 +1,354 @@
+// File d'attente, synchronisation et photos côté navigateur (magasin.js + photos.js) contre le vrai serveur.
+// Principe vérifié partout : une photo prise n'est jamais perdue sans l'accord explicite de l'utilisateur.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { serveur, ouvert, onglet, couper, retablir, vider, attendre, JPEG, j, etatsFile } from './navigateur.mjs';
+
+const PRJ = (srv) => srv.prj;
+const photosServeur = (srv, i = 0) => srv.doc().actions[i].photos || [];
+const envoisImage = (o) => o.reseau.journal.filter(x => x.aImage).length;
+
+test('photo prise puis supprimée hors ligne : envoi annulé sur place, rien n\'est envoyé, la suite de la file part', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  couper(o);
+  const d = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  const idPh = d.actions[0].photos[0].id;
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'legenderPhoto', id: srv.act, photo: idPh, legende: 'Vue face' });
+  const apres = await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'retirerPhoto', id: srv.act, photo: idPh });
+  assert.equal((apres.actions[0].photos || []).length, 0, 'la photo disparaît de la vue locale');
+  await vider();
+  assert.equal(o.stock.has(idPh), false, 'image effacée de l\'appareil (suppression voulue)');
+  assert.deepEqual(etatsFile(o), [], 'ni envoi, ni légende, ni suppression en file');
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'terminerAction', id: srv.act2 });
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(photosServeur(srv).length, 0);
+  assert.equal(srv.doc().actions[1].statut, 'termine', 'la saisie suivante est arrivée');
+  assert.equal(o.reseau.journal.filter(x => x.a === 'envoyerPhoto' || /Photo$/.test(x.operation || '')).length, 0, 'rien n\'a été envoyé pour la photo');
+});
+
+test('photo envoyée puis supprimée hors ligne : l\'image n\'est effacée qu\'une fois la suppression acceptée par le serveur', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  const d = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  const idPh = d.actions[0].photos[0].id;
+  await vider();
+  couper(o);
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'retirerPhoto', id: srv.act, photo: idPh });
+  await vider();
+  assert.equal(o.stock.has(idPh), true, 'image gardée tant que la suppression n\'est pas faite');
+  await retablir(o);
+  assert.equal(photosServeur(srv).length, 0);
+  await vider();
+  assert.equal(o.stock.has(idPh), false);
+});
+
+test('photo en ligne : un geste sur le même projet pendant l\'envoi part après elle, sans conflit ni perte', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  o.reseau.delai = (d, a) => (a === 'envoyerPhoto' ? 60 : 5);
+  const p = o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  await attendre(10);
+  const g1 = o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'terminerAction', id: srv.act2 });
+  const [r, rg] = await Promise.all([p, g1]);
+  assert.equal(r._local, undefined, 'photo acceptée par le serveur');
+  assert.equal(rg._local, undefined, 'geste accepté par le serveur');
+  await vider();
+  assert.equal(photosServeur(srv).length, 1);
+  assert.equal(srv.doc().actions[1].statut, 'termine');
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(o.reseau.journal.filter(x => x.code === 'CONFLIT').length, 0);
+});
+
+test('photos prises coup sur coup (appels séparés) avec un envoi lent : toutes arrivent, chaque image une seule fois', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  o.reseau.delai = (d, a) => (a === 'envoyerPhoto' ? 40 : 3);
+  const res = [];
+  for (let i = 0; i < 4; i++) { res.push(o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '').then(() => 'ok', e => e.code)); await attendre(15); }
+  assert.deepEqual(await Promise.all(res), ['ok', 'ok', 'ok', 'ok']);
+  await vider();
+  assert.equal(photosServeur(srv).length, 4);
+  assert.equal(envoisImage(o), 4);
+  assert.equal(srv.fichiers().length, 4);
+});
+
+test('légende puis geste aussitôt (deux écritures en vol) : la seconde part avec la révision rendue par la première', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  const d = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  const idPh = d.actions[0].photos[0].id;
+  o.reseau.delai = () => 30;
+  const a = o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'legenderPhoto', id: srv.act, photo: idPh, legende: 'Légende 2d' });
+  const b = o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'terminerAction', id: srv.act });
+  const r = await Promise.allSettled([a, b]);
+  assert.deepEqual(r.map(x => x.status), ['fulfilled', 'fulfilled']);
+  const s = srv.doc().actions[0];
+  assert.equal(s.photos[0].legende, 'Légende 2d');
+  assert.equal(s.statut, 'termine');
+});
+
+test('serveur occupé pendant l\'envoi en ligne d\'une photo : la photo reste en attente puis part', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  o.reseau.avant = (d, a) => { srv.env.etat.verrouLibre = a !== 'envoyerPhoto'; };
+  const d = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  assert.equal(d._local, true, 'gardée sur l\'appareil, envoi plus tard');
+  await vider();
+  assert.equal(o.stock.size, 1, 'image gardée');
+  assert.deepEqual(etatsFile(o), [['ajouterPhoto', 'attente']]);
+  o.reseau.avant = null; srv.env.etat.verrouLibre = true;
+  await o.M.synchroniser(); await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(photosServeur(srv).length, 1);
+});
+
+test('conflit avec un collègue pendant l\'envoi en ligne d\'une photo : relue et renvoyée, jamais perdue', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  srv.appel('chantier', 'appliquer', { code: '24-117', projet: PRJ(srv), rev: srv.doc().rev, op: 'op-collegue-01', operation: 'commenterAction', id: srv.act2, texte: 'collègue' });
+  const d = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  await vider();
+  assert.equal(photosServeur(srv).length, 1, 'photo arrivée');
+  assert.equal(srv.doc().actions[1].notes.length, 1, 'la note du collègue est conservée');
+  assert.deepEqual(etatsFile(o), []);
+  assert.ok(d);
+});
+
+test('erreur passagère pendant la synchro (OCCUPE, ERREUR) : l\'op reste en attente et repart, jamais « refusée »', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  couper(o);
+  await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  let n = 0;
+  o.reseau.avant = (d, a) => { srv.env.etat.verrouLibre = !(a === 'envoyerPhoto' && ++n === 1); };
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), [['ajouterPhoto', 'attente']]);
+  assert.equal(o.M.etat().enLigne, true);
+  await o.M.synchroniser(); await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(photosServeur(srv).length, 1);
+});
+
+test('op refusée : « Réessayer » la remet en attente et la renvoie ; abandonner une photo retire aussi ses légendes', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  couper(o);
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'commenterAction', id: srv.act, texte: 'note' });
+  const d = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act2, JPEG, '');
+  const idPh = d.actions[1].photos[0].id;
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'legenderPhoto', id: srv.act2, photo: idPh, legende: 'L' });
+  // le compte perd le droit d'écrire : tout est refusé (ACCES)
+  srv.env.script.setProperty('AP2_ROLES', JSON.stringify({ 'damien@exemple.fr': 'lecture' }));
+  srv.env.script.setProperty('AP2_PROPRIETAIRE', 'autre@exemple.fr');
+  await retablir(o);
+  assert.deepEqual(etatsFile(o).map(x => x[1]), ['refusee', 'refusee', 'refusee']);
+  srv.env.script.setProperty('AP2_ROLES', JSON.stringify({ 'damien@exemple.fr': 'ecriture' }));
+  const note = o.M.file()[0];
+  await o.M.resoudre(note.id, 'reessayer'); await vider();
+  assert.equal(srv.doc().actions[0].notes.length, 1, 'la note est partie');
+  const photo = o.M.file().find(x => x.a === 'envoyerPhoto');
+  await o.M.resoudre(photo.id, 'abandonner'); await vider();
+  assert.deepEqual(etatsFile(o), [], 'la légende de la photo abandonnée part avec elle');
+  assert.equal(o.stock.has(idPh), false);
+});
+
+test('connexion IndexedDB perdue : la photo reste en attente (pas « introuvable »), la base est rouverte et l\'envoi se fait', async () => {
+  const srv = serveur();
+  let perdue = false;
+  const o = await ouvert(srv, { idb: { perdue: () => perdue } });
+  couper(o);
+  await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  perdue = true;
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), [['ajouterPhoto', 'attente']], 'pas refusée : l\'image est toujours là');
+  await assert.rejects(o.P.local(o.M.file()[0].id.replace(/^op-/, 'pho-')), 'une erreur de lecture n\'est pas une absence');
+  perdue = false;
+  await o.M.synchroniser(); await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(photosServeur(srv).length, 1);
+  assert.ok(o.idb.compte.ouvertures >= 2, 'base rouverte après la perte de connexion');
+});
+
+test('image vraiment absente de l\'appareil : refusée « introuvable » (seul cas où l\'image manque)', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  couper(o);
+  await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  o.stock.clear();
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), [['ajouterPhoto', 'refusee']]);
+  assert.match(o.M.file()[0].message, /introuvable/i);
+});
+
+test('synchro interrompue : les ops restantes partent avec la révision enchaînée, sans faux conflit', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  couper(o);
+  for (let i = 0; i < 3; i++) await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  o.reseau.coupe = false;
+  let n = 0;
+  o.reseau.avant = (d, a) => { if (a === 'envoyerPhoto' && ++n === 2) o.reseau.coupe = true; };
+  o.M.sonder(); await vider();
+  assert.equal(photosServeur(srv).length, 1);
+  o.reseau.coupe = false; o.reseau.avant = null;
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(photosServeur(srv).length, 3);
+});
+
+test('synchro interrompue sans aucun succès : la vue locale ne double pas les saisies en attente', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  couper(o);
+  await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  o.reseau.coupe = false;
+  o.reseau.avant = () => { o.reseau.coupe = true; };
+  o.M.sonder(); await vider();
+  assert.equal(o.M.chantier('24-117', PRJ(srv)).actions[0].photos.length, 1);
+});
+
+test('op ajoutée pendant une synchro en cours : envoyée à la fin du tour, sans autre déclencheur', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  couper(o);
+  await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  o.reseau.coupe = false;
+  o.reseau.delai = (d, a) => (a === 'envoyerPhoto' ? 40 : 1);
+  o.M.sonder(); await attendre(15);
+  assert.equal(o.M.etat().synchro, true);
+  await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  await attendre(150); await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(photosServeur(srv).length, 2);
+});
+
+test('abandonner un conflit relance la synchro des saisies restées en attente', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  couper(o);
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'commenterAction', id: srv.act, texte: 'a' });
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'commenterAction', id: srv.act, texte: 'b' });
+  srv.appel('chantier', 'appliquer', { code: '24-117', projet: PRJ(srv), rev: srv.doc().rev, op: 'op-collegue-02', operation: 'commenterAction', id: srv.act2, texte: 'collègue' });
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), [['commenterAction', 'conflit'], ['commenterAction', 'attente']]);
+  await o.M.resoudre(o.M.file()[0].id, 'abandonner'); await vider();
+  assert.deepEqual(etatsFile(o), [['commenterAction', 'conflit']], 'la 2e saisie a été tentée (et tombe en conflit, révision ancienne)');
+});
+
+test('envoi d\'une image : délai proportionnel à sa taille ; un délai dépassé ne coupe pas l\'appli et l\'image n\'est pas renvoyée si le serveur l\'a', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  couper(o);
+  const grosse = 'data:image/jpeg;base64,' + 'A'.repeat(400000);
+  await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, grosse, '');
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'commenterAction', id: srv.act2, texte: 'note' });
+  o.reseau.expirer = (d, a) => (a === 'envoyerPhoto' ? 'apres' : null);
+  await retablir(o);
+  const envoi = o.reseau.journal.find(x => x.a === 'envoyerPhoto');
+  assert.ok(envoi.delai > 45000 + 90000, 'délai allongé pour 400 Ko : ' + envoi.delai);
+  assert.equal(o.M.etat().enLigne, true, 'l\'appli reste en ligne');
+  assert.equal(photosServeur(srv).length, 1, 'le serveur a appliqué l\'envoi');
+  o.reseau.expirer = null;
+  await o.M.synchroniser(); await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(envoisImage(o), 1, 'image envoyée une seule fois');
+  assert.equal(srv.fichiers().length, 1);
+  assert.equal(srv.doc().actions[1].notes.length, 1, 'la note est partie');
+});
+
+test('stockage plein : les images déjà envoyées sont libérées puis la photo est rangée', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv, { idb: { plein: (stock, v) => !stock.has(v.id) && stock.size >= 3 } });
+  for (let i = 0; i < 3; i++) await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  await vider();
+  assert.equal(photosServeur(srv).length, 3);
+  const r = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '').then(() => 'ok', e => e.message);
+  assert.equal(r, 'ok');
+  assert.equal(photosServeur(srv).length, 4);
+});
+
+test('cache des images envoyées plafonné ; images en attente jamais touchées', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  for (let i = 0; i < 5; i++) await o.P.garder('pho-env-' + i, '24-117', PRJ(srv), JPEG, true);
+  await o.P.garder('pho-att', '24-117', PRJ(srv), JPEG, false);
+  const n = await o.P.nettoyer(2);
+  assert.equal(n, 3);
+  assert.equal(o.stock.has('pho-att'), true);
+  assert.equal([...o.stock.values()].filter(v => v.envoyee).length, 2);
+});
+
+test('onglet fermé pendant un envoi en ligne : l\'op est retrouvée au rechargement et repart (sans doublon)', async () => {
+  const srv = serveur();
+  const ls = new Map(), stock = new Map();
+  const o = await ouvert(srv, { ls, stock });
+  o.reseau.delai = () => 1000;   // l'envoi n'aboutit jamais côté onglet
+  o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  await attendre(20);
+  const o2 = onglet(srv, { ls, stock });
+  await o2.M.demarrer(); await vider();
+  assert.deepEqual(etatsFile(o2), []);
+  assert.equal(photosServeur(srv).length, 1);
+});
+
+test('photo rangée sur l\'appareil mais jamais mise en file (onglet fermé avant) : renvoyée au démarrage suivant', async () => {
+  const srv = serveur();
+  const ls = new Map(), stock = new Map();
+  const o = await ouvert(srv, { ls, stock });
+  await o.P.garder('pho-orpheline-1', '24-117', PRJ(srv), JPEG, false, { action: srv.act, legende: 'retrouvée' });
+  const o2 = onglet(srv, { ls, stock });
+  await o2.M.demarrer(); await vider(80);
+  const p = photosServeur(srv);
+  assert.deepEqual(p.map(x => [x.id, x.legende, !!x.fichier]), [['pho-orpheline-1', 'retrouvée', true]]);
+  assert.deepEqual(etatsFile(o2), []);
+});
+
+test('abandon d\'une photo pendant une panne d\'IndexedDB : l\'effacement est refait au démarrage suivant', async () => {
+  const srv = serveur();
+  const ls = new Map(), stock = new Map();
+  let perdue = false;
+  const o = await ouvert(srv, { ls, stock, idb: { perdue: () => perdue } });
+  couper(o);
+  const d = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  const idPh = d.actions[0].photos[0].id;
+  perdue = true;
+  await o.M.resoudre(o.M.file()[0].id, 'abandonner'); await vider();
+  assert.equal(stock.has(idPh), true, 'base illisible : rien n\'a pu être effacé');
+  perdue = false;
+  const o2 = onglet(srv, { ls, stock });
+  await o2.M.demarrer(); await vider(80);
+  assert.equal(stock.has(idPh), false);
+  assert.equal(photosServeur(srv).length, 0, 'la photo abandonnée n\'est pas renvoyée');
+});
+
+test('conflit sur une photo puis « Réappliquer » : sa légende suit sans faux conflit', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  couper(o);
+  const d = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  const idPh = d.actions[0].photos[0].id;
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'legenderPhoto', id: srv.act, photo: idPh, legende: 'Vue face' });
+  srv.appel('chantier', 'appliquer', { code: '24-117', projet: PRJ(srv), rev: srv.doc().rev, op: 'op-collegue-03', operation: 'commenterAction', id: srv.act2, texte: 'collègue' });
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), [['ajouterPhoto', 'conflit'], ['legenderPhoto', 'attente']]);
+  await o.M.resoudre(o.M.file()[0].id, 'reappliquer'); await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.deepEqual(photosServeur(srv).map(p => [p.legende, !!p.fichier]), [['Vue face', true]]);
+});
+
+test('rpc : délai propre à l\'appel ; un délai dépassé est signalé (RESEAU, delai = vrai)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const vm = await import('node:vm');
+  const run = { withSuccessHandler() { return run; }, withFailureHandler() { return run; }, rpc() { /* jamais de réponse */ } };
+  const ctx = { setTimeout, clearTimeout, Promise, Error, Object, JSON, Math };
+  ctx.window = ctx; ctx.google = { script: { run } };
+  vm.createContext(ctx);
+  vm.runInContext(readFileSync(new URL('../app/noyau/rpc.js', import.meta.url), 'utf8'), ctx);
+  const debut = Date.now();
+  const e = await ctx.AP2.rpcBrut('chantier', 'envoyerPhoto', {}, 40).then(() => null, x => x);
+  assert.equal(e.code, 'RESEAU');
+  assert.equal(e.delai, true);
+  assert.ok(Date.now() - debut < 1000, 'le délai passé à l\'appel remplace les 45 s par défaut');
+});

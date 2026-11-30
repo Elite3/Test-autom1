@@ -39,20 +39,32 @@
 
   function fenetreSynchro() {
     var ops = AP2.magasin.file(), r = AP2.magasin.etat();
-    var LIB = { attente: ['res', 'En attente'], conflit: ['nok', 'Conflit'], refusee: ['nok', 'Refusée'] };
+    var LIB = { attente: ['res', 'En attente'], envoi: ['cours', 'Envoi…'], conflit: ['nok', 'Conflit'], refusee: ['nok', 'Refusée'] };
     var corps = '<p>' + (r.enLigne ? 'Connecté au Drive.' : 'Hors ligne : la navigation continue sur les données chargées ; vos saisies partiront au retour du réseau.') +
       (r.le ? ' Dernière copie : ' + esc(ui.date(r.le)) + '.' : '') + '</p>' +
       (ops.length ? '<div style="display:grid;gap:8px">' + ops.map(function (o) {
         var l = LIB[o.etat] || ['cours', o.etat];
         return '<div class="ligne" data-op="' + esc(o.id) + '"><div class="rang" style="justify-content:space-between"><b>' + esc(o.code) + ' · ' + esc(o.quoi) + '</b>' + ui.etat(l[0], l[1]) + '</div>' +
           '<span class="attenue">' + esc(ui.date(o.le)) + (o.message ? ' · ' + esc(o.message) : '') + '</span>' +
-          (o.etat !== 'attente' ? '<div class="rang">' + (o.etat === 'conflit' ? '<button class="btn" type="button" data-choix="reappliquer">Réappliquer sur la version actuelle</button>' : '') + '<button class="btn danger" type="button" data-choix="abandonner">Abandonner ma modification</button></div>' : '') + '</div>';
+          (o.etat === 'conflit' || o.etat === 'refusee' ? '<div class="rang">' +
+            (o.etat === 'conflit' ? '<button class="btn" type="button" data-choix="reappliquer">Réappliquer sur la version actuelle</button>' : '<button class="btn" type="button" data-choix="reessayer">Réessayer</button>') +
+            '<button class="btn danger" type="button" data-choix="abandonner">' + (o.a === 'envoyerPhoto' ? 'Abandonner (effacer la photo)' : 'Abandonner ma modification') + '</button></div>' : '') + '</div>';
       }).join('') + '</div>' : ui.vide('Aucune modification en attente.'));
     var m = ui.modale({ titre: 'Synchronisation', corps: corps, actions: [{ libelle: 'Fermer' }].concat(r.enLigne && r.attente ? [{ libelle: 'Synchroniser maintenant', prim: true, fn: function () { return AP2.magasin.synchroniser(); } }] : []) });
     m.racine.addEventListener('click', function (e) {
       var b = e.target.closest('[data-choix]'); if (!b) return;
-      b.disabled = true;
-      AP2.magasin.resoudre(b.closest('[data-op]').dataset.op, b.dataset.choix).then(function () { m.fermer(); ui.toast(b.dataset.choix === 'abandonner' ? 'Modification abandonnée' : 'Modification renvoyée'); afficher(); }, function (err) { m.erreur(err.message); b.disabled = false; });
+      var id = b.closest('[data-op]').dataset.op, choix = b.dataset.choix, op = ops.filter(function (o) { return o.id === id; })[0];
+      var faire = function () {
+        b.disabled = true;
+        AP2.magasin.resoudre(id, choix).then(function () { m.fermer(); ui.toast(choix === 'abandonner' ? 'Modification abandonnée' : 'Modification renvoyée'); afficher(); }, function (err) { m.erreur(err.message); b.disabled = false; });
+      };
+      // une photo pas encore envoyée n'existe que sur cet appareil : on ne l'efface qu'avec l'accord explicite
+      if (choix === 'abandonner' && op && op.a === 'envoyerPhoto') {
+        ui.modale({ titre: 'Effacer cette photo ?', corps: '<p>Elle n\'a pas été envoyée : son image n\'existe que sur cet appareil et sera effacée définitivement, avec sa légende.</p>',
+          actions: [{ libelle: 'Garder la photo' }, { libelle: 'Effacer la photo', danger: true, fn: function () { faire(); } }] });
+        return;
+      }
+      faire();
     });
   }
 
