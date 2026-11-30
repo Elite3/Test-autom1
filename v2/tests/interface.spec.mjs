@@ -315,6 +315,34 @@ await t.waitForFunction(() => document.querySelector('.lateral').getBoundingClie
 await shot(t, '6-terrain-menu');
 await t.click('#voile-menu', { position: { x: 370, y: 400 } });
 assert.equal(await t.locator('.lateral.ouvert').count(), 0);
+// Suivi chantier sur téléphone : carte avec photo et fil de notes, puis CR ; rien ne déborde à 390 px
+await t.click('#btn-menu');
+await t.waitForSelector('.lateral.ouvert');
+await t.click('.lateral.ouvert >> text=Suivi chantier');
+await t.waitForSelector('#choix-chantier');
+await t.selectOption('#choix-chantier', { label: '24-117 · Lot 2 · Traitement eaux' });
+await t.click('[data-onglet="suivi"]');
+const carteLT = '.carte-action:has-text("Valider l\'échelle LT-101")';
+await t.waitForSelector(carteLT);
+const [choixT] = await Promise.all([t.waitForEvent('filechooser'), t.click(carteLT + ' [data-photo-prendre="galerie"]')]);
+await choixT.setFiles({ name: 'lt101.png', mimeType: 'image/png', buffer: image });
+await t.waitForSelector(carteLT + ' .vignette img[src^="data:image/jpeg"]');
+await t.click(carteLT + ' [data-notes]');
+await t.waitForFunction(() => document.activeElement && document.activeElement.closest('.saisie-note'));
+await t.keyboard.type('Échelle relevée : 0–4 m');
+await t.keyboard.press('Enter');
+await t.waitForSelector(carteLT + ' .fil-notes >> text=Échelle relevée');
+await t.evaluate(() => document.activeElement && document.activeElement.blur());
+assert.equal(await t.evaluate(() => document.documentElement.scrollWidth), 390, 'Suivi : aucune carte ne déborde à 390 px');
+// Densité « tactile » du Terrain : chaque bouton de la carte (photo, notes, ×, ↳ répondre, statut) fait au moins 40 px de côté
+const petits = await t.$$eval(carteLT + ' button', l => l.filter(x => x.offsetParent).map(x => { const r = x.getBoundingClientRect(); return [x.getAttribute('aria-label') || x.textContent.trim(), Math.round(Math.min(r.width, r.height))]; }).filter(x => x[1] < 40));
+assert.deepEqual(petits, [], 'cibles tactiles trop petites');
+await t.$eval(carteLT, e => e.scrollIntoView({ block: 'start' }));
+await t.screenshot({ path: captures ? path.join(captures, '12-terrain-suivi-photos.png') : undefined });
+await t.click('[data-onglet="cr"]');
+await t.waitForSelector('.apercu-cr .cr-imgs img[src^="data:image/jpeg"]');
+assert.equal(await t.evaluate(() => document.documentElement.scrollWidth), 390, 'CR : l\'aperçu ne déborde pas à 390 px');
+await shot(t, '13-terrain-cr');
 
 await b.close();
 assert.deepEqual(erreurs, []);

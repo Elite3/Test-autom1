@@ -201,8 +201,9 @@ a.btn{text-decoration:none}
 .meta-action,.note-action{font-size:var(--second);color:var(--discret);margin-top:3px;overflow-wrap:anywhere}
 .txt-retard{color:var(--nok)}
 .gestes-action{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
-.gestes-action .etat{cursor:pointer;font:inherit;font-size:12px;font-weight:600}
-.icone-btn.petit{width:36px;height:36px}
+.gestes-action .etat{cursor:pointer;font:inherit;font-size:12px;font-weight:600;min-height:calc(var(--cible) - 12px)}
+/* Cibles des cartes : elles suivent la densité (« tactile » sur le Terrain : 48 px), pas une taille fixe */
+.icone-btn.petit{width:calc(var(--cible) - 4px);height:calc(var(--cible) - 4px)}
 /* Photos des cartes (v19 : vignettes 104×78 recadrées, légende dessous, × pour supprimer) */
 .bande-photos{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .vignette{position:relative;margin:0;width:104px;display:grid;gap:3px}
@@ -210,9 +211,9 @@ a.btn{text-decoration:none}
 .vignette .voir:disabled{cursor:default}
 .vignette .voir img{width:100%;height:100%;object-fit:cover;display:block}
 .vignette .attente{font-size:20px;color:var(--discret)}
-.vignette .retirer{position:absolute;top:-7px;right:-7px;width:24px;height:24px;border-radius:50%;border:0;background:var(--texte);color:var(--fond);font:700 15px/24px var(--police);cursor:pointer;padding:0}
+.vignette .retirer{position:absolute;top:-8px;right:-8px;width:max(24px,calc(var(--cible) - 12px));height:max(24px,calc(var(--cible) - 12px));border-radius:50%;border:2px solid var(--carte);background:var(--texte);color:var(--fond);font:700 15px/1 var(--police);cursor:pointer;padding:0;display:grid;place-items:center}
 .vignette .a-envoyer{position:absolute;left:4px;top:56px;font:600 10px/16px var(--police);padding:0 5px;border-radius:999px;background:var(--res-f);color:var(--res);border:1px solid var(--res)}
-.vignette .legende{width:100%;min-height:0;height:28px;font-size:12px;padding:2px 6px;border:1px solid var(--bord);border-radius:0 0 6px 6px;background:var(--carte);color:var(--texte)}
+.vignette .legende{width:100%;min-height:0;height:max(28px,calc(var(--cible) - 12px));font-size:12px;padding:2px 6px;border:1px solid var(--bord);border-radius:0 0 6px 6px;background:var(--carte);color:var(--texte)}
 .vignette figcaption{font-size:12px;color:var(--discret);overflow-wrap:anywhere}
 .visionneuse{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.82);display:grid;place-items:center;align-content:center;gap:10px;padding:16px;cursor:zoom-out}
 .visionneuse img{max-width:95vw;max-height:86vh;border-radius:6px;box-shadow:0 8px 40px rgba(0,0,0,.5)}
@@ -237,12 +238,13 @@ a.btn{text-decoration:none}
 .fil-notes .reponse{margin-left:14px;padding-left:8px;border-left:2px solid var(--bord)}
 .fil-notes .reponse.nouvelle{border-left-color:var(--nok)}
 .fil-notes .repondre{margin-left:14px;display:grid;gap:4px}
-.suppr-note{appearance:none;border:0;background:none;color:var(--discret);font-size:16px;line-height:1;cursor:pointer;padding:0 4px;margin-left:auto}
-.lien-repondre{appearance:none;border:0;background:none;color:var(--lien);font:inherit;font-size:12px;cursor:pointer;padding:2px 0;justify-self:start}
+.suppr-note{appearance:none;border:0;background:none;color:var(--discret);font-size:16px;line-height:1;cursor:pointer;padding:0 4px;margin-left:auto;min-width:calc(var(--cible) - 12px);min-height:calc(var(--cible) - 12px)}
+.lien-repondre{appearance:none;border:0;background:none;color:var(--lien);font:inherit;font-size:12px;cursor:pointer;padding:2px 0;justify-self:start;min-height:calc(var(--cible) - 12px)}
 .saisie-note{display:flex;gap:6px}
-.saisie-note input{flex:1;min-width:0;min-height:36px}
+.saisie-note .btn{min-width:calc(var(--cible) - 4px);justify-content:center}
+.saisie-note input{flex:1;min-width:0;min-height:calc(var(--cible) - 4px);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:inherit;font-size:max(16px,var(--corps));padding:0 10px}
 details.archives summary{cursor:pointer;color:var(--discret);font-weight:600;padding:6px 0}
 .apercu-cr .feuille{background:#fff;color:#111;padding:20px;max-height:70vh;overflow:auto;border-top:1px solid var(--bord)}
 @media(max-width:900px){.suivi-grille{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.carte-action{grid-template-columns:auto minmax(0,1fr)}.gestes-action{grid-column:2;justify-content:flex-start}.apercu-cr .feuille{padding:10px}}
-@media(pointer:coarse){.vignette .retirer{width:28px;height:28px;line-height:28px}.icone-btn.petit{width:44px;height:44px}}
+@media(pointer:coarse){.icone-btn.petit{width:max(44px,calc(var(--cible) - 4px));height:max(44px,calc(var(--cible) - 4px))}.vignette .retirer,.suppr-note,.lien-repondre,.gestes-action .etat{min-width:36px;min-height:36px}}

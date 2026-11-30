@@ -299,6 +299,12 @@
     });
   };
 
+  // Un fichier lâché à côté d'une cible ne doit pas être ouvert par le navigateur à la place de l'application
+  // (la page serait quittée, et une saisie en cours perdue). Les cibles (carte, « Modifier ») ont déjà traité le leur.
+  function deposeFichiers(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }
+  window.addEventListener('dragover', function (e) { if (!e.defaultPrevented && deposeFichiers(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
+  window.addEventListener('drop', function (e) { if (!e.defaultPrevented && deposeFichiers(e)) e.preventDefault(); });
+
   /** Images (coller, glisser) d'un événement paste ou drop : liste de File. */
   C.imagesDe = function (dt) {
     var r = [];

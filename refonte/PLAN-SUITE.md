@@ -86,25 +86,40 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 |---|---|
 | Cockpit (rubriques, forçages, chiffres, agenda + rattachement, mails liés, journal, saisie rapide, filtres) | F38–F42 |
 | Saisie rapide, tableau de bord, statuts, archivage, reports tracés | F58–F60, F62, F63 |
-| CR par projet, Contrôle / Générer + PDF Drive, numérotation | F65–F67 |
+| Carte d'action et d'info : notes en fil (réponse, suppression), photos | F61 |
+| **Photos** : 📷 caméra, 🖼️ galerie (plusieurs), coller (Ctrl+V) et déposer dans « Modifier », glisser sur la carte, légende, visionneuse, suppression. Hors ligne : IndexedDB + file, envoi au retour du réseau. Drive : `Affaires/<code>/Suivi chantier/Photos/` | F23, F24, F28 |
+| CR par projet, Contrôle / Générer + PDF Drive, numérotation, **photos au CR** (Compact / Normal / Grand) | F65–F67 |
+| **CR par responsable** : tous projets, non numéroté, rouge propre à chaque personne, journal 30 jours | F68 |
 | Apparence (taille, plein soleil), sauvegarde auto, badge d'état, conflit | F03–F05, F08 |
-| Partiel | F06 (multi-appareils → file + conflits), F61 (carte sans photos ni pièces) |
+| Partiel | F06 (multi-appareils → file + conflits) |
+
+**Reporté, à reprendre plus tard (photos et CR)** :
+- annotation d'une photo (F25 : flèches, cercles, texte, « garder l'original ») ;
+- import depuis Google Drive ☁ (F27) ;
+- visuel HTML / SVG 🧩 (F26) ;
+- export Google Docs des CR (F72) ;
+- « 📤 Archiver » le CR, et 📎 pièces jointes venues des outils.
+
+**Choix v2 qui corrigent la v19 (photos et CR par responsable)** :
+- le rouge par personne repose sur des dates (`crResp[CLE].le` = heure d'impression), pas sur un booléen remis à zéro : un changement de casse d'un nom ne rend plus rouge, la légende n'apparaît que s'il y a du rouge, et l'aperçu est relu après « Générer » ;
+- une photo n'entre dans le document qu'avec son image (op `envoyerPhoto`) ; le serveur seul écrit l'id du fichier Drive ;
+- une suppression ou une légende hors ligne part dans la file comme toute saisie (en v19, la suppression Drive n'était jamais rejouée) ;
+- la transparence d'une capture PNG devient blanche (noire en v19).
 
 ## 8. Prochaines étapes, dans l'ordre proposé
 
-1. **Photos** (AT-F61 et le CR) : bouton 📷 sur une carte d'action, avec la caméra ou un fichier. Compression dans le navigateur (canvas, 1600 px, JPEG 0,8). **Hors ligne : stockage IndexedDB** (pas localStorage, trop petit), puis envoi au retour du réseau. Serveur : `chantier.photo` qui dépose dans `Affaires/<code>/Suivi chantier/Photos/` et note `{id, fichier, legende}` dans l'action (op idempotente). Les photos apparaissent dans le CR, avec une taille réglable (Compact / Normal / Grand, comme en v19).
-2. **CR par responsable** (AT-F68) : tous projets confondus, non numéroté, avec son propre marquage rouge par personne.
-3. **Faire en intervention** (AT-F64) : le lien Suivi → Interventions → retour « À valider ». Il demande d'abord le module **Interventions**.
-4. **Ma journée** (AT-F43/F44) : feuille de route imprimable, puis un PDF à 6 h par déclencheur temporel (installé par l'admin ; règles partagées déjà côté serveur).
-5. **Module Essais** (AT Essais + AC) : campagnes, essais de boucle, punch list, PV. **Relire d'abord l'inventaire et le déroulé v19**.
-6. **Passation**, **Dossier de projet** (AT-F45/F46).
-7. **Écran Administration** : rôles, versions de l'interface, diagnostic.
-8. Puis le Bureau : E/S et automates (PIO), Process (AP), Réseau (AA, RA), Contrôle (AC), Carte (CA).
+1. **Module Interventions**, puis **Faire en intervention** (AT-F64) : le lien Suivi → Interventions → retour « À valider ». **Relire d'abord l'inventaire et le déroulé v19.**
+2. **Ma journée** (AT-F43/F44) : feuille de route imprimable, puis un PDF à 6 h par déclencheur temporel (installé par l'admin ; règles partagées déjà côté serveur).
+3. **Module Essais** (AT Essais + AC) : campagnes, essais de boucle, punch list, PV.
+4. **Passation**, **Dossier de projet** (AT-F45/F46).
+5. **Écran Administration** : rôles, versions de l'interface, diagnostic.
+6. Les reports photos et CR listés au § 7 (annotation en tête).
+7. Puis le Bureau : E/S et automates (PIO), Process (AP), Réseau (AA, RA), Contrôle (AC), Carte (CA).
 
-**Procédure à chaque étape** : relire l'inventaire et le déroulé v19 → coder (règles partagées si la logique est commune) → tests Node + parcours navigateur → captures (ordinateur et téléphone 390 px) → commit et push → republier la démo → **mettre à jour le tableau de suivi**.
+**Procédure à chaque étape** : relire l'inventaire et le déroulé v19 → coder (règles partagées si la logique est commune) → tests Node + parcours navigateur → revue adversariale (Workflow) → captures (ordinateur et téléphone 390 px) → commit et push → republier la démo → **mettre à jour le tableau de suivi**.
 
 ## 9. Questions ouvertes à l'utilisateur
 
 - Valeurs d'apparence à garder, et préréglage par défaut de Bureau et de Terrain.
-- Suite du Terrain : **photos + CR par responsable**, ou **module Essais** d'abord ?
+- Suite du Terrain : **Interventions** (avec « Faire en intervention »), ou **module Essais** d'abord ?
 - Forçages actifs dans le CR : ajoutés en v2 (absents en v19). À confirmer.
