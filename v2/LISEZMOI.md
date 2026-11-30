@@ -51,6 +51,10 @@ Autorisations demandées à l'ouverture : Drive, adresse e-mail, **Agenda (lectu
 
 Tout est chargé à la connexion : sans réseau, la navigation continue, les saisies partent dans une file d'attente, puis sont synchronisées dans l'ordre au retour du réseau. Les conflits sont signalés dans la fenêtre « Synchronisation » (clic sur l'état en bas du menu). Le code est dans `app/noyau/magasin.js`. Dans la démo, le menu du compte (avatar) permet de **simuler une coupure réseau** et la **modification d'une affaire par un collègue**.
 
+- **Nouveaux essais automatiques** : si le serveur est occupé ou répond par une erreur passagère, la saisie reste en attente et repart toute seule (nouvel essai dans 30 s ; l'état l'annonce, au lieu de « envoi au retour du réseau » quand l'appli est en ligne). Après 3 échecs (hors serveur occupé et coupure réseau), elle passe « refusée » avec le message du serveur ; elle ne bloque plus les saisies suivantes du même document.
+- **Fenêtre « Synchronisation »** : une saisie refusée propose **Réessayer** (renvoyée, compteur d'essais remis à zéro) ou **Abandonner** ; une saisie en conflit propose **Réappliquer** (rejouée sur la version actuelle) ou Abandonner.
+- **Photos** : l'image est d'abord rangée sur l'appareil (IndexedDB), puis envoyée. Elle n'est **jamais effacée sans l'accord de l'utilisateur** : une photo refusée reste sur l'appareil (Réessayer, ou Abandonner après confirmation « Effacer cette photo ? ») ; une photo supprimée n'est effacée de l'appareil qu'une fois la suppression acceptée par le serveur (ou sur place si son envoi n'a jamais été tenté), et pas du tout si un compte rendu émis la cite encore. Côté Drive, le fichier part à la corbeille, sauf s'il est cité par un CR émis ou appartient à un collègue : il reste alors dans Drive et un message le dit.
+
 ## Règles du code
 
 - **Serveur** : seules `rpc` et `doGet` sont publiques. Chaque domaine déclare ses actions dans `routes()` avec un niveau de droit, et rien d'autre n'est appelable. Toute écriture passe par `Stockage_.modifier` : verrou, contrôle de révision (refus `CONFLIT`, jamais d'écrasement) et journal.

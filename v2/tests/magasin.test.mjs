@@ -468,6 +468,39 @@ test('Y6 rafraîchir ne rejoue pas une saisie en attente sur un document gardé 
   assert.equal(o.M.chantier('24-117', PRJ(srv)).actions[0].notes.length, 1, 'la note n\'est pas doublée dans la vue');
 });
 
+test('U3 photo envoyée encore citée par un CR émis, supprimée en ligne : image gardée sur l\'appareil, avertissement rendu à l\'appelant seulement', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  const d = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  const idPh = d.actions[0].photos[0].id;
+  await vider();
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'emettreCR' });
+  const r = await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'retirerPhoto', id: srv.act, photo: idPh });
+  assert.match(r.avertissement || '', /compte rendu émis/, 'avertissement du serveur rendu à l\'appelant');
+  await vider();
+  assert.equal(o.stock.has(idPh), true, 'image gardée : le CR émis la cite encore (réimpression)');
+  assert.equal(o.M.chantier('24-117', PRJ(srv)).avertissement, undefined, 'avertissement pas gardé dans la copie locale');
+  const r2 = await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'terminerAction', id: srv.act2 });
+  assert.equal(r2.avertissement, undefined, 'pas d\'avertissement périmé sur l\'écriture suivante');
+});
+
+test('U3 même cas hors ligne : la suppression part à la synchro, l\'image citée par le CR émis reste sur l\'appareil', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  const d = await o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  const idPh = d.actions[0].photos[0].id;
+  await vider();
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'emettreCR' });
+  couper(o);
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'retirerPhoto', id: srv.act, photo: idPh });
+  await retablir(o);
+  assert.equal(photosServeur(srv).length, 0);
+  assert.deepEqual(etatsFile(o), []);
+  await vider();
+  assert.equal(o.stock.has(idPh), true);
+  assert.equal(o.M.chantier('24-117', PRJ(srv)).avertissement, undefined);
+});
+
 test('rpc : délai propre à l\'appel ; un délai dépassé est signalé (RESEAU, delai = vrai)', async () => {
   const { readFileSync } = await import('node:fs');
   const vm = await import('node:vm');

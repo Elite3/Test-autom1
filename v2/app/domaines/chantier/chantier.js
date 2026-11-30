@@ -437,19 +437,39 @@
     function affairesNonLues() {
       return M.liste().filter(function (a) { return a.statut === 'en-cours' && a.projets > 0 && !M.affaire(a.code); });
     }
-    var texteNonLues = function (l) {
-      return l.length + ' affaire' + (l.length > 1 ? 's' : '') + ' en cours non chargée' + (l.length > 1 ? 's' : '') + ' sur cet appareil (' +
-        l.slice(0, 6).map(function (a) { return a.code; }).join(', ') + (l.length > 6 ? '…' : '') + ')';
+    /**
+     * Projets des affaires en cours dont le document est chargé mais pas le chantier (fiche ouverte seule dans
+     * Affaires, lecture du chantier en échec…) : ils manqueraient aussi au CR par responsable.
+     */
+    function projetsNonLus() { return projets().filter(function (p) { return !M.chantier(p.code, p.projet); }); }
+    /** Ce qui manque au CR par responsable : { affaires, projets, n }. */
+    function nonLus() { var a = affairesNonLues(), p = projetsNonLus(); return { affaires: a, projets: p, n: a.length + p.length }; }
+    var texteNonLues = function (nl) {
+      var l = nl.affaires, p = nl.projets, s = function (n, m) { return n > 1 ? m : ''; }, morceaux = [];
+      if (l.length) morceaux.push(l.length + ' affaire' + s(l.length, 's') + ' en cours non chargée' + s(l.length, 's') + ' sur cet appareil (' +
+        l.slice(0, 6).map(function (a) { return a.code; }).join(', ') + (l.length > 6 ? '…' : '') + ')');
+      if (p.length) morceaux.push(p.length + ' projet' + s(p.length, 's') + ' en cours dont le suivi n\'est pas chargé' + ' (' +
+        p.slice(0, 6).map(function (x) { return x.code + ' · ' + x.nom; }).join(', ') + (p.length > 6 ? '…' : '') + ')');
+      return morceaux.join(' et ');
     };
-    /** En ligne : lit les affaires non chargées, puis les chantiers de leurs projets (un échec reste signalé). */
+    /**
+     * En ligne : lit les affaires non chargées puis les chantiers de leurs projets, et les chantiers manquants des
+     * affaires déjà chargées (sans relire l'affaire). Un échec reste signalé (l'affaire ou le projet reste « non lu »).
+     */
     function lireNonLues() {
-      return affairesNonLues().reduce(function (p, a) {
+      var chantierManquant = function (code, prj) {
+        return M.chantier(code, prj) ? Promise.resolve() : M.lireChantier(code, prj).catch(function () { /* projet toujours signalé */ });
+      };
+      var p = affairesNonLues().reduce(function (p, a) {
         return p.then(function () {
           return M.lireAffaire(a.code).then(function (d) {
-            return (d.projets || []).reduce(function (q, pr) { return q.then(function () { return M.chantier(a.code, pr.id) ? null : M.lireChantier(a.code, pr.id); }); }, Promise.resolve());
+            return (d.projets || []).reduce(function (q, pr) { return q.then(function () { return chantierManquant(a.code, pr.id); }); }, Promise.resolve());
           }).catch(function () { /* affaire toujours signalée comme non lue */ });
         });
       }, Promise.resolve());
+      return p.then(function () {
+        return projetsNonLus().reduce(function (q, pr) { return q.then(function () { return chantierManquant(pr.code, pr.projet); }); }, Promise.resolve());
+      });
     }
     /** Avant de composer un CR par responsable : en ligne, relire tous les chantiers (la copie locale peut dater). */
     function relireTout() {
@@ -465,7 +485,7 @@
 
     /* ---- CR par responsable (v19 AT-F68) : tous projets confondus, non numéroté ---- */
     function peindreCRResp(z, j) {
-      var tous = chantiersConnus(), liste = CHANTIER_.responsables(tous), ecr = ctx.peut('ecriture'), nonLues = affairesNonLues();
+      var tous = chantiersConnus(), liste = CHANTIER_.responsables(tous), ecr = ctx.peut('ecriture'), nonLues = nonLus();
       if (respChoisi && !liste.some(function (r) { return r.cle === respChoisi; })) respChoisi = '';
       var tete = ui.el('<section class="carte"><header>Compte rendu par responsable</header><div class="corps"><div class="rang" style="align-items:flex-end">' +
         '<label class="champ" style="min-width:240px">Responsable<select id="cr-resp"><option value="">— choisir —</option>' +
@@ -476,8 +496,8 @@
       tete.querySelector('#cr-resp').addEventListener('change', function (e) { respChoisi = e.target.value; peindre(); });
       z.appendChild(tete);
       // Affaires non chargées : signalées, avec « Réessayer » (lecture en ligne)
-      var avertLus = ui.el('<div class="avert-photos avert-non-lus" role="status"' + (nonLues.length ? '' : ' hidden') + '><span></span> <button class="btn petit" type="button">Réessayer</button></div>');
-      avertLus.querySelector('span').textContent = nonLues.length ? '⚠ ' + texteNonLues(nonLues) + ' : leurs actions manquent à ce compte rendu.' : '';
+      var avertLus = ui.el('<div class="avert-photos avert-non-lus" role="status"' + (nonLues.n ? '' : ' hidden') + '><span></span> <button class="btn petit" type="button">Réessayer</button></div>');
+      avertLus.querySelector('span').textContent = nonLues.n ? '⚠ ' + texteNonLues(nonLues) + ' : leurs actions manquent à ce compte rendu.' : '';
       avertLus.querySelector('button').addEventListener('click', function () {
         if (!M.etat().enLigne) { ui.toast('Réseau requis pour lire ces affaires.', 'info'); return; }
         var b = this; b.disabled = true; b.textContent = 'Lecture…';
@@ -518,9 +538,9 @@
      * avec pour référence la date serveur de la copie imprimée.
      */
     function genererCRResp(nom, cle) {
-      var nl = affairesNonLues(), enLigne = M.etat().enLigne;
+      var nl = nonLus(), enLigne = M.etat().enLigne;
       ui.modale({ titre: 'Générer le compte rendu de ' + nom + ' ?', corps: '<p>Les chantiers sont relus' + (enLigne ? '' : ' (sans réseau : copie de cet appareil)') + ', puis le compte rendu est imprimé. Une fois l\'impression confirmée, ce qui y figurait en rouge pour ' + esc(nom) + ' ne le sera plus au prochain compte rendu par responsable.</p>' +
-        (nl.length ? '<p class="avert-photos">⚠ ' + esc(texteNonLues(nl)) + (enLigne ? ' : elles seront lues avant l\'impression.' : ' : sans réseau, leurs actions ne figureront pas dans ce compte rendu.') + '</p>' : '') +
+        (nl.n ? '<p class="avert-photos">⚠ ' + esc(texteNonLues(nl)) + (enLigne ? ' : lecture avant l\'impression.' : ' : sans réseau, leurs actions ne figureront pas dans ce compte rendu.') + '</p>' : '') +
         '<p class="attenue">Le CR par projet et son rouge ne changent pas.</p>',
         actions: [{ libelle: 'Annuler' }, { libelle: 'Générer', prim: true, fn: function () {
           return relireTout().then(function () {
@@ -528,7 +548,7 @@
             if (!c2.projets.length) throw new Error('Aucune action attribuée à ' + nom + ' : rien à imprimer.');
             var refsRouge = {};
             tous2.forEach(function (t) { refsRouge[t.code + '/' + t.projet] = referenceImprimee(t.doc); });
-            var restent = affairesNonLues();
+            var restent = nonLus();
             return CU.imagesCR(CU.photosDuCRResp(c2), CU.tailleCR()).then(function (r) {
               return CU.imprimerPuis(CU.documentCRResponsable(c2, { images: r.images, taille: CU.tailleCR() }));
             }).then(function () {
@@ -539,7 +559,7 @@
     }
     function confirmerImpression(c2, refsRouge, restent) {
       ui.modale({ titre: 'Le compte rendu de ' + c2.responsable + ' est-il imprimé ?', corps: '<p>Si oui, ce qui y figure en rouge ne le sera plus au prochain compte rendu de ' + esc(c2.responsable) + ' (' + c2.projets.length + ' projet' + (c2.projets.length > 1 ? 's' : '') + '). Ce qui a été noté après l\'impression reste en rouge.</p>' +
-        (restent.length ? '<p class="attenue">⚠ ' + esc(texteNonLues(restent)) + ' : absentes de ce compte rendu, leur rouge n\'est pas touché.</p>' : '') +
+        (restent.n ? '<p class="attenue">⚠ ' + esc(texteNonLues(restent)) + ' : hors de ce compte rendu, leur rouge n\'est pas touché.</p>' : '') +
         '<p class="attenue">Impression annulée ou ratée : gardez le rouge, puis générez à nouveau.</p>',
         actions: [{ libelle: 'Non, garder le rouge' }, { libelle: 'Oui, effacer le rouge', prim: true, fn: function () {
           var une = function (pr, encore) {

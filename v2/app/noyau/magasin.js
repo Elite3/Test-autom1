@@ -90,10 +90,13 @@
       if (!fait && i < 0) { etat.aOublier.push(id); sauver(); }
     });
   }
-  /** Après une écriture acceptée : l'image envoyée est marquée, celle d'une photo supprimée est effacée. */
-  function envoye(op) {
+  /**
+   * Après une écriture acceptée : l'image envoyée est marquée, celle d'une photo supprimée est effacée, sauf si le
+   * document rendu la cite encore (CR émis : réimpression possible depuis l'appareil).
+   */
+  function envoye(op, doc) {
     if (op.a === 'envoyerPhoto') AP2.photos.marquerEnvoyee(idPhoto(op.id));
-    else if (op.d === 'chantier' && op.x.operation === 'retirerPhoto') oublierImage(op.x.photo);
+    else if (op.d === 'chantier' && op.x.operation === 'retirerPhoto' && !(doc && CHANTIER_.trouverPhoto(doc, op.x.photo))) oublierImage(op.x.photo);
   }
   function aujourdhui() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 
@@ -233,13 +236,19 @@
     if (e.code !== 'PHOTO_ABSENTE') { delete op.tente; delete op.expire; }
     op.message = e.message;
   }
-  /** Écriture acceptée par le serveur. */
+  /**
+   * Écriture acceptée par le serveur. L'avertissement éventuel du serveur (texte à afficher, jamais enregistré) est
+   * retiré du document gardé et rendu, pour que seul l'appelant de cette écriture l'affiche.
+   */
   function reussi(op, revEnvoyee, doc) {
+    var avert = doc.avertissement;
+    delete doc.avertissement;
     delete op.expire; delete op.message; delete op.essais;
     retirerDeFile(op);
     avancer(op.cle, revEnvoyee, doc.rev);
     poser(op.cle, doc); reprojeter([op.cle]);
-    envoye(op); sauver(); signaler();
+    envoye(op, doc); sauver(); signaler();
+    return avert;
   }
   /** La requête part : le serveur l'aura peut-être appliquée même sans réponse (marque sauvée avec la file). */
   function tenter(op) { if (!op.tente) { op.tente = true; sauver(); } }
@@ -272,7 +281,9 @@
         return (op.expire ? dejaRecue(op) : Promise.resolve(null)).then(function (doc) {
           return doc || preparer(op, x).then(function (x2) { tenter(op); return AP2.rpcBrut(op.d, op.a, x2, delaiPour(op.a, x2)); });
         }).then(function (doc) {
-          reussi(op, x.rev, doc);
+          // écriture différée : son appelant n'attend plus, l'avertissement est annoncé ici
+          var avert = reussi(op, x.rev, doc);
+          if (avert && AP2.ui) AP2.ui.toast(avert, 'info');
         }, function (e) {
           op.etat = 'attente';
           var c = classer(op, e);
@@ -344,8 +355,10 @@
     op.etat = 'envoi'; op.direct = true; etat.file.push(op); sauver();
     var envoi = copie(op.x);
     return preparer(op, envoi).then(function (x2) { tenter(op); return appel(op.d, op.a, x2, delaiPour(op.a, x2)); }).then(function (doc) {
-      reussi(op, envoi.rev, doc); relancerCle(cle);
-      return copie(etat.docs[cle]);
+      var avert = reussi(op, envoi.rev, doc); relancerCle(cle);
+      var rendu = copie(etat.docs[cle]);
+      if (avert) rendu.avertissement = avert;
+      return rendu;
     }, function (e) {
       var c = classer(op, e);
       if (c === 'coupure') return enFile(op);

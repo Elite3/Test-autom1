@@ -40,7 +40,9 @@
    */
   function appliquer(code, projet, x, succes) {
     return M.chantierAppliquer(code, projet, x).then(function (doc) {
-      if (succes) ui.toast(doc._local ? succes + ' (sur cet appareil, ' + M.quandEnvoi() + ')' : succes, doc._local ? 'info' : 'ok');
+      // avertissement du serveur (ex. fichier de photo laissé dans Drive) : affiché à la place du succès
+      if (doc.avertissement) ui.toast(doc.avertissement, 'info');
+      else if (succes) ui.toast(doc._local ? succes + ' (sur cet appareil, ' + M.quandEnvoi() + ')' : succes, doc._local ? 'info' : 'ok');
       return doc;
     }, function (e) {
       if (e.code !== 'CONFLIT') throw e;
@@ -287,7 +289,7 @@
       if (e.target.closest('[data-voir]')) { var img = f.querySelector('img'); if (img.getAttribute('src')) C.visionneuse(img.src, (f.querySelector('[data-legende]') || f.querySelector('figcaption') || {}).value || (f.querySelector('figcaption') || {}).textContent || ''); return; }
       if (e.target.closest('[data-retirer]')) {
         var idPh = f.dataset.photo, idEl = f.dataset.el;
-        ui.modale({ titre: 'Supprimer cette photo ?', corps: '<p>La photo est retirée de l\'élément ; son fichier part à la corbeille de Drive (récupérable 30 jours).</p>',
+        ui.modale({ titre: 'Supprimer cette photo ?', corps: '<p>La photo est retirée de l\'élément. Son fichier part à la corbeille de Drive (récupérable 30 jours), sauf s\'il est cité par un compte rendu émis ou s\'il appartient à un collègue : il reste alors dans Drive, et un message le précise.</p>',
           actions: [{ libelle: 'Annuler' }, { libelle: 'Supprimer', danger: true, fn: function () {
             // l'image de l'appareil est effacée par le magasin : sur place si la photo n'était pas encore envoyée
             // (son envoi est annulé), sinon une fois la suppression acceptée par le serveur

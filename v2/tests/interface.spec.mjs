@@ -488,6 +488,50 @@ await r.waitForSelector('.modale button:text-is("Oui, effacer le rouge")');
 assert.match(await r.evaluate(() => window.__imprime[0] || ''), /affaire non préchargée/, 'l\'affaire non préchargée est lue avant de composer');
 await r.click('.modale button:text-is("Non, garder le rouge")');
 
+// U1 : affaire dont le document est chargé mais pas un de ses chantiers (lecture en échec, fiche ouverte seule) :
+// le projet est nommé dans le bandeau et la fenêtre, puis son chantier est lu (sans relire l'affaire) avant l'impression
+await r.evaluate(() => {
+  const u = { email: 'collegue@exemple.fr' };
+  let d = Affaires_.creer({ code: '25-301', nom: 'Chantier non lu', op: 'op-non-lu-1' }, u);
+  d = Affaires_.ajouterProjet({ code: '25-301', rev: d.rev, nom: 'Régulation', op: 'op-non-lu-2' }, u);
+  Chantier_.appliquer({ code: '25-301', projet: d.projets[0].id, rev: 0, op: 'op-non-lu-3', operation: 'ajouterAction', texte: 'Action de Thomas sur le chantier non lu', responsable: 'Thomas' }, u);
+  const brut = AP2.rpcBrut;
+  window.__lectures = [];
+  AP2.rpcBrut = (dd, a, x) => { window.__lectures.push(dd + '.' + a + ':' + ((x && x.code) || '')); return brut(dd, a, x).then(t => { if (dd === 'affaires' && a === 'tout') Object.keys(t.chantiers).forEach(k => { if (/^chantier:25-301\//.test(k)) delete t.chantiers[k]; }); return t; }); };
+});
+await r.evaluate(() => AP2.magasin.rafraichir());
+await r.evaluate(() => window.AP2_DEMO.reseau(true));
+await r.click('[data-vue-cr="projet"]');
+await r.click('[data-vue-cr="resp"]');
+await r.selectOption('#cr-resp', { label: 'Thomas' });
+await r.waitForSelector('.avert-non-lus:not([hidden])');
+assert.match(await r.textContent('.avert-non-lus'), /25-301 · Régulation/, 'le projet non lu est nommé dans le bandeau');
+await r.evaluate(() => window.AP2_DEMO.reseau(false));
+await r.waitForSelector('#statut:has-text("Synchronisé")', { timeout: 10000 });
+await r.evaluate(() => { window.__imprime = []; window.__lectures = []; });
+await r.click('[data-generer-resp]');
+assert.match(await r.textContent('.modale'), /25-301 · Régulation/, 'le projet non lu est nommé dans la fenêtre');
+await r.click('.modale button:text-is("Générer")');
+await r.waitForSelector('.modale button:text-is("Oui, effacer le rouge")');
+assert.match(await r.evaluate(() => window.__imprime[0] || ''), /chantier non lu/, 'le chantier manquant est lu avant de composer');
+assert.equal(await r.evaluate(() => window.__lectures.filter(l => l === 'affaires.lire:25-301').length), 0, 'l\'affaire déjà chargée n\'est pas relue');
+await r.click('.modale button:text-is("Non, garder le rouge")');
+// U2 : suppression d'une photo encore citée par un CR émis : la fenêtre ne promet pas la corbeille, et l'avertissement
+// du serveur (fichier laissé dans Drive) est affiché
+await r.click('[data-vue-cr="projet"]');
+await r.click('[data-onglet="suivi"]');
+await r.waitForSelector(V410);
+const [choixR] = await Promise.all([r.waitForEvent('filechooser'), r.click(V410 + ' [data-photo-prendre="galerie"]')]);
+await choixR.setFiles({ name: 'v410.png', mimeType: 'image/png', buffer: image });
+await r.waitForFunction(s => { eval(s); const p = (lire(1).actions.find(x => /V-410/.test(x.texte)).photos || [])[0]; return p && !!p.fichier; }, SRV, { timeout: 10000 });
+await r.evaluate(s => { eval(s); Chantier_.appliquer({ code: '24-117', projet: prj(1), rev: lire(1).rev, op: 'op-u2-emis-cr01', operation: 'emettreCR' }, { email: 'collegue@exemple.fr' }); }, SRV);
+await r.evaluate(() => AP2.magasin.rafraichir());
+await r.waitForSelector(V410 + ' .vignette .retirer');
+await r.click(V410 + ' .vignette .retirer');
+assert.match(await r.textContent('.modale'), /compte rendu émis/, 'la fenêtre dit quand le fichier reste dans Drive');
+await r.click('.modale button:text-is("Supprimer")');
+await r.waitForSelector('.toast:has-text("un compte rendu émis la cite encore")', { timeout: 5000 });
+assert.equal(await r.evaluate(s => { eval(s); return (lire(1).actions.find(x => /V-410/.test(x.texte)).photos || []).length; }, SRV), 0);
 // Terrain sur téléphone : apparence par défaut du terrain
 const t = await page('terrain', 390);
 await t.waitForSelector('#liste .rangee-ligne');
