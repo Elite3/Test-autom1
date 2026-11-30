@@ -222,7 +222,22 @@ a.btn{text-decoration:none}
 /* ---- Suivi chantier : Saisie → Suivi → CR ---- */
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .tete-chantier{display:grid;gap:10px}
-.tete-ligne{justify-content:space-between}
+.tete-ligne{justify-content:space-between;flex-wrap:wrap;gap:8px}
+.tete-gauche,.tete-droite{gap:8px;align-items:center;flex-wrap:wrap}
+.reglages-chantier .corps{display:grid;gap:10px;padding:14px}
+.reglages-chantier h3{margin:0;font-size:var(--corps)}
+.reglages-chantier hr{border:0;border-top:1px solid var(--bord);margin:4px 0;width:100%}
+.ligne-reglage{gap:10px;flex-wrap:wrap;align-items:center}
+.import-ia{display:grid;gap:8px}
+.import-ia textarea{font-family:var(--mono);font-size:12px}
+.msg-ok{color:var(--ok);font-size:var(--second)}.msg-nok{color:var(--nok);font-size:var(--second)}
+.projet-reglage{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid color-mix(in srgb,var(--bord) 60%,transparent)}
+.projet-reglage.actif .pr-info>span:first-child b{color:var(--lien)}
+.pr-info{flex:1;min-width:0;display:grid;gap:4px}
+.pr-libelle{gap:6px;align-items:center}.pr-libelle input{flex:1}
+.tete-saisie{gap:10px;align-items:center;flex-wrap:wrap}.tete-saisie h2{margin:0;font-size:calc(var(--corps) + 3px)}
+.aide-saisie{font-size:var(--second)}.aide-saisie code{font-family:var(--mono)}
+.meta-saisie{gap:8px;flex-wrap:wrap;align-items:center}.meta-saisie input[type=text]{flex:1 1 160px}
 .selecteur-chantier{display:block;max-width:100%}
 .selecteur-chantier select{max-width:100%;min-height:calc(var(--cible) + 4px);padding:0 36px 0 12px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:700 clamp(17px,2.4vw,22px)/1.2 var(--police-titre);letter-spacing:-.4px;cursor:pointer}
 .selecteur-chantier select:hover{border-color:var(--prim)}
@@ -240,18 +255,27 @@ a.btn{text-decoration:none}
 .segments{display:inline-flex;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:var(--r-btn);overflow:hidden;width:max-content}
 .segments button{appearance:none;border:0;background:var(--carte);color:var(--texte);font:inherit;font-weight:600;min-height:var(--cible);padding:0 18px;cursor:pointer}
 .segments button[aria-checked=true]{background:var(--prim);color:var(--prim-texte)}
-.suivi-grille{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(280px,1fr);gap:14px;align-items:start}
-.suivi-principal,.suivi-cote{display:grid;gap:14px;align-content:start}
+.suivi-pile,.suivi-registre{display:grid;gap:14px;align-content:start}
+.suivi-registre .rangee-ligne .libelle small{display:block}
+.aide-registre{margin:0;padding:8px 15px 12px;font-size:var(--second)}
+.rdv-chantier .valeur{gap:6px;flex-wrap:nowrap}
+.note-rdv{margin:0 15px 6px 27px;font-size:var(--second);overflow-wrap:anywhere}
+.rdv-noter{display:grid;gap:6px;margin:0 15px 10px 27px}
+.rdv-noter input,.rdv-noter textarea,.panneau-edition input,.meta-saisie input,.import-ia textarea,.pr-libelle input{min-height:calc(var(--cible) - 4px);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:inherit;font-size:max(16px,var(--corps));padding:4px 10px;min-width:0}
+.vide-coche{font-size:28px}
 .liste-actions{list-style:none;margin:0;padding:0}
 .carte-action{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:start;padding:12px 15px;border-bottom:1px solid color-mix(in srgb,var(--bord) 60%,transparent);border-left:4px solid transparent}
 .carte-action:last-child{border-bottom:0}
-.carte-action.nouveau{border-left-color:var(--nok);background:color-mix(in srgb,var(--nok-f) 55%,var(--carte))}
 .carte-action.terminee .texte-action{text-decoration:line-through;color:var(--discret)}
+/* v19 is-new : seul le texte passe en rouge foncé (nouveau depuis le dernier CR), même sur une terminée */
+.carte-action.nouveau .texte-action{color:var(--nok);font-weight:600}
 .case-fait{display:grid;place-items:center;min-width:var(--cible);min-height:var(--cible);margin:-8px 0 -8px -8px;cursor:pointer}
 .case-fait input{width:22px;height:22px;accent-color:var(--ok);cursor:pointer}
 .texte-action{font-weight:600;overflow-wrap:anywhere}
-.marque-nouveau{font:700 11px var(--police);color:var(--nok);border:1px solid var(--nok);border-radius:999px;padding:0 6px;vertical-align:middle}
 .meta-action,.note-action{font-size:var(--second);color:var(--discret);margin-top:3px;overflow-wrap:anywhere}
+.meta-action{display:flex;gap:10px;flex-wrap:wrap}
+.panneau-edition{display:grid;gap:6px;margin-top:8px;padding:8px 10px;border-radius:var(--r-carte);background:color-mix(in srgb,var(--panneau) 70%,var(--carte))}
+.ligne-edition{display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr);gap:8px;align-items:center;font-size:var(--second);color:var(--discret)}
 .txt-retard{color:var(--nok)}
 .gestes-action{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .gestes-action .etat{cursor:pointer;font:inherit;font-size:12px;font-weight:600;min-height:calc(var(--cible) - 12px)}
@@ -298,6 +322,5 @@ a.btn{text-decoration:none}
 .saisie-note input{flex:1;min-width:0;min-height:calc(var(--cible) - 4px);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:inherit;font-size:max(16px,var(--corps));padding:0 10px}
 details.archives summary{cursor:pointer;color:var(--discret);font-weight:600;padding:6px 0}
 .apercu-cr .feuille{background:#fff;color:#111;padding:20px;max-height:70vh;overflow:auto;border-top:1px solid var(--bord)}
-@media(max-width:900px){.suivi-grille{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.carte-action{grid-template-columns:auto minmax(0,1fr)}.gestes-action{grid-column:2;justify-content:flex-start}.apercu-cr .feuille{padding:10px}}
 @media(pointer:coarse){.icone-btn.petit{width:max(44px,calc(var(--cible) - 4px));height:max(44px,calc(var(--cible) - 4px))}.vignette .retirer,.suppr-note,.lien-repondre,.gestes-action .etat{min-width:36px;min-height:36px}}

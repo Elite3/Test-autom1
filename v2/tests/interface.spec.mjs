@@ -411,7 +411,7 @@ await k.waitForSelector('#choix-chantier');
 assert.match((await k.$eval('#choix-chantier', s => s.selectedOptions[0].textContent)), /TRAITEMENT EAUX/);
 await k.waitForSelector('[data-onglet="suivi"][aria-selected="true"]');   // « Ouvrir » du Cockpit mène au Suivi
 await k.waitForSelector('.carte-action.montree:has-text("Contrôler les borniers")');   // carte montrée (v19 ckMontrer_)
-assert.match(await k.textContent('.carte-action:has-text("Contrôler les borniers")'), /nouveau/, 'aucun CR émis : tout est nouveau');
+await k.waitForSelector('.carte-action.nouveau:has-text("Contrôler les borniers")');   // aucun CR émis : tout est nouveau (texte en rouge foncé, v19)
 // Fil de notes (v19) : 💬 ouvre le fil sous la carte, curseur dans le champ ; « ↳ répondre » ; on enchaîne sans recliquer
 await k.click('.carte-action:has-text("Contrôler les borniers") [data-notes]');
 await k.waitForFunction(() => document.activeElement && document.activeElement.closest('.saisie-note:not([data-reponse-a])'));
@@ -617,9 +617,9 @@ await r.selectOption('#choix-chantier', { label: '24-117 · TRAITEMENT EAUX' });
 await r.waitForFunction(() => /TRAITEMENT/.test(document.querySelector('#choix-chantier').selectedOptions[0].textContent));
 await r.click('[data-onglet="suivi"]');
 await r.click(V410 + ' [data-geste="modifier"]');
-await r.waitForSelector('.modale #ch-texte');
+await r.waitForSelector('[data-edition] input[id^="ed-desc-"]');
 const gestesTexte = await r.evaluate(async () => {
-  const ta = document.querySelector('.modale #ch-texte'), dt = new DataTransfer();
+  const ta = document.querySelector('[data-edition] input[id^="ed-desc-"]'), dt = new DataTransfer();
   dt.setData('text/plain', 'texte glissé');
   const over = ta.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
   const drop = ta.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
@@ -633,16 +633,17 @@ const gestesTexte = await r.evaluate(async () => {
   return { over, drop, colle, toastNok: [...document.querySelectorAll('.toast.nok')].some(t => /pas une image/.test(t.textContent)) };
 });
 assert.deepEqual(gestesTexte, { over: true, drop: true, colle: true, toastNok: false }, 'texte glissé ou collé laissé au navigateur');
-await r.click('.modale button:text-is("Annuler")');
+await r.click('[data-edition] [data-edition-annuler]');
+assert.equal(await r.locator('[data-edition]').count(), 0);
 assert.equal(await r.evaluate(s => { eval(s); return (lire(1).actions.find(x => /V-410/.test(x.texte)).photos || []).length; }, SRV), 0, 'pas de photo ajoutée par un collage de texte');
 // C3 (v19 AT-F04/F06 : fusion) : un collègue a écrit depuis l'affichage. La vue est relue et le geste rejoué sur la
 // version à jour : rien n'est perdu, ni le geste ni l'écriture du collègue, et aucune fenêtre de conflit ne s'ouvre
 await collegue('Action du collègue pendant la modification');
 await r.click(V410 + ' [data-geste="modifier"]');
-await r.waitForSelector('.modale #ch-texte');
-await r.fill('.modale #ch-texte', 'Vanne V-410 : texte gardé malgré le collègue');
-await r.click('.modale button:text-is("Enregistrer")');
-await r.waitForFunction(() => !document.querySelector('.modale'), null, { timeout: 5000 });
+await r.waitForSelector('[data-edition] input[id^="ed-desc-"]');
+await r.fill('[data-edition] input[id^="ed-desc-"]', 'Vanne V-410 : texte gardé malgré le collègue');
+await r.click('[data-edition] [data-edition-enregistrer]');
+await r.waitForFunction(() => !document.querySelector('[data-edition]'), null, { timeout: 5000 });
 assert.deepEqual(await r.evaluate(s => { eval(s); const c = lire(1); return [c.actions.some(x => /texte gardé malgré le collègue/.test(x.texte)), c.actions.some(x => /pendant la modification/.test(x.texte))]; }, SRV), [true, true]);
 await r.waitForSelector('.carte-action:has-text("Action du collègue pendant la modification")', { timeout: 5000 });   // vue relue
 await collegue('Autre action du collègue');
@@ -764,6 +765,109 @@ await r.click('.modale button:text-is("Supprimer")');
 await r.waitForSelector('.toast:has-text("un compte rendu émis la cite encore")', { timeout: 5000 });
 assert.equal(await r.evaluate(s => { eval(s); return (lire(1).actions.find(x => /V-410/.test(x.texte)).photos || []).length; }, SRV), 0);
 // Terrain sur téléphone : apparence par défaut du terrain
+// Suivi chantier conforme à la v19 : Saisie (responsable, échéance), sections, pastilles, ↩ / Ctrl+Z, Modifier sous la
+// carte, suppression sans fenêtre, rendez-vous (✎ Noter, → Action, ✕), menu ☰ (sauvegarde, import JSON IA)
+const s = await page('bureau', 1280, 'chantiers');
+await s.waitForSelector('#choix-chantier');
+await s.selectOption('#choix-chantier', { label: '24-117 · TRAITEMENT EAUX' });
+await s.waitForFunction(() => /TRAITEMENT/.test(document.querySelector('#choix-chantier').selectedOptions[0].textContent));
+const SRV2 = `var a = Affaires_.lire({ code: '24-117' }), prj = a.projets[1].id, lire = () => Chantier_.lire({ code: '24-117', projet: prj });`;
+assert.match(await s.textContent('.saisie-terrain'), /Saisie rapide/);
+assert.match(await s.textContent('.saisie-terrain .aide-saisie'), /\/a action · \/i info · @Nom responsable · #jj\/mm échéance/);
+assert.equal(await s.locator('.groupe:has-text("Ajouté cette session")').count(), 0, 'masqué tant que rien n\'est ajouté');
+await s.click('.saisie-terrain [data-type="info"]');
+assert.equal(await s.isVisible('#saisie-resp'), false, 'Info : ni responsable ni échéance (v19)');
+assert.equal(await s.getAttribute('#saisie-texte', 'placeholder'), 'Ex : Décision validée : passage en tranchée ouverte côté nord');
+await s.click('.saisie-terrain [data-type="action"]');
+await s.fill('#saisie-texte', 'Relever les compteurs');
+await s.fill('#saisie-resp', 'Paul');
+await s.fill('#saisie-echeance', '2030-01-15');
+await s.press('#saisie-texte', 'Enter');
+await s.waitForSelector('.toast:has-text("Action ajoutée ✓")');
+await s.waitForSelector('.groupe:has-text("Ajouté cette session") >> text=Relever les compteurs');
+assert.equal(await s.inputValue('#saisie-resp'), '', 'champs vidés après l\'ajout');
+assert.deepEqual(await s.evaluate(x => { eval(x); const c = lire().actions.find(z => z.texte === 'Relever les compteurs'); return [c.responsable, c.echeance]; }, SRV2), ['Paul', '2030-01-15']);
+await s.fill('#saisie-texte', '/action Contrôler @O\'Neil');
+await s.press('#saisie-texte', 'Enter');
+await s.waitForSelector('.groupe:has-text("Ajouté cette session") >> text=@O\'Neil');
+// Suivi : sections dans l'ordre de la v19 (une seule colonne)
+await s.click('[data-onglet="suivi"]');
+await s.waitForSelector('.suivi-pile');
+assert.deepEqual(await s.$$eval('.suivi-pile > *', l => l.map(x => x.querySelector('h3') ? x.querySelector('h3').textContent : x.className)),
+  ['pile chiffres', '⚠ Forçages actifs', 'Actions actives', 'Journal de bord']);
+assert.match(await s.textContent('.chiffres'), /Ouvertes.*En retard.*Terminé/);
+const registre = await s.textContent('.suivi-registre');
+assert.match(registre, /%I0\.4 = 1/); assert.match(registre, /Shunt · Pompe relevage P-301 · API-02/); assert.match(registre, /Depuis le \d\d\/\d\d\/\d{4} \d\d:\d\d · par Thomas · Défaut pompe/);
+assert.match(registre, /📝 Notes du journal à traiter/); assert.match(registre, /Le client souhaite décaler la réunion/);
+assert.equal(await s.locator('.suivi-registre button').count(), 0, 'forçages et notes en lecture (poser, lever : Cockpit)');
+assert.equal(await s.locator('details.archives').count(), 0, 'pas d\'archives : pas de section');
+// Pastille v19 : « En retard » ; ordre v19 (retard d'abord)
+const LT2 = '.carte-action:has-text("P-301")';
+assert.equal((await s.textContent(LT2 + ' [data-cycle]')).trim(), 'En retard');
+assert.match(await s.textContent(LT2 + ' .meta-action'), /⚠ /);
+assert.match(await s.$eval('.liste-actions .carte-action', c => c.textContent), /P-301/);
+assert.equal((await s.textContent('.carte-action:has-text("LT-101") [data-cycle]')).trim(), 'À valider');
+// Case « Terminée » : toast v19, pastille « Terminé » ; ↩ remet l'action
+await s.check(LT2 + ' input[data-fait]');
+await s.waitForSelector('.toast:has-text("Terminée ✓ — ↩ pour annuler")');
+await s.waitForSelector(LT2 + ' [data-cycle]:text-is("Terminé")');
+assert.equal(await s.$eval('.liste-actions .carte-action', c => /P-301/.test(c.textContent)), true, 'ordre figé 4 s après l\'appui (v19 geler_)');
+await s.click('#annuler');
+await s.waitForSelector('.toast:has-text("Annulé ✓")');
+await s.waitForFunction(x => { eval(x); return lire().actions.find(z => /P-301/.test(z.texte)).statut === 'a-faire'; }, SRV2);
+// Suppression sans fenêtre, rattrapée par Ctrl+Z
+const RC = '.carte-action:has-text("Relever les compteurs")';
+await s.click(RC + ' [data-geste="supprimer"]');
+await s.waitForSelector('.toast:has-text("Supprimé — ↩ pour annuler")');
+assert.equal(await s.locator('.modale').count(), 0, 'pas de fenêtre de confirmation (v19)');
+await s.waitForFunction(() => !document.querySelector('.carte-action[data-carte-el]') || ![...document.querySelectorAll('.carte-action')].some(c => /Relever les compteurs/.test(c.textContent)));
+await s.evaluate(() => document.activeElement && document.activeElement.blur());
+await s.keyboard.press('Control+z');
+await s.waitForSelector(RC);
+assert.deepEqual(await s.evaluate(x => { eval(x); const c = lire().actions.find(z => z.texte === 'Relever les compteurs'); return c && [c.responsable, c.echeance]; }, SRV2), ['Paul', '2030-01-15']);
+// Modifier : panneau sous la carte (v19), sans statut ; « Modifié ✓ »
+await s.click(RC + ' [data-geste="modifier"]');
+await s.waitForSelector(RC + ' [data-edition]');
+assert.deepEqual(await s.$$eval(RC + ' .ligne-edition span', l => l.map(x => x.textContent)), ['Description', 'Responsable', 'Échéance']);
+await s.fill(RC + ' input[id^="ed-resp-"]', 'Julie');
+await s.click(RC + ' [data-edition-enregistrer]');
+await s.waitForSelector('.toast:has-text("Modifié ✓")');
+await s.waitForFunction(x => { eval(x); return lire().actions.find(z => z.texte === 'Relever les compteurs').responsable === 'Julie'; }, SRV2);
+// Rendez-vous rattaché : ✎ Noter (note liée), → Action, ✕ détacher (↩ le remet)
+await s.evaluate(x => { eval(x); const c = lire(); Chantier_.appliquer({ code: '24-117', projet: prj, rev: c.rev, op: 'op-rdv-test', operation: 'rattacherRdv', evenement: { id: 'evt-x', titre: 'Réunion de chantier', debut: '2030-01-10T09:00:00.000Z', fin: '2030-01-10T10:30:00.000Z', lieu: 'Saint-Fons' } }, { email: 'collegue@exemple.fr' }); }, SRV2);
+await s.selectOption('#choix-chantier', { label: '24-117 · BOUES' });
+await s.waitForFunction(() => /BOUES/.test(document.querySelector('#choix-chantier').selectedOptions[0].textContent));
+await s.selectOption('#choix-chantier', { label: '24-117 · TRAITEMENT EAUX' });
+await s.waitForSelector('.groupe:has-text("📅 Rendez-vous") >> text=Réunion de chantier', { timeout: 5000 });
+assert.deepEqual(await s.$$eval('.suivi-pile > *', l => l.map(x => x.querySelector('h3') ? x.querySelector('h3').textContent : x.className)).then(t => t.slice(2, 5)), ['Actions actives', '📅 Rendez-vous', 'Journal de bord']);
+assert.match(await s.textContent('.rdv-chantier'), /10\/01\/2030 \d\d:\d\d–\d\d:\d\d · 📍 Saint-Fons/);
+await s.click('[data-rdv-noter]');
+await s.fill('#rdv-titre', 'Prévoir la nacelle');
+await s.click('[data-rdv-envoyer]');
+await s.waitForSelector('.rdv-chantier >> text=📝 Prévoir la nacelle');
+await s.click('.rdv-chantier [data-rdv-promouvoir]');
+await s.waitForSelector('.rdv-chantier >> text=→ action : Prévoir la nacelle');
+await s.waitForSelector('.carte-action:has-text("Prévoir la nacelle")');
+await s.click('[data-rdv-detacher]');
+await s.waitForFunction(() => !document.querySelector('.rdv-chantier'));
+await s.click('#annuler');
+await s.waitForSelector('.rdv-chantier >> text=Réunion de chantier');
+// Menu ☰ : sauvegarde .json, import JSON IA (validé en entier avant d'écrire)
+await s.click('#reglages');
+assert.match(await s.textContent('#panneau-reglages'), /Sauvegarde \/ Restauration.*Import JSON IA \(Gemini\).*Gestion des projets/s);
+const [telech] = await Promise.all([s.waitForEvent('download'), s.click('#exporter')]);
+assert.match(telech.suggestedFilename(), /^suivi-chantier-24-117-.*\.json$/);
+await s.fill('#ia-json', '{"type":"chantier_actions","actions":[]}');
+await s.click('#ia-importer');
+await s.waitForSelector('#ia-message:has-text("Aucune action dans le JSON")');
+await s.fill('#ia-json', JSON.stringify({ type: 'chantier_actions', actions: [{ description: 'Étalonner FT-201', responsible: 'Paul', deadline: '2030-02-01', status: 'planned', notes: [{ text: 'Banc réservé' }] }] }));
+await s.click('#ia-importer');
+await s.waitForSelector('#ia-message:has-text("1 action(s) importée(s) dans 24-117 · TRAITEMENT EAUX ✓ — 1 note(s) et 0 réponse(s) importée(s)")');
+assert.deepEqual(await s.evaluate(x => { eval(x); const c = lire().actions.find(z => z.texte === 'Étalonner FT-201'); return [c.statut, c.echeance, c.notes.length]; }, SRV2), ['planifie', '2030-02-01', 1]);
+assert.match(await s.textContent('#liste-projets'), /Libellé CR :/);
+await shot(s, '9c-suivi-v19');
+await s.close();
+
 const t = await page('terrain', 390);
 await t.waitForSelector('#liste .rangee-ligne');
 await t.waitForSelector('#liste .rangee-ligne');

@@ -145,23 +145,7 @@
             if (!Object.keys(champs).length) { ui.toast('Aucune modification', 'info'); return true; }
             return appliquer(code, projet, { operation: 'modifierAction', id: id, champs: champs }, info ? 'Info enregistrée' : 'Action enregistrée').then(function (r) { if (apres) apres(); return r; });
           } }] });
-        // Comme en v19 : coller ou glisser une image pendant que « Modifier » est ouvert l'ajoute en photo à cet élément.
-        // Seuls des fichiers sont pris : du texte glissé dans un champ, ou collé dans un champ (une copie Office expose
-        // aussi une image PNG du texte), reste au navigateur.
-        var md = mm.racine.querySelector('.modale');
-        mm.racine.addEventListener('paste', function (ev) {
-          var cb = ev.clipboardData, cible = ev.target;
-          if (cible && /^(INPUT|TEXTAREA)$/.test(cible.tagName) && cb && types(cb).indexOf('text/plain') >= 0) return;
-          var im = C.imagesDe(cb); if (!im.length) return;
-          ev.preventDefault(); C.ajouterPhotos(code, projet, id, im, apres);
-        });
-        md.addEventListener('dragover', function (ev) { if (!deposeFichiers(ev)) return; ev.preventDefault(); md.classList.add('depot'); });
-        md.addEventListener('dragleave', function (ev) { if (!md.contains(ev.relatedTarget)) md.classList.remove('depot'); });
-        md.addEventListener('drop', function (ev) {
-          if (!deposeFichiers(ev)) return;
-          ev.preventDefault(); md.classList.remove('depot');
-          var im = C.imagesDe(ev.dataTransfer); if (im.length) C.ajouterPhotos(code, projet, id, im, apres); else ui.toast('Ce fichier n\'est pas une image : rien n\'a été ajouté.', 'nok');
-        });
+        C.accepterPhotos(mm.racine, mm.racine.querySelector('.modale'), code, projet, id, apres);
       }
       else if (geste === 'commenter') ui.modale({ titre: 'Notes', corps: '<p><b>' + esc(act.texte) + '</b></p>' +
         ((act.notes || []).length ? '<div style="display:grid;gap:8px;margin:10px 0">' + CHANTIER_.filNotes(act.notes).map(function (n) { return '<div class="ligne' + (n.reponseA ? ' reponse' : '') + '"><span>' + (n.reponseA ? '↳ ' : '') + esc(n.texte) + '</span><span class="attenue">' + esc(String(n.par).split('@')[0]) + ' · ' + esc(ui.date(n.le)) + '</span></div>'; }).join('') + '</div>' : '<p class="attenue">Aucune note.</p>') +
@@ -367,6 +351,27 @@
   function deposeFichiers(e) { return types(e.dataTransfer).indexOf('Files') >= 0; }
   window.addEventListener('dragover', function (e) { if (!e.defaultPrevented && deposeFichiers(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
   window.addEventListener('drop', function (e) { if (!e.defaultPrevented && deposeFichiers(e)) e.preventDefault(); });
+
+  /**
+   * Comme en v19 : coller ou glisser une image pendant que « Modifier » est ouvert l'ajoute en photo à cet élément.
+   * Seuls des fichiers sont pris : du texte glissé dans un champ, ou collé dans un champ (une copie Office expose
+   * aussi une image PNG du texte), reste au navigateur. racine reçoit le collage, zone le dépôt.
+   */
+  C.accepterPhotos = function (racine, zone, code, projet, id, apres) {
+    racine.addEventListener('paste', function (ev) {
+      var cb = ev.clipboardData, cible = ev.target;
+      if (cible && /^(INPUT|TEXTAREA)$/.test(cible.tagName) && cb && types(cb).indexOf('text/plain') >= 0) return;
+      var im = C.imagesDe(cb); if (!im.length) return;
+      ev.preventDefault(); C.ajouterPhotos(code, projet, id, im, apres);
+    });
+    zone.addEventListener('dragover', function (ev) { if (!deposeFichiers(ev)) return; ev.preventDefault(); ev.stopPropagation(); zone.classList.add('depot'); });
+    zone.addEventListener('dragleave', function (ev) { if (!zone.contains(ev.relatedTarget)) zone.classList.remove('depot'); });
+    zone.addEventListener('drop', function (ev) {
+      if (!deposeFichiers(ev)) return;
+      ev.preventDefault(); ev.stopPropagation(); zone.classList.remove('depot');
+      var im = C.imagesDe(ev.dataTransfer); if (im.length) C.ajouterPhotos(code, projet, id, im, apres); else ui.toast('Ce fichier n\'est pas une image : rien n\'a été ajouté.', 'nok');
+    });
+  };
 
   /** Images (coller, glisser) d'un événement paste ou drop : liste de File. */
   C.imagesDe = function (dt) {

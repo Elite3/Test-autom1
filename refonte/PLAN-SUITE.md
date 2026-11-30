@@ -142,13 +142,16 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 - visuel HTML / SVG 🧩 (F26) ;
 - export Google Docs des CR (F72) ;
 - « 📤 Archiver » le CR, et 📎 pièces jointes venues des outils.
+- Suivi chantier, menu ☰ : « 🕓 Historique des versions » ouvre le journal de l'affaire ; revenir à une version précédente attend que le serveur garde des versions (écran Administration). « 📎 » (pièces envoyées par la boîte à outils) attend le module Outils. L'import JSON IA ne crée pas un projet inconnu (en v19 : question puis création) : il faut passer par « ＋ Nouveau chantier ». La sauvegarde .json est celle du projet ouvert ; elle ne porte que la référence des photos (l'image reste dans Drive) et l'import n'en reprend pas ; une sauvegarde v19 est refusée (aucune migration).
 - Affaires : « 📇 Mettre à jour l'index IA » (AT-F53, avec l'Administration) ; dans le rapport d'archivage d'une affaire, les publications par application et les retours AutoProcess / PLC IO Lite non repris (avec ces modules) ; usine et zones du « ＋ Nouveau chantier » (avec l'Organisation).
 
 **Choix v2 qui corrigent la v19 (photos et CR par responsable)** :
 - le rouge par personne repose sur des dates (`crResp[CLE].le` = heure d'impression), pas sur un booléen remis à zéro : un changement de casse d'un nom ne rend plus rouge, la légende n'apparaît que s'il y a du rouge, et l'aperçu est relu après « Générer » ;
 - une photo n'entre dans le document qu'avec son image (op `envoyerPhoto`) ; le serveur seul écrit l'id du fichier Drive ;
 - une suppression ou une légende hors ligne part dans la file comme toute saisie (en v19, la suppression Drive n'était jamais rejouée) ;
-- la transparence d'une capture PNG devient blanche (noire en v19).
+- la transparence d'une capture PNG devient blanche (noire en v19) ;
+- Suivi chantier : ↩ Annuler ne revient pas sur une photo (ajout, légende, suppression : fichiers Drive) ; une action supprimée garde ses photos et ↩ la remet avec elles (copie des 30 dernières suppressions dans le document) ;
+- Suivi chantier : une note de l'agenda liée à un rendez-vous apparaît sous ce rendez-vous et dans « Notes du journal à traiter » (comme en v19).
 
 ## 8. Prochaines étapes, dans l'ordre proposé
 

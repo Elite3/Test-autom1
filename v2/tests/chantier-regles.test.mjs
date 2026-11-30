@@ -13,7 +13,12 @@ const appliquer = (doc, x, op = 'op-' + Math.random().toString(36).slice(2, 12))
 
 test('saisie rapide : @responsable, #date, /i', () => {
   assert.deepEqual(J(C.analyserSaisie('Reprendre câblage P-301 @Thomas #02/12', LUNDI)), { type: 'action', responsable: 'Thomas', echeance: '2026-12-02', texte: 'Reprendre câblage P-301' });
-  assert.deepEqual(J(C.analyserSaisie('/i Livraison carte AI reçue', LUNDI)), { type: 'info', responsable: '', echeance: null, texte: 'Livraison carte AI reçue' });
+  assert.deepEqual(J(C.analyserSaisie('/i Livraison carte AI reçue', LUNDI)), { type: 'info', responsable: '', echeance: null, prefixe: true, texte: 'Livraison carte AI reçue' });
+  // v19 parseAndAdd : /action et /info en toutes lettres ; @Nom = tout jusqu'à l'espace
+  assert.deepEqual(J(C.analyserSaisie('/action Tirer la fibre', LUNDI)), { type: 'action', responsable: '', echeance: null, prefixe: true, texte: 'Tirer la fibre' });
+  assert.equal(C.analyserSaisie('/info Décision validée', LUNDI).type, 'info');
+  assert.deepEqual(J(C.analyserSaisie('Appeler @O\'Neil demain', LUNDI)), { type: 'action', responsable: 'O\'Neil', echeance: null, texte: 'Appeler demain' });
+  assert.equal(C.analyserSaisie('Voir @Jean/Paul', LUNDI).responsable, 'Jean/Paul');
   assert.equal(C.analyserSaisie('Essai #31/02', LUNDI).echeance, null, 'date impossible ignorée');
   assert.equal(C.analyserSaisie('Essai #5/1/27', LUNDI).echeance, '2027-01-05');
   assert.equal(C.analyserSaisie('Mail à x@y.fr', LUNDI).responsable, '', 'piège v19 corrigé : une adresse mail n\'est pas un responsable');
@@ -283,4 +288,85 @@ test('CR du projet : une photo antérieure au dernier CR n\'est pas marquée nou
   op({ operation: 'ajouterPhoto', id: 'act-act1', legende: 'Après' }, 'op-pho2', '2026-11-06T08:00:00.000Z');
   const c = C.contenuCR(d, '2026-11-07', '2026-11-07T10:00:00.000Z');
   assert.deepEqual(J(c.requises[0].photos.map(p => p.nouveau)), [false, true]);
+});
+
+test('Suivi : ordre v19 (retard, en cours, à valider, à faire, planifié, puis échéance) ; terminées les plus récentes d\'abord', () => {
+  const d = C.vide('24-117', 'prj-a');
+  const aj = (texte, champs, op) => { appliquer(d, Object.assign({ operation: 'ajouterAction', texte }, champs), op); return d.actions[d.actions.length - 1]; };
+  const plan = aj('Planifiée proche', { echeance: '2026-12-01' }, 'op-1'); plan.statut = 'planifie';
+  aj('À faire lointaine', { echeance: '2027-03-01' }, 'op-2');
+  aj('À faire sans échéance', {}, 'op-3');
+  const enc = aj('En cours', { echeance: '2027-05-01' }, 'op-4'); enc.statut = 'en-cours';
+  aj('En retard', { echeance: '2026-11-20' }, 'op-5');
+  const val = aj('À valider', {}, 'op-6'); val.statut = 'a-valider';
+  const t = C.trierSuivi(d.actions, LUNDI);
+  assert.deepEqual(J(t.ouvertes.map(a => a.texte)), ['En retard', 'En cours', 'À valider', 'À faire lointaine', 'À faire sans échéance', 'Planifiée proche']);
+  assert.equal(C.trier(d.actions, LUNDI)[3].texte, 'Planifiée proche', 'le Cockpit et le CR gardent le classement par échéance');
+});
+
+test('↩ Annuler : remettre une action supprimée (photos comprises), modifiée, archivée ; retirer un ajout', () => {
+  const d = C.vide('24-117', 'prj-a');
+  appliquer(d, { operation: 'ajouterAction', texte: 'Câblage', responsable: 'Paul', echeance: '2026-12-01' }, 'op-a1');
+  const id = d.actions[0].id;
+  d.actions[0].photos = [{ id: 'pho-x', legende: '', fichier: 'drive-1', par: 'tech@x.fr', le: '2026-11-30T08:00:00.000Z' }];
+  appliquer(d, { operation: 'commenterAction', id, texte: 'Note 1' }, 'op-n1');
+  const avant = J(d.actions[0]);
+  appliquer(d, { operation: 'supprimerAction', id });
+  assert.equal(d.actions.length, 0); assert.equal(d.supprimees.length, 1, 'copie gardée pour ↩');
+  const sans = J(avant); delete sans.photos; sans.cree = { par: 'pirate', le: '2000-01-01T00:00:00Z' };
+  appliquer(d, { operation: 'remettre', actions: [sans] });
+  assert.equal(d.actions[0].id, id);
+  assert.deepEqual(J(d.actions[0].photos), J(avant.photos), 'photos reprises de la copie supprimée, jamais du navigateur');
+  assert.deepEqual(J(d.actions[0].cree), J(avant.cree), 'date de création reprise du document');
+  assert.equal(d.supprimees.length, 0);
+  // modification, puis retour à l'état d'avant
+  const av2 = J(d.actions[0]);
+  appliquer(d, { operation: 'modifierAction', id, champs: { texte: 'Câblage modifié', statut: 'en-cours' } });
+  appliquer(d, { operation: 'supprimerNote', id, note: av2.notes[0].id });
+  appliquer(d, { operation: 'remettre', actions: [av2] });
+  assert.equal(d.actions[0].texte, 'Câblage'); assert.equal(d.actions[0].statut, 'a-faire');
+  assert.deepEqual(J(d.actions[0].notes.map(n => n.texte)), ['Note 1'], 'note supprimée remise');
+  // archivage puis ↩
+  appliquer(d, { operation: 'terminerAction', id });
+  const av3 = J(d.actions[0]);
+  appliquer(d, { operation: 'archiverTermines' });
+  appliquer(d, { operation: 'remettre', actions: [av3] });
+  assert.equal(d.actions[0].archive, undefined); assert.equal(d.actions[0].statut, 'termine');
+  // ajout, puis ↩ : l'élément est retiré
+  appliquer(d, { operation: 'ajouterAction', texte: 'Erreur' }, 'op-err');
+  appliquer(d, { operation: 'remettre', retirer: ['act-err'] });
+  assert.equal(d.actions.some(a => a.id === 'act-err'), false);
+  assert.throws(() => appliquer(d, { operation: 'remettre', actions: [{ id: 'act-inconnue', texte: 'x' }] }), /introuvable/);
+  assert.throws(() => appliquer(d, { operation: 'remettre' }), /Rien à annuler/);
+  assert.equal(d.cr.prochainNumero, 1, '↩ ne touche jamais au numéro de CR');
+});
+
+test('import : JSON de l\'IA validé en entier (v19 iaValider), sauvegarde .json fusionnée sans doublon', () => {
+  assert.match(C.lireImportIA({}).message, /champ "type"/);
+  assert.match(C.lireImportIA({ type: 'chantier_actions', actions: [] }).message, /Aucune action/);
+  assert.match(C.lireImportIA({ type: 'autre' }).message, /non pris en charge sur tablette/);
+  assert.match(C.lireImportIA({ type: 'quick_intervention', fiche_id: 'F1', subject: 'x' }).message, /module Interventions/);
+  const p = C.lireImportIA({ type: 'chantier_actions', project: 'Boues', actions: [
+    { description: 'Tirer la fibre', responsible: 'Paul', deadline: '25/03/2027', status: 'in_progress', notes: [{ text: 'Câble commandé', replies: ['Livré lundi'] }] },
+    { description: '' }, { description: 'Essais', deadline: 'bientôt', status: 'done' }] });
+  assert.equal(p.ok, true); assert.equal(p.projet, 'Boues');
+  assert.deepEqual(J(p.actions[0]), { type: 'action', texte: 'Tirer la fibre', responsable: 'Paul', echeance: '2027-03-25', statut: 'en-cours', notes: [{ texte: 'Câble commandé', reponses: ['Livré lundi'] }] });
+  assert.equal(p.message('24-117 · BOUES'), '2 action(s) importée(s) dans 24-117 · BOUES ✓ — 1 note(s) et 1 réponse(s) importée(s) — 1 ignorée(s) sans description — 1 échéance(s) illisible(s) ignorée(s) (format attendu JJ/MM/AAAA)');
+  const d = C.vide('24-117', 'prj-a');
+  appliquer(d, { operation: 'importerActions', actions: p.actions }, 'op-imp');
+  assert.equal(d.actions.length, 2);
+  assert.equal(d.actions[1].statut, 'termine'); assert.ok(d.actions[1].termine);
+  assert.equal(d.actions[0].notes[1].reponseA, d.actions[0].notes[0].id);
+  const q = C.lireImportIA({ type: 'quick_intervention', site: 'STEP', subject: 'Pompe', alert: 'Roulement à changer' });
+  assert.deepEqual(J(q.actions.map(a => a.type)), ['info', 'action']);
+  assert.equal(q.actions[1].texte, '[Suivi] Roulement à changer');
+  // sauvegarde : export du document, puis import dans un autre projet ; un 2e import ne double rien
+  const s = C.lireSauvegarde(J(d));
+  assert.equal(s.ok, true);
+  const d2 = C.vide('24-117', 'prj-b');
+  appliquer(d2, { operation: 'importerActions', actions: s.actions }, 'op-s1');
+  appliquer(d2, { operation: 'importerActions', actions: s.actions }, 'op-s2');
+  assert.equal(d2.actions.length, 2, 'fusion : pas de doublon');
+  assert.deepEqual(J(d2.actions[0].notes.map(n => !!n.reponseA)), [false, true]);
+  assert.equal(C.lireSauvegarde({ items: [], projects: [] }).ok, false, 'pas de migration depuis la v19');
 });

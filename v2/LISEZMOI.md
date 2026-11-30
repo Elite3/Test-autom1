@@ -42,7 +42,7 @@ La démo `dist/dev/bureau.html` s'ouvre directement dans un navigateur. Elle ex�
 | Domaine | Écrans | Serveur |
 |---|---|---|
 | Cockpit (accueil) | déroulé v19 : bandeau (retards, prochain rendez-vous), forçages actifs et « ＋ Poser un shunt », 7 indicateurs, rubriques par échéance regroupées par projet, « ⚠ À surveiller », journal (→ Action), agenda par jour (rattacher, déplacé, ✎ Noter) ; ajouts : saisie rapide, mails liés | `agenda.evenements`, `mails.lies` (lecture seule, compte de l'utilisateur) |
-| Suivi chantier | liste des chantiers, puis projet : actions, journal de bord, forçages, rendez-vous et mails, archives | `chantier.lire`, `chantier.appliquer` (opérations de `partage/chantier.js`) |
+| Suivi chantier | déroulé v19 Saisie → Suivi → CR : saisie rapide (responsable, échéance), ↩ / Ctrl+Z, menu ☰ (sauvegarde .json, import JSON IA, projets), Suivi en une colonne (forçages et notes à traiter, actions, rendez-vous, journal, archives), Modifier sous la carte ; ajout : mails liés | `chantier.lire`, `chantier.appliquer` (opérations de `partage/chantier.js`) |
 | Affaires | liste, fiche, projets, journal | `affaires.*` |
 
 Autorisations demandées à l'ouverture : Drive, adresse e-mail, **Agenda (lecture)**, **Gmail (lecture)**. Sur un compte Google personnel, l'écran « application non validée » de Google apparaît une fois ; c'est normal pour une application interne.

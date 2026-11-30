@@ -11,7 +11,7 @@ var CHANTIER_ = (function () {
   var LIBELLES_FORCAGE = { forcage: 'Forçage', shunt: 'Shunt', pontage: 'Pontage', simulation: 'Simulation', inhibition: 'Défaut inhibé', autre: 'Autre' };
   /** Au-delà de ce nombre de jours sans écriture, un projet qui a des actions ouvertes « dort » (v19 OUBLI_JOURS_DORMANT). */
   var JOURS_DORMANT = 30;
-  var MAX = { texte: 2000, responsable: 40, note: 2000, champ: 200, photos: 100 };
+  var MAX = { texte: 2000, responsable: 40, note: 2000, champ: 200, photos: 100, supprimees: 30, import: 500, notesImport: 50 };
 
   function Refus(message) { var e = new Error(message); e.saisie = true; return e; }
   function a(o, k) { return o !== null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k); }
@@ -100,6 +100,48 @@ var CHANTIER_ = (function () {
     act.echeance = nouvelle;
   }
 
+  var HORO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/;
+  /** Trace { par, le } relue d'une copie venue du navigateur ; illisible : celle du geste en cours. */
+  function trace(t, ctx) {
+    return t && typeof t === 'object' && HORO.test(String(t.le || '')) ? { par: String(t.par || '').slice(0, 200), le: String(t.le) } : { par: ctx.par, le: ctx.le };
+  }
+  /**
+   * Remet un élément d'après sa copie d'avant (↩). Seuls les champs qu'un geste peut changer sont repris de la copie ;
+   * le type, la création, les photos et le lien au rendez-vous viennent du document (élément actuel ou copie supprimée).
+   */
+  function remettreAction(doc, o, ctx) {
+    var id = String(o.id || ''), i = -1;
+    for (var k = 0; k < doc.actions.length; k++) if (doc.actions[k].id === id) i = k;
+    var tombe = i < 0 ? (doc.supprimees || []).filter(function (z) { return z.id === id; })[0] : null;
+    var base = i >= 0 ? doc.actions[i] : tombe;
+    if (!base) throw Refus('Élément introuvable (supprimé depuis trop longtemps ?) : rien n\'a été remis.');
+    var info = base.type === 'info';
+    var r = { id: base.id, type: base.type, texte: txt(o.texte, 'texte', MAX.texte, true), responsable: txt(o.responsable, 'responsable', MAX.responsable).replace(/^@/, ''),
+      echeance: info ? null : date(o.echeance, 'échéance'), statut: info ? 'termine' : STATUTS.indexOf(o.statut) >= 0 ? o.statut : 'a-faire', notes: [], cree: base.cree };
+    if (!info && o.echeanceInitiale) r.echeanceInitiale = date(o.echeanceInitiale, 'échéance initiale');
+    if (!info && Array.isArray(o.reports) && o.reports.length) r.reports = o.reports.slice(0, 500).map(function (p) { return { de: date(p.de, 'report'), a: date(p.a, 'report'), le: trace(p, ctx).le, par: trace(p, ctx).par }; });
+    if (!info && r.statut === 'termine') r.termine = trace(o.termine, ctx);
+    if (o.archive && !info) r.archive = trace(o.archive, ctx);
+    if (o.attribue) r.attribue = trace(o.attribue, ctx);
+    if (base.origine) r.origine = base.origine;
+    if (base.importDe) r.importDe = base.importDe;
+    if (base.photos) r.photos = base.photos;
+    // Notes : celles encore là gardent leur texte et leur auteur ; une note supprimée par le geste est reprise de la copie.
+    var connues = {}, ids = {};
+    (base.notes || []).forEach(function (n) { connues[n.id] = n; });
+    (Array.isArray(o.notes) ? o.notes : []).slice(0, 500).forEach(function (n) {
+      var nid = String(n && n.id || '');
+      if (!/^com-[A-Za-z0-9_-]{1,120}$/.test(nid) || ids[nid]) return;
+      var c = connues[nid], note = c ? { id: nid, texte: c.texte, par: c.par, le: c.le } : { id: nid, texte: txt(n.texte, 'note', MAX.note, true), par: trace(n, ctx).par, le: trace(n, ctx).le };
+      if (n.reponseA) note.reponseA = String(n.reponseA);
+      ids[nid] = true; r.notes.push(note);
+    });
+    r.notes = r.notes.filter(function (n) { return !n.reponseA || ids[n.reponseA]; });
+    r.modifie = { par: ctx.par, le: ctx.le };
+    if (i >= 0) doc.actions[i] = r;
+    else { doc.actions.push(r); doc.supprimees = doc.supprimees.filter(function (z) { return z.id !== id; }); }
+  }
+
   var OPS = {
     ajouterAction: function (doc, x, ctx) {
       var type = x.type === 'info' ? 'info' : 'action';
@@ -158,9 +200,69 @@ var CHANTIER_ = (function () {
       trouver(act.notes || [], x.note, 'Note');
       act.notes = act.notes.filter(function (n) { return n.id !== x.note && n.reponseA !== x.note; });
     },
+    /** Supprime un élément ; sa copie est gardée (30 dernières) pour que ↩ Annuler le remette avec ses photos. */
     supprimerAction: function (doc, x) {
-      action(doc, x.id);
+      var act = action(doc, x.id);
       doc.actions = doc.actions.filter(function (z) { return z.id !== x.id; });
+      doc.supprimees = (doc.supprimees || []).filter(function (z) { return z.id !== act.id; }).concat([act]).slice(-MAX.supprimees);
+    },
+    /**
+     * ↩ Annuler (v19 : pile de 30, Ctrl+Z) : remet des éléments tels qu'ils étaient avant un geste.
+     * x.actions = copies d'avant (elles remplacent l'élément de même id, ou le remettent s'il a été supprimé) ;
+     * x.retirer = éléments créés par le geste ; x.rdv = rendez-vous détachés. Le navigateur ne fournit jamais les
+     * photos, la date de création ni le lien au rendez-vous : ils sont repris de l'élément actuel ou de sa copie
+     * supprimée. Rien d'autre n'est touché (numéro de CR, forçages, notes du journal).
+     */
+    remettre: function (doc, x, ctx) {
+      var n = 0;
+      (Array.isArray(x.retirer) ? x.retirer : []).slice(0, 500).forEach(function (id) {
+        var z = doc.actions.filter(function (y) { return y.id === String(id); })[0];
+        if (!z) return;   // déjà supprimé
+        OPS.supprimerAction(doc, { id: z.id }); n++;
+      });
+      (Array.isArray(x.actions) ? x.actions : []).slice(0, 500).forEach(function (o) { remettreAction(doc, o || {}, ctx); n++; });
+      (Array.isArray(x.rdv) ? x.rdv : []).slice(0, 100).forEach(function (o) {
+        o = o || {};
+        var id = String(o.id || '');
+        if (!/^rdv-[A-Za-z0-9_-]{1,120}$/.test(id)) throw Refus('Rendez-vous invalide : rien n\'a été remis.');
+        if (doc.rdv.some(function (r) { return r.id === id || (r.eventId === String(o.eventId || '') && r.debut === String(o.debut || '')); })) return;
+        doc.rdv.push({ id: id, eventId: txt(o.eventId, 'identifiant du rendez-vous', 300, true), titre: txt(o.titre, 'titre', MAX.champ, true), debut: String(o.debut || '').slice(0, 40),
+          fin: String(o.fin || '').slice(0, 40), journee: !!o.journee, lieu: txt(o.lieu, 'lieu', MAX.champ), rattache: trace(o.rattache, ctx) });
+        n++;
+      });
+      if (!n) throw Refus('Rien à annuler.');
+    },
+    /**
+     * Import (sauvegarde .json ou JSON de l'IA) : crée les éléments décrits, comme une saisie. x.actions = [{ type,
+     * texte, responsable, echeance, statut, notes: [{ texte, reponses: [textes] }], archive, source }]. `source` (id
+     * d'origine d'une sauvegarde) : un élément déjà présent n'est pas importé une deuxième fois (fusion, pas d'écrasement).
+     */
+    importerActions: function (doc, x, ctx) {
+      var liste = Array.isArray(x.actions) ? x.actions : [];
+      if (!liste.length) throw Refus('Rien à importer.');
+      if (liste.length > MAX.import) throw Refus(MAX.import + ' éléments au plus par import.');
+      liste.forEach(function (o) {
+        o = o || {};
+        var src = o.source ? String(o.source).slice(0, 120) : '';
+        if (src && doc.actions.concat(doc.supprimees || []).some(function (z) { return z.id === src || z.importDe === src; })) return;
+        var type = o.type === 'info' ? 'info' : 'action', statut = type === 'info' ? 'termine' : STATUTS.indexOf(o.statut) >= 0 ? o.statut : 'a-faire';
+        var act = { id: ctx.id('act'), type: type, texte: txt(o.texte, 'texte', MAX.texte, true), responsable: txt(o.responsable, 'responsable', MAX.responsable).replace(/^@/, ''),
+          echeance: type === 'info' ? null : date(o.echeance, 'échéance'), statut: statut, notes: [], cree: { par: ctx.par, le: ctx.le } };
+        if (type !== 'info' && statut === 'termine') act.termine = { par: ctx.par, le: ctx.le };
+        (Array.isArray(o.notes) ? o.notes : []).slice(0, MAX.notesImport).forEach(function (nt) {
+          var t = txt(nt && nt.texte, 'note', MAX.note);
+          if (!t) return;
+          var note = { id: ctx.id('com'), texte: t, par: ctx.par, le: ctx.le };
+          act.notes.push(note);
+          (Array.isArray(nt.reponses) ? nt.reponses : []).slice(0, MAX.notesImport).forEach(function (r) {
+            var tr = txt(r, 'réponse', MAX.note);
+            if (tr) act.notes.push({ id: ctx.id('com'), texte: tr, par: ctx.par, le: ctx.le, reponseA: note.id });
+          });
+        });
+        if (o.archive && type !== 'info') act.archive = { par: ctx.par, le: ctx.le };
+        if (src) act.importDe = src;
+        doc.actions.push(act);
+      });
     },
     archiverTermines: function (doc, x, ctx) {
       var n = 0;
@@ -300,6 +402,8 @@ var CHANTIER_ = (function () {
     commenterAction: function (x) { return x.reponseA ? 'Réponse à une note' : 'Note sur un élément'; },
     supprimerNote: function () { return 'Note supprimée'; },
     supprimerAction: function () { return 'Action supprimée'; },
+    remettre: function () { return 'Annulation (↩)'; },
+    importerActions: function (x) { return 'Import de ' + ((x.actions || []).length) + ' élément(s)'; },
     archiverTermines: function () { return 'Archivage des actions terminées'; },
     poserForcage: function (x) { return 'Forçage posé : ' + String(x.adresse || ''); },
     leverForcage: function () { return 'Forçage levé'; },
@@ -500,12 +604,134 @@ var CHANTIER_ = (function () {
     });
   }
 
-  /** Saisie rapide : « @Nom » = responsable, « #JJ/MM[/AAAA] » = échéance, « /i » ou « /a » en tête = info ou action. */
+  /* ---------- Import (menu ☰ du Suivi, v19 « Import JSON IA » et « Importer un fichier .json ») ---------- */
+  var IA_STATUTS = { done: 'termine', in_progress: 'en-cours', ongoing: 'en-cours', avalider: 'a-valider', a_valider: 'a-valider', to_validate: 'a-valider', validate: 'a-valider', planifie: 'planifie', planned: 'planifie' };
+  var iaTexte = function (v) { return typeof v === 'string' ? v.trim() : typeof v === 'number' && isFinite(v) ? String(v) : ''; };
+  var iaListe = function (v) { return v === null || v === undefined ? [] : Array.isArray(v) ? v : [v]; };
+  var iaTexteNote = function (v, cles) { if (!v || typeof v !== 'object') return iaTexte(v); for (var i = 0; i < cles.length; i++) { var t = iaTexte(v[cles[i]]); if (t) return t; } return ''; };
+  /** Une date lisible → 'AAAA-MM-JJ', sinon null (AAAA-MM-JJ[…], JJ/MM/AAAA, J/M/AA, JJ-MM-AAAA, JJ.MM.AAAA ; le jour doit exister). */
+  function iaJour(v) {
+    if (typeof v !== 'string') return null;
+    var s = v.trim(), r, a, m, j;
+    if ((r = /^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/.exec(s))) { a = +r[1]; m = +r[2]; j = +r[3]; }
+    else if ((r = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/.exec(s))) { j = +r[1]; m = +r[2]; a = +r[3] + (r[3].length === 2 ? 2000 : 0); }
+    else return null;
+    var iso = ('000' + a).slice(-4) + '-' + ('0' + m).slice(-2) + '-' + ('0' + j).slice(-2);
+    var d = new Date(iso + 'T12:00:00Z');
+    return !isNaN(d) && d.toISOString().slice(0, 10) === iso ? iso : null;
+  }
+  /**
+   * JSON produit par l'IA (v19 iaValider, applyGemImport) : validé EN ENTIER avant toute écriture.
+   * Rend { ok: false, message } ou { ok: true, type, projet, actions (pour importerActions), message(nomProjet) }.
+   */
+  function lireImportIA(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.type !== 'string' || !data.type) return { ok: false, message: 'JSON invalide — il doit être un objet contenant un champ "type".' };
+    if (data.project !== null && data.project !== undefined && typeof data.project !== 'string') return { ok: false, message: 'Champ "project" invalide — il doit être un texte (le nom du projet).' };
+    var plan = { ok: true, type: data.type, projet: String(data.project || '').trim(), actions: [] };
+    if (data.type === 'quick_intervention') {
+      if (data.fiche_id !== null && data.fiche_id !== undefined && (typeof data.fiche_id !== 'string' || data.fiche_id.trim() !== '')) return { ok: false, message: 'Ce JSON porte un « fiche_id » : c\'est une fiche à compléter. Importe-le dans le module Interventions (ouvre le projet de la fiche), il ne crée rien ici.' };
+      var c = {};
+      ['site', 'subject', 'state', 'objective', 'case_desc', 'programming', 'alert', 'rex', 'duration_min'].forEach(function (k) { c[k] = iaTexte(data[k]); });
+      if (!(c.subject || c.state || c.objective || c.case_desc || c.programming || c.alert)) return { ok: false, message: 'Intervention sans contenu : au moins un champ parmi "subject", "state", "objective", "case_desc", "programming", "alert" doit être rempli.' };
+      var lignes = ['**Site :** ' + c.site, '**Sujet :** ' + c.subject, '', '**État observé :** ' + c.state, '**Objectif :** ' + c.objective, '**Cas technique :** ' + c.case_desc,
+        c.programming ? '**Programmation :** ' + c.programming : '', c.alert ? '⚠ **Alerte :** ' + c.alert : '', c.rex ? '💡 **REX :** ' + c.rex : '', c.duration_min ? '⏱ Durée : ' + c.duration_min + ' min' : ''].filter(Boolean).join('\n');
+      plan.actions.push({ type: 'info', texte: lignes.slice(0, MAX.texte) });
+      if (c.alert) plan.actions.push({ type: 'action', texte: ('[Suivi] ' + c.alert).slice(0, MAX.texte), statut: 'a-faire' });
+      plan.message = function (nom) { return plan.actions.length + ' élément(s) importé(s) dans ' + nom + ' ✓'; };
+      return plan;
+    }
+    if (data.type === 'chantier_actions') {
+      if (!Array.isArray(data.actions) || !data.actions.length) return { ok: false, message: 'Aucune action dans le JSON (champ "actions" vide ou absent).' };
+      var ignorees = 0, echeances = 0, notes = 0, reponses = 0, trop = 0;
+      data.actions.forEach(function (a) {
+        var texte = a && typeof a === 'object' ? iaTexte(a.description) : '';
+        if (!texte) { ignorees++; return; }
+        var brut = a.deadline, vide = brut === null || brut === undefined || (typeof brut === 'string' && !brut.trim()), jour = vide ? null : iaJour(brut);
+        if (!vide && jour === null) echeances++;
+        var ns = [];
+        iaListe(a.notes).forEach(function (n) {
+          var t = iaTexteNote(n, ['text', 'texte', 'note']);
+          if (!t) return;
+          if (ns.length >= MAX.notesImport) { trop++; return; }
+          var rs = [];
+          if (n && typeof n === 'object') [].concat(iaListe(n.replies), iaListe(n.reponses), iaListe(n.reply)).forEach(function (r) {
+            var tr = iaTexteNote(r, ['text', 'texte']);
+            if (!tr) return;
+            if (rs.length >= MAX.notesImport) { trop++; return; }
+            rs.push(tr.slice(0, MAX.note));
+          });
+          ns.push({ texte: t.slice(0, MAX.note), reponses: rs }); notes++; reponses += rs.length;
+        });
+        plan.actions.push({ type: 'action', texte: texte.slice(0, MAX.texte), responsable: iaTexte(a.responsible).slice(0, MAX.responsable), echeance: jour,
+          statut: IA_STATUTS[typeof a.status === 'string' ? a.status : ''] || 'a-faire', notes: ns });
+      });
+      if (!plan.actions.length) return { ok: false, message: 'Aucune action valide (chaque action doit avoir une "description").' };
+      if (plan.actions.length > MAX.import) return { ok: false, message: MAX.import + ' actions au plus par import.' };
+      plan.message = function (nom) {
+        var m = plan.actions.length + ' action(s) importée(s) dans ' + nom + ' ✓';
+        if (notes) m += ' — ' + notes + ' note(s) et ' + reponses + ' réponse(s) importée(s)';
+        if (trop) m += ' — ' + trop + ' note(s) ou réponse(s) au-delà de ' + MAX.notesImport + ' ignorée(s)';
+        if (ignorees) m += ' — ' + ignorees + ' ignorée(s) sans description';
+        if (echeances) m += ' — ' + echeances + ' échéance(s) illisible(s) ignorée(s) (format attendu JJ/MM/AAAA)';
+        return m;
+      };
+      return plan;
+    }
+    return { ok: false, message: 'Type "' + data.type + '" non pris en charge sur tablette — importe ce JSON depuis le PC (Assistant IA → 📥 Import IA).' };
+  }
+  /**
+   * Sauvegarde .json d'un projet (menu ☰ « Télécharger la sauvegarde ») relue pour « Importer un fichier .json » :
+   * { ok: false, message } ou { ok: true, actions (pour importerActions) }. Les photos restent dans Drive : la
+   * sauvegarde n'en porte que la référence, l'import ne les reprend pas.
+   */
+  function lireSauvegarde(data) {
+    if (!data || typeof data !== 'object' || data.format !== 'autopilot2-chantier' || !Array.isArray(data.actions)) return { ok: false, message: 'Fichier invalide' };
+    var actions = data.actions.filter(function (z) { return z && typeof z === 'object' && typeof z.texte === 'string' && z.texte.trim(); }).map(function (z) {
+      var fil = filNotes(Array.isArray(z.notes) ? z.notes : []), racines = [];
+      fil.forEach(function (n) {
+        if (!n || typeof n.texte !== 'string') return;
+        var parent = n.reponseA && racines.filter(function (r) { return r.id === n.reponseA; })[0];
+        if (parent) parent.reponses.push(n.texte); else racines.push({ id: n.id, texte: n.texte, reponses: [] });
+      });
+      return { type: z.type === 'info' ? 'info' : 'action', texte: z.texte.slice(0, MAX.texte), responsable: String(z.responsable || '').slice(0, MAX.responsable),
+        echeance: /^\d{4}-\d{2}-\d{2}$/.test(String(z.echeance || '')) ? z.echeance : null, statut: z.statut, archive: !!z.archive, source: String(z.id || '').slice(0, 120),
+        notes: racines.map(function (r) { return { texte: r.texte, reponses: r.reponses }; }) };
+    });
+    if (!actions.length) return { ok: false, message: 'Aucun élément dans ce fichier.' };
+    if (actions.length > MAX.import) return { ok: false, message: MAX.import + ' éléments au plus par import.' };
+    return { ok: true, actions: actions, affaire: data.affaire, projet: data.projet };
+  }
+
+  /**
+   * Ordre des cartes du Suivi (v19 renderDashboard) : en retard, en cours, à valider, à faire, planifié ; puis par
+   * échéance (celles qui en ont d'abord) ; à égalité, la plus récente d'abord. Les terminées suivent, les plus récentes
+   * d'abord. Le Cockpit et le CR gardent trier().
+   */
+  var ORDRE_SUIVI = { retard: 0, encours: 1, debloquer: 2, 'a-faire': 3, planifie: 4 };
+  function trierSuivi(actions, aujourdhui) {
+    var cle = function (z) { var e = etat(z, aujourdhui); return e === 'retard' || e === 'encours' || e === 'debloquer' ? ORDRE_SUIVI[e] : ORDRE_SUIVI[z.statut] === undefined ? 2 : ORDRE_SUIVI[z.statut]; };
+    var recent = function (p, q) { return String(q.cree && q.cree.le || '').localeCompare(String(p.cree && p.cree.le || '')); };
+    var vivantes = actions.filter(function (z) { return !z.archive && z.type !== 'info'; });
+    var ouvertes = vivantes.filter(function (z) { return z.statut !== 'termine'; }).sort(function (p, q) {
+      var d = cle(p) - cle(q);
+      if (d) return d;
+      if (p.echeance && q.echeance && p.echeance !== q.echeance) return p.echeance < q.echeance ? -1 : 1;
+      if (!!p.echeance !== !!q.echeance) return p.echeance ? -1 : 1;
+      return recent(p, q);
+    });
+    return { ouvertes: ouvertes, terminees: vivantes.filter(function (z) { return z.statut === 'termine'; }).sort(recent) };
+  }
+
+  /**
+   * Saisie rapide (v19 parseAndAdd) : « /action » ou « /a », « /info » ou « /i » en tête ; « @Nom » = responsable (tout
+   * jusqu'à l'espace : « @O'Neil ») ; « #JJ/MM[/AAAA] » = échéance. r.prefixe : le type a été dit par un préfixe.
+   */
   function analyserSaisie(texte, aujourdhui) {
     var t = String(texte || '').trim(), r = { type: 'action', responsable: '', echeance: null };
-    var m = /^\/(a|i)\s+/i.exec(t);
-    if (m) { r.type = m[1].toLowerCase() === 'i' ? 'info' : 'action'; t = t.slice(m[0].length); }
-    m = /(^|\s)@([A-Za-zÀ-ÿ0-9_.-]+)/.exec(t);
+    var m = /^\/(action|a|info|i)\s+/i.exec(t);
+    if (m) { r.type = m[1].charAt(0).toLowerCase() === 'i' ? 'info' : 'action'; r.prefixe = true; t = t.slice(m[0].length); }
+    // un espace avant « @ » : une adresse mail n'est pas un responsable
+    m = /(^|\s)@(\S+)/.exec(t);
     if (m) { r.responsable = m[2]; t = (t.slice(0, m.index) + m[1] + t.slice(m.index + m[0].length)).trim(); }
     m = /(^|\s)#(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?=\s|$)/.exec(t);
     if (m) {
@@ -523,7 +749,7 @@ var CHANTIER_ = (function () {
     STATUTS: STATUTS, LIBELLES: LIBELLES, TYPES_FORCAGE: TYPES_FORCAGE, LIBELLES_FORCAGE: LIBELLES_FORCAGE, OPERATIONS: Object.keys(OPS),
     etatCockpit: etatCockpit, semaineProchaine: semaineProchaine, derniereActivite: derniereActivite, dormant: dormant,
     vide: vide, appliquer: appliquer, decrire: function (x) { return a(DESCRIPTIONS, x && x.operation) ? DESCRIPTIONS[x.operation](x) : 'Modification'; },
-    etat: etat, trier: trier, analyserSaisie: analyserSaisie, plusJours: plusJours, finSemaine: finSemaine,
+    etat: etat, trier: trier, trierSuivi: trierSuivi, lireImportIA: lireImportIA, lireSauvegarde: lireSauvegarde, analyserSaisie: analyserSaisie, plusJours: plusJours, finSemaine: finSemaine,
     dernierCR: dernierCR, depuisCR: depuisCR, contenuCR: contenuCR, trouverPhoto: trouverPhoto, MAX: MAX,
     cleResp: cleResp, responsables: responsables, contenuCRResponsable: contenuCRResponsable, filNotes: filNotes
   };

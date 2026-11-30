@@ -2,9 +2,11 @@
    - Comme en v19 : pas de page intermédiaire, le projet se choisit dans un menu déroulant de l'en-tête (regroupé par
      affaire, avec « ＋ Nouveau chantier… » pour créer affaire + projet en un formulaire). « Suivi chantier » ouvre le
      dernier chantier, directement sur la Saisie, curseur dans le champ.
-   - Saisie (écran par défaut) : noter vite pendant la visite ou la réunion (« ajouté cette session »).
-   - Suivi : le tableau de bord du projet (compteurs, forçages, notes, rendez-vous, actions actives, journal, archives).
-     Ce qui est nouveau depuis le dernier CR est marqué en rouge.
+   - En-tête : ↩ Annuler (Ctrl+Z, 30 gestes) et ☰ Réglages (sauvegarde .json, import JSON IA, gestion des projets).
+   - Saisie (écran par défaut) : « Saisie rapide », responsable et échéance, « ajouté cette session » (8 dernières).
+   - Suivi, en une colonne comme en v19 : compteurs, forçages et notes du journal à traiter (lecture), actions actives,
+     rendez-vous (✎ Noter, → Action, ✕), journal de bord, archives. Le texte de ce qui est nouveau depuis le dernier CR
+     est en rouge foncé ; Modifier se déplie sous la carte ; supprimer ne demande rien (↩ rattrape).
    - CR : présents, prochaine réunion, aperçu ; « Contrôle » imprime sans émettre ; « Générer le CR n°N » fige l'état,
      efface le rouge, imprime et dépose le PDF sur Drive.
    Toutes les écritures passent par le magasin (hors ligne compris) et les règles partagées CHANTIER_. */
@@ -14,6 +16,22 @@
   var lireLocal = function (k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v === null ? d : v; } catch (e) { return d; } };
   var ecrireLocal = function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* facultatif */ } };
   var CYCLE = { 'a-faire': 'planifie', planifie: 'en-cours', 'en-cours': 'a-valider', 'a-valider': 'a-faire' };
+
+  /* ↩ Annuler (v19 btnUndo « Annuler (Ctrl+Z) ») : les 30 derniers gestes du projet ouvert, vidée au changement de projet.
+     Chaque entrée est l'opération inverse (« remettre »), calculée avant l'écriture ; elle passe par le magasin comme
+     toute saisie. Le numéro de CR, les forçages et les notes du journal n'en font pas partie (comme en v19). */
+  var MAX_ANNULER = 30, PILE = { cle: '', l: [] }, annulerVue = null;
+  document.addEventListener('keydown', function (e) {
+    if (!(e.ctrlKey || e.metaKey) || e.key !== 'z' || !annulerVue) return;
+    var t = document.activeElement && document.activeElement.tagName;
+    if (t === 'INPUT' || t === 'TEXTAREA' || document.querySelector('.voile')) return;
+    e.preventDefault(); annulerVue();
+  });
+
+  /** Format donné à l'IA (v19 IA_FORMAT_CHANTIER, « 📋 Copier le format pour l'IA »). */
+  var IA_FORMAT = 'Tu transformes des notes de reunion ou de chantier en JSON structure.\nReponds UNIQUEMENT par le JSON, sans commentaire, sans texte autour, sans balise de code.\n\n{\n  "type": "chantier_actions",\n  "project": "NOM DU PROJET",\n  "date": "AAAA-MM-JJ",\n  "actions": [\n    { "description": "Action a realiser", "responsible": "Prenom", "deadline": "AAAA-MM-JJ", "status": "todo" }\n  ]\n}\n\nRegles :\n- une action = un objet du tableau, formulee a l\'infinitif\n- status : "todo" (a faire), "planned" (planifiee), "in_progress" (en cours), "to_validate" (faite, a verifier) ou "done" (terminee)\n- deadline et responsible : chaine vide si non precise, ne jamais inventer\n- notes (facultatif) : remarques et echanges sur une action, "notes": [ { "text": "Remarque", "replies": ["Reponse"] } ] ; omets le champ s\'il n\'y en a pas, ne jamais inventer\n- project : reprends le nom exact que je donne, sinon laisse vide\n\nVoici mes notes :\n<<< colle ici tes notes ou le compte rendu de reunion >>>';
+  /** Nom de projet comparé à la casse, aux accents, aux espaces et à la ponctuation près (v19 prjCleDoublon). */
+  var cleNom = function (n) { return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '').toUpperCase(); };
 
   /** Tous les projets des affaires en cours, les récents d'abord. */
   function projets() {
@@ -74,14 +92,23 @@
     ctx.fil([['Suivi chantier', 'chantiers'], [code + ' · ' + nomProjet]]);
     ctx.contexte({ titre: 'Chantier en cours', libelle: code + ' · ' + nomProjet, hash: 'chantier/' + code + '/' + projet });
     var doc = M.chantier(code, projet) || CHANTIER_.vide(code, projet);
-    var session = [];   // « ajouté cette session » (onglet Saisie)
+    var session = [];   // « ajouté cette session » (onglet Saisie, 8 au plus comme en v19)
     var notesOuvertes = {}, reponsesOuvertes = {}, focusNote = null;   // panneaux 💬 ouverts (gardés d'une repeinture à l'autre)
+    var edition = {};                                                   // panneaux « Modifier » dépliés sous la carte
+    var rdvNoter = '';                                                  // rendez-vous dont le formulaire « ✎ Noter » est ouvert
     var vueCR = 'projet', respChoisi = '';                              // onglet CR : « Par projet » / « Par responsable »
+    // v19 geler_ : après un appui sur la pastille ou la case, l'ordre des cartes est figé 4 s (le doigt ne tombe pas sur une autre)
+    var ordreVu = [], ordreGele = null, geleT = null;
+    var cleP = code + '/' + projet;
+    if (PILE.cle !== cleP) PILE = { cle: cleP, l: [] };
 
     zone.innerHTML = '<section class="tete-chantier"><div class="surtitre">Suivi chantier · ' + esc(aff.nom) + '</div>' +
-      '<div class="rang tete-ligne"><label class="selecteur-chantier"><span class="sr">Chantier</span><select id="choix-chantier">' + optionsChantiers(code + '/' + projet, ctx) + '</select></label>' +
-      (ctx.peut('ecriture') ? '<button class="btn petit discret" type="button" id="archiver-projet" title="Archiver le projet actif (non destructif)">🗑</button>' : '') +
-      '<span class="pastille-cr" id="pastille-cr"></span></div>' +
+      '<div class="rang tete-ligne"><span class="rang tete-gauche"><label class="selecteur-chantier"><span class="sr">Chantier</span><select id="choix-chantier">' + optionsChantiers(code + '/' + projet, ctx) + '</select></label>' +
+      (ctx.peut('ecriture') ? '<button class="btn petit discret" type="button" id="archiver-projet" title="Archiver le projet actif (non destructif)">🗑</button>' : '') + '</span>' +
+      '<span class="rang tete-droite"><span class="pastille-cr" id="pastille-cr"></span>' +
+      (ctx.peut('ecriture') ? '<button class="btn petit" type="button" id="annuler" title="Annuler (Ctrl+Z)" aria-label="Annuler (Ctrl+Z)">↩</button>' : '') +
+      '<button class="btn petit" type="button" id="reglages" title="Réglages" aria-label="Réglages" aria-expanded="false">☰</button></span></div>' +
+      '<section class="carte reglages-chantier" id="panneau-reglages" hidden></section>' +
       '<div class="onglets onglets-etapes" role="tablist">' +
       '<button role="tab" type="button" data-onglet="saisie">' + AP2.icone('plus') + ' Saisie</button>' +
       '<button role="tab" type="button" data-onglet="suivi">' + AP2.icone('chantier') + ' Suivi <span class="badge-urgent" id="badge-urgent" hidden></span></button>' +
@@ -109,11 +136,164 @@
     /** Écrit une opération ; après un CONFLIT, CU.appliquer a relu la vue et la promesse est rejetée (rien d'écrit). */
     function ecrire(x, succes) { return CU.appliquer(code, projet, x, succes).then(function (r) { recharger(); return r; }, function (e) { recharger(); throw e; }); }
 
+    /* ---- ↩ Annuler ---- */
+    var copie = function (o) { return JSON.parse(JSON.stringify(o)); };
+    var parId = function (l, id) { return (l || []).filter(function (z) { return z.id === id; })[0]; };
+    /** Opération inverse d'un geste, d'après le document d'avant et celui d'après : { operation: 'remettre', … } ou null. */
+    function inverse(x, avant, apres) {
+      var r = { operation: 'remettre', actions: [], retirer: [], rdv: [] };
+      var sans = function (a) { a = copie(a); delete a.photos; delete a._local; return a; };
+      if (x.operation === 'ajouterAction') apres.actions.forEach(function (z) { if (!parId(avant.actions, z.id) && z.texte === String(x.texte).trim()) r.retirer.push(z.id); });
+      else if (x.operation === 'archiverTermines') avant.actions.forEach(function (z) { if (z.type !== 'info' && z.statut === 'termine' && !z.archive) r.actions.push(sans(z)); });
+      else if (x.operation === 'detacherRdv') { var rv = parId(avant.rdv, x.id); if (rv) r.rdv.push(copie(rv)); }
+      else if (x.id) { var a = parId(avant.actions, x.id); if (a) r.actions.push(sans(a)); }
+      return r.actions.length || r.retirer.length || r.rdv.length ? r : null;
+    }
+    /** Écrit un geste qu'on peut annuler (↩) : l'inverse est empilé une fois l'écriture faite. */
+    function ecrireAnnulable(x, succes) {
+      var avant = copie(doc);
+      return ecrire(x, succes).then(function (d) {
+        var inv = inverse(x, avant, d);
+        if (inv && PILE.cle === cleP) { PILE.l.push(inv); if (PILE.l.length > MAX_ANNULER) PILE.l.shift(); }
+        return d;
+      });
+    }
+    function annuler() {
+      if (PILE.cle !== cleP || !PILE.l.length) { ui.toast('Rien à annuler', 'info'); return; }
+      ecrire(PILE.l.pop(), 'Annulé ✓').catch(function (err) { ui.toast(err.message, 'nok'); });
+    }
+    annulerVue = function () { if (!contenu.isConnected) { annulerVue = null; return; } annuler(); };
+    var bAnnuler = zone.querySelector('#annuler');
+    if (bAnnuler) bAnnuler.addEventListener('click', annuler);
+    /** v19 geler_ : fige l'ordre des cartes 4 s, puis le tri reprend. */
+    function geler() {
+      ordreGele = ordreVu.slice(); clearTimeout(geleT);
+      geleT = setTimeout(function () { ordreGele = null; if (onglet === 'suivi' && contenu.isConnected) repeindreBientot(); }, 4000);
+    }
+
+    /* ---- Menu ☰ « Réglages » (v19) : sauvegarde / restauration, import JSON IA, gestion des projets ---- */
+    var panneau = zone.querySelector('#panneau-reglages'), bReglages = zone.querySelector('#reglages');
+    bReglages.addEventListener('click', function () {
+      panneau.hidden = !panneau.hidden; bReglages.setAttribute('aria-expanded', !panneau.hidden);
+      if (!panneau.hidden) peindreReglages();
+    });
+    function peindreReglages() {
+      var ecr = ctx.peut('ecriture');
+      panneau.innerHTML = '<div class="corps"><h3>Sauvegarde / Restauration</h3>' +
+        '<div class="rang ligne-reglage"><span class="attenue">Revenir à un état précédent de ce projet (versions gardées par le serveur, et chaque nuit) :</span><a class="btn petit" id="historique" href="#affaire/' + esc(code) + '/journal">🕓 Historique des versions</a></div>' +
+        '<div class="rang ligne-reglage"><span class="attenue">Exporter toutes les données (projets, items, compteurs CR) :</span><button class="btn petit" type="button" id="exporter">⬇ Télécharger la sauvegarde (.json)</button></div>' +
+        (ecr ? '<div class="rang ligne-reglage"><span class="attenue">Restaurer depuis un fichier de sauvegarde :</span><button class="btn petit" type="button" id="importer">⬆ Importer un fichier .json</button><input type="file" id="fichier-import" accept=".json" hidden></div>' : '') +
+        '<p class="attenue">La sauvegarde contient tous tes projets et items. En cas de perte du navigateur, importe le dernier fichier .json pour tout récupérer. L\'import fusionne avec les données existantes (pas d\'écrasement des items déjà présents).</p>' +
+        (ecr ? '<hr><h3>Import JSON IA (Gemini)</h3><div class="import-ia"><span class="attenue">Colle ici le JSON produit par un Gem Gemini (« Note Nebo », « Quick Intervention »…) — types <code>quick_intervention</code> et <code>chantier_actions</code> pris en charge directement sur tablette.</span>' +
+          '<textarea id="ia-json" rows="4" placeholder=\'{"type": "quick_intervention", "site": "...", ...}\'></textarea>' +
+          '<button class="btn petit discret" type="button" id="ia-format">📋 Copier le format pour l\'IA</button><textarea id="ia-format-texte" rows="6" readonly hidden></textarea>' +
+          '<button class="btn petit prim" type="button" id="ia-importer">📥 Importer JSON IA</button><div id="ia-message" role="status"></div></div>' : '') +
+        '<hr><h3>Gestion des projets</h3><div id="liste-projets"></div></div>';
+      peindreProjets();
+      panneau.querySelector('#exporter').addEventListener('click', exporter);
+      if (!ecr) return;
+      var fi = panneau.querySelector('#fichier-import');
+      panneau.querySelector('#importer').addEventListener('click', function () { fi.click(); });
+      fi.addEventListener('change', function () { var f = fi.files && fi.files[0]; fi.value = ''; if (f) importerFichier(f); });
+      panneau.querySelector('#ia-format').addEventListener('click', function () {
+        var b = this, box = panneau.querySelector('#ia-format-texte');
+        box.value = IA_FORMAT; box.hidden = false;
+        var fini = function () { var l = b.textContent; b.textContent = 'Copie ✓'; setTimeout(function () { b.textContent = l; }, 1600); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(IA_FORMAT).then(fini, function () { box.select(); });
+        else box.select();
+      });
+      panneau.querySelector('#ia-importer').addEventListener('click', importerIA);
+    }
+    /** « Gestion des projets » : un projet par ligne (éléments actifs et archivés du projet ouvert), libellé du CR, × pour l'archiver. */
+    function peindreProjets() {
+      var l = panneau.querySelector('#liste-projets'), tous = projets().sort(function (x, y) { return x.code.localeCompare(y.code) || x.nom.localeCompare(y.nom); });
+      var ecr = ctx.peut('ecriture');
+      l.innerHTML = tous.map(function (p) {
+        var actif = p.cle === cleP, n = 0, na = 0;
+        if (actif) doc.actions.forEach(function (z) { if (z.archive) na++; else n++; });
+        return '<div class="projet-reglage' + (actif ? ' actif' : '') + '"><div class="pr-info"><span><b>' + esc(p.code + ' · ' + p.nom) + '</b> <span class="attenue">' +
+          (actif ? n + ' actif' + (n !== 1 ? 's' : '') + (na ? ' · ' + na + ' archivé' + (na !== 1 ? 's' : '') : '') : '') + '</span></span>' +
+          (actif ? '<label class="rang pr-libelle"><span class="attenue">Libellé CR :</span><input type="text" id="libelle-cr" maxlength="200" value="' + esc((doc.cr && doc.cr.libelle) || '') + '" placeholder="Ex: Client, Automatisme…"' + (ecr ? '' : ' disabled') + '></label>'
+            : '<span class="attenue">Libellé CR : ouvre ce projet pour le modifier</span>') + '</div>' +
+          (ecr && tous.length > 1 ? '<button class="icone-btn petit" type="button" data-archiver-projet="' + esc(p.cle) + '" title="Archiver ce projet" aria-label="Archiver ce projet">×</button>' : '') + '</div>';
+      }).join('');
+      var lib = l.querySelector('#libelle-cr');
+      if (lib && ecr) {
+        lib.addEventListener('keydown', function (e) { if (e.key === 'Enter') lib.blur(); });
+        lib.addEventListener('change', function () { ecrire({ operation: 'majReunion', libelle: lib.value }).catch(function (err) { ui.toast(err.message, 'nok'); }); });
+      }
+      l.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-archiver-projet]'); if (!b) return;
+        var k = b.dataset.archiverProjet.split('/');
+        AP2.affaires.archiverProjet(k[0], k[1], function () { if (k[0] + '/' + k[1] === cleP) ctx.aller('chantiers'); else peindreProjets(); });
+      });
+    }
+    /** ⬇ Sauvegarde du projet ouvert (photos : référence seulement, l'image reste dans Drive). */
+    function exporter() {
+      var d = copie(doc); delete d._local;
+      var a = document.createElement('a'), maintenant = new Date();
+      var jour = maintenant.getFullYear() + '-' + ('0' + (maintenant.getMonth() + 1)).slice(-2) + '-' + ('0' + maintenant.getDate()).slice(-2);
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' }));
+      a.download = 'suivi-chantier-' + code + '-' + nomProjet.replace(/[^A-Za-z0-9À-ÿ_-]+/g, '_') + '-' + jour + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+      ui.toast('Sauvegarde téléchargée ✓');
+      return a.download;
+    }
+    /** Importe des éléments (sauvegarde ou IA) dans ce projet ; rend le nombre d'éléments créés. */
+    function importer(actions) {
+      var vus = {};
+      doc.actions.forEach(function (z) { vus[z.id] = true; });
+      return ecrire({ operation: 'importerActions', actions: actions }).then(function (d) {
+        var nouveaux = d.actions.filter(function (z) { return !vus[z.id]; }).map(function (z) { return z.id; });
+        if (nouveaux.length && PILE.cle === cleP) { PILE.l.push({ operation: 'remettre', actions: [], retirer: nouveaux, rdv: [] }); if (PILE.l.length > MAX_ANNULER) PILE.l.shift(); }
+        return { n: nouveaux.length, local: !!d._local };
+      });
+    }
+    function importerFichier(f) {
+      var lecteur = new FileReader();
+      lecteur.onload = function () {
+        var data;
+        try { data = JSON.parse(lecteur.result); } catch (e) { ui.toast('Erreur de lecture du fichier', 'nok'); return; }
+        var r = CHANTIER_.lireSauvegarde(data);
+        if (!r.ok) { ui.toast(r.message, 'nok'); return; }
+        importer(r.actions).then(function (b) {
+          ui.toast(b.n + ' item(s) importé(s)' + (b.local ? ' sur cet appareil — ' + M.quandEnvoi() : ' ✓'), b.local ? 'info' : 'ok');
+          panneau.hidden = true; bReglages.setAttribute('aria-expanded', 'false');
+        }, function (err) { ui.toast(err.message, 'nok'); });
+      };
+      lecteur.readAsText(f);
+    }
+    function importerIA() {
+      var champ = panneau.querySelector('#ia-json'), msg = panneau.querySelector('#ia-message');
+      var dire = function (t, ok) { msg.textContent = t; msg.className = ok ? 'msg-ok' : 'msg-nok'; };
+      var brut = champ.value.trim(), data;
+      if (!brut) { dire('Colle d\'abord le JSON produit par Gemini.'); return; }
+      try { data = JSON.parse(brut); } catch (e) { dire('JSON invalide — vérifie les accolades/virgules/guillemets.'); return; }
+      var plan = CHANTIER_.lireImportIA(data);
+      if (!plan.ok) { dire(plan.message); return; }
+      // Projet : vide = le projet ouvert ; sinon le même nom (casse, accents, espaces près) parmi les chantiers en cours.
+      var cible = { code: code, projet: projet, nom: nomProjet };
+      if (plan.projet) {
+        var tel = cleNom(plan.projet), trouve = projets().filter(function (p) { return cleNom(p.nom) === tel || cleNom(p.code + ' ' + p.nom) === tel; })[0];
+        if (!trouve) { dire('Import annulé — le projet « ' + plan.projet + ' » n\'existe pas et n\'a pas été créé. Crée-le (＋ Nouveau chantier) ou vide « project » pour importer dans le projet ouvert.'); return; }
+        cible = { code: trouve.code, projet: trouve.projet, nom: trouve.nom };
+      }
+      var fin = function (b) {
+        var t = plan.message(cible.code + ' · ' + cible.nom) + (b && b.local ? ' (sur cet appareil, ' + M.quandEnvoi() + ')' : '');
+        champ.value = ''; dire(t, true); ui.toast(t, b && b.local ? 'info' : 'ok');
+      };
+      if (cible.code === code && cible.projet === projet) importer(plan.actions).then(fin, function (err) { dire(err.message); });
+      else CU.appliquer(cible.code, cible.projet, { operation: 'importerActions', actions: plan.actions }).then(function (d) {
+        fin({ local: !!d._local }); ctx.aller('chantier/' + cible.code + '/' + cible.projet + '/' + onglet);
+      }, function (err) { dire(err.message); });
+    }
+
     /* ---- Saisies en cours et repeinture ----
        Une écriture qui se termine, une relecture ou une synchronisation repeignent la vue. Si l'on tape dans un champ,
        la repeinture attend que l'on en sorte ; et toute repeinture garde le texte non validé des champs (notes,
        légendes, réunion, saisie) ainsi que le curseur. Un formulaire en cours d'envoi (data-envoi) n'est pas gardé. */
-    var estTexte = function (el) { return !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search)$/.test(el.type))); };
+    var estTexte = function (el) { return !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|date)$/.test(el.type))); };
     function cleChamp(el) {
       var f = el.closest('.saisie-note');
       if (f) return 'note:' + f.dataset.pour + ':' + (f.dataset.reponseA || '');
@@ -168,64 +348,91 @@
       if (onglet === 'suivi') rendreFocusNote(contenu);
     }
 
-    /* ---- Saisie ---- */
+    /* ---- Saisie (v19 « Saisie rapide ») ---- */
+    var PH = { action: 'Ex : Tirer la fibre optique entre l\'atelier et le TGBT @Paul #25/03', info: 'Ex : Décision validée : passage en tranchée ouverte côté nord' };
+    var typeSaisie = 'action';
     function peindreSaisie(z, j) {
       if (!ctx.peut('ecriture')) { z.innerHTML = ui.vide('Votre rôle ne permet pas la saisie.'); return; }
-      var type = 'action';
+      var type = typeSaisie;
       var f = ui.el('<form class="carte saisie-terrain"><div class="corps">' +
-        '<div class="segments" role="radiogroup" aria-label="Type"><button type="button" role="radio" aria-checked="true" data-type="action">Action</button><button type="button" role="radio" aria-checked="false" data-type="info">Info</button></div>' +
-        '<label class="champ">Ce qu\'il faut noter<textarea id="saisie-texte" rows="3" placeholder="Reprendre le câblage P-301 @Thomas #02/12"></textarea></label>' +
-        '<div class="rang" style="justify-content:space-between"><span class="attenue" id="saisie-apercu">/a action · /i info · @Nom responsable · #jj/mm échéance · Entrée = ajouter, Maj+Entrée = retour à la ligne</span>' +
+        '<div class="rang tete-saisie"><h2>Saisie rapide</h2><span class="puce" id="saisie-projet">' + esc(code + ' · ' + nomProjet) + '</span></div>' +
+        '<div class="aide-saisie attenue"><span><code>/a</code> action</span> · <span><code>/i</code> info</span> · <span><code>@Nom</code> responsable</span> · <span><code>#jj/mm</code> échéance</span></div>' +
+        '<div class="segments" role="radiogroup" aria-label="Type"><button type="button" role="radio" aria-checked="' + (type === 'action') + '" data-type="action">Action</button><button type="button" role="radio" aria-checked="' + (type === 'info') + '" data-type="info">Info</button></div>' +
+        '<label class="sr" for="saisie-texte">Ce qu\'il faut noter</label><textarea id="saisie-texte" rows="2" placeholder="' + esc(PH[type]) + '"></textarea>' +
+        '<div class="rang meta-saisie"><input type="text" id="saisie-resp" maxlength="40" placeholder="Responsable" aria-label="Responsable"' + (type === 'info' ? ' hidden' : '') + '>' +
+        '<input type="date" id="saisie-echeance" aria-label="Échéance"' + (type === 'info' ? ' hidden' : '') + '>' +
         '<button class="btn prim" type="submit">Ajouter ↵</button></div></div></form>');
-      var t = f.querySelector('#saisie-texte'), ap = f.querySelector('#saisie-apercu');
+      var t = f.querySelector('#saisie-texte'), resp = f.querySelector('#saisie-resp'), ech = f.querySelector('#saisie-echeance');
       f.querySelector('.segments').addEventListener('click', function (e) {
         var b = e.target.closest('[data-type]'); if (!b) return;
-        type = b.dataset.type;
+        type = typeSaisie = b.dataset.type;
         f.querySelectorAll('[data-type]').forEach(function (x) { x.setAttribute('aria-checked', x === b); });
+        resp.hidden = ech.hidden = type === 'info';   // v19 setEntryType : responsable et échéance pour une action seulement
+        t.placeholder = PH[type];
         t.focus();
-      });
-      t.addEventListener('input', function () {
-        var r = CHANTIER_.analyserSaisie(t.value, j), ty = /^\/[ai]\s/i.test(t.value.trim()) ? r.type : type;
-        ap.textContent = t.value.trim() ? (ty === 'info' ? 'Info' : 'Action') + (r.responsable ? ' · @' + r.responsable : '') + (r.echeance ? ' · échéance ' + ui.jourCourt(r.echeance) : '') + ' · « ' + r.texte + ' »' : '/a action · /i info · @Nom responsable · #jj/mm échéance · Entrée = ajouter, Maj+Entrée = retour à la ligne';
       });
       t.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); } });
       f.addEventListener('submit', function (e) {
         e.preventDefault();
         if (f.dataset.envoi) return;   // déjà en cours d'envoi (2e Entrée)
-        var brut = t.value, r = CHANTIER_.analyserSaisie(brut, j), ty = /^\/[ai]\s/i.test(brut.trim()) ? r.type : type;
+        // v19 parseAndAdd : le préfixe /a /i l'emporte sur le bouton, @Nom et #jj/mm sur les champs
+        var brut = t.value, r = CHANTIER_.analyserSaisie(brut, j), ty = r.prefixe ? r.type : type;
         if (!r.texte) { t.focus(); return; }
+        var qui = r.responsable || resp.value.trim(), quand = ty === 'info' ? null : (r.echeance || ech.value || null);
         var b = f.querySelector('[type="submit"]'), fin = function () { delete f.dataset.envoi; t.readOnly = false; b.disabled = false; };
         f.dataset.envoi = '1'; t.readOnly = true; b.disabled = true;
-        ecrire({ operation: 'ajouterAction', type: ty, texte: r.texte, responsable: r.responsable, echeance: r.echeance }).then(function () {
+        ecrireAnnulable({ operation: 'ajouterAction', type: ty, texte: r.texte, responsable: qui, echeance: quand }, ty === 'info' ? 'Info notée ✓' : 'Action ajoutée ✓').then(function () {
           fin();
-          session.unshift({ type: ty, texte: r.texte, responsable: r.responsable, echeance: r.echeance });
-          t.value = ''; peindre(); var t2 = contenu.querySelector('#saisie-texte'); if (t2) t2.focus();
+          session.unshift({ type: ty, texte: r.texte, responsable: qui, echeance: quand });
+          if (session.length > 8) session.length = 8;
+          t.value = ''; resp.value = ''; ech.value = '';
+          peindre();
+          ['#saisie-resp', '#saisie-echeance'].forEach(function (k) { var c = contenu.querySelector(k); if (c) c.value = ''; });
+          var t2 = contenu.querySelector('#saisie-texte'); if (t2) t2.focus();
         }, function (err) {
           fin(); ui.toast(err.message, 'nok');
           var t3 = contenu.querySelector('#saisie-texte'); if (t3 && !t3.value) t3.value = brut;   // non enregistré (CONFLIT…) : texte rendu
         });
       });
       z.appendChild(f);
-      z.appendChild(ui.groupe({ titre: 'Ajouté cette session', icone: 'note', compteur: session.length, vide: 'Ce que vous ajoutez ici s\'affiche dans cette liste ; tout est enregistré au fur et à mesure.',
-        lignes: session.map(function (s) { return { code: s.type === 'info' ? 'Info' : 'Action', libelle: s.texte, detail: [s.responsable ? '@' + s.responsable : '', s.echeance ? 'échéance ' + ui.jourCourt(s.echeance) : ''].filter(Boolean).join(' · ') }; }) }));
+      // « Ajouté cette session » (v19) : masqué tant que rien n'est ajouté, 8 dernières saisies
+      if (session.length) z.appendChild(ui.groupe({ titre: 'Ajouté cette session', icone: 'note', compteur: session.length,
+        lignes: session.map(function (s) { return { code: s.type === 'info' ? 'INFO' : 'ACTION', libelle: s.texte, detail: s.responsable ? '@' + s.responsable : '' }; }) }));
       setTimeout(function () { t.focus(); }, 0);
     }
 
     /* ---- Suivi : tableau de bord du projet ---- */
+    var TITRE_PASTILLE = 'À faire → Planifié → En cours → À valider (Terminé : la case à cocher)';
     function carteAction(a, j, m) {
-      var e = CHANTIER_.etat(a, j), nouveau = m.nouveau(a) && a.statut !== 'termine', termine = a.statut === 'termine';
-      var meta = [a.responsable ? '@' + a.responsable : 'sans responsable', CU.echeance(a), m.etait(a) ? 'était le ' + ui.jourCourt(m.etait(a)) : '', (a.notes || []).length ? a.notes.length + ' note' + (a.notes.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · ');
-      var der = (a.notes || []).slice(-1)[0], ecr = ctx.peut('ecriture');
+      var e = CHANTIER_.etat(a, j), termine = a.statut === 'termine', nouveau = m.nouveau(a);   // v19 isNew : aussi sur une action terminée
+      var ecr = ctx.peut('ecriture'), der = (a.notes || []).slice(-1)[0];
+      // v19 pillLabel : « En retard » (« · planifié »), sinon le statut ; « Terminé » sur une terminée (la pastille la rouvre)
+      var pastille = termine ? 'Terminé' : e === 'retard' ? (a.statut === 'planifie' ? 'En retard · planifié' : 'En retard') : CHANTIER_.LIBELLES[a.statut];
+      var meta = (a.responsable ? '<span>@' + esc(a.responsable) + '</span>' : '') + (a.echeance ? '<span class="' + (e === 'retard' ? 'txt-retard' : '') + '">' + (e === 'retard' ? '⚠ ' : '') + esc(CU.echeance(a)) + '</span>' : '');
       return '<li class="carte-action' + (nouveau ? ' nouveau' : '') + (termine ? ' terminee' : '') + (e === 'retard' ? ' retard' : '') + '" data-carte-el="' + esc(a.id) + '">' +
-        '<label class="case-fait" title="Terminée"><input type="checkbox" data-fait="' + esc(a.id) + '"' + (termine ? ' checked' : '') + (ctx.peut('ecriture') ? '' : ' disabled') + '><span class="sr">Terminée</span></label>' +
-        '<div class="corps-action"><div class="texte-action">' + esc(a.texte) + (nouveau ? ' <span class="marque-nouveau">nouveau</span>' : '') + (a._local ? ' <span class="attenue">· en attente de synchronisation</span>' : '') + '</div>' +
-        '<div class="meta-action">' + (e === 'retard' ? '<b class="txt-retard">⚠ En retard</b> · ' : '') + esc(meta) + '</div>' +
+        '<label class="case-fait" title="' + (termine ? 'Réouvrir' : 'Terminer') + '"><input type="checkbox" data-fait="' + esc(a.id) + '"' + (termine ? ' checked' : '') + (ecr ? '' : ' disabled') + '><span class="sr">Terminée</span></label>' +
+        '<div class="corps-action"><div class="texte-action">' + esc(a.texte) + (a._local ? ' <span class="attenue">· en attente de synchronisation</span>' : '') + '</div>' +
+        '<div class="meta-action">' + meta + '</div>' +
         (der && !notesOuvertes[a.id] ? '<div class="note-action">💬 ' + esc(der.texte) + ' <span class="attenue">— ' + esc(der.par.split('@')[0]) + ', ' + esc(ui.jour(der.le)) + '</span></div>' : '') +
-        CU.bandePhotos(a, ecr) + panneauNotes(a, m) + '</div>' +
+        CU.bandePhotos(a, ecr) + panneauEdition(a) + panneauNotes(a, m) + '</div>' +
         '<div class="gestes-action gestes" data-code="' + esc(code) + '" data-projet="' + esc(projet) + '" data-id="' + esc(a.id) + '">' +
-        (termine ? '' : '<button class="etat e-' + CU.ETATS[e][0] + '" type="button" data-cycle="' + esc(a.id) + '" title="Changer le statut"' + (ecr ? '' : ' disabled') + '>' + esc(CHANTIER_.LIBELLES[a.statut]) + '</button>') +
+        '<button class="etat e-' + (termine ? 'ok' : CU.ETATS[e][0]) + '" type="button" data-cycle="' + esc(a.id) + '" title="' + esc(TITRE_PASTILLE) + '"' + (ecr ? '' : ' disabled') + '>' + esc(pastille) + '</button>' +
         boutonNotes(a) + (ecr ? CU.boutonsPhoto() + gestesEdition() : '') +
         '</div></li>';
+    }
+    /**
+     * « Modifier » (v19 edit-panel) : panneau déplié sous la carte. Action : Description, Responsable, Échéance ;
+     * info : Texte, Resp. Annuler / Enregistrer. Coller ou déposer une image pendant qu'il est ouvert l'ajoute en photo.
+     */
+    function panneauEdition(a) {
+      if (!edition[a.id]) return '';
+      var info = a.type === 'info', p = info ? 'ei' : 'ed';
+      var ligne = function (lib, id, champ) { return '<label class="ligne-edition"><span>' + lib + '</span>' + champ.replace('<input', '<input id="' + p + '-' + id + '-' + esc(a.id) + '"') + '</label>'; };
+      return '<div class="panneau-edition" data-edition="' + esc(a.id) + '">' +
+        ligne(info ? 'Texte' : 'Description', 'desc', '<input type="text" maxlength="2000" value="' + esc(a.texte) + '">') +
+        ligne(info ? 'Resp.' : 'Responsable', 'resp', '<input type="text" maxlength="40" value="' + esc(a.responsable || '') + '">') +
+        (info ? '' : ligne('Échéance', 'dead', '<input type="date" value="' + esc(a.echeance || '') + '">')) +
+        '<div class="rang"><button class="btn petit" type="button" data-edition-annuler>Annuler</button><button class="btn petit prim" type="button" data-edition-enregistrer>Enregistrer</button></div></div>';
     }
     function gestesEdition() {
       return '<button class="icone-btn petit" type="button" data-geste="modifier" aria-label="Modifier" title="Modifier">' + AP2.icone('note') + '</button><button class="icone-btn petit" type="button" data-geste="supprimer" aria-label="Supprimer" title="Supprimer">' + AP2.icone('corbeille') + '</button>';
@@ -296,86 +503,163 @@
     }
     /** Carte d'info du journal de bord (décisions, constats) : photos et notes comme une action, sans case ni statut. */
     function carteInfo(a, m) {
-      var nouveau = m.nouveau(a) && !!m.dernier, ecr = ctx.peut('ecriture'), der = (a.notes || []).slice(-1)[0];
+      var nouveau = m.nouveau(a), ecr = ctx.peut('ecriture'), der = (a.notes || []).slice(-1)[0];   // v19 : rouge dès la saisie, même avant le 1er CR
       return '<li class="carte-action carte-info' + (nouveau ? ' nouveau' : '') + '" data-carte-el="' + esc(a.id) + '"><span class="date-info">' + esc(ui.jourCourt(a.cree.le.slice(0, 10))) + '</span>' +
-        '<div class="corps-action"><div class="texte-action">' + esc(a.texte) + (nouveau ? ' <span class="marque-nouveau">nouveau</span>' : '') + (a._local ? ' <span class="attenue">· en attente de synchronisation</span>' : '') + '</div>' +
-        '<div class="meta-action">' + esc([a.responsable ? '@' + a.responsable : '', String(a.cree.par || '').split('@')[0], (a.notes || []).length ? a.notes.length + ' note' + (a.notes.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · ')) + '</div>' +
+        '<div class="corps-action"><div class="texte-action">' + esc(a.texte) + (a._local ? ' <span class="attenue">· en attente de synchronisation</span>' : '') + '</div>' +
+        (a.responsable ? '<div class="meta-action">@' + esc(a.responsable) + '</div>' : '') +
         (der && !notesOuvertes[a.id] ? '<div class="note-action">💬 ' + esc(der.texte) + ' <span class="attenue">— ' + esc(der.par.split('@')[0]) + ', ' + esc(ui.jour(der.le)) + '</span></div>' : '') +
-        CU.bandePhotos(a, ecr) + panneauNotes(a, m) + '</div>' +
+        CU.bandePhotos(a, ecr) + panneauEdition(a) + panneauNotes(a, m) + '</div>' +
         '<div class="gestes-action gestes" data-code="' + esc(code) + '" data-projet="' + esc(projet) + '" data-id="' + esc(a.id) + '">' + boutonNotes(a) + (ecr ? CU.boutonsPhoto() + gestesEdition() : '') + '</div></li>';
     }
+    /** Gestes Modifier / Supprimer des cartes (Suivi) : panneau sous la carte, suppression sans fenêtre (↩ la rattrape, v19). */
+    function brancherEdition(racine) {
+      racine.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-geste]');
+        if (b && racine.contains(b)) {
+          var id = b.closest('.gestes').dataset.id;
+          if (b.dataset.geste === 'modifier') { edition[id] = !edition[id]; peindre(); if (edition[id]) { var c = contenu.querySelector('[data-edition="' + id + '"] input'); if (c) c.focus(); } return; }
+          if (b.dataset.geste === 'supprimer' && !b.disabled) {
+            b.disabled = true;
+            // v19 : « Pas de fenêtre de confirmation » — suppression immédiate, rattrapable par ↩
+            ecrireAnnulable({ operation: 'supprimerAction', id: id }, 'Supprimé — ↩ pour annuler').catch(function (err) { b.disabled = false; ui.toast(err.message, 'nok'); });
+          }
+          return;
+        }
+        var p = e.target.closest('[data-edition]'); if (!p) return;
+        var idp = p.dataset.edition;
+        if (e.target.closest('[data-edition-annuler]')) { delete edition[idp]; peindre(); return; }
+        var g = e.target.closest('[data-edition-enregistrer]'); if (!g || g.disabled) return;
+        var a = parId(doc.actions, idp); if (!a) return;
+        var info = a.type === 'info', pre = info ? '#ei-' : '#ed-', val = function (k) { var c = p.querySelector(pre + k + '-' + CSS.escape(idp)); return c ? c.value.trim() : ''; };
+        var champs = {}, texte = val('desc');
+        if (!texte) return;   // v19 : description vide, rien n'est enregistré
+        if (texte !== a.texte) champs.texte = texte;
+        if (val('resp') !== (a.responsable || '')) champs.responsable = val('resp');
+        if (!info && (val('dead') || null) !== (a.echeance || null)) champs.echeance = val('dead') || null;
+        if (!Object.keys(champs).length) { delete edition[idp]; peindre(); ui.toast('Modifié ✓'); return; }
+        g.disabled = true;
+        p.dataset.envoi = '1';
+        ecrireAnnulable({ operation: 'modifierAction', id: idp, champs: champs }, 'Modifié ✓').then(function () { delete edition[idp]; peindre(); }, function (err) { g.disabled = false; delete p.dataset.envoi; ui.toast(err.message, 'nok'); });
+      });
+    }
 
+    var jjmm = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear(); };
+    var jourHeure = function (iso) { return iso ? jjmm(iso) + ' ' + ui.heure(iso) : ''; };
+    var court = function (q) { return String(q || '').split('@')[0]; };
     function peindreSuivi(z, j) {
-      var m = CHANTIER_.depuisCR(doc);
-      var actives = CHANTIER_.trier(doc.actions, j).filter(function (a) { return a.type !== 'info'; });
-      var ouvertes = actives.filter(function (a) { return a.statut !== 'termine'; }), terminees = actives.filter(function (a) { return a.statut === 'termine'; });
+      var m = CHANTIER_.depuisCR(doc), ecr = ctx.peut('ecriture');
+      var tri = CHANTIER_.trierSuivi(doc.actions, j), ouvertes = tri.ouvertes, terminees = tri.terminees;
       var retard = ouvertes.filter(function (a) { return CHANTIER_.etat(a, j) === 'retard'; }).length;
       var forc = doc.forcages.filter(function (f) { return !f.leve; });
-      var aVenir = doc.rdv.filter(function (r) { return r.debut.slice(0, 10) >= j; }).sort(function (a, b) { return a.debut.localeCompare(b.debut); });
-      var notes = doc.notes.slice().sort(function (a, b) { return String(b.le).localeCompare(String(a.le)); });
+      var rdvs = doc.rdv.slice().sort(function (a, b) { return String(a.debut).localeCompare(String(b.debut)); });
+      var aTraiter = doc.notes.filter(function (n) { return !n.promu; });   // v19 : statut « trace », 10 dernières
       var journal = doc.actions.filter(function (a) { return a.type === 'info' && !a.archive; }).sort(function (a, b) { return String(b.cree.le).localeCompare(String(a.cree.le)); });
       var archives = doc.actions.filter(function (a) { return a.archive; });
 
-      z.innerHTML = '<div class="pile chiffres"><span class="puce"><b>' + ouvertes.length + '</b> ouvertes</span><span class="puce ' + (retard ? 'r' : '') + '"><b>' + retard + '</b> en retard</span><span class="puce"><b>' + terminees.length + '</b> terminées</span>' +
-        (m.dernier ? '<span class="puce r"><b>' + ouvertes.filter(function (a) { return m.nouveau(a); }).length + '</b> nouvelles depuis le CR n°' + m.dernier.numero + '</span>' : '') + '</div>';
+      // Compteurs (v19 stats-strip : Ouvertes / En retard / Terminé) ; « nouvelles depuis le CR » : ajout v2
+      var pile = ui.el('<div class="suivi-pile"></div>');
+      pile.appendChild(ui.el('<div class="pile chiffres"><span class="puce"><b>' + ouvertes.length + '</b> Ouvertes</span><span class="puce ' + (retard ? 'r' : '') + '"><b>' + retard + '</b> En retard</span><span class="puce ' + (terminees.length ? 'ok' : '') + '"><b>' + terminees.length + '</b> Terminé</span>' +
+        (m.dernier ? '<span class="puce r"><b>' + ouvertes.filter(function (a) { return m.nouveau(a); }).length + '</b> nouvelles depuis le CR n°' + m.dernier.numero + '</span>' : '') + '</div>'));
 
-      // Forçages (en tête, comme en v19) et pose d'un forçage
-      var gf = ui.groupe({ titre: 'Forçages actifs', icone: 'forcage', compteur: forc.length, vide: 'Aucun forçage actif.', lignes: forc.map(function (f) {
-        return { code: f.adresse, libelle: f.motif, detail: [f.automate, f.zone, 'posé par ' + f.posePar + ' le ' + ui.jour(f.pose.le)].filter(Boolean).join(' · '),
-          valeur: ctx.peut('ecriture') ? '<button class="btn petit danger" type="button" data-lever="' + esc(f.id) + '">Lever</button>' : '' };
-      }) });
-      if (forc.length) gf.classList.add('groupe-alerte');
-      if (ctx.peut('ecriture')) { var bp = ui.el('<div class="corps"><button class="btn petit" type="button" data-poser>' + AP2.icone('forcage') + ' Poser un forçage</button></div>'); gf.appendChild(bp); }
-      gf.addEventListener('click', function (e) {
-        var b = e.target.closest('[data-lever]'); if (b) CU.leverForcage(code, projet, forc.filter(function (f) { return f.id === b.dataset.lever; })[0], recharger);
-        if (e.target.closest('[data-poser]')) CU.poserForcage(code, projet, recharger);
-      });
+      // ⚠ Forçages actifs et 📝 Notes du journal à traiter (v19 renderForcagesChantier_) : en lecture, masqués si vides
+      if (forc.length || aTraiter.length) {
+        var gf = ui.el('<div class="suivi-registre"></div>');
+        if (forc.length) gf.appendChild(ui.el('<section class="groupe groupe-alerte"><header><h3>⚠ Forçages actifs</h3><span class="compteur">' + forc.length + '</span></header>' +
+          forc.map(function (f) {
+            return '<div class="rangee"><div class="rangee-ligne"><span class="libelle"><b>' + esc(f.adresse + (f.valeur ? ' = ' + f.valeur : '')) + '</b>' +
+              '<small>' + esc([CHANTIER_.LIBELLES_FORCAGE[f.type] || f.type, f.zone, f.automate].filter(Boolean).join(' · ')) + '</small>' +
+              '<small>' + esc('Depuis le ' + jourHeure(f.pose.le) + (f.posePar ? ' · par ' + court(f.posePar) : '') + (f.motif ? ' · ' + f.motif : '')) + '</small></span></div></div>';
+          }).join('') + '</section>'));
+        if (aTraiter.length) gf.appendChild(ui.el('<section class="groupe"><header><h3>📝 Notes du journal à traiter</h3><span class="compteur">' + aTraiter.length + '</span></header>' +
+          aTraiter.slice(-10).reverse().map(function (n) {
+            return '<div class="rangee"><div class="rangee-ligne"><span class="libelle"><b>' + esc(n.texte) + '</b><small>' + esc(jourHeure(n.le) + (n.details ? ' · ' + n.details : '')) + '</small></span></div></div>';
+          }).join('') + '<p class="aide-registre attenue">Lever un shunt, noter, passer une note en action : depuis le 🧭 Cockpit (Synthèse).</p></section>'));
+        pile.appendChild(gf);
+      }
 
-      // Actions actives
-      var ga = ui.el('<section class="groupe"><header><span class="pastille-ico">' + AP2.icone('chantier') + '</span><h3>Actions actives</h3><span class="compteur">' + ouvertes.length + '</span>' +
-        (ctx.peut('ecriture') && terminees.length ? '<button class="btn petit discret" type="button" data-archiver>Archiver terminés</button>' : '') + '</header>' +
-        (actives.length ? '<ul class="liste-actions">' + ouvertes.concat(terminees).map(function (a) { return carteAction(a, j, m); }).join('') + '</ul>' : ui.vide('Aucune action. Notez-les dans l\'onglet Saisie.')) + '</section>');
+      // Actions actives ; l'ordre est figé 4 s après un appui sur la pastille ou la case (v19 cartesOrdonnees_)
+      var cartes = ouvertes.concat(terminees);
+      if (ordreGele) { var pos = {}; ordreGele.forEach(function (id, i) { pos[id] = i; }); cartes.sort(function (x, y) { return (pos[x.id] === undefined ? 1e9 : pos[x.id]) - (pos[y.id] === undefined ? 1e9 : pos[y.id]); }); }
+      else ordreVu = cartes.map(function (a) { return a.id; });
+      var ga = ui.el('<section class="groupe"><header><span class="pastille-ico">' + AP2.icone('chantier') + '</span><h3>Actions actives</h3>' +
+        (ecr && terminees.length ? '<button class="btn petit discret" type="button" data-archiver>Archiver terminés</button>' : '') + '</header>' +
+        (cartes.length ? '<ul class="liste-actions">' + cartes.map(function (a) { return carteAction(a, j, m); }).join('') + '</ul>' : '<div class="vide"><span class="vide-coche">✓</span><p>Aucune action en cours — bien joué.</p></div>') + '</section>');
       ga.addEventListener('change', function (e) {
         var c = e.target.closest('[data-fait]'); if (!c) return;
-        ecrire({ operation: 'terminerAction', id: c.dataset.fait, fait: c.checked }, c.checked ? 'Action terminée' : 'Action rouverte').catch(function (err) { ui.toast(err.message, 'nok'); recharger(); });
+        geler();
+        ecrireAnnulable({ operation: 'terminerAction', id: c.dataset.fait, fait: c.checked }, (c.checked ? 'Terminée ✓' : 'Réouverte') + ' — ↩ pour annuler').catch(function (err) { ui.toast(err.message, 'nok'); recharger(); });
       });
       ga.addEventListener('click', function (e) {
         var b = e.target.closest('[data-cycle]');
-        if (b) { var a = doc.actions.filter(function (x) { return x.id === b.dataset.cycle; })[0]; ecrire({ operation: 'modifierAction', id: a.id, champs: { statut: CYCLE[a.statut] || 'a-faire' } }).catch(function (err) { ui.toast(err.message, 'nok'); }); return; }
-        if (e.target.closest('[data-archiver]')) ecrire({ operation: 'archiverTermines' }, 'Actions terminées archivées').catch(function (err) { ui.toast(err.message, 'nok'); });
+        if (b) {
+          var a = parId(doc.actions, b.dataset.cycle); if (!a) return;
+          geler();
+          // v19 cycleStatus : la pastille d'une terminée la rouvre « À faire »
+          var x = a.statut === 'termine' ? { operation: 'terminerAction', id: a.id, fait: false } : { operation: 'modifierAction', id: a.id, champs: { statut: CYCLE[a.statut] || 'a-faire' } };
+          var lib = CHANTIER_.LIBELLES[a.statut === 'termine' ? 'a-faire' : CYCLE[a.statut] || 'a-faire'];
+          ecrireAnnulable(x, 'Statut : ' + lib + ' — ↩ pour annuler').catch(function (err) { ui.toast(err.message, 'nok'); });
+          return;
+        }
+        if (e.target.closest('[data-archiver]')) {
+          var n = doc.actions.filter(function (z) { return z.type !== 'info' && z.statut === 'termine' && !z.archive; }).length;
+          ecrireAnnulable({ operation: 'archiverTermines' }, n + ' item(s) archivé(s)').catch(function (err) { ui.toast(err.message, 'nok'); });
+        }
       });
-      CU.brancher(ga, recharger);
-      var optsPhotos = { code: code, projet: projet, ecr: ctx.peut('ecriture'), apres: recharger, discret: function () { doc = M.chantier(code, projet) || doc; } };
-      CU.brancherPhotos(ga, optsPhotos);
+      pile.appendChild(ga);
 
-      // Notes du projet et rendez-vous
-      var gn = ui.groupe({ titre: 'Notes du projet', icone: 'note', compteur: notes.length, vide: 'Aucune note.', lignes: notes.slice(0, 8).map(function (n) {
-        return { code: ui.jourCourt(String(n.le).slice(0, 10)), libelle: n.texte, detail: [n.details, n.par].filter(Boolean).join(' · ') + (n.promu ? ' · devenue une action' : ''),
-          valeur: !n.promu && ctx.peut('ecriture') ? '<button class="btn petit" type="button" data-promu="' + esc(n.id) + '">→ Action</button>' : '' };
-      }) });
-      gn.addEventListener('click', function (e) { var b = e.target.closest('[data-promu]'); if (b) ecrire({ operation: 'promouvoirNote', id: b.dataset.promu }, 'Note transformée en action').catch(function (err) { ui.toast(err.message, 'nok'); }); });
-      var gr = ui.groupe({ titre: 'Rendez-vous', icone: 'agenda', compteur: aVenir.length, vide: 'Aucun rendez-vous à venir rattaché (depuis l\'agenda du Cockpit).', lignes: aVenir.map(function (r) {
-        return { code: ui.jourCourt(r.debut.slice(0, 10)) + (r.journee ? '' : ' ' + ui.heure(r.debut)), libelle: r.titre, detail: r.lieu };
-      }) });
-      var gm = doc.mails.length ? ui.groupe({ titre: 'Mails rattachés', icone: 'mail', lignes: doc.mails.map(function (x) {
+      // 📅 Rendez-vous rattachés (v19 renderRdvChantier_) : tous, triés ; ✎ Noter, ✕ détacher ; notes liées et → Action
+      if (rdvs.length) {
+        var quand = function (r) { var d = String(r.debut || ''); return jjmm(d) + (r.journee ? ' (journée)' : ' ' + ui.heure(d) + (r.fin ? '–' + ui.heure(r.fin) : '')); };
+        var suite = function (r) {
+          return doc.notes.filter(function (n) { return n.origine && n.origine.rdv === r.id; }).map(function (n) {
+            var act = n.promu && parId(doc.actions, n.promu);
+            return '<div class="note-rdv">📝 ' + esc(n.texte) + (n.promu ? ' · <i>→ action' + (act && !act.archive ? ' : ' + esc(act.texte) : '') + '</i>' : ecr ? ' <button class="btn petit" type="button" data-rdv-promouvoir="' + esc(n.id) + '">→ Action</button>' : '') + '</div>';
+          }).join('') + (rdvNoter === r.id ? '<div class="rdv-noter"><input type="text" id="rdv-titre" maxlength="140" placeholder="Note (titre court) *" aria-label="Note (titre court)"><textarea id="rdv-details" maxlength="2000" rows="2" placeholder="Détails (facultatif)" aria-label="Détails"></textarea><button class="btn petit" type="button" data-rdv-envoyer="' + esc(r.id) + '">✎ Noter</button></div>' : '');
+        };
+        var gr = ui.el('<section class="groupe"><header><h3>📅 Rendez-vous</h3><span class="compteur">' + rdvs.length + '</span></header>' + rdvs.map(function (r) {
+          return '<div class="rangee rdv-chantier"><div class="rangee-ligne"><span class="libelle"><b>' + esc(r.titre || '(sans titre)') + '</b><small>' + esc(quand(r) + (r.lieu ? ' · 📍 ' + r.lieu : '')) + '</small></span>' +
+            (ecr ? '<span class="valeur rang"><button class="btn petit" type="button" data-rdv-noter="' + esc(r.id) + '" title="Noter au journal, à propos de ce rendez-vous">✎ Noter</button>' +
+              '<button class="icone-btn petit" type="button" data-rdv-detacher="' + esc(r.id) + '" title="Détacher du projet (l’agenda n’est pas modifié)" aria-label="Détacher le rendez-vous">✕</button></span>' : '') + '</div>' + suite(r) + '</div>';
+        }).join('') + '<p class="aide-registre attenue">Copies de ton agenda : rattacher et mettre à jour depuis le 🧭 Cockpit. ✕ détache (l’agenda n’est jamais modifié). ✎ Noter : une note du journal liée au rendez-vous, → Action pour la passer en action.</p></section>');
+        gr.addEventListener('click', function (e) {
+          var b = e.target.closest('[data-rdv-detacher],[data-rdv-noter],[data-rdv-envoyer],[data-rdv-promouvoir]'); if (!b || b.disabled) return;
+          if (b.dataset.rdvDetacher) { b.disabled = true; ecrireAnnulable({ operation: 'detacherRdv', id: b.dataset.rdvDetacher }, 'Supprimé — ↩ pour annuler').catch(function (err) { b.disabled = false; ui.toast(err.message, 'nok'); }); return; }
+          if (b.dataset.rdvNoter) { rdvNoter = rdvNoter === b.dataset.rdvNoter ? '' : b.dataset.rdvNoter; peindre(); var ti = contenu.querySelector('#rdv-titre'); if (ti) ti.focus(); return; }
+          // Une écriture hors ↩, comme en v19 (même chemin que le Cockpit)
+          if (b.dataset.rdvPromouvoir) { b.disabled = true; ecrire({ operation: 'promouvoirNote', id: b.dataset.rdvPromouvoir }, '✓ Action créée dans « ' + code + ' · ' + nomProjet + ' »').catch(function (err) { b.disabled = false; ui.toast('⚠ ' + err.message, 'nok'); }); return; }
+          var titre = (contenu.querySelector('#rdv-titre') || {}).value || '', details = (contenu.querySelector('#rdv-details') || {}).value || '';
+          if (!titre.trim()) { ui.toast('⚠ Écris la note.', 'nok'); return; }
+          var form = b.closest('.rdv-noter'); form.dataset.envoi = '1'; b.disabled = true;
+          ecrire({ operation: 'noter', texte: titre.trim(), details: details, origine: { rdv: b.dataset.rdvEnvoyer } }, '✓ Noté au journal de « ' + code + ' · ' + nomProjet + ' »').then(function () { rdvNoter = ''; peindre(); }, function (err) {
+            delete form.dataset.envoi; b.disabled = false; ui.toast('⚠ ' + err.message, 'nok');
+          });
+        });
+        pile.appendChild(gr);
+      }
+
+      // Journal de bord (infos)
+      var gj = ui.el('<section class="groupe"><header><span class="pastille-ico">' + AP2.icone('journal') + '</span><h3>Journal de bord</h3><span class="compteur">' + journal.length + ' note' + (journal.length !== 1 ? 's' : '') + '</span></header>' +
+        (journal.length ? '<ul class="liste-actions">' + journal.map(function (a) { return carteInfo(a, m); }).join('') + '</ul>' : ui.vide('Aucune note pour ce projet.')) + '</section>');
+      pile.appendChild(gj);
+      // Archives (v19 : seulement s'il y en a)
+      if (archives.length) {
+        var det = ui.el('<details class="archives"><summary>Archives (' + archives.length + ')</summary></details>');
+        det.appendChild(ui.groupe({ titre: 'Actions archivées', icone: 'documents', lignes: archives.map(function (a) {
+          return { code: a.type === 'info' ? 'INFO' : 'ACTION', libelle: a.texte, detail: a.responsable ? '@' + a.responsable : '' };
+        }) }));
+        pile.appendChild(det);
+      }
+      // Mails rattachés (ajout v2, lecture seule), en dernier
+      if (doc.mails.length) pile.appendChild(ui.groupe({ titre: 'Mails rattachés', icone: 'mail', lignes: doc.mails.map(function (x) {
         return { code: ui.jour(x.date), libelle: x.sujet, detail: x.de, valeur: x.lien ? '<a class="btn petit discret" href="' + esc(x.lien) + '" target="_blank" rel="noopener">Ouvrir</a>' : '' };
-      }) }) : null;
-
-      // Journal de bord (infos) et archives
-      var gj = ui.el('<section class="groupe"><header><span class="pastille-ico">' + AP2.icone('journal') + '</span><h3>Journal de bord</h3><span class="compteur">' + journal.length + '</span></header>' +
-        (journal.length ? '<ul class="liste-actions">' + journal.map(function (a) { return carteInfo(a, m); }).join('') + '</ul>' : ui.vide('Aucune info. Dans Saisie, choisissez « Info » ou commencez par /i.')) + '</section>');
-      CU.brancher(gj, recharger);
-      CU.brancherPhotos(gj, optsPhotos);
-      var det = ui.el('<details class="archives"><summary>Archives (' + archives.length + ')</summary></details>');
-      det.appendChild(ui.groupe({ titre: 'Actions archivées', icone: 'documents', vide: 'Aucune action archivée.', lignes: archives.map(function (a) {
-        return { code: a.termine ? ui.jour(a.termine.le) : '', libelle: a.texte, detail: [a.responsable ? '@' + a.responsable : '', 'archivée le ' + ui.jour(a.archive.le)].filter(Boolean).join(' · ') };
       }) }));
 
-      var grille = ui.el('<div class="suivi-grille"><div class="suivi-principal"></div><div class="suivi-cote"></div></div>');
-      grille.firstChild.appendChild(gf); grille.firstChild.appendChild(ga); grille.firstChild.appendChild(gj); grille.firstChild.appendChild(det);
-      grille.lastChild.appendChild(gr); grille.lastChild.appendChild(gn); if (gm) grille.lastChild.appendChild(gm);
-      brancherNotes(grille);
-      z.appendChild(grille);
+      var optsPhotos = { code: code, projet: projet, ecr: ecr, apres: recharger, discret: function () { doc = M.chantier(code, projet) || doc; } };
+      [ga, gj].forEach(function (g) { brancherEdition(g); CU.brancherPhotos(g, optsPhotos); });
+      // Coller ou déposer une image dans un panneau « Modifier » ouvert : photo de cet élément (v19)
+      pile.querySelectorAll('[data-edition]').forEach(function (p) { CU.accepterPhotos(p, p, code, projet, p.dataset.edition, recharger); });
+      brancherNotes(pile);
+      z.appendChild(pile);
       CU.remplirVignettes(z, code, projet);
     }
 
