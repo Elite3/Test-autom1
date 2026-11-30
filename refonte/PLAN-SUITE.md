@@ -67,6 +67,8 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 
 ## 6. Conventions et pièges appris
 
+- **RÈGLE N°1 (consigne de l'utilisateur) : ne pas s'éloigner du prototype v19.** Le prototype montre le fonctionnement, les mécanismes, la navigation et la génération des documents : c'est la référence. La refonte change le code (propre, testé, hors ligne), pas le déroulé vu par l'utilisateur. Avant de coder un module, extraire le déroulé v19 exact (écrans, boutons et libellés, ordre des gestes, documents produits et leur mise en page). Après, faire une **boucle d'audit de conformité** (Workflow : comparaison v19 ↔ v2 écran par écran, document par document, vérification adversariale, corrections, nouvel audit jusqu'à « aucun écart non justifié »). Tout écart volontaire (correction d'un défaut v19) est listé et justifié dans ce plan.
+
 - **Apps Script ne garantit pas l'ordre de chargement des fichiers** : aucun code n'est exécuté au chargement, sauf des déclarations. Les routes sont assemblées au premier `rpc`.
 - **Seules `rpc` et `doGet` sont publiques** ; chaque domaine déclare `routes()` avec un niveau de droit. Les fonctions éditeur en MAJUSCULES (INSTALLER, ACTIVER_DERNIERE_VERSION, DIAGNOSTIC) vérifient `AP2_PROPRIETAIRE`.
 - **Exécution en tant qu'utilisateur accédant** : le propriétaire est enregistré par INSTALLER, et **jamais déduit de `getEffectiveUser`** (sinon tout le monde serait admin).
