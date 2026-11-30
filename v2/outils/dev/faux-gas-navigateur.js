@@ -39,4 +39,17 @@
   g.Session = { getActiveUser: function () { return { getEmail: function () { return g.FAUX_GAS.email; } }; }, getEffectiveUser: function () { return { getEmail: function () { return g.FAUX_GAS.email; } }; } };
   g.Utilities = { getUuid: function () { return (g.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2) + String(Date.now()); } };
   g.Logger = { log: function () {} };
+  g.FAUX_GAS.evenements = []; g.FAUX_GAS.fils = [];
+  g.CalendarApp = { getDefaultCalendar: function () { return { getEvents: function (debut, fin) {
+    return g.FAUX_GAS.evenements.filter(function (e) { return e.debut < fin && e.fin > debut; }).map(function (e) {
+      return { getId: function () { return e.id; }, getTitle: function () { return e.titre; }, getStartTime: function () { return e.debut; }, getEndTime: function () { return e.fin; },
+        isAllDayEvent: function () { return !!e.journee; }, getLocation: function () { return e.lieu || ''; } };
+    });
+  } }; } };
+  g.GmailApp = { search: function () {
+    return g.FAUX_GAS.fils.map(function (f) {
+      return { getId: function () { return f.id; }, getFirstMessageSubject: function () { return f.sujet; }, getLastMessageDate: function () { return f.date; },
+        getMessages: function () { return [{ getFrom: function () { return f.de; }, getPlainBody: function () { return f.corps; } }]; } };
+    });
+  } };
 })(window);

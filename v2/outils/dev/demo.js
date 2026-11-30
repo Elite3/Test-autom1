@@ -14,6 +14,45 @@
     var doc = Affaires_.creer({ code: a[0], nom: a[1], client: a[2], site: a[3] }, u);
     a[4].forEach(function (p, i) { doc = Affaires_.ajouterProjet({ code: a[0], rev: doc.rev, nom: p.replace(/^Lot \d /, ''), lot: /^Lot/.test(p) ? p.slice(0, 5) : '' }, u); });
   });
+  // Suivi chantier d'exemple sur 24-117 (dates relatives à aujourd'hui).
+  var jour = function (n) { var d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
+  var aff = Affaires_.lire({ code: '24-117' }), n = 0;
+  var chantier = function (prj, operations) {
+    var rev = 0;
+    operations.forEach(function (x) { x.code = '24-117'; x.projet = prj; x.rev = rev; x.op = 'op-demo-' + (++n) + '-' + prj.slice(-6); rev = Chantier_.appliquer(x, u).rev; });
+    return rev;
+  };
+  var p2 = aff.projets[1].id, p1 = aff.projets[0].id, p3 = aff.projets[2].id;
+  chantier(p2, [
+    { operation: 'ajouterAction', texte: 'Reprendre le câblage P-301.DF (inversé au bornier)', responsable: 'Thomas', echeance: jour(-3) },
+    { operation: 'ajouterAction', texte: 'Essais boucle FT-201 à FT-208 avec le client', responsable: 'Damien', echeance: jour(0) },
+    { operation: 'ajouterAction', texte: 'Régler la fin de course ouverte de V-410', responsable: 'Thomas', echeance: jour(1) },
+    { operation: 'ajouterAction', texte: 'Valider l\'échelle LT-101 avec l\'exploitant', responsable: 'Damien', echeance: jour(-1) },
+    { operation: 'ajouterAction', texte: 'Remise du dossier d\'essais rév. B', echeance: jour(4) },
+    { operation: 'ajouterAction', type: 'info', texte: 'Carte AI de remplacement commandée (livraison annoncée jeudi)' },
+    { operation: 'poserForcage', adresse: '%I0.4', automate: 'API-02', zone: 'Pompe relevage P-301', type: 'shunt', valeur: '1', motif: 'Défaut pompe inversé au bornier : défaut shunté en attendant le recâblage. Pompe surveillée localement.', posePar: 'Thomas' },
+    { operation: 'noter', texte: 'Le client souhaite décaler la réunion de chantier', details: 'Appel de M. Martin' }
+  ]);
+  // une action passée « À valider »
+  var c2 = Chantier_.lire({ code: '24-117', projet: p2 });
+  Chantier_.appliquer({ code: '24-117', projet: p2, rev: c2.rev, op: 'op-demo-valider', operation: 'modifierAction', id: c2.actions[3].id, champs: { statut: 'a-valider' } }, u);
+  chantier(p1, [
+    { operation: 'ajouterAction', texte: 'Relevé des repères de l\'armoire AR-01', responsable: 'Thomas', echeance: jour(-6) },
+    { operation: 'ajouterAction', texte: 'Mise en service du dégrilleur', responsable: 'Damien', echeance: jour(2) }
+  ]);
+  chantier(p3, [{ operation: 'ajouterAction', texte: 'Consignation électrique de l\'agitateur M-502', responsable: 'Électricien', echeance: jour(0) }]);
+  var h = function (nj, hh, mm) { var d = new Date(); d.setDate(d.getDate() + nj); d.setHours(hh, mm, 0, 0); return d; };
+  FAUX_GAS.evenements = [
+    { id: 'evt-consignation', titre: 'Consignation TGBT local surpresseurs', debut: h(0, 8, 0), fin: h(0, 9, 0), lieu: 'Saint-Fons' },
+    { id: 'evt-essais', titre: 'Essais boucle 24-117 Traitement eaux avec le client', debut: h(0, 9, 30), fin: h(0, 12, 0), lieu: 'STEP Lyon-Sud' },
+    { id: 'evt-point', titre: 'Point d\'avancement chantier', debut: h(1, 16, 0), fin: h(1, 17, 0), lieu: 'Visio' },
+    { id: 'evt-reunion', titre: 'Réunion de chantier 24-117', debut: h(3, 10, 0), fin: h(3, 11, 30), lieu: 'Saint-Fons' }
+  ];
+  FAUX_GAS.fils = [
+    { id: 'fil-planning', sujet: '24-117 · Planning des essais de la semaine', de: 'M. Martin <exploitation@exemple.fr>', date: h(0, 7, 12), corps: 'Bonjour, pour la 24-117 je vous confirme notre présence aux essais de boucle ce matin à 9 h 30.' },
+    { id: 'fil-carte', sujet: 'Livraison carte AI — commande 24-117', de: 'Fournisseur <ventes@exemple.fr>', date: h(-1, 15, 40), corps: 'La carte AI de remplacement sera livrée jeudi sur le site de Saint-Fons (affaire 24-117).' },
+    { id: 'fil-givors', sujet: 'Filtration 25-031 : compte rendu de visite', de: 'Syndicat des eaux <contact@exemple.fr>', date: h(-2, 10, 5), corps: 'Veuillez trouver le compte rendu de la visite du 25-031.' }
+  ];
   // Démo : le Drive est en mémoire, une copie locale d'une session précédente n'aurait plus de sens.
   try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('ap2:') === 0) localStorage.removeItem(k); }); } catch (e) { /* stockage indisponible */ }
   window.AP2_FAUX_SERVEUR = function (requete) {

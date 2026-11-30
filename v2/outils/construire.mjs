@@ -18,11 +18,11 @@ const DIST = path.resolve(RACINE, '..', 'dist');
 const CIBLES = ['bureau', 'terrain'];
 const lire = f => readFileSync(f, 'utf8');
 const sha256 = t => createHash('sha256').update(t, 'utf8').digest('hex');
-const plat = chemin => chemin.split('/').join('__');
+const plat = chemin => chemin.replace(/^\.\.\//, '').split('/').join('__');
 const VERSION = JSON.parse(lire(path.join(RACINE, 'version.json')));
 
 /** Ordre de chargement du noyau : fixe et explicite. */
-const NOYAU = { css: ['ui/jetons.css', 'ui/couleurs.css', 'ui/skins.css', 'ui/polices.css', 'ui/composants.css', 'ui/coque.css'], js: ['noyau/rpc.js', 'noyau/ui.js', 'noyau/icones.js', 'noyau/magasin.js', 'noyau/apparence.js', 'noyau/app.js'] };
+const NOYAU = { css: ['ui/jetons.css', 'ui/couleurs.css', 'ui/skins.css', 'ui/polices.css', 'ui/composants.css', 'ui/coque.css'], js: ['../partage/chantier.js', 'noyau/rpc.js', 'noyau/ui.js', 'noyau/icones.js', 'noyau/magasin.js', 'noyau/chantier-ui.js', 'noyau/apparence.js', 'noyau/app.js'] };
 
 function erreur(m) { console.error('✗ ' + m); process.exit(1); }
 
@@ -67,6 +67,8 @@ export function construireCible(cible) {
   mkdirSync(dSrv, { recursive: true });
   const srv = path.join(RACINE, 'serveur');
   for (const d of ['commun', cible]) for (const f of readdirSync(path.join(srv, d))) writeFileSync(path.join(dSrv, f), lire(path.join(srv, d, f)));
+  // Règles partagées : le même fichier que celui du navigateur, copié en .gs.
+  for (const f of readdirSync(path.join(RACINE, 'partage'))) writeFileSync(path.join(dSrv, 'Partage_' + f.replace(/\.js$/, '.gs')), lire(path.join(RACINE, 'partage', f)));
   const verSrv = /SERVEUR_VERSION_ = '([^']+)'/.exec(lire(path.join(srv, 'commun', 'Entree.gs')))[1];
   if (verSrv !== VERSION.serveur) erreur(`Entree.gs annonce le serveur ${verSrv}, version.json ${VERSION.serveur}`);
   return { manifeste, fichiers, dossierApp: dApp, dossierServeur: dSrv };

@@ -142,3 +142,27 @@ button.rangee-ligne{appearance:none;width:100%;border:0;background:none;font:inh
   .entete-page h1 span{display:block}
 }
 @media print{.lateral,.haut,.voile-menu,.bulle{display:none!important}.appli{display:block}.zone-page{padding:0}}
+/* ---- Cockpit et Suivi chantier ---- */
+.cockpit-grille{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:18px;align-items:start}
+.cockpit-col{display:grid;gap:14px;align-content:start}
+.chiffres .puce{appearance:none;font:inherit;font-size:var(--second);cursor:pointer;color:var(--texte)}
+.chiffres .puce:disabled{opacity:.55;cursor:default}
+.chiffres .puce b{font-size:calc(var(--second) + 3px)}
+.groupe-alerte{border:2px solid var(--nok)}
+.groupe-alerte>header{background:var(--nok-f);color:var(--nok)}
+.groupe-alerte>header .pastille-ico{color:var(--nok);border-color:var(--nok)}
+.rub-retard>header h3{color:var(--nok)}
+.rub-aujourdhui>header h3{color:var(--res)}
+.rub-debloquer>header h3{color:var(--bloq)}
+.groupe .rangee-ligne .valeur{flex:none}
+.gestes{justify-content:flex-end;flex-wrap:wrap;gap:6px}
+.gestes .etat{cursor:pointer;font:inherit;font-size:12px;font-weight:600}
+.saisie-rapide .corps{padding:12px 14px}
+.onglets-vue{display:flex;gap:4px;flex-wrap:wrap;border-bottom:max(var(--trait),var(--trait-min),1px) solid var(--bord)}
+#cote .rangee-ligne{flex-wrap:wrap}
+#cote .libelle{flex:1 1 calc(100% - 140px)}
+#cote .valeur{flex:1 1 100%;text-align:right}
+a.btn{text-decoration:none}
+.groupe>.corps,.groupe>form.corps{padding:10px 14px}
+@media(max-width:1000px){.cockpit-grille{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.groupe .rangee-ligne{flex-wrap:wrap}.groupe .rangee-ligne .valeur{flex:1 1 100%;text-align:left}.gestes{justify-content:flex-start}}

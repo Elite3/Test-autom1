@@ -46,7 +46,7 @@ export function environnement(fichiersGs) {
   const script = new Proprietes();
   const parUtilisateur = new Map();
   const cache = new Map();
-  const etat = { email: 'damien@exemple.fr', verrouLibre: true };
+  const etat = { email: 'damien@exemple.fr', verrouLibre: true, evenements: [], fils: [], agendaRefuse: false };
   const ctx = {
     console: { log() {}, warn() {}, error() {} },
     Logger: { log() {} },
@@ -67,6 +67,20 @@ export function environnement(fichiersGs) {
       computeDigest: (algo, texte) => Array.from(createHash('sha256').update(texte, 'utf8').digest()).map(o => (o > 127 ? o - 256 : o)),
       getUuid: () => randomUUID()
     },
+    CalendarApp: {
+      getDefaultCalendar() {
+        if (etat.agendaRefuse) throw new Error('Autorisation requise');
+        return { getEvents: (debut, fin) => etat.evenements.filter(e => e.debut < fin && e.fin > debut).map(e => ({
+          getId: () => e.id, getTitle: () => e.titre, getStartTime: () => e.debut, getEndTime: () => e.fin, isAllDayEvent: () => !!e.journee, getLocation: () => e.lieu || '' })) };
+      }
+    },
+    GmailApp: {
+      search(requete) {
+        etat.derniereRecherche = requete;
+        return etat.fils.map(f => ({ getId: () => f.id, getFirstMessageSubject: () => f.sujet, getLastMessageDate: () => f.date,
+          getMessages: () => [{ getFrom: () => f.de, getPlainBody: () => f.corps }] }));
+      }
+    },
     HtmlService: { createHtmlOutput: h => ({ contenu: h, setTitle() { return this; }, addMetaTag() { return this; } }) }
   };
   vm.createContext(ctx);
@@ -77,7 +91,8 @@ export function environnement(fichiersGs) {
 export function fichiersServeur(cible) {
   const base = new URL('../serveur/', import.meta.url).pathname;
   const liste = d => readdirSync(base + d).filter(f => f.endsWith('.gs')).map(f => base + d + '/' + f);
-  return [...liste('commun'), ...liste(cible)];
+  const partage = new URL('../partage/', import.meta.url).pathname;
+  return [...readdirSync(partage).filter(f => f.endsWith('.js')).map(f => partage + f), ...liste('commun'), ...liste(cible)];
 }
 
 export const sha256 = t => createHash('sha256').update(t, 'utf8').digest('hex');

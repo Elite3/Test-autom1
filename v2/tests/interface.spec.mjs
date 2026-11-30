@@ -9,11 +9,11 @@ const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const captures = process.argv[2];
 const b = await chromium.launch();
 const erreurs = [];
-async function page(cible, largeur = 1280) {
+async function page(cible, largeur = 1280, hash = 'affaires') {
   const p = await b.newPage({ viewport: { width: largeur, height: 860 } });
   p.on('pageerror', e => erreurs.push(cible + ' : ' + e.message));
   p.on('console', m => { if (m.type() === 'error' && !/fonts\.g/.test(m.text())) erreurs.push(cible + ' console : ' + m.text()); });
-  await p.goto('file://' + path.join(dist, cible + '.html'));
+  await p.goto('file://' + path.join(dist, cible + '.html') + (hash ? '#' + hash : ''));
   return p;
 }
 const shot = async (p, n) => { if (captures) await p.screenshot({ path: path.join(captures, n + '.png'), fullPage: true }); };
@@ -131,8 +131,78 @@ assert.equal(await h.evaluate(() => Affaires_.journal({ code: '24-117' })[0].quo
 const journal = await h.evaluate(() => Affaires_.journal({ code: '24-117' }).map(e => e.par));
 assert.ok(journal.includes('collegue@exemple.fr'));
 
+// Cockpit (page d'accueil) et Suivi chantier
+const k = await page('bureau', 1400, '');
+await k.waitForSelector('#rub-retard .rangee');
+assert.match(await k.textContent('#fil'), /Cockpit/);
+assert.match(await k.textContent('#chiffres'), /2 en retard/);
+assert.match(await k.textContent('#forcages'), /%I0\.4/);
+await k.waitForSelector('#agenda .rangee');
+await k.waitForSelector('#mails .rangee');
+await shot(k, '9-cockpit');
+// Fait sur une action en retard
+await k.click('#rub-retard .rangee:has-text("armoire AR-01") [data-geste="fait"]');
+await k.waitForSelector('#chiffres:has-text("1 en retard")');
+// Reporter à demain
+await k.click('#rub-retard .rangee:has-text("P-301.DF") [data-geste="reporter"]');
+await k.click('.modale button:text-is("Demain")');
+await k.waitForSelector('#chiffres:has-text("0 en retard")');
+assert.match(await k.textContent('#rub-demain'), /P-301\.DF.*reportée 1×/s);
+// Saisie rapide avec @responsable et #date du jour
+const ajd = await k.evaluate(() => { const d = new Date(); return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2); });
+await k.selectOption('#sr-projet', { label: '24-117 · Lot 2 · Traitement eaux' });
+await k.fill('#sr-texte', 'Contrôler les borniers X12 @Paul #' + ajd);
+assert.match(await k.textContent('#sr-apercu'), /Action · @Paul · échéance/);
+await k.click('.saisie-rapide >> text=Ajouter');
+await k.waitForSelector('#rub-aujourdhui:has-text("Contrôler les borniers X12")');
+// Rattacher le rendez-vous suggéré (titre qui cite 24-117)
+await k.click('#agenda [data-sug]:not([data-sug="-1"])');
+await k.click('.modale button:text-is("Rattacher")');
+await k.waitForSelector('#agenda >> text=rattaché à 24-117');
+// Rattacher un mail
+await k.click('#mails .rangee:has-text("Planning des essais") [data-mail]');
+await k.selectOption('#ch-projet', { label: '24-117 · Lot 2 · Traitement eaux' });
+await k.click('.modale button:text-is("Rattacher")');
+await k.waitForSelector('#mails .rangee:has-text("Planning des essais") >> text=Rattaché');
+// Lever le forçage
+await k.click('#forcages >> text=Lever');
+await k.click('.modale button:text-is("Lever")');
+await k.waitForSelector('#chiffres:has-text("0 forçage actif")');
+const srv = await k.evaluate(() => {
+  const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id });
+  return { borniers: c.actions.some(x => x.texte === 'Contrôler les borniers X12' && x.responsable === 'Paul'), rdv: c.rdv.length, mails: c.mails.length, leve: !!c.forcages[0].leve };
+});
+assert.deepEqual(srv, { borniers: true, rdv: 1, mails: 1, leve: true });
+// Suivi chantier du projet : onglets, modification, commentaire, hors ligne
+await k.click('#rub-aujourdhui .rangee:has-text("Contrôler les borniers") a[href^="#chantier/"]');
+await k.waitForSelector('h1:has-text("Traitement eaux")');
+await k.click('.rangee:has-text("Contrôler les borniers") [data-geste="commenter"]');
+await k.fill('#ch-texte', 'Borniers X12 vérifiés à 50 %');
+await k.click('.modale button:text-is("Ajouter")');
+await k.waitForSelector('.rangee:has-text("Contrôler les borniers") >> text=1 commentaire');
+await k.click('[data-onglet="liens"]');
+await k.waitForSelector('#contenu >> text=Planning des essais');
+await k.click('[data-onglet="forcages"]');
+await k.waitForSelector('#contenu >> text=Registre (levés)');
+await k.click('[data-onglet="actions"]');
+await k.evaluate(() => window.AP2_DEMO.reseau(true));
+await k.fill('#sr-texte', 'Photo du tableau TGBT @Thomas');
+await k.click('.saisie-rapide >> text=Ajouter');
+await k.waitForSelector('.rangee:has-text("Photo du tableau TGBT") >> text=en attente de synchronisation');
+await k.click('.rangee:has-text("Photo du tableau TGBT") [data-geste="fait"]');
+await k.waitForSelector('#statut:has-text("2 en attente")');
+await shot(k, '10-chantier-hors-ligne');
+await k.evaluate(() => window.AP2_DEMO.reseau(false));
+await k.waitForSelector('#statut:has-text("Synchronisé")', { timeout: 10000 });
+assert.equal(await k.evaluate(() => {
+  const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id });
+  const x = c.actions.find(z => z.texte === 'Photo du tableau TGBT');
+  return x && x.statut;
+}), 'termine', 'action créée hors ligne puis terminée hors ligne : même id côté serveur');
+
 // Terrain sur téléphone : apparence par défaut du terrain
 const t = await page('terrain', 390);
+await t.waitForSelector('#liste .rangee-ligne');
 await t.waitForSelector('#liste .rangee-ligne');
 assert.equal(await t.getAttribute('html', 'data-c'), 'cockpit');
 assert.equal(await t.getAttribute('html', 'data-d'), 'tactile');

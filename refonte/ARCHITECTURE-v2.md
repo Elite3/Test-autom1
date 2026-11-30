@@ -180,3 +180,14 @@ La **v19 reste en service** pendant la refonte pour les affaires en cours. La v2
 - **Conflit** : si quelqu'un a modifié la même affaire entre-temps, la saisie passe « en conflit ». L'utilisateur choisit entre réappliquer sa saisie sur la version actuelle (seuls ses champs changent) et l'abandonner. Rien n'est écrasé en silence.
 - **Limite d'Apps Script** : la page ne peut pas être *rechargée* sans réseau. Tant que l'onglet reste ouvert, tout fonctionne.
 - **Piste pour plus tard** (hypothétique, non bloquante) : un HTML local autonome qui travaille hors ligne et se synchronise avec Apps Script au retour du réseau, avec les mêmes identifiants de saisie et la même file.
+
+---
+
+## 11. Cockpit et Suivi chantier (décisions)
+
+- **Cockpit = page d'accueil de Bureau et de Terrain.** Il centralise les actions de tous les projets en cours, classées par échéance (en retard, aujourd'hui, à débloquer, demain, cette semaine, en cours), les forçages actifs, l'agenda, les mails liés et le journal de notes. Il propose aussi une saisie rapide (`@responsable`, `#JJ/MM`, `/i` pour une info) et des filtres par affaire et par responsable.
+- **Agenda : chacun le sien** (Google Agenda principal de l'utilisateur, aujourd'hui + 7 jours, lecture seule). Un rendez-vous n'entre dans un projet que s'il est rattaché. Le projet est suggéré quand le titre cite le code de l'affaire.
+- **Mails : lecture seule.** Il s'agit des fils des 14 derniers jours qui citent le code d'une affaire en cours, rattachables à un projet. Pas d'envoi pour l'instant.
+- **Règles partagées** (`v2/partage/chantier.js`) : un seul code pour le serveur (copié en `.gs`) et le navigateur, qui couvre les opérations, les validations, le classement par échéance et la saisie rapide. Les identifiants créés dérivent de l'identifiant de la saisie : un élément créé hors ligne garde le même id une fois synchronisé.
+- **Stockage** : `Affaires/<code>/chantier-<prj-id>.json`, créé à la première écriture. L'historique va dans le journal de l'affaire.
+- **Reste à faire sur ce domaine** (inventaire AT) : comptes rendus numérotés (CR), photos, feuille de route « Ma journée » et son PDF du matin, passation, dossier de projet, filtre d'organisation (usines, zones, lignes).

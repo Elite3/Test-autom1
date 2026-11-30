@@ -14,7 +14,7 @@ var NIVEAUX_ = ['lecture', 'ecriture', 'admin'];
 
 /** Domaines du projet : les communs + ceux de la cible (Cible.gs). */
 function domaines_() {
-  var d = { session: Session_, pages: Pages_, apparence: Apparence_, affaires: Affaires_, admin: Admin_ };
+  var d = { session: Session_, pages: Pages_, apparence: Apparence_, affaires: Affaires_, chantier: Chantier_, agenda: Agenda_, mails: Mails_, admin: Admin_ };
   var propres = CIBLE_.domaines();
   Object.keys(propres).forEach(function (k) {
     if (d[k]) throw new Error('Domaine déclaré deux fois : ' + k);

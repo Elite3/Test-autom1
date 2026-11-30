@@ -1,0 +1,9 @@
+{
+  "id": "cockpit",
+  "titre": "Cockpit",
+  "icone": "cockpit",
+  "ordre": 1,
+  "cibles": ["bureau", "terrain"],
+  "routes": ["cockpit"],
+  "fichiers": { "js": ["cockpit.js"], "css": [] }
+}

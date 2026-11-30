@@ -38,7 +38,7 @@
     if (!doc) throw new Error('Affaire non chargée sur cet appareil.');
     var nom = texte(x.nom, 'nom du projet', 120, true);
     if (doc.projets.some(function (p) { return p.nom.toLowerCase() === nom.toLowerCase(); })) throw new Error('Un projet « ' + nom + ' » existe déjà dans cette affaire.');
-    doc.projets.push({ id: 'prj-local-' + x.op.slice(-8), nom: nom, lot: texte(x.lot, 'lot', 40) });
+    doc.projets.push({ id: 'prj-' + x.op.replace(/^op-/, ''), nom: nom, lot: texte(x.lot, 'lot', 40) });   // même id que le serveur
     doc.modifie = maintenant(moi); doc._local = true;
     return doc;
   }, function (x) { return 'Ajout du projet ' + x.nom; });
@@ -165,7 +165,13 @@
       var p = a.projets.filter(function (x) { return x.id === projetChoisi; })[0], el = zone.querySelector('#projet-detail');
       if (!p || !el) return;
       el.innerHTML = '';
-      el.appendChild(ui.groupe({ titre: (p.lot ? p.lot + ' · ' : '') + p.nom, icone: 'automate', compteur: p.id, vide: 'Les vues du projet (automates, entrées/sorties, essais, réseau…) arrivent avec les domaines métier.', lignes: [] }));
+      var c = M.chantier(a.code, p.id), jour = M.aujourdhui();
+      var ouvertes = c ? c.actions.filter(function (x) { return !x.archive && x.type !== 'info' && x.statut !== 'termine'; }) : [];
+      var retard = ouvertes.filter(function (x) { return CHANTIER_.etat(x, jour) === 'retard'; }).length;
+      el.appendChild(ui.groupe({ titre: (p.lot ? p.lot + ' · ' : '') + p.nom, icone: 'automate', compteur: p.id, lignes: [
+        { code: 'Chantier', libelle: 'Suivi chantier', href: 'chantier/' + a.code + '/' + p.id, detail: ouvertes.length + ' action' + (ouvertes.length > 1 ? 's' : '') + ' ouverte' + (ouvertes.length > 1 ? 's' : '') + (c && c.forcages.some(function (f) { return !f.leve; }) ? ' · forçage actif' : ''), valeur: retard ? ui.etat('nok', retard + ' en retard') : '' },
+        { code: 'Bientôt', libelle: 'Automates, entrées/sorties, essais, réseau…', detail: 'Ces vues du projet arrivent avec les domaines métier.' }
+      ] }));
     }
     function chargerJournal() {
       var j = zone.querySelector('#journal');

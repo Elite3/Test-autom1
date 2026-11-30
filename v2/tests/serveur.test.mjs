@@ -191,3 +191,56 @@ test('préchargement : liste complète + documents des affaires en cours', () =>
   assert.equal(t.docs['24-117'].nom, 'STEP');
   assert.equal(t.tronque, false);
 });
+
+function avecProjet(env) {
+  appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP' });
+  return appel(env, 'affaires', 'ajouterProjet', { code: '24-117', rev: 1, nom: 'Traitement', op: 'op-projet-traitement' }).r.projets[0].id;
+}
+
+test('chantier : création à la première écriture, révision, op rejouée une seule fois, journal de l\'affaire', () => {
+  const env = installe();
+  const prj = avecProjet(env);
+  assert.equal(prj, 'prj-projet-traitement', 'id de projet dérivé de l\'op');
+  const vide = appel(env, 'chantier', 'lire', { code: '24-117', projet: prj }).r;
+  assert.equal(vide.rev, 0);
+  const x = { code: '24-117', projet: prj, rev: 0, op: 'op-action-00001', operation: 'ajouterAction', texte: 'Reprendre câblage', responsable: '@Thomas', echeance: '2026-12-01' };
+  const r1 = appel(env, 'chantier', 'appliquer', x);
+  assert.equal(r1.ok, true);
+  assert.equal(r1.r.rev, 1);
+  assert.equal(r1.r.actions[0].id, 'act-action-00001');
+  assert.equal(r1.r.actions[0].responsable, 'Thomas');
+  assert.equal(appel(env, 'chantier', 'appliquer', x).r.actions.length, 1, 'renvoi après réponse perdue : pas de doublon');
+  assert.equal(appel(env, 'chantier', 'appliquer', { ...x, op: 'op-action-00002' }).code, 'CONFLIT');
+  assert.equal(appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 1, op: 'op-action-00003', operation: 'ajouterAction', texte: '' }).code, 'SAISIE');
+  assert.equal(appel(env, 'chantier', 'appliquer', { code: '24-117', projet: 'prj-inconnu', rev: 0, operation: 'noter', texte: 'x' }).code, 'ABSENT');
+  assert.match(appel(env, 'affaires', 'journal', { code: '24-117' }).r[0].quoi, /Chantier prj-projet-traitement · Action : Reprendre câblage/);
+  env.script.setProperty('AP2_ROLES', JSON.stringify({ 'lecteur@exemple.fr': 'lecture' }));
+  env.etat.email = 'lecteur@exemple.fr';
+  assert.equal(appel(env, 'chantier', 'lire', { code: '24-117', projet: prj }).r.actions.length, 1);
+  assert.equal(appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 1, operation: 'noter', texte: 'x' }).code, 'ACCES');
+});
+
+test('préchargement : inclut les chantiers des affaires en cours', () => {
+  const env = installe();
+  const prj = avecProjet(env);
+  appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-note-000001', operation: 'noter', texte: 'Démarrage' });
+  const t = appel(env, 'affaires', 'tout').r;
+  assert.equal(t.chantiers['chantier:24-117/' + prj].notes[0].texte, 'Démarrage');
+});
+
+test('agenda et mails : lecture seule de l\'utilisateur, refus d\'autorisation explicite', () => {
+  const env = installe();
+  const maintenant = Date.now();
+  env.etat.evenements = [{ id: 'e1', titre: 'Réunion 24-117', debut: new Date(maintenant + 3600e3), fin: new Date(maintenant + 7200e3), lieu: 'Saint-Fons' },
+    { id: 'e2', titre: 'Trop tard', debut: new Date(maintenant + 40 * 86400e3), fin: new Date(maintenant + 41 * 86400e3) }];
+  const ev = appel(env, 'agenda', 'evenements', {}).r;
+  assert.deepEqual(ev.map(e => e.titre), ['Réunion 24-117']);
+  env.etat.agendaRefuse = true;
+  assert.equal(appel(env, 'agenda', 'evenements', {}).code, 'AUTORISATION');
+  env.etat.fils = [{ id: 't1', sujet: 'Planning essais 24-117', de: 'client@x.fr', date: new Date(), corps: 'Bonjour, pour la 24-117…' }];
+  const m = appel(env, 'mails', 'lies', { codes: ['24-117', 'bad code"', '25-031'] }).r;
+  assert.equal(m[0].sujet, 'Planning essais 24-117');
+  assert.deepEqual(m[0].codes, ['24-117']);
+  assert.match(env.etat.derniereRecherche, /^newer_than:14d \("24-117" OR "25-031"\)$/, 'code invalide écarté de la requête');
+  assert.deepEqual(appel(env, 'mails', 'lies', { codes: [] }).r, []);
+});

@@ -1,0 +1,9 @@
+{
+  "id": "chantier",
+  "titre": "Suivi chantier",
+  "icone": "chantier",
+  "ordre": 5,
+  "cibles": ["bureau", "terrain"],
+  "routes": ["chantiers", "chantier"],
+  "fichiers": { "js": ["chantier.js"], "css": [] }
+}

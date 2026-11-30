@@ -61,15 +61,21 @@ var Affaires_ = {
    */
   tout: function () {
     var liste = Affaires_.liste();
-    var parent = Affaires_.dossierAffaires_(), docs = {};
+    var parent = Affaires_.dossierAffaires_(), docs = {}, chantiers = {};
     var enCours = liste.filter(function (a) { return a.statut === 'en-cours'; })
       .sort(function (a, b) { return String(b.modifie && b.modifie.le || '').localeCompare(String(a.modifie && a.modifie.le || '')); });
     enCours.slice(0, Affaires_.PRECHARGE_MAX).forEach(function (a) {
       var d = Stockage_.dossier(parent, a.code, false);
       var lu = d ? Stockage_.lireJson(d, 'affaire.json') : { existe: false };
-      if (lu.existe) docs[a.code] = lu.doc;
+      if (lu.existe) {
+        docs[a.code] = lu.doc;
+        lu.doc.projets.forEach(function (p) {
+          var c = Stockage_.lireJson(d, Chantier_.fichier(p.id));
+          if (c.existe) chantiers[Chantier_.cle(a.code, p.id)] = c.doc;
+        });
+      }
     });
-    return { liste: liste, docs: docs, tronque: enCours.length > Affaires_.PRECHARGE_MAX, le: new Date().toISOString() };
+    return { liste: liste, docs: docs, chantiers: chantiers, tronque: enCours.length > Affaires_.PRECHARGE_MAX, le: new Date().toISOString() };
   },
 
   dossierDe_: function (code) {
@@ -143,7 +149,9 @@ var Affaires_ = {
     var parent = Affaires_.dossierAffaires_();
     var doc = Stockage_.modifier(Affaires_.dossierDe_(code), 'affaire.json', x.rev, function (d) {
       if (d.projets.some(function (p) { return p.nom.toLowerCase() === nom.toLowerCase(); })) throw erreur_('EXISTE', 'Un projet « ' + nom + ' » existe déjà dans cette affaire.');
-      d.projets.push({ id: 'prj-' + Utilities.getUuid().replace(/-/g, '').slice(0, 10), nom: nom, lot: String(x.lot || '').trim().slice(0, 40) });
+      // id dérivé de l'op quand il y en a un : un projet créé hors ligne garde le même id une fois synchronisé.
+      var id = op ? 'prj-' + op.replace(/^op-/, '') : 'prj-' + Utilities.getUuid().replace(/-/g, '').slice(0, 10);
+      d.projets.push({ id: id, nom: nom, lot: String(x.lot || '').trim().slice(0, 40) });
     }, 'Ajout du projet ' + nom, u, op);
     Stockage_.sousVerrou(function () { Affaires_.majIndex_(parent, doc); });
     return doc;

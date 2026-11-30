@@ -37,6 +37,16 @@ La démo `dist/dev/bureau.html` s'ouvre directement dans un navigateur. Elle ex�
 - **Interface (cas courant)** : déposer le nouveau dossier `v2.x.y/` sur Drive, puis l'activer. Il n'y a rien à recoller ni à redéployer. Pour revenir en arrière, il suffit de réactiver l'ancienne version. Un fichier retouché ou incomplet est refusé à l'activation comme au service.
 - **Serveur (rare)** : `clasp push` sur les deux projets, puis Déployer > Gérer les déploiements > Nouvelle version. Le manifeste d'une interface indique la version minimale du serveur qu'elle exige.
 
+## Domaines en place
+
+| Domaine | Écrans | Serveur |
+|---|---|---|
+| Cockpit (accueil) | rubriques par échéance, forçages, agenda, mails liés, journal, saisie rapide | `agenda.evenements`, `mails.lies` (lecture seule, compte de l'utilisateur) |
+| Suivi chantier | liste des chantiers, puis projet : actions, journal de bord, forçages, rendez-vous et mails, archives | `chantier.lire`, `chantier.appliquer` (opérations de `partage/chantier.js`) |
+| Affaires | liste, fiche, projets, journal | `affaires.*` |
+
+Autorisations demandées à l'ouverture : Drive, adresse e-mail, **Agenda (lecture)**, **Gmail (lecture)**. Sur un compte Google personnel, l'écran « application non validée » de Google apparaît une fois ; c'est normal pour une application interne.
+
 ## Hors ligne
 
 Tout est chargé à la connexion : sans réseau, la navigation continue, les saisies partent dans une file d'attente, puis sont synchronisées dans l'ordre au retour du réseau. Les conflits sont signalés dans la fenêtre « Synchronisation » (clic sur l'état en bas du menu). Le code est dans `app/noyau/magasin.js`. Dans la démo, le menu du compte (avatar) permet de **simuler une coupure réseau** et la **modification d'une affaire par un collègue**.

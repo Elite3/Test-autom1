@@ -24,6 +24,14 @@
 
   ui.jour = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }); };
 
+  /** 'AAAA-MM-JJ' → « mer. 02/12 » */
+  ui.jourCourt = function (j) {
+    if (!j) return '';
+    var d = new Date(j + 'T12:00:00');
+    return isNaN(d) ? j : d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit' });
+  };
+  ui.heure = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
+
   ui.chargement = function (zone, texte) { zone.innerHTML = '<div class="chargement" role="status">' + esc(texte || 'Chargement…') + '</div>'; };
 
   ui.vide = function (texte, actionHtml) { return '<div class="vide"><p>' + esc(texte) + '</p>' + (actionHtml || '') + '</div>'; };
@@ -55,7 +63,12 @@
     var pied = v.querySelector('footer'), msg = v.querySelector('.message-erreur');
     var m = {
       racine: v,
-      fermer: function () { v.remove(); document.removeEventListener('keydown', clavier); if (avant && avant.focus) avant.focus(); },
+      fermer: function () {
+        v.remove(); document.removeEventListener('keydown', clavier);
+        // l'élément d'origine a pu être repeint entre-temps : on revient alors sur la page
+        var cible = avant && document.body.contains(avant) ? avant : document.getElementById('zone');
+        if (cible && cible.focus) cible.focus({ preventScroll: true });
+      },
       erreur: function (t) { msg.textContent = t; msg.hidden = !t; }
     };
     (opts.actions || [{ libelle: 'Fermer' }]).forEach(function (a) {
@@ -102,7 +115,7 @@
     var attrs = ' id="ch-' + esc(nom) + '" name="' + esc(nom) + '"' + (opts.requis ? ' required' : '') + (opts.max ? ' maxlength="' + opts.max + '"' : '') + (opts.indice ? ' placeholder="' + esc(opts.indice) + '"' : '');
     var saisie = opts.long ? '<textarea' + attrs + '>' + esc(valeur) + '</textarea>'
       : opts.choix ? '<select' + attrs + '>' + opts.choix.map(function (c) { return '<option value="' + esc(c[0]) + '"' + (c[0] === valeur ? ' selected' : '') + '>' + esc(c[1]) + '</option>'; }).join('') + '</select>'
-      : '<input type="text"' + attrs + ' value="' + esc(valeur) + '">';
+      : '<input type="' + (opts.type || 'text') + '"' + attrs + ' value="' + esc(valeur) + '">';
     return '<label class="champ" for="ch-' + esc(nom) + '">' + esc(libelle) + (opts.requis ? ' <span class="requis" aria-hidden="true">*</span>' : '') + saisie + '</label>';
   };
 

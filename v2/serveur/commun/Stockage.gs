@@ -64,13 +64,14 @@ var Stockage_ = {
    * @param op identifiant unique de la modification, fourni par le navigateur (facultatif). Si une modification
    *        portant ce même identifiant est déjà au journal, elle a déjà été appliquée (réponse perdue lors d'une
    *        coupure réseau, puis renvoi par la file d'attente) : on renvoie le document sans rien réappliquer.
+   * @param modele document de départ si le fichier n'existe pas encore (création à la première écriture, rev 0).
    * @return le document enregistré (rev incrémentée).
    */
-  modifier: function (dossier, nom, revAttendue, mutateur, quoi, utilisateur, op) {
+  modifier: function (dossier, nom, revAttendue, mutateur, quoi, utilisateur, op, modele) {
     return Stockage_.sousVerrou(function () {
       var lu = Stockage_.lireJson(dossier, nom);
-      if (!lu.existe) throw erreur_('ABSENT', 'Document introuvable : ' + nom);
-      var doc = lu.doc;
+      if (!lu.existe && !modele) throw erreur_('ABSENT', 'Document introuvable : ' + nom);
+      var doc = lu.existe ? lu.doc : modele;
       if (op && Stockage_.dejaFaite(dossier, op)) return doc;
       if (doc.rev !== revAttendue) {
         var m = doc.modifie || {};
