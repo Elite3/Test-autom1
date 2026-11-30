@@ -10,6 +10,11 @@
  * Règle d'écriture : on écrit toujours sous le verrou du script, en relisant le document et en
  * vérifiant que sa révision est celle que l'utilisateur avait sous les yeux. Sinon : refus CONFLIT,
  * jamais d'écrasement silencieux.
+ *
+ * Limite connue : LockService.getScriptLock() est propre à UN projet Apps Script. Les projets Bureau et Terrain
+ * écrivent dans le même dossier Drive sans s'exclure mutuellement. Mesure provisoire : la révision est relue
+ * juste avant l'écriture (CONFLIT si l'autre projet a écrit entre-temps) et les envois Drive longs (photos, PDF)
+ * sont faits hors verrou. La fenêtre restante (entre cette relecture et setContent) est réduite, pas supprimée.
  */
 var Stockage_ = {
   JOURNAL_MAX: 1000,
@@ -73,19 +78,25 @@ var Stockage_ = {
       if (!lu.existe && !modele) throw erreur_('ABSENT', 'Document introuvable : ' + nom);
       var doc = lu.existe ? lu.doc : modele;
       if (op && Stockage_.dejaFaite(dossier, op)) return doc;
-      if (doc.rev !== revAttendue) {
-        var m = doc.modifie || {};
-        throw erreur_('CONFLIT', 'Modifié entre-temps' + (m.par ? ' par ' + m.par : '') + (m.le ? ' (' + m.le + ')' : '') + '. Rechargez avant de recommencer : vos changements n\'ont pas été enregistrés.');
-      }
+      if (doc.rev !== revAttendue) throw Stockage_.conflit(doc);
       mutateur(doc);
+      // Relecture juste avant l'écriture : l'autre projet Apps Script (Bureau / Terrain) ne partage pas ce verrou.
+      var avant = Stockage_.lireJson(dossier, nom);
+      if (avant.existe !== lu.existe || (avant.existe && avant.doc.rev !== revAttendue)) throw Stockage_.conflit(avant.existe ? avant.doc : {});
       doc.rev = revAttendue + 1;
       doc.modifie = { par: utilisateur.email, le: new Date().toISOString() };
-      Stockage_.ecrireJson(dossier, nom, doc, lu.fichier);
+      Stockage_.ecrireJson(dossier, nom, doc, avant.fichier || lu.fichier);
       var entree = { rev: doc.rev, par: utilisateur.email, le: doc.modifie.le, quoi: typeof quoi === 'function' ? quoi() : quoi };
       if (op) entree.op = op;
       Stockage_.noter(dossier, entree);
       return doc;
     });
+  },
+
+  /** Refus CONFLIT : le document `doc` (tel qu'il est sur Drive) a une autre révision que celle vue par l'utilisateur. */
+  conflit: function (doc) {
+    var m = (doc && doc.modifie) || {};
+    return erreur_('CONFLIT', 'Modifié entre-temps' + (m.par ? ' par ' + m.par : '') + (m.le ? ' (' + m.le + ')' : '') + '. Rechargez avant de recommencer : vos changements n\'ont pas été enregistrés.');
   },
 
   /** Identifiant de modification valide (généré par le navigateur), ou '' s'il est absent. */

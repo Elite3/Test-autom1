@@ -240,8 +240,12 @@ var CHANTIER_ = (function () {
       var cle = cleResp(x.responsable);
       if (!cle) throw Refus('Responsable manquant.');
       var le = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(String(x.le || '')) && x.le <= ctx.le ? x.le : ctx.le;
+      var libelle = txt(x.libelle, 'responsable', MAX.responsable) || cle;
       doc.crResp = doc.crResp || {};
-      doc.crResp[cle] = { le: le, par: ctx.par, libelle: txt(x.libelle, 'responsable', MAX.responsable) || cle };
+      // Une impression plus ancienne (op rejouée après un conflit, envoi hors ligne tardif) ne recule jamais la date :
+      // sinon ce qui a déjà été remis à la personne redeviendrait « nouveau ».
+      var anc = doc.crResp[cle];
+      if (!anc || !anc.le || le > anc.le) doc.crResp[cle] = { le: le, par: ctx.par, libelle: libelle };
     },
     /**
      * Photo sur une action ou une info. L'identifiant de la photo dérive de l'op ('pho-<op>') : le navigateur range
@@ -331,9 +335,11 @@ var CHANTIER_ = (function () {
     var requises = actives.filter(function (z) { return z.statut !== 'termine'; }).map(ligne);
     var terminees = actives.filter(function (z) { return z.statut === 'termine'; }).map(ligne);
     var depuis = m.dernier ? m.dernier.le : '';
-    var journal = doc.actions.filter(function (z) { return z.type === 'info' && !z.archive; }).map(function (z) { return { id: z.id, le: z.cree.le, texte: z.texte, par: z.cree.par, nouveau: !premier && m.nouveau(z), notes: notesDe(z), photos: photosDe(z) }; })
-      .concat(doc.notes.map(function (n) { return { id: n.id, le: n.le, texte: n.texte + (n.details ? ' — ' + n.details : ''), par: n.par, nouveau: !premier && m.nouveau(n), notes: [], photos: [] }; }))
-      .filter(function (j) { return !depuis || j.le > depuis; })
+    // Une info plus ancienne que le dernier CR y revient si une note ou une photo lui a été ajoutée depuis (comme dans le Suivi).
+    var recente = function (z) { return [].concat(z.notes || [], z.photos || []).some(function (n) { return String(n.le || '') > depuis; }); };
+    var journal = doc.actions.filter(function (z) { return z.type === 'info' && !z.archive; }).map(function (z) { return { id: z.id, le: z.cree.le, texte: z.texte, par: z.cree.par, nouveau: !premier && m.nouveau(z), notes: notesDe(z), photos: photosDe(z), recent: recente(z) }; })
+      .concat(doc.notes.map(function (n) { return { id: n.id, le: n.le, texte: n.texte + (n.details ? ' — ' + n.details : ''), par: n.par, nouveau: !premier && m.nouveau(n), notes: [], photos: [], recent: false }; }))
+      .filter(function (j) { var garder = !depuis || j.le > depuis || j.recent; delete j.recent; return garder; })
       .sort(function (p, q) { return String(q.le).localeCompare(String(p.le)); });
     var rdv = doc.rdv.filter(function (r) { return !depuis || r.debut > depuis || r.debut.slice(0, 10) >= aujourdhui; })
       .map(function (r) { return { titre: r.titre, debut: r.debut, journee: r.journee, lieu: r.lieu, avenir: r.debut.slice(0, 10) >= aujourdhui }; })

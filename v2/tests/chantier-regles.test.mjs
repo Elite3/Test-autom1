@@ -198,3 +198,32 @@ test('CR par responsable : noms rapprochés, tous projets, rouge propre à la pe
   assert.equal(c.projets.find(p => p.code === '25-031').requises[0].nouveau, false);
   assert.throws(() => op(d1, { operation: 'noterCRResponsable', responsable: ' ' }, 'op-x', '2026-11-30T13:00:00.000Z'), /Responsable manquant/);
 });
+
+test('CR par responsable : une op d\'impression plus ancienne (rejouée après conflit) ne recule pas la date', () => {
+  const d = C.vide('24-117', 'prj-a');
+  const op = (x, o, le) => C.appliquer(d, x, { par: 'tech@x.fr', le, op: o });
+  op({ operation: 'noterCRResponsable', responsable: 'Éric', libelle: 'Éric', le: '2026-11-30T19:59:09.000Z' }, 'op-crb', '2026-11-30T20:00:00.000Z');
+  op({ operation: 'noterCRResponsable', responsable: 'eric', libelle: 'eric', le: '2026-11-30T18:59:09.000Z' }, 'op-cra', '2026-11-30T20:05:00.000Z');
+  assert.equal(d.crResp.ERIC.le, '2026-11-30T19:59:09.000Z', 'la date la plus récente est gardée');
+  assert.equal(d.crResp.ERIC.libelle, 'Éric');
+  op({ operation: 'noterCRResponsable', responsable: 'Éric', libelle: 'Éric', le: '2026-11-30T21:00:00.000Z' }, 'op-crc', '2026-11-30T21:01:00.000Z');
+  assert.equal(d.crResp.ERIC.le, '2026-11-30T21:00:00.000Z', 'une impression plus récente avance la date');
+});
+
+test('CR du projet : une note ou une photo récente sur une info ancienne paraît au CR suivant', () => {
+  const d = C.vide('24-117', 'prj-a');
+  const op = (x, o, le) => C.appliquer(d, x, { par: 'tech@x.fr', le, op: o });
+  op({ operation: 'ajouterAction', type: 'info', texte: 'Livraison armoire' }, 'op-inf1', '2026-11-01T08:00:00.000Z');
+  op({ operation: 'ajouterAction', type: 'info', texte: 'Info sans suite' }, 'op-inf2', '2026-11-02T08:00:00.000Z');
+  op({ operation: 'emettreCR', aujourdhui: '2026-11-05' }, 'op-cr1', '2026-11-05T10:00:00.000Z');
+  op({ operation: 'commenterAction', id: 'act-inf1', texte: 'Porte abîmée' }, 'op-com1', '2026-11-10T08:00:00.000Z');
+  let c = C.contenuCR(d, '2026-11-12', '2026-11-12T10:00:00.000Z');
+  assert.deepEqual(J(c.journal.map(j => j.texte)), ['Livraison armoire'], 'info ancienne reprise pour sa note récente, l\'autre non');
+  assert.deepEqual(J(c.journal[0].notes.map(n => n.nouveau)), [true], 'la note est marquée nouvelle');
+  op({ operation: 'emettreCR', aujourdhui: '2026-11-12' }, 'op-cr2', '2026-11-12T10:00:00.000Z');
+  assert.equal(d.cr.emis[1].instantane.journal.length, 1, 'figée dans l\'instantané du CR n°2');
+  op({ operation: 'ajouterPhoto', id: 'act-inf2', legende: 'Vue' }, 'op-pho1', '2026-11-15T08:00:00.000Z');
+  c = C.contenuCR(d, '2026-11-16', '2026-11-16T10:00:00.000Z');
+  assert.deepEqual(J(c.journal.map(j => j.texte)), ['Info sans suite'], 'photo récente sur une info ancienne : reprise au CR n°3');
+  assert.equal(c.journal[0].photos.length, 1);
+});
