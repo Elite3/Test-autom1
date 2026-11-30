@@ -8,15 +8,25 @@ import path from 'node:path';
 
 let compteur = 0;
 const nouvelId = () => 'id' + (++compteur);
+// État de l'environnement courant (utilisateur, verrou tenu, crochets d'essai), vu par les classes ci-dessous.
+let courant = null;
 
 class Iter { constructor(t) { this.t = t; this.i = 0; } hasNext() { return this.i < this.t.length; } next() { return this.t[this.i++]; } }
 
 class Fichier {
-  constructor(nom, contenu, type, parent) { this.id = nouvelId(); this.nom = nom; this.contenu = contenu; this.type = type || 'text/plain'; this.parent = parent; this.corbeille = false; this.cree = new Date(); }
-  getId() { return this.id; } getName() { return this.nom; } setName(n) { this.nom = n; return this; } isTrashed() { return this.corbeille; } setTrashed(b) { this.corbeille = b; return this; }
+  constructor(nom, contenu, type, parent) {
+    this.id = nouvelId(); this.nom = nom; this.contenu = contenu; this.type = type || 'text/plain'; this.parent = parent; this.corbeille = false; this.cree = new Date();
+    // Exécution « en tant qu'utilisateur accédant » : le fichier appartient à celui qui le crée.
+    this.proprietaire = courant ? courant.email : null;
+    if (courant) courant.creations.push({ nom, type: this.type, sousVerrou: courant.verrouTenu });
+  }
+  getId() { return this.id; } getName() { return this.nom; } setName(n) { this.nom = n; return this; } isTrashed() { return this.corbeille; }
+  getOwner() { const e = this.proprietaire; return e ? { getEmail: () => e } : null; }
+  // Comme Drive (Mon Drive) : seul le propriétaire peut mettre un fichier à la corbeille.
+  setTrashed(b) { if (this.proprietaire && courant && courant.email !== this.proprietaire) throw new Error('Access denied: DriveApp.'); this.corbeille = b; return this; }
   getMimeType() { return this.type; } getSize() { return Buffer.isBuffer(this.contenu) ? this.contenu.length : Buffer.byteLength(String(this.contenu)); }
   getParents() { return new Iter(this.parent ? [this.parent] : []); }
-  getBlob() { const c = this.contenu, t = this.type; return { getDataAsString: () => (Buffer.isBuffer(c) ? c.toString('utf8') : c), getBytes: () => Array.from(Buffer.isBuffer(c) ? c : Buffer.from(String(c))), getContentType: () => t }; }
+  getBlob() { const c = this.contenu, t = this.type; if (courant && courant.apresLecture) courant.apresLecture(this); return { getDataAsString: () => (Buffer.isBuffer(c) ? c.toString('utf8') : c), getBytes: () => Array.from(Buffer.isBuffer(c) ? c : Buffer.from(String(c))), getContentType: () => t }; }
   setContent(t) { this.contenu = t; return this; }
   getDateCreated() { return this.cree; }
   getUrl() { return 'https://drive.google.com/file/d/' + this.id; }
@@ -29,6 +39,13 @@ class Dossier {
   getFoldersByName(n) { return new Iter(this.dossiers.filter(d => d.nom === n)); }
   getFolders() { return new Iter(this.dossiers.slice()); }
   getFilesByName(n) { return new Iter(this.fichiers.filter(f => f.nom === n)); }
+  getFiles() { return new Iter(this.fichiers.slice()); }
+  /** Seule forme reconnue : 'title contains "<texte>" and trashed = false' (texte sans guillemet). */
+  searchFiles(q) {
+    const m = /^title contains "([^"]*)" and trashed = false$/.exec(q);
+    if (!m) throw new Error('requête searchFiles non simulée : ' + q);
+    return new Iter(this.fichiers.filter(f => !f.corbeille && f.nom.includes(m[1])));
+  }
   createFolder(n) { const d = new Dossier(n); this.dossiers.push(d); index.set(d.id, d); return d; }
   createFile(n, c, t) { if (typeof n === 'object') { c = n.contenu; t = n.type; n = n.nom; } const f = new Fichier(n, c, t, this); this.fichiers.push(f); index.set(f.id, f); return f; }
 }
@@ -49,7 +66,8 @@ export function environnement(fichiersGs) {
   const script = new Proprietes();
   const parUtilisateur = new Map();
   const cache = new Map();
-  const etat = { email: 'damien@exemple.fr', verrouLibre: true, evenements: [], fils: [], agendaRefuse: false };
+  const etat = { email: 'damien@exemple.fr', verrouLibre: true, verrouTenu: false, creations: [], apresLecture: null, evenements: [], fils: [], agendaRefuse: false };
+  courant = etat;
   const ctx = {
     console: { log() {}, warn() {}, error() {} },
     Logger: { log() {} },
@@ -63,7 +81,7 @@ export function environnement(fichiersGs) {
       getScriptProperties: () => script,
       getUserProperties: () => { if (!parUtilisateur.has(etat.email)) parUtilisateur.set(etat.email, new Proprietes()); return parUtilisateur.get(etat.email); }
     },
-    LockService: { getScriptLock: () => ({ tryLock: () => etat.verrouLibre, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => { if (etat.verrouLibre) etat.verrouTenu = true; return etat.verrouLibre; }, releaseLock() { etat.verrouTenu = false; } }) },
     CacheService: { getScriptCache: () => ({ get: k => (cache.has(k) ? cache.get(k) : null), put: (k, v) => cache.set(k, v) }) },
     Session: { getActiveUser: () => ({ getEmail: () => etat.email }), getEffectiveUser: () => ({ getEmail: () => etat.email }) },
     Utilities: {

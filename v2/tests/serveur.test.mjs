@@ -301,3 +301,129 @@ test('photos : dépôt Drive avec l\'image, renvoi sans doublon, relecture, lég
   env.etat.email = 'lecteur@exemple.fr';
   assert.equal(appel(env, 'chantier', 'envoyerPhoto', { ...x, op: 'op-ph-lecteur1', rev: r.rev }).code, 'ACCES');
 });
+
+/* ---------- Revue « serveur » : verrou entre projets, fichiers Drive des photos et des CR ---------- */
+const JPEG_ESSAI = 'data:image/jpeg;base64,' + Buffer.from('faux jpeg ÿØÿ').toString('base64');
+function dossierAffaire(env, ...chemin) {
+  let d = env.ctx.DriveApp.getFolderById(env.script.getProperty('AP2_RACINE_ID')).getFoldersByName('Affaires').next().getFoldersByName('24-117').next();
+  for (const n of chemin) d = d.getFoldersByName(n).next();
+  return d;
+}
+/** Projet avec une action et une photo envoyée par damien : { prj, act, ph, rev }. */
+function avecPhoto(env, prefixe = 'rv') {
+  const prj = avecProjet(env);
+  const r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-' + prefixe + '-action01', operation: 'ajouterAction', texte: 'Tableau TGBT' }).r;
+  const act = r.actions[0].id;
+  const p = appel(env, 'chantier', 'envoyerPhoto', { code: '24-117', projet: prj, rev: r.rev, op: 'op-' + prefixe + '-photo001', id: act, legende: 'Vue', donnees: JPEG_ESSAI });
+  assert.equal(p.ok, true, p.message);
+  return { prj, act, ph: p.r.actions[0].photos[0], rev: p.r.rev };
+}
+const vivants = d => d.fichiers.filter(f => !f.corbeille);
+
+test('verrou entre projets : le fichier de la photo est créé hors verrou', () => {
+  const env = installe();
+  avecPhoto(env);
+  const images = env.etat.creations.filter(c => c.type === 'image/jpeg');
+  assert.equal(images.length, 1);
+  assert.equal(images[0].sousVerrou, false, 'envoi Drive de l\'image hors de la section sous verrou');
+});
+
+test('verrou entre projets : une écriture de l\'autre projet pendant la modification provoque un CONFLIT, sans écrasement', () => {
+  const env = installe();
+  const prj = avecProjet(env);
+  const r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-xp-action01', operation: 'ajouterAction', texte: 'A' }).r;
+  const nom = 'chantier-' + prj + '.json';
+  // Le projet Terrain (autre verrou) écrit le document juste après la lecture faite sous le verrou du Bureau.
+  let fait = false;
+  env.etat.apresLecture = f => {
+    if (fait || f.nom !== nom || !env.etat.verrouTenu) return;
+    fait = true;
+    const d = JSON.parse(f.contenu);
+    d.actions.push({ id: 'act-terrain', type: 'action', texte: 'B (Terrain)', statut: 'a-faire', notes: [], cree: { par: 'terrain@x.fr', le: new Date().toISOString() } });
+    d.rev += 1; d.modifie = { par: 'terrain@x.fr', le: new Date().toISOString() };
+    f.contenu = JSON.stringify(d);
+  };
+  const r2 = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: r.rev, op: 'op-xp-action02', operation: 'ajouterAction', texte: 'C (Bureau)' });
+  assert.equal(r2.code, 'CONFLIT', 'révision relue juste avant l\'écriture');
+  env.etat.apresLecture = null;
+  const lu = appel(env, 'chantier', 'lire', { code: '24-117', projet: prj }).r;
+  assert.deepEqual(lu.actions.map(a => a.texte), ['A', 'B (Terrain)'], 'la saisie de l\'autre projet n\'est pas écrasée');
+});
+
+test('retirerPhoto par un autre que le propriétaire : fichier gardé, trace dans le document, avertissement, corbeille à la prochaine saisie du propriétaire', () => {
+  const env = installe();
+  const { prj, act, ph, rev } = avecPhoto(env, 'pr');
+  env.script.setProperty('AP2_ROLES', JSON.stringify({ 'tech@exemple.fr': 'ecriture' }));
+  env.etat.email = 'tech@exemple.fr';
+  const r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev, op: 'op-pr-retire01', operation: 'retirerPhoto', id: act, photo: ph.id });
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.r.actions[0].photos.length, 0, 'photo sortie du document');
+  assert.match(r.r.avertissement, /reste dans Drive.*damien@exemple\.fr/, 'avertissement affichable par l\'interface');
+  const photos = dossierAffaire(env, 'Suivi chantier', 'Photos');
+  assert.equal(vivants(photos).length, 1, 'fichier pas (encore) à la corbeille');
+  assert.deepEqual(r.r.photosARetirer.map(p => [p.fichier, p.proprietaire, p.par]), [[ph.fichier, 'damien@exemple.fr', 'tech@exemple.fr']]);
+  assert.equal(appel(env, 'chantier', 'lire', { code: '24-117', projet: prj }).r.avertissement, undefined, 'l\'avertissement n\'est pas enregistré');
+  // prochaine saisie du propriétaire sur ce projet : le fichier part à la corbeille, la trace disparaît
+  env.etat.email = 'damien@exemple.fr';
+  const r2 = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: r.r.rev, op: 'op-pr-note0001', operation: 'noter', texte: 'RAS' });
+  assert.equal(r2.ok, true, r2.message);
+  assert.equal(vivants(photos).length, 0, 'mis à la corbeille par son propriétaire');
+  assert.deepEqual(r2.r.photosARetirer, []);
+});
+
+test('retirerPhoto : un fichier encore cité par un CR émis n\'est pas mis à la corbeille (réimpression, dépôt PDF différé)', () => {
+  const env = installe();
+  const { prj, act, ph, rev } = avecPhoto(env, 'ci');
+  let r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev, op: 'op-ci-emis0001', operation: 'emettreCR' }).r;
+  r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: r.rev, op: 'op-ci-retire01', operation: 'retirerPhoto', id: act, photo: ph.id });
+  assert.equal(r.ok, true, r.message);
+  assert.equal(r.r.actions[0].photos.length, 0);
+  assert.match(r.r.avertissement, /compte rendu émis/);
+  assert.equal(vivants(dossierAffaire(env, 'Suivi chantier', 'Photos')).length, 1, 'fichier gardé');
+  assert.equal(appel(env, 'chantier', 'lirePhoto', { code: '24-117', projet: prj, photo: ph.id }).ok, true, 'réimpression du CR n°1 : la photo se relit');
+});
+
+test('envoyerPhoto : un échec d\'écriture ne laisse pas de fichier orphelin ; un orphelin d\'une exécution interrompue est réutilisé', () => {
+  const env = installe();
+  const prj = avecProjet(env);
+  const r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-or-action01', operation: 'ajouterAction', texte: 'Tableau' }).r;
+  const x = { code: '24-117', projet: prj, rev: r.rev, op: 'op-or-photo001', id: r.actions[0].id, legende: 'Vue', donnees: JPEG_ESSAI };
+  const ecrire = env.ctx.Stockage_.ecrireJson;
+  let panne = true;
+  env.ctx.Stockage_.ecrireJson = function (...a) { if (panne) { panne = false; throw new Error('Drive indisponible'); } return ecrire.apply(this, a); };
+  assert.equal(appel(env, 'chantier', 'envoyerPhoto', x).ok, false);
+  env.ctx.Stockage_.ecrireJson = ecrire;
+  const photos = dossierAffaire(env, 'Suivi chantier', 'Photos');
+  assert.equal(vivants(photos).length, 0, 'fichier créé puis remis à la corbeille');
+  assert.equal(appel(env, 'chantier', 'envoyerPhoto', { ...x, rev: 99 }).code, 'CONFLIT');
+  assert.equal(vivants(photos).length, 0, 'CONFLIT : aucun fichier laissé');
+  // exécution interrompue (délai dépassé) après la création du fichier : le renvoi réutilise ce fichier
+  const orphelin = photos.createFile({ nom: 'pho-or-photo001 - Vue.jpg', contenu: Buffer.from('x'), type: 'image/jpeg' });
+  const p = appel(env, 'chantier', 'envoyerPhoto', x);
+  assert.equal(p.ok, true, p.message);
+  assert.equal(p.r.actions[0].photos[0].fichier, orphelin.id, 'fichier existant réutilisé');
+  assert.equal(vivants(photos).length, 1, 'une photo, un fichier');
+});
+
+test('deposerCR : une écriture concurrente pendant la conversion ne fait ni CONFLIT ni PDF en double', () => {
+  const env = installe();
+  const prj = avecProjet(env);
+  let r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-dp-action01', operation: 'ajouterAction', texte: 'Câblage' }).r;
+  r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: r.rev, op: 'op-dp-emis0001', operation: 'emettreCR' }).r;
+  const cr = r.cr.emis[0];
+  const html = env.ctx.HtmlService.createHtmlOutput;
+  env.ctx.HtmlService.createHtmlOutput = h => { // « Présents » saisi pendant la conversion
+    const m = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: r.rev, op: 'op-dp-reunion1', operation: 'majReunion', presents: 'Damien' });
+    assert.equal(m.ok, true, m.message);
+    return html(h);
+  };
+  const d = appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: cr.id, html: '<h1>CR</h1>' });
+  env.ctx.HtmlService.createHtmlOutput = html;
+  assert.equal(d.ok, true, d.message);
+  assert.ok(d.r.cr.emis[0].pdf, 'PDF noté');
+  assert.equal(d.r.cr.presents, 'Damien', 'saisie concurrente conservée');
+  const dossierCR = dossierAffaire(env, 'Suivi chantier', 'CR');
+  assert.equal(vivants(dossierCR).length, 1);
+  appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: cr.id, html: '<h1>CR</h1>' });
+  assert.equal(vivants(dossierCR).length, 1, 'pas de second PDF');
+});
