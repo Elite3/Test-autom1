@@ -123,7 +123,7 @@ test('photos : id dérivé de l\'op, légende, retrait, plafond ; reprises avec 
   op({ operation: 'commenterAction', id: 'act-act1', texte: 'Borniers repris à 50 %' }, 'op-com1', '2026-11-26T08:00:00.000Z');
   op({ operation: 'emettreCR', aujourdhui: '2026-11-26' }, 'op-cr1', '2026-11-26T10:00:00.000Z');
   const l1 = d.cr.emis[0].instantane.requises[0];
-  assert.deepEqual(J(l1.photos), [{ id: 'pho-photo1', legende: 'Avant reprise', fichier: null }]);
+  assert.deepEqual(J(l1.photos), [{ id: 'pho-photo1', legende: 'Avant reprise', fichier: null, nouveau: false }]);
   assert.equal(l1.notes[0].texte, 'Borniers repris à 50 %');
   assert.equal(l1.notes[0].nouveau, false, 'rien n\'est marqué au CR n°1');
   op({ operation: 'commenterAction', id: 'act-act1', texte: 'Terminé côté armoire' }, 'op-com2', '2026-11-27T08:00:00.000Z');
@@ -226,4 +226,17 @@ test('CR du projet : une note ou une photo récente sur une info ancienne paraî
   c = C.contenuCR(d, '2026-11-16', '2026-11-16T10:00:00.000Z');
   assert.deepEqual(J(c.journal.map(j => j.texte)), ['Info sans suite'], 'photo récente sur une info ancienne : reprise au CR n°3');
   assert.equal(c.journal[0].photos.length, 1);
+  assert.equal(c.journal[0].photos[0].nouveau, true, 'la photo récente est marquée nouvelle (seule raison de la reprise)');
+});
+
+test('CR du projet : une photo antérieure au dernier CR n\'est pas marquée nouvelle', () => {
+  const d = C.vide('24-117', 'prj-a');
+  const op = (x, o, le) => C.appliquer(d, x, { par: 'tech@x.fr', le, op: o });
+  op({ operation: 'ajouterAction', texte: 'Câblage' }, 'op-act1', '2026-11-01T08:00:00.000Z');
+  op({ operation: 'ajouterPhoto', id: 'act-act1', legende: 'Avant' }, 'op-pho1', '2026-11-02T08:00:00.000Z');
+  assert.equal(C.contenuCR(d, '2026-11-03', '2026-11-03T10:00:00.000Z').requises[0].photos[0].nouveau, false, 'CR n°1 : rien de marqué');
+  op({ operation: 'emettreCR', aujourdhui: '2026-11-05' }, 'op-cr1', '2026-11-05T10:00:00.000Z');
+  op({ operation: 'ajouterPhoto', id: 'act-act1', legende: 'Après' }, 'op-pho2', '2026-11-06T08:00:00.000Z');
+  const c = C.contenuCR(d, '2026-11-07', '2026-11-07T10:00:00.000Z');
+  assert.deepEqual(J(c.requises[0].photos.map(p => p.nouveau)), [false, true]);
 });

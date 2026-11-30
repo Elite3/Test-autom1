@@ -73,7 +73,8 @@ var CHANTIER_ = (function () {
     });
     return r;
   }
-  var photosDe = function (el) { return (el.photos || []).map(function (p) { return { id: p.id, legende: p.legende || '', fichier: p.fichier || null }; }); };
+  /** Photos d'un élément pour un CR ; `depuis` (date du CR précédent, '' si aucun) marque celles ajoutées après. */
+  var photosDe = function (el, depuis) { return (el.photos || []).map(function (p) { return { id: p.id, legende: p.legende || '', fichier: p.fichier || null, nouveau: !!depuis && String(p.le || '') > depuis }; }); };
 
   function vide(code, projet) {
     return { format: 'autopilot2-chantier', version: 1, rev: 0, affaire: code, projet: projet, actions: [], forcages: [], notes: [], rdv: [], mails: [],
@@ -329,7 +330,7 @@ var CHANTIER_ = (function () {
       return { id: act.id, texte: act.texte, responsable: act.responsable || '', echeance: act.echeance || null, statut: act.statut, etat: e,
         reports: (act.reports || []).filter(function (r) { return r.a > r.de; }).length, echeanceInitiale: act.echeanceInitiale || null,
         nouveau: marque(act) === 'nouveau', etait: premier ? null : m.etait(act), cloturee: premier ? false : m.cloturee(act), termine: act.termine ? act.termine.le : null,
-        notes: notesDe(act), photos: photosDe(act) };
+        notes: notesDe(act), photos: photosDe(act, depuisLe) };
     };
     var actives = trier(doc.actions, aujourdhui).filter(function (z) { return z.type !== 'info'; });
     var requises = actives.filter(function (z) { return z.statut !== 'termine'; }).map(ligne);
@@ -337,7 +338,7 @@ var CHANTIER_ = (function () {
     var depuis = m.dernier ? m.dernier.le : '';
     // Une info plus ancienne que le dernier CR y revient si une note ou une photo lui a été ajoutée depuis (comme dans le Suivi).
     var recente = function (z) { return [].concat(z.notes || [], z.photos || []).some(function (n) { return String(n.le || '') > depuis; }); };
-    var journal = doc.actions.filter(function (z) { return z.type === 'info' && !z.archive; }).map(function (z) { return { id: z.id, le: z.cree.le, texte: z.texte, par: z.cree.par, nouveau: !premier && m.nouveau(z), notes: notesDe(z), photos: photosDe(z), recent: recente(z) }; })
+    var journal = doc.actions.filter(function (z) { return z.type === 'info' && !z.archive; }).map(function (z) { return { id: z.id, le: z.cree.le, texte: z.texte, par: z.cree.par, nouveau: !premier && m.nouveau(z), notes: notesDe(z), photos: photosDe(z, depuisLe), recent: recente(z) }; })
       .concat(doc.notes.map(function (n) { return { id: n.id, le: n.le, texte: n.texte + (n.details ? ' — ' + n.details : ''), par: n.par, nouveau: !premier && m.nouveau(n), notes: [], photos: [], recent: false }; }))
       .filter(function (j) { var garder = !depuis || j.le > depuis || j.recent; delete j.recent; return garder; })
       .sort(function (p, q) { return String(q.le).localeCompare(String(p.le)); });

@@ -400,9 +400,9 @@
         '<span class="cr-note-date">' + esc(jourMois(n.le)) + '</span></div>';
     }).join('') + '</div>';
   };
-  /** Vrai si le CR marque quelque chose en rouge (élément, note, clôture ou report depuis le CR précédent). */
+  /** Vrai si le CR marque quelque chose en rouge (élément, note, photo, clôture ou report depuis le CR précédent). */
   C.aDuNouveau = function (c) {
-    var n = function (l) { return l.nouveau || l.cloturee || l.etait || (l.notes || []).some(function (x) { return x.nouveau; }); };
+    var n = function (l) { return l.nouveau || l.cloturee || l.etait || [].concat(l.notes || [], l.photos || []).some(function (x) { return x.nouveau; }); };
     return [].concat(c.requises || [], c.terminees || [], c.journal || []).some(n);
   };
 
@@ -449,7 +449,9 @@
     var imgs = (r.photos || []).filter(function (p) { return m.images && DATA_IMAGE.test(m.images[p.id] || ''); });
     if (!imgs.length) return '';
     return '<div class="cr-imgs t-' + esc(m.taille || 'normal') + '">' + imgs.map(function (p) {
-      return '<figure><div class="cr-img-ctx">' + esc(r.texte) + '</div><img alt="" src="' + m.images[p.id] + '">' + (p.legende ? '<figcaption>' + esc(p.legende) + '</figcaption>' : '') + '</figure>';
+      // Photo ajoutée depuis le CR précédent : légende en rouge foncé, précédée de « ● nouvelle ».
+      var leg = p.nouveau ? '<span class="cr-nouveau">● nouvelle' + (p.legende ? ' — ' + esc(p.legende) : '') + '</span>' : esc(p.legende || '');
+      return '<figure><div class="cr-img-ctx">' + esc(r.texte) + '</div><img alt="" src="' + m.images[p.id] + '">' + (leg ? '<figcaption>' + leg + '</figcaption>' : '') + '</figure>';
     }).join('') + '</div>';
   };
 

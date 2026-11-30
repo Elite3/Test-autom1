@@ -64,7 +64,9 @@ var Stockage_ = {
 
   /**
    * Modifie un document sous verrou.
-   * @param mutateur function(doc) : modifie doc en place (ou lève une erreur_ pour refuser).
+   * @param mutateur function(doc, le) : modifie doc en place (ou lève une erreur_ pour refuser). `le` est l'heure de
+   *        l'écriture, prise sous le verrou : c'est aussi doc.modifie.le. Les dates des éléments écrits doivent l'utiliser,
+   *        pour qu'aucun élément ne soit daté d'avant une écriture précédente (marquage « nouveau » des CR).
    * @param quoi texte du journal, ou function() appelée après le mutateur (pour décrire ce qui a changé).
    * @param op identifiant unique de la modification, fourni par le navigateur (facultatif). Si une modification
    *        portant ce même identifiant est déjà au journal, elle a déjà été appliquée (réponse perdue lors d'une
@@ -79,12 +81,13 @@ var Stockage_ = {
       var doc = lu.existe ? lu.doc : modele;
       if (op && Stockage_.dejaFaite(dossier, op)) return doc;
       if (doc.rev !== revAttendue) throw Stockage_.conflit(doc);
-      mutateur(doc);
+      var le = new Date().toISOString();
+      mutateur(doc, le);
       // Relecture juste avant l'écriture : l'autre projet Apps Script (Bureau / Terrain) ne partage pas ce verrou.
       var avant = Stockage_.lireJson(dossier, nom);
       if (avant.existe !== lu.existe || (avant.existe && avant.doc.rev !== revAttendue)) throw Stockage_.conflit(avant.existe ? avant.doc : {});
       doc.rev = revAttendue + 1;
-      doc.modifie = { par: utilisateur.email, le: new Date().toISOString() };
+      doc.modifie = { par: utilisateur.email, le: le };
       Stockage_.ecrireJson(dossier, nom, doc, avant.fichier || lu.fichier);
       var entree = { rev: doc.rev, par: utilisateur.email, le: doc.modifie.le, quoi: typeof quoi === 'function' ? quoi() : quoi };
       if (op) entree.op = op;

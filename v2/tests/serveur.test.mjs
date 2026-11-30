@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { environnement, fichiersServeur, sha256 } from './faux-gas.mjs';
 
 function installe(cible = 'bureau') {
@@ -426,4 +427,75 @@ test('deposerCR : une écriture concurrente pendant la conversion ne fait ni CON
   assert.equal(vivants(dossierCR).length, 1);
   appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: cr.id, html: '<h1>CR</h1>' });
   assert.equal(vivants(dossierCR).length, 1, 'pas de second PDF');
+});
+
+/** Journal (Stockage_.noter) en panne une fois : le document est écrit, l'entrée du journal non. */
+function journalEnPanne(env) {
+  const noter = env.ctx.Stockage_.noter;
+  let panne = true;
+  env.ctx.Stockage_.noter = function (...a) { if (panne) { panne = false; throw new Error('Service error: Drive'); } return noter.apply(this, a); };
+  return () => { env.ctx.Stockage_.noter = noter; };
+}
+
+test('envoyerPhoto : document écrit mais journal en échec → le fichier cité n\'est pas mis à la corbeille', () => {
+  const env = installe();
+  const prj = avecProjet(env);
+  const r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-jp-action01', operation: 'ajouterAction', texte: 'T' }).r;
+  const retablir = journalEnPanne(env);
+  const p = appel(env, 'chantier', 'envoyerPhoto', { code: '24-117', projet: prj, rev: r.rev, op: 'op-jp-photo001', id: r.actions[0].id, legende: 'V', donnees: JPEG_ESSAI });
+  retablir();
+  assert.equal(p.ok, true, 'la photo est enregistrée : seul le journal manque');
+  const ph = appel(env, 'chantier', 'lire', { code: '24-117', projet: prj }).r.actions[0].photos[0];
+  assert.ok(ph && ph.fichier, 'photo notée dans le document');
+  const l = appel(env, 'chantier', 'lirePhoto', { code: '24-117', projet: prj, photo: ph.id });
+  assert.equal(l.ok, true, l.message);
+  assert.equal(vivants(dossierAffaire(env, 'Suivi chantier', 'Photos')).length, 1);
+});
+
+test('envoyerPhoto : renvoi concurrent de la même op → un seul fichier vivant, celui cité', () => {
+  const env = installe();
+  const prj = avecProjet(env);
+  const r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-cc-action01', operation: 'ajouterAction', texte: 'T' }).r;
+  const x = { code: '24-117', projet: prj, rev: r.rev, op: 'op-cc-photo001', id: r.actions[0].id, legende: 'V', donnees: JPEG_ESSAI };
+  const dec = env.ctx.Utilities.base64Decode;
+  let n = 0;
+  // L'autre exécution (délai dépassé côté navigateur, renvoi) écrit pendant que celle-ci décode l'image.
+  env.ctx.Utilities.base64Decode = function (s) { if (++n === 1) assert.equal(appel(env, 'chantier', 'envoyerPhoto', x).ok, true); return dec.call(this, s); };
+  const p = appel(env, 'chantier', 'envoyerPhoto', x);
+  env.ctx.Utilities.base64Decode = dec;
+  assert.equal(p.ok, true, p.message);
+  const photos = vivants(dossierAffaire(env, 'Suivi chantier', 'Photos'));
+  assert.equal(p.r.actions[0].photos.length, 1);
+  assert.deepEqual(photos.map(f => f.id), [p.r.actions[0].photos[0].fichier], 'pas de fichier orphelin');
+});
+
+test('deposerCR : document écrit mais journal en échec → le PDF cité n\'est pas mis à la corbeille', () => {
+  const env = installe();
+  const prj = avecProjet(env);
+  let r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-jc-action01', operation: 'ajouterAction', texte: 'T' }).r;
+  r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: r.rev, op: 'op-jc-emis0001', operation: 'emettreCR' }).r;
+  const retablir = journalEnPanne(env);
+  const d = appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: r.cr.emis[0].id, html: '<h1>CR</h1>' });
+  retablir();
+  assert.equal(d.ok, true, 'le PDF est noté : seul le journal manque');
+  const pdf = appel(env, 'chantier', 'lire', { code: '24-117', projet: prj }).r.cr.emis[0].pdf;
+  assert.ok(pdf, 'PDF noté');
+  const dossierCR = dossierAffaire(env, 'Suivi chantier', 'CR');
+  assert.equal(dossierCR.fichiers.find(f => f.id === pdf.fichier).corbeille, false, 'le PDF cité reste vivant');
+  assert.equal(vivants(dossierCR).length, 1);
+});
+
+test('dates : posées sous le verrou, jamais antérieures à la date du document', () => {
+  const env = installe();
+  const prj = avecProjet(env);
+  // Horloge qui avance d'une seconde à chaque lecture : une date prise avant le verrou serait plus ancienne.
+  vm.runInContext('var DateVraie_ = Date, t_ = Date.parse("2026-11-30T08:00:00.000Z");' +
+    'Date = class extends DateVraie_ { constructor(...a) { if (a.length) super(...a); else { t_ += 1000; super(t_); } } static now() { t_ += 1000; return t_; } };', env.ctx);
+  const r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-dt-action01', operation: 'ajouterAction', texte: 'T' }).r;
+  assert.equal(r.actions[0].cree.le, r.modifie.le, 'appliquer');
+  const p = appel(env, 'chantier', 'envoyerPhoto', { code: '24-117', projet: prj, rev: r.rev, op: 'op-dt-photo001', id: r.actions[0].id, legende: 'V', donnees: JPEG_ESSAI }).r;
+  assert.equal(p.actions[0].photos[0].le, p.modifie.le, 'envoyerPhoto');
+  const e = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: p.rev, op: 'op-dt-emis0001', operation: 'emettreCR' }).r;
+  assert.equal(e.cr.emis[0].le, e.modifie.le, 'emettreCR');
+  vm.runInContext('Date = DateVraie_;', env.ctx);
 });

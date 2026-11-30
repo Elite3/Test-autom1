@@ -44,8 +44,9 @@ var Chantier_ = {
     // Une photo n'est ajoutée qu'avec son image (envoyerPhoto) : le serveur seul écrit `fichier`.
     if (x.operation === 'ajouterPhoto') throw erreur_('REQUETE', 'Une photo s\'envoie avec son image.');
     var op = Stockage_.op(x.op) || 'op-' + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
-    var le = new Date().toISOString(), apres = null, avertissement = '';
-    var doc = Stockage_.modifier(c.dossier, Chantier_.fichier(c.projet), x.rev, function (d) {
+    var le = '', apres = null, avertissement = '';
+    var doc = Stockage_.modifier(c.dossier, Chantier_.fichier(c.projet), x.rev, function (d, maintenant) {
+      le = maintenant;   // heure prise sous le verrou (= doc.modifie.le)
       // Fichier Drive de la photo visée, lu avant la modification (retirerPhoto la sort du document).
       var vise = (x.operation === 'legenderPhoto' || x.operation === 'retirerPhoto') ? CHANTIER_.trouverPhoto(d, x.photo) : null;
       try { CHANTIER_.appliquer(d, x, { par: u.email, le: le, op: op }); }
@@ -73,7 +74,7 @@ var Chantier_ = {
         // Refus imprévu (Drive partagé sans droit de suppression…) : trace dans le document, au mieux.
         avertissement = Chantier_.texteARetirer_('');
         try {
-          doc = Stockage_.modifier(c.dossier, Chantier_.fichier(c.projet), doc.rev, function (d) {
+          doc = Stockage_.modifier(c.dossier, Chantier_.fichier(c.projet), doc.rev, function (d, maintenant) {
             Chantier_.noterARetirer_(d, apres.fichier, apres.photo, '', u, le);
           }, 'Chantier ' + c.projet + ' · Fichier de photo laissé dans Drive', u, (op + '-drv').slice(-64));
         } catch (e) { /* la saisie est enregistrée ; seule la trace manque */ }
@@ -145,8 +146,9 @@ var Chantier_ = {
     var m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+\/=]+)$/.exec(String(x.donnees || ''));
     if (!m) throw erreur_('SAISIE', 'Photo illisible : JPEG, PNG ou WebP attendu.');
     if (m[2].length > Chantier_.PHOTO_MAX) throw erreur_('SAISIE', 'Photo trop lourde (6 Mo au plus).');
-    var le = new Date().toISOString(), x2 = { operation: 'ajouterPhoto', id: x.id, legende: x.legende };
-    var ctx = { par: u.email, le: le, op: op }, nomDoc = Chantier_.fichier(c.projet);
+    var x2 = { operation: 'ajouterPhoto', id: x.id, legende: x.legende };
+    // ctx.le est reposé sous le verrou (heure de l'écriture) ; celle-ci ne sert qu'aux contrôles de l'étape 1.
+    var ctx = { par: u.email, le: new Date().toISOString(), op: op }, nomDoc = Chantier_.fichier(c.projet);
     var ajouter = function (doc) {
       try { CHANTIER_.appliquer(doc, x2, ctx); }
       catch (e) { if (e.saisie) throw erreur_('SAISIE', e.message); throw e; }
@@ -163,16 +165,25 @@ var Chantier_ = {
     var f = Chantier_.photoExistante_(dossier, p0.id);
     if (!f) f = dossier.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], Chantier_.nomPhoto_(p0.id, p0.legende, m[1])));
     // 3. Note du fichier dans le document, sous verrou (révision revérifiée).
+    // Le document fait foi : f n'est mis à la corbeille que s'il n'y est pas cité (ni le journal ni l'issue de l'appel
+    // ne suffisent : document écrit puis journal en échec, ou renvoi concurrent qui a noté un autre fichier).
+    var citee = function (doc) { var t = doc && CHANTIER_.trouverPhoto(doc, p0.id); return !!(t && t.photo.fichier === f.getId()); };
+    var doc;
     try {
-      return Stockage_.modifier(c.dossier, nomDoc, x.rev, function (doc) {
-        ajouter(doc).fichier = f.getId();
+      doc = Stockage_.modifier(c.dossier, nomDoc, x.rev, function (d, maintenant) {
+        ctx.le = maintenant;
+        ajouter(d).fichier = f.getId();
       }, 'Chantier ' + c.projet + ' · ' + CHANTIER_.decrire(x2), u, op, CHANTIER_.vide(c.code, c.projet));
     } catch (e) {
-      var noteeAilleurs = false;
-      try { noteeAilleurs = Stockage_.dejaFaite(c.dossier, op); } catch (e2) { /* dans le doute, on garde le fichier */ noteeAilleurs = true; }
-      if (!noteeAilleurs) Chantier_.corbeille_(f.getId());
+      var relu = null;
+      try { relu = Stockage_.lireJson(c.dossier, nomDoc); } catch (e2) { /* dans le doute, on garde le fichier */ throw e; }
+      if (relu.existe && citee(relu.doc)) return relu.doc;   // la photo est enregistrée : seul le journal manque
+      Chantier_.corbeille_(f.getId());
       throw e;
     }
+    // Op déjà appliquée par une exécution concurrente qui a noté un autre fichier : celui-ci est en trop.
+    if (!citee(doc)) Chantier_.corbeille_(f.getId());
+    return doc;
   },
 
   /** Fichier vivant d'une photo déjà déposé dans Photos/ (nom « <id> - … » ou « <id>.ext »), ou null. */
@@ -227,15 +238,23 @@ var Chantier_ = {
     // ne doit ni refuser le dépôt ni laisser un PDF en double. Après un CONFLIT, on relit et on réessaie.
     for (var essai = 0; ; essai++) {
       try {
-        doc = Stockage_.modifier(c.dossier, Chantier_.fichier(c.projet), doc.rev, function (d) {
+        doc = Stockage_.modifier(c.dossier, Chantier_.fichier(c.projet), doc.rev, function (d, maintenant) {
           var e = (d.cr && d.cr.emis || []).filter(function (z) { return z.id === x.id; })[0];
           if (e && e.pdf) throw DEJA;   // déposé entre-temps par un autre appel : rien à écrire
-          CHANTIER_.appliquer(d, { operation: 'noterPdfCR', id: x.id, fichier: f.getId(), nom: nom, lien: f.getUrl() }, { par: u.email, le: new Date().toISOString(), op: op });
+          CHANTIER_.appliquer(d, { operation: 'noterPdfCR', id: x.id, fichier: f.getId(), nom: nom, lien: f.getUrl() }, { par: u.email, le: maintenant, op: op });
         }, 'Chantier ' + c.projet + ' · PDF du CR n°' + cr.numero + ' déposé', u, op);
         break;
       } catch (e) {
         if (e === DEJA) { doc = Chantier_.lire(x); break; }
-        if (e.code !== 'CONFLIT' || essai >= 2) { Chantier_.corbeille_(f.getId()); throw e; }
+        if (e.code !== 'CONFLIT' || essai >= 2) {
+          // Le document fait foi : document écrit puis journal en échec → le PDF est noté, on le garde.
+          var relu;
+          try { relu = Chantier_.lire(x); } catch (e2) { throw e; }   // dans le doute, on garde le fichier
+          var n = (relu.cr && relu.cr.emis || []).filter(function (z) { return z.id === x.id; })[0];
+          if (n && n.pdf && n.pdf.fichier === f.getId()) return relu;
+          Chantier_.corbeille_(f.getId());
+          throw e;
+        }
         doc = Chantier_.lire(x);
       }
     }
