@@ -15,20 +15,35 @@
     return ui.jourCourt(a.echeance) + (a.echeanceInitiale && a.echeanceInitiale !== a.echeance ? ' (prévue le ' + ui.jourCourt(a.echeanceInitiale) + (n ? ', reportée ' + n + '×' : '') + ')' : '');
   };
 
+  var jjmm = function (j) { return j ? String(j).slice(8, 10) + '/' + String(j).slice(5, 7) : ''; };
+  /**
+   * Quand d'une ligne du Cockpit, comme la v19 (apJourneeModele, ckReportee_) : « 28/11 · −2 j » en retard,
+   * « À valider · éch. 28/11 », sinon « jeu. 03/12 » ; puis « (prévue le 28/10, reportée 2×) » après un report.
+   */
+  C.quandCockpit = function (a, jour) {
+    var e = CHANTIER_.etat(a, jour), n = (a.reports || []).filter(function (r) { return r.a > r.de; }).length, q;
+    if (e === 'retard') q = jjmm(a.echeance) + ' · −' + Math.round((Date.parse(jour + 'T12:00:00Z') - Date.parse(a.echeance + 'T12:00:00Z')) / 864e5) + ' j';
+    else if (e === 'debloquer') q = 'À valider' + (a.echeance ? ' · éch. ' + jjmm(a.echeance) : '');
+    else q = a.echeance ? ui.jourCourt(a.echeance) : '';
+    return q + (n && a.echeance ? ' (' + (a.echeanceInitiale ? 'prévue le ' + jjmm(a.echeanceInitiale) + ', ' : '') + 'reportée ' + n + '×)' : '');
+  };
+
   /**
    * Ligne d'action pour ui.groupe. it = { code, projet, nomProjet, action }.
-   * opts.contexte : afficher l'affaire et le projet (Cockpit) ; opts.ouvrir : bouton vers le Suivi chantier.
+   * opts.contexte : afficher l'affaire et le projet ; opts.ouvrir : bouton « Ouvrir » vers la carte de l'action dans le Suivi ;
+   * opts.cockpit : détail de la v19 (« @qui · quand »), le projet étant dit par l'intertitre de la rubrique.
    */
   C.ligne = function (it, opts) {
     opts = opts || {};
     var a = it.action, e = CHANTIER_.etat(a, M.aujourdhui());
-    var detail = [opts.contexte ? it.nomProjet : '', a.responsable ? '@' + a.responsable : 'sans responsable', C.echeance(a), (a.notes || []).length ? a.notes.length + ' commentaire' + (a.notes.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · ');
+    var detail = opts.cockpit ? [a.responsable ? '@' + a.responsable : '', C.quandCockpit(a, M.aujourdhui())].filter(Boolean).join(' · ')
+      : [opts.contexte ? it.nomProjet : '', a.responsable ? '@' + a.responsable : 'sans responsable', C.echeance(a), (a.notes || []).length ? a.notes.length + ' commentaire' + (a.notes.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · ');
     var termine = a.statut === 'termine';
     var gestes = '<span class="rang gestes" data-code="' + esc(it.code) + '" data-projet="' + esc(it.projet) + '" data-id="' + esc(a.id) + '">' +
       (opts.statut ? '<button class="etat e-' + ETATS[e][0] + '" type="button" data-geste="statut" title="Changer le statut">' + esc(termine ? 'Terminé' : CHANTIER_.LIBELLES[a.statut]) + '</button>' : '') +
       (termine ? bouton('rouvrir', 'reporter', 'Rouvrir') : bouton('fait', 'fait', 'Fait') + bouton('reporter', 'reporter', 'Reporter')) +
       (opts.complet ? bouton('modifier', 'note', 'Modifier') + bouton('commenter', 'commentaire', 'Commenter') + bouton('supprimer', 'corbeille', 'Supprimer') : '') +
-      (opts.ouvrir ? '<a class="btn petit discret" aria-label="Ouvrir le Suivi chantier" title="Ouvrir le Suivi chantier" href="#chantier/' + esc(it.code) + '/' + esc(it.projet) + '/suivi">' + AP2.icone('fleche') + '<span class="txt">Ouvrir</span></a>' : '') +
+      (opts.ouvrir ? '<a class="btn petit discret" aria-label="Ouvrir le Suivi chantier" title="Ouvrir le Suivi chantier" href="#chantier/' + esc(it.code) + '/' + esc(it.projet) + '/suivi/' + esc(a.id) + '">' + AP2.icone('fleche') + '<span class="txt">Ouvrir</span></a>' : '') +
       '</span>';
     return { code: opts.contexte ? it.code : '', libelle: a.texte, detail: detail + (a._local ? ' · en attente de synchronisation' : ''), valeur: gestes };
   };
@@ -60,8 +75,36 @@
 
   var CYCLE = { 'a-faire': 'planifie', planifie: 'en-cours', 'en-cours': 'a-valider', 'a-valider': 'a-faire' };
 
-  /** Branche les gestes sur un conteneur ; apres() est appelé après chaque écriture réussie. */
-  C.brancher = function (racine, apres) {
+  /**
+   * Panneau « Reporter » déplié sous la ligne (Cockpit, v19 ckLigneHtml_) : Demain, Dans 1 semaine, une date (pas avant
+   * aujourd'hui) et OK ; un seul ouvert à la fois. fin(promesse) termine le geste.
+   */
+  function panneauReporter(racine, b, code, projet, id, fin) {
+    var rangee = b.closest('.rangee'), ouvert = rangee.querySelector('.ck-rep');
+    racine.querySelectorAll('.ck-rep').forEach(function (p) { p.remove(); });
+    racine.querySelectorAll('[data-geste="reporter"][aria-expanded="true"]').forEach(function (x) { x.setAttribute('aria-expanded', 'false'); });
+    if (ouvert) return;
+    b.setAttribute('aria-expanded', 'true');
+    var p = ui.el('<div class="ck-rep rang"><button class="btn petit" type="button" data-vers="demain">Demain</button><button class="btn petit" type="button" data-vers="semaine">Dans 1 semaine</button>' +
+      '<input type="date" class="ck-date" aria-label="Nouvelle échéance" min="' + esc(M.aujourdhui()) + '"><button class="btn petit" type="button" data-vers="date">OK</button><span class="erreur-ligne" role="status"></span></div>');
+    rangee.appendChild(p);
+    p.addEventListener('click', function (ev) {
+      var v = ev.target.closest('[data-vers]'); if (!v) return;
+      ev.stopPropagation();
+      var vers = v.dataset.vers;
+      if (vers === 'date') { vers = p.querySelector('.ck-date').value; if (!vers) { p.querySelector('.erreur-ligne').textContent = '⚠ Choisis une date.'; return; } }
+      p.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+      fin(appliquer(code, projet, { operation: 'reporterAction', id: id, vers: vers, aujourdhui: M.aujourdhui() },
+        vers === 'demain' ? 'Reportée à demain' : vers === 'semaine' ? 'Reportée d\'une semaine' : 'Échéance reportée au ' + ui.jourCourt(vers)));
+    });
+  }
+
+  /**
+   * Branche les gestes sur un conteneur ; apres() est appelé après chaque écriture réussie.
+   * opts.reporterSurPlace : « Reporter » déplie un panneau sous la ligne (Cockpit) au lieu d'ouvrir une fenêtre (Suivi).
+   */
+  C.brancher = function (racine, apres, opts) {
+    opts = opts || {};
     racine.addEventListener('click', function (e) {
       var b = e.target.closest('[data-geste]');
       if (!b || !racine.contains(b)) return;
@@ -75,6 +118,7 @@
       else if (geste === 'statut') { if (act.statut !== 'termine') fin(appliquer(code, projet, { operation: 'modifierAction', id: id, champs: { statut: CYCLE[act.statut] || 'a-faire' } })); }
       else if (geste === 'supprimer') ui.modale({ titre: 'Supprimer cette action ?', corps: '<p>« ' + esc(act.texte) + ' »</p><p class="attenue">Elle disparaît du suivi (le journal de l\'affaire garde la trace de la suppression).</p>',
         actions: [{ libelle: 'Annuler' }, { libelle: 'Supprimer', danger: true, fn: function () { return appliquer(code, projet, { operation: 'supprimerAction', id: id }, 'Action supprimée').then(function (r) { if (apres) apres(); return r; }); } }] });
+      else if (geste === 'reporter' && opts.reporterSurPlace) panneauReporter(racine, b, code, projet, id, fin);
       else if (geste === 'reporter') { var mr = ui.modale({ titre: 'Reporter l\'échéance', corps: '<p>' + esc(act.texte) + '</p><div class="rang">' +
         '<button class="btn" type="button" data-vers="demain">Demain</button><button class="btn" type="button" data-vers="semaine">Dans une semaine</button></div>' +
         '<div class="formulaire" style="margin-top:12px">' + ui.champ('vers', 'Ou une date précise', act.echeance || '', { type: 'date' }) + '</div>',
@@ -161,13 +205,15 @@
     return el;
   };
 
-  /** Fenêtre « Poser un forçage ». */
+  /** Choix du type de forçage (ordre et libellés de la v19). */
+  C.choixTypesForcage = function () { return CHANTIER_.TYPES_FORCAGE.map(function (t) { return [t, CHANTIER_.LIBELLES_FORCAGE[t]]; }); };
+
+  /** Fenêtre « Poser un shunt » : champs et libellés du formulaire de la v19 (seule l'adresse / mnémonique est obligatoire). */
   C.poserForcage = function (code, projet, apres) {
-    ui.modale({ titre: 'Poser un forçage', corps: '<div class="formulaire"><div class="deux-col">' + ui.champ('adresse', 'Adresse', '', { requis: true, max: 200, indice: 'ex. %I0.4' }) + ui.champ('automate', 'Automate / CPU', '', { max: 200, indice: 'ex. API-02' }) + '</div>' +
-      '<div class="deux-col">' + ui.champ('zone', 'Zone / équipement', '', { max: 200 }) + ui.champ('type', 'Type', 'forcage', { choix: CHANTIER_.TYPES_FORCAGE.map(function (t) { return [t, t.charAt(0).toUpperCase() + t.slice(1)]; }) }) + '</div>' +
-      '<div class="deux-col">' + ui.champ('valeur', 'Valeur forcée', '', { max: 200 }) + ui.champ('posePar', 'Posé par', '', { max: 40 }) + '</div>' +
-      ui.champ('motif', 'Motif et risque', '', { requis: true, long: true, max: 2000 }) + '</div>',
-      actions: [{ libelle: 'Annuler' }, { libelle: 'Poser le forçage', prim: true, danger: false, fn: function (m) {
+    ui.modale({ titre: 'Poser un shunt', corps: '<div class="formulaire"><div class="deux-col">' + ui.champ('zone', 'Zone / équipement', '', { max: 200 }) + ui.champ('automate', 'Automate / CPU', '', { max: 200, indice: 'ex. API-02' }) + '</div>' +
+      '<div class="deux-col">' + ui.champ('adresse', 'Adresse / mnémonique', '', { requis: true, max: 200, indice: 'ex. %I0.4' }) + ui.champ('type', 'Type', 'forcage', { choix: C.choixTypesForcage() }) + '</div>' +
+      ui.champ('valeur', 'Valeur forcée', '', { max: 200 }) + ui.champ('motif', 'Motif / risque', '', { long: true, max: 2000 }) + ui.champ('posePar', 'Posé par', '', { max: 40 }) + '</div>',
+      actions: [{ libelle: 'Annuler' }, { libelle: 'Poser', prim: true, danger: false, fn: function (m) {
         var v = ui.valeurs(m.racine); v.operation = 'poserForcage';
         return appliquer(code, projet, v, 'Forçage posé').then(function (r) { if (apres) apres(); return r; });
       } }] });

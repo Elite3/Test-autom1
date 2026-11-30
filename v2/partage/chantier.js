@@ -6,7 +6,11 @@
 var CHANTIER_ = (function () {
   var STATUTS = ['a-faire', 'planifie', 'en-cours', 'a-valider', 'termine'];
   var LIBELLES = { 'a-faire': 'À faire', planifie: 'Planifié', 'en-cours': 'En cours', 'a-valider': 'À valider', termine: 'Terminé' };
-  var TYPES_FORCAGE = ['forcage', 'shunt', 'pontage', 'inhibition', 'simulation'];
+  // Types de forçage, dans l'ordre et avec les libellés de la v19 (CK_TYPES_SHUNT).
+  var TYPES_FORCAGE = ['forcage', 'shunt', 'pontage', 'simulation', 'inhibition', 'autre'];
+  var LIBELLES_FORCAGE = { forcage: 'Forçage', shunt: 'Shunt', pontage: 'Pontage', simulation: 'Simulation', inhibition: 'Défaut inhibé', autre: 'Autre' };
+  /** Au-delà de ce nombre de jours sans écriture, un projet qui a des actions ouvertes « dort » (v19 OUBLI_JOURS_DORMANT). */
+  var JOURS_DORMANT = 30;
   var MAX = { texte: 2000, responsable: 40, note: 2000, champ: 200, photos: 100 };
 
   function Refus(message) { var e = new Error(message); e.saisie = true; return e; }
@@ -166,9 +170,10 @@ var CHANTIER_ = (function () {
     },
     poserForcage: function (doc, x, ctx) {
       var type = TYPES_FORCAGE.indexOf(x.type) >= 0 ? x.type : 'forcage';
+      // Comme en v19 : seule l'adresse / mnémonique est obligatoire.
       doc.forcages.push({
-        id: ctx.id('frc'), type: type, adresse: txt(x.adresse, 'adresse', MAX.champ, true), automate: txt(x.automate, 'automate', MAX.champ),
-        zone: txt(x.zone, 'zone / équipement', MAX.champ), valeur: txt(x.valeur, 'valeur forcée', MAX.champ), motif: txt(x.motif, 'motif / risque', MAX.note, true),
+        id: ctx.id('frc'), type: type, adresse: txt(x.adresse, 'adresse / mnémonique', MAX.champ, true), automate: txt(x.automate, 'automate', MAX.champ),
+        zone: txt(x.zone, 'zone / équipement', MAX.champ), valeur: txt(x.valeur, 'valeur forcée', MAX.champ), motif: txt(x.motif, 'motif / risque', MAX.note),
         posePar: txt(x.posePar, 'posé par', MAX.responsable) || ctx.par, pose: { par: ctx.par, le: ctx.le }, leve: null
       });
     },
@@ -177,15 +182,21 @@ var CHANTIER_ = (function () {
       if (f.leve) throw Refus('Ce forçage est déjà levé.');
       f.leve = { par: ctx.par, le: ctx.le, commentaire: txt(x.commentaire, 'commentaire', MAX.note) };
     },
+    /** Note du journal du Cockpit ; x.origine.rdv = rendez-vous rattaché à ce projet dont elle parle (« ✎ Noter » de l'agenda). */
     noter: function (doc, x, ctx) {
+      if (x.origine && x.origine.rdv && !doc.rdv.some(function (r) { return r.id === x.origine.rdv; })) throw Refus('Rendez-vous introuvable dans ce projet (détaché ?) : rien n\'a été noté.');
       doc.notes.push({ id: ctx.id('not'), texte: txt(x.texte, 'note', MAX.texte, true), details: txt(x.details, 'détails', MAX.note), par: ctx.par, le: ctx.le,
         origine: x.origine && (x.origine.rdv || x.origine.mail) ? { rdv: x.origine.rdv ? String(x.origine.rdv).slice(0, 200) : undefined, mail: x.origine.mail ? String(x.origine.mail).slice(0, 200) : undefined } : undefined });
     },
     promouvoirNote: function (doc, x, ctx) {
       var n = trouver(doc.notes, x.id, 'Note');
       if (n.promu) throw Refus('Cette note est déjà devenue une action.');
-      OPS.ajouterAction(doc, { texte: n.texte + (n.details ? ' — ' + n.details : ''), responsable: x.responsable, echeance: x.echeance }, ctx);
-      n.promu = doc.actions[doc.actions.length - 1].id;
+      // Comme en v19 : le titre devient le texte de l'action, les détails sa première note, et le lien au rendez-vous suit.
+      OPS.ajouterAction(doc, { texte: n.texte, responsable: x.responsable, echeance: x.echeance }, ctx);
+      var act = doc.actions[doc.actions.length - 1];
+      if (n.details) act.notes.push({ id: ctx.id('com'), texte: n.details, par: ctx.par, le: ctx.le });
+      if (n.origine && n.origine.rdv) act.origine = { rdv: n.origine.rdv };
+      n.promu = act.id;
     },
     rattacherRdv: function (doc, x, ctx) {
       var e = x.evenement || {};
@@ -193,6 +204,14 @@ var CHANTIER_ = (function () {
       if (doc.rdv.some(function (r) { return r.eventId === id && r.debut === e.debut; })) throw Refus('Rendez-vous déjà rattaché à ce projet.');
       doc.rdv.push({ id: ctx.id('rdv'), eventId: id, titre: txt(e.titre, 'titre', MAX.champ, true), debut: String(e.debut || ''), fin: String(e.fin || ''),
         journee: !!e.journee, lieu: txt(e.lieu, 'lieu', MAX.champ), rattache: { par: ctx.par, le: ctx.le } });
+    },
+    /** « ↻ Mettre à jour la copie » : le rendez-vous a été déplacé dans l'agenda ; la copie du projet reprend l'événement (sur clic seulement). */
+    majRdv: function (doc, x, ctx) {
+      var r = trouver(doc.rdv, x.id, 'Rendez-vous'), e = x.evenement || {};
+      if (String(e.id || '') !== r.eventId) throw Refus('Ce n\'est pas le même rendez-vous : rien n\'a été modifié.');
+      r.titre = txt(e.titre, 'titre', MAX.champ, true); r.debut = String(e.debut || ''); r.fin = String(e.fin || '');
+      r.journee = !!e.journee; r.lieu = txt(e.lieu, 'lieu', MAX.champ);
+      r.maj = { par: ctx.par, le: ctx.le };
     },
     detacherRdv: function (doc, x) { trouver(doc.rdv, x.id, 'Rendez-vous'); doc.rdv = doc.rdv.filter(function (r) { return r.id !== x.id; }); },
     rattacherMail: function (doc, x, ctx) {
@@ -287,6 +306,7 @@ var CHANTIER_ = (function () {
     noter: function (x) { return 'Note : ' + String(x.texte || '').slice(0, 80); },
     promouvoirNote: function () { return 'Note transformée en action'; },
     rattacherRdv: function (x) { return 'Rendez-vous rattaché : ' + String((x.evenement || {}).titre || '').slice(0, 80); },
+    majRdv: function (x) { return 'Copie du rendez-vous mise à jour : ' + String((x.evenement || {}).titre || '').slice(0, 80); },
     detacherRdv: function () { return 'Rendez-vous détaché'; },
     rattacherMail: function (x) { return 'Mail rattaché : ' + String((x.mail || {}).sujet || '').slice(0, 80); },
     detacherMail: function () { return 'Mail détaché'; },
@@ -338,8 +358,8 @@ var CHANTIER_ = (function () {
     var depuis = m.dernier ? m.dernier.le : '';
     // Une info plus ancienne que le dernier CR y revient si une note ou une photo lui a été ajoutée depuis (comme dans le Suivi).
     var recente = function (z) { return [].concat(z.notes || [], z.photos || []).some(function (n) { return String(n.le || '') > depuis; }); };
+    // Journal de bord = les infos seulement, comme en v19 : les notes du journal du Cockpit n'entrent jamais dans le CR.
     var journal = doc.actions.filter(function (z) { return z.type === 'info' && !z.archive; }).map(function (z) { return { id: z.id, le: z.cree.le, texte: z.texte, par: z.cree.par, nouveau: !premier && m.nouveau(z), notes: notesDe(z), photos: photosDe(z, depuisLe), recent: recente(z) }; })
-      .concat(doc.notes.map(function (n) { return { id: n.id, le: n.le, texte: n.texte + (n.details ? ' — ' + n.details : ''), par: n.par, nouveau: !premier && m.nouveau(n), notes: [], photos: [], recent: false }; }))
       .filter(function (j) { var garder = !depuis || j.le > depuis || j.recent; delete j.recent; return garder; })
       .sort(function (p, q) { return String(q.le).localeCompare(String(p.le)); });
     var rdv = doc.rdv.filter(function (r) { return !depuis || r.debut > depuis || r.debut.slice(0, 10) >= aujourdhui; })
@@ -436,6 +456,41 @@ var CHANTIER_ = (function () {
     return 'plustard';
   }
 
+  /**
+   * Rubrique du Cockpit : l'état, sauf qu'après-demain est toujours dans « Cette semaine », même quand la semaine finit
+   * avant (v19 : proche = aujourd'hui, demain, après-demain). Le Suivi garde etat().
+   */
+  function etatCockpit(act, aujourdhui) {
+    var e = etat(act, aujourdhui);
+    return e === 'plustard' && act.echeance === plusJours(aujourdhui, 2) ? 'semaine' : e;
+  }
+  /** Action de la semaine prochaine (« ⚠ À surveiller » du Cockpit) : échéance après cette semaine et au plus tard dimanche prochain. */
+  function semaineProchaine(act, aujourdhui) {
+    return etatCockpit(act, aujourdhui) === 'plustard' && act.echeance <= plusJours(finSemaine(aujourdhui), 7);
+  }
+  /** Dernière écriture connue dans le document du chantier (ISO), ou ''. */
+  function derniereActivite(doc) {
+    var max = doc.modifie && doc.modifie.le ? String(doc.modifie.le) : '';
+    var voir = function (v) { v = String(v || ''); if (v > max) max = v; };
+    (doc.actions || []).forEach(function (z) {
+      voir(z.cree && z.cree.le); voir(z.modifie && z.modifie.le); voir(z.termine && z.termine.le);
+      (z.notes || []).forEach(function (n) { voir(n.le); }); (z.photos || []).forEach(function (p) { voir(p.le); });
+    });
+    (doc.forcages || []).forEach(function (f) { voir(f.pose && f.pose.le); voir(f.leve && f.leve.le); });
+    (doc.notes || []).forEach(function (n) { voir(n.le); });
+    [].concat(doc.rdv || [], doc.mails || []).forEach(function (r) { voir(r.rattache && r.rattache.le); });
+    ((doc.cr && doc.cr.emis) || []).forEach(function (e) { voir(e.le); });
+    return max;
+  }
+  /** Projet qui dort (v19 apDormant_) : des actions ouvertes, et rien écrit depuis plus de 30 jours → { ouvertes, jours } ou null. */
+  function dormant(doc, maintenantMs) {
+    var ouvertes = (doc.actions || []).filter(function (z) { return z.type !== 'info' && !z.archive && z.statut !== 'termine'; }).length;
+    var t = Date.parse(derniereActivite(doc));
+    if (!ouvertes || isNaN(t)) return null;
+    var jours = Math.floor((maintenantMs - t) / 864e5);
+    return jours > JOURS_DORMANT ? { ouvertes: ouvertes, jours: jours } : null;
+  }
+
   var ORDRE = { retard: 0, encours: 1, debloquer: 2, aujourdhui: 3, demain: 4, semaine: 5, plustard: 6, sans: 7, termine: 8 };
   /** Actions actives triées : retard, en cours, à valider, aujourd'hui… puis échéance. */
   function trier(actions, aujourdhui) {
@@ -465,7 +520,8 @@ var CHANTIER_ = (function () {
   }
 
   return {
-    STATUTS: STATUTS, LIBELLES: LIBELLES, TYPES_FORCAGE: TYPES_FORCAGE, OPERATIONS: Object.keys(OPS),
+    STATUTS: STATUTS, LIBELLES: LIBELLES, TYPES_FORCAGE: TYPES_FORCAGE, LIBELLES_FORCAGE: LIBELLES_FORCAGE, OPERATIONS: Object.keys(OPS),
+    etatCockpit: etatCockpit, semaineProchaine: semaineProchaine, derniereActivite: derniereActivite, dormant: dormant,
     vide: vide, appliquer: appliquer, decrire: function (x) { return a(DESCRIPTIONS, x && x.operation) ? DESCRIPTIONS[x.operation](x) : 'Modification'; },
     etat: etat, trier: trier, analyserSaisie: analyserSaisie, plusJours: plusJours, finSemaine: finSemaine,
     dernierCR: dernierCR, depuisCR: depuisCR, contenuCR: contenuCR, trouverPhoto: trouverPhoto, MAX: MAX,

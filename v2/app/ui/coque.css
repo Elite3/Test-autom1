@@ -189,6 +189,28 @@ button.rangee-ligne{appearance:none;width:100%;border:0;background:none;font:inh
 .gestes{justify-content:flex-end;flex-wrap:wrap;gap:6px}
 .gestes .etat{cursor:pointer;font:inherit;font-size:12px;font-weight:600}
 .saisie-rapide .corps{padding:12px 14px}
+.puce.ok{color:var(--ok);border-color:var(--ok)}.puce.b{color:var(--lien);border-color:var(--lien)}
+.cockpit .entete-page h1 span{font-size:.6em;font-weight:500}
+.intertitre{padding:8px 15px 2px;font-size:12px;font-weight:650;color:var(--discret);text-transform:uppercase;letter-spacing:.03em}
+.sous-rubrique{padding:10px 15px 4px;font-size:var(--second);font-weight:650}
+.vide-ok{margin:0;padding:14px;color:var(--ok)}
+.ck-rep{gap:6px;padding:0 15px 12px;flex-wrap:wrap;align-items:center}
+.ck-rep .ck-date{min-height:var(--cible);border:1px solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:inherit;padding:0 8px}
+.erreur-ligne{color:var(--nok);font-size:var(--second)}
+.forcages-calme>header{border-bottom:0}
+.form-ck{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;align-items:end}
+.form-ck .large{grid-column:1/-1}
+.agenda-corps{display:grid;gap:8px}
+.ag-jour{margin:6px 0 0;font-size:var(--second);font-weight:650}
+.ag-date{font-size:12px;font-weight:650;color:var(--discret);text-transform:uppercase}
+.ag-ev{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:6px 0;border-top:1px solid color-mix(in srgb,var(--bord) 60%,transparent)}
+.ag-ev.chev .ag-h{color:var(--res)}
+.ag-h{font-family:var(--mono);font-size:var(--second);white-space:nowrap}
+.ag-c{display:grid;gap:3px;min-width:0}
+.ag-t{font-weight:550;overflow-wrap:anywhere}
+.ag-l,.ag-x,.ag-r{font-size:12px;color:var(--discret);overflow-wrap:anywhere}
+.ag-c .rang{gap:6px;flex-wrap:wrap}
+.carte-action.montree{outline:3px solid var(--lien);outline-offset:2px}
 .onglets-vue{display:flex;gap:4px;flex-wrap:wrap;border-bottom:max(var(--trait),var(--trait-min),1px) solid var(--bord)}
 #cote .rangee-ligne{flex-wrap:wrap}
 #cote .libelle{flex:1 1 calc(100% - 140px)}

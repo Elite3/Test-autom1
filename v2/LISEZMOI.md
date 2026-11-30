@@ -41,7 +41,7 @@ La démo `dist/dev/bureau.html` s'ouvre directement dans un navigateur. Elle ex�
 
 | Domaine | Écrans | Serveur |
 |---|---|---|
-| Cockpit (accueil) | rubriques par échéance, forçages, agenda, mails liés, journal, saisie rapide | `agenda.evenements`, `mails.lies` (lecture seule, compte de l'utilisateur) |
+| Cockpit (accueil) | déroulé v19 : bandeau (retards, prochain rendez-vous), forçages actifs et « ＋ Poser un shunt », 7 indicateurs, rubriques par échéance regroupées par projet, « ⚠ À surveiller », journal (→ Action), agenda par jour (rattacher, déplacé, ✎ Noter) ; ajouts : saisie rapide, mails liés | `agenda.evenements`, `mails.lies` (lecture seule, compte de l'utilisateur) |
 | Suivi chantier | liste des chantiers, puis projet : actions, journal de bord, forçages, rendez-vous et mails, archives | `chantier.lire`, `chantier.appliquer` (opérations de `partage/chantier.js`) |
 | Affaires | liste, fiche, projets, journal | `affaires.*` |
 

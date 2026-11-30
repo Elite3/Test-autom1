@@ -296,22 +296,40 @@ assert.deepEqual([await h.getAttribute('html', 'data-c'), await h.getAttribute('
 await h.click('#btn-soleil');
 assert.deepEqual([await h.getAttribute('html', 'data-c'), await h.getAttribute('#btn-soleil', 'aria-pressed')], [couleurCompte, 'false'], 'retour à la palette du compte');
 
-// Cockpit (page d'accueil) et Suivi chantier
+// Cockpit (page d'accueil) et Suivi chantier — déroulé v19 (AT_Suivi ckPoser_)
 const k = await page('bureau', 1400, '');
 await k.waitForSelector('#rub-retard .rangee');
 assert.match(await k.textContent('#fil'), /Cockpit/);
-assert.match(await k.textContent('#chiffres'), /2 en retard/);
-assert.match(await k.textContent('#forcages'), /%I0\.4/);
-await k.waitForSelector('#agenda .rangee');
+assert.match(await k.textContent('.cockpit h1'), /Cockpit.*quoi faire maintenant/);
+assert.match(await k.textContent('#bandeau'), /⏰ 2 en retard/);
+assert.deepEqual(await k.$$eval('#chiffres .puce', l => l.map(x => x.textContent.replace(/^\s*\d+\s*/, ''))), ['Projets', 'En retard', 'Sous 3 j', 'À valider', 'En cours', 'À traiter', 'Terminées'], 'les 7 indicateurs de la v19');
+assert.match(await k.textContent('#chiffres'), /2 En retard/);
+// ordre des blocs : bandeau, forçages, indicateurs, puis à gauche les lignes, à droite Journal puis Agenda
+assert.deepEqual(await k.$$eval('.cockpit > *', l => l.map(x => x.id || x.className)), ['entete-page', 'forcages', 'chiffres', 'cockpit-grille']);
+assert.deepEqual(await k.$$eval('#cote > *', l => l.map(x => x.id)), ['journal', 'agenda', 'mails']);
+// forçage : « adresse = valeur », projet · zone · automate · type, « Depuis le … · par … », « Motif : … »
+const lf = await k.textContent('#forcages');
+assert.match(lf, /⚠ Forçages actifs/); assert.match(lf, /%I0\.4 = 1/); assert.match(lf, /Pompe relevage P-301 · API-02 · Shunt/); assert.match(lf, /Depuis le \d\d\/\d\d \d\d:\d\d \(aujourd'hui\) · par Thomas/); assert.match(lf, /Motif : Défaut pompe/);
+// lignes regroupées par projet (intertitre), sans répéter le projet ; « −N j » sur un retard
+assert.ok(await k.locator('#rub-retard .intertitre').count() >= 1);
+assert.match(await k.textContent('#rub-retard .rangee:has-text("armoire AR-01") small'), /· −\d+ j/);
+await k.waitForSelector('#agenda .ag-ev');
+assert.match(await k.textContent('#agenda'), /Aujourd'hui.*7 jours/s);
+assert.match(await k.textContent('#bandeau'), /📅 /);
 await k.waitForSelector('#mails .rangee');
 await shot(k, '9-cockpit');
 // Fait sur une action en retard
 await k.click('#rub-retard .rangee:has-text("armoire AR-01") [data-geste="fait"]');
-await k.waitForSelector('#chiffres:has-text("1 en retard")');
-// Reporter à demain
+await k.waitForSelector('#chiffres:has-text("1 En retard")');
+// Reporter : panneau déplié sous la ligne (Demain, Dans 1 semaine, date, OK), sans fenêtre
 await k.click('#rub-retard .rangee:has-text("P-301.DF") [data-geste="reporter"]');
-await k.click('.modale button:text-is("Demain")');
-await k.waitForSelector('#chiffres:has-text("0 en retard")');
+await k.waitForSelector('#rub-retard .ck-rep');
+assert.equal(await k.locator('.modale').count(), 0);
+await k.click('#rub-retard .ck-rep [data-vers="date"]');
+await k.waitForSelector('.ck-rep:has-text("Choisis une date.")');
+await k.click('.ck-rep button:text-is("Demain")');
+await k.waitForSelector('#chiffres:has-text("0 En retard")');
+assert.match(await k.textContent('#bandeau'), /✓ Rien en retard/);
 assert.match(await k.textContent('#rub-demain'), /P-301\.DF.*reportée 1×/s);
 // Saisie rapide avec @responsable et #date du jour
 const ajd = await k.evaluate(() => { const d = new Date(); return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2); });
@@ -320,29 +338,79 @@ await k.fill('#sr-texte', 'Contrôler les borniers X12 @Paul #' + ajd);
 assert.match(await k.textContent('#sr-apercu'), /Action · @Paul · échéance/);
 await k.click('.saisie-rapide >> text=Ajouter');
 await k.waitForSelector('#rub-aujourdhui:has-text("Contrôler les borniers X12")');
-// Rattacher le rendez-vous suggéré (titre qui cite 24-117)
-await k.click('#agenda [data-sug]:not([data-sug="-1"])');
-await k.click('.modale button:text-is("Rattacher")');
-await k.waitForSelector('#agenda >> text=rattaché à 24-117');
+// Filtre « Lignes » : « @X (n) et sans responsable »
+assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/);
+// Rendez-vous : rattaché en un clic au projet cité par le titre (« ＋ projet ? »)
+await k.click('#agenda .ag-ev:has-text("Essais boucle") button:has-text("TRAITEMENT EAUX ?")');
+await k.waitForSelector('#agenda .ag-ev:has-text("Essais boucle") >> text=📌 Déjà rattaché à 24-117 · TRAITEMENT EAUX');
+// « ＋ Projet » : choix sur place, refus sans projet
+await k.click('#agenda .ag-ev:has-text("Consignation TGBT") button:text-is("＋ Projet")');
+await k.click('#agenda .ag-ev:has-text("Consignation TGBT") button:text-is("Rattacher")');
+await k.waitForSelector('#agenda >> text=⚠ Choisis le projet.');
 // Rattacher un mail
 await k.click('#mails .rangee:has-text("Planning des essais") [data-mail]');
 await k.selectOption('#ch-projet', { label: '24-117 · TRAITEMENT EAUX' });
 await k.click('.modale button:text-is("Rattacher")');
 await k.waitForSelector('#mails .rangee:has-text("Planning des essais") >> text=Rattaché');
-// Lever le forçage
-await k.click('#forcages >> text=Lever');
-await k.click('.modale button:text-is("Lever")');
-await k.waitForSelector('#chiffres:has-text("0 forçage actif")');
+// Lever le forçage : tout de suite, sans fenêtre ; le bloc reste, avec « ＋ Poser un shunt »
+await k.click('#forcages button:text-is("Lever")');
+await k.waitForSelector('#forcages:has-text("Aucun forçage actif —")');
+assert.equal(await k.locator('#forcages button:text-is("＋ Poser un shunt")').count(), 1);
 const srv = await k.evaluate(() => {
   const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id });
   return { borniers: c.actions.some(x => x.texte === 'Contrôler les borniers X12' && x.responsable === 'Paul'), rdv: c.rdv.length, mails: c.mails.length, leve: !!c.forcages[0].leve };
 });
 assert.deepEqual(srv, { borniers: true, rdv: 1, mails: 1, leve: true });
-// Suivi chantier : Saisie → Suivi → CR (déroulé v19), ouvert depuis le Cockpit
+// ＋ Poser un shunt depuis le Cockpit : formulaire sur place (projet, adresse / mnémonique obligatoires)
+await k.click('#forcages button:text-is("＋ Poser un shunt")');
+await k.click('#forcages button:text-is("Poser")');
+await k.waitForSelector('#forcages >> text=⚠ Choisis le projet et remplis l\'adresse / mnémonique.');
+await k.selectOption('[data-ckc="sh-projet"]', { label: '24-117 · TRAITEMENT EAUX' });
+await k.fill('[data-ckc="sh-adresse"]', '%M20.1');
+await k.selectOption('[data-ckc="sh-type"]', { label: 'Défaut inhibé' });
+await k.fill('[data-ckc="sh-auteur"]', 'Paul');
+await k.click('#forcages button:text-is("Poser")');
+await k.waitForSelector('#forcages:has-text("⚠ Forçages actifs") >> text=%M20.1');
+assert.match(await k.textContent('#forcages'), /Défaut inhibé/);
+// 📝 Journal : formulaire en tête, « — choisir — », titre et détails ; → Action : le titre devient l'action, les détails sa note
+assert.equal(await k.$eval('[data-ckc="jn-projet"]', s => s.value), '');
+await k.fill('[data-ckc="jn-titre"]', 'Vanne V12 fuit');
+await k.click('#journal button:text-is("✎ Noter")');
+await k.waitForSelector('#journal >> text=⚠ Choisis le projet et écris la note.');
+await k.selectOption('[data-ckc="jn-projet"]', { label: '24-117 · TRAITEMENT EAUX' });
+await k.fill('[data-ckc="jn-details"]', 'À remplacer avant les essais');
+await k.press('[data-ckc="jn-titre"]', 'Enter');
+await k.waitForSelector('#journal .rangee:has-text("Vanne V12 fuit") >> text=À remplacer avant les essais');
+assert.match(await k.textContent('#journal .rangee:has-text("Vanne V12 fuit")'), /24-117 · TRAITEMENT EAUX · le \d\d\/\d\d \d\d:\d\d \(aujourd'hui\)/);
+assert.equal(await k.$eval('[data-ckc="jn-titre"]', s => s.value), '', 'formulaire vidé après l\'envoi');
+await k.click('#journal .rangee:has-text("Vanne V12 fuit") button:text-is("→ Action")');
+await k.waitForFunction(() => !/Vanne V12 fuit/.test(document.querySelector('#journal').textContent), null, { timeout: 5000 });
+// ✎ Noter depuis un rendez-vous rattaché : la note garde son origine
+await k.click('#agenda .ag-ev:has-text("Essais boucle") button:text-is("✎ Noter")');
+await k.waitForSelector('#journal >> text=À propos du rendez-vous');
+await k.fill('[data-ckc="jn-titre"]', 'Client présent aux essais');
+await k.press('[data-ckc="jn-titre"]', 'Enter');
+await k.waitForSelector('#journal .rangee:has-text("Client présent aux essais") >> text=📅');
+const promu = await k.evaluate(() => {
+  const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }), act = c.actions.find(x => x.texte === 'Vanne V12 fuit');
+  return { notes: act.notes.map(n => n.texte), origine: !!c.notes.find(n => n.texte === 'Client présent aux essais').origine.rdv };
+});
+assert.deepEqual(promu, { notes: ['À remplacer avant les essais'], origine: true });
+// Rendez-vous déplacé dans l'agenda : signalé, la copie n'est mise à jour que sur clic
+await k.evaluate(() => {
+  const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }), r = c.rdv[0];
+  Chantier_.appliquer({ code: '24-117', projet: a.projets[1].id, rev: c.rev, op: 'op-rdv-ancien', operation: 'majRdv', id: r.id, evenement: { id: r.eventId, titre: r.titre, debut: r.debut, fin: r.fin, journee: r.journee, lieu: 'Ancien lieu' } }, { email: 'collegue@exemple.fr' });
+  return AP2.magasin.rafraichir();
+});
+await k.waitForSelector('#agenda >> text=⚠ Déplacé dans l\'agenda — copie du projet');
+await k.click('#agenda button:text-is("↻ Mettre à jour la copie")');
+await k.waitForFunction(() => !/Déplacé dans l'agenda/.test(document.querySelector('#agenda').textContent), null, { timeout: 5000 });
+// Suivi chantier : Saisie → Suivi → CR (déroulé v19), ouvert depuis le Cockpit sur la carte de l'action
 await k.click('#rub-aujourdhui .rangee:has-text("Contrôler les borniers") a[href^="#chantier/"]');
 await k.waitForSelector('#choix-chantier');
 assert.match((await k.$eval('#choix-chantier', s => s.selectedOptions[0].textContent)), /TRAITEMENT EAUX/);
 await k.waitForSelector('[data-onglet="suivi"][aria-selected="true"]');   // « Ouvrir » du Cockpit mène au Suivi
+await k.waitForSelector('.carte-action.montree:has-text("Contrôler les borniers")');   // carte montrée (v19 ckMontrer_)
 assert.match(await k.textContent('.carte-action:has-text("Contrôler les borniers")'), /nouveau/, 'aucun CR émis : tout est nouveau');
 // Fil de notes (v19) : 💬 ouvre le fil sous la carte, curseur dans le champ ; « ↳ répondre » ; on enchaîne sans recliquer
 await k.click('.carte-action:has-text("Contrôler les borniers") [data-notes]');

@@ -62,16 +62,60 @@ test('forçages, notes promues, rendez-vous et mails rattachés', () => {
   assert.ok(d.forcages[0].leve);
   assert.throws(() => appliquer(d, { operation: 'leverForcage', id: d.forcages[0].id }), /déjà levé/);
   appliquer(d, { operation: 'noter', texte: 'Client souhaite un report', details: 'Appel de M. Martin' });
-  appliquer(d, { operation: 'promouvoirNote', id: d.notes[0].id, responsable: 'Thomas' });
-  assert.equal(d.actions[0].texte, 'Client souhaite un report — Appel de M. Martin');
+  appliquer(d, { operation: 'promouvoirNote', id: d.notes[0].id, responsable: 'Thomas' }, 'op-promu1');
+  // v19 (AT_Chantier ckForcageAppliquer_) : le titre devient l'action, les détails sa première note
+  assert.equal(d.actions[0].texte, 'Client souhaite un report');
+  assert.deepEqual(J(d.actions[0].notes.map(n => [n.id, n.texte])), [['com-promu1-2', 'Appel de M. Martin']]);
   assert.equal(d.notes[0].promu, d.actions[0].id);
+  appliquer(d, { operation: 'poserForcage', adresse: '%M10.0' });
+  assert.equal(d.forcages[1].motif, '', 'motif / risque facultatif, comme en v19');
   const ev = { id: 'evt1', titre: 'Réunion 24-117', debut: '2026-12-01T09:00:00Z', fin: '2026-12-01T10:00:00Z', lieu: 'Saint-Fons' };
   appliquer(d, { operation: 'rattacherRdv', evenement: ev });
   assert.throws(() => appliquer(d, { operation: 'rattacherRdv', evenement: ev }), /déjà rattaché/);
+  // ↻ Mettre à jour la copie (rendez-vous déplacé dans l'agenda) ; une note « à propos du rendez-vous » garde son origine, l'action aussi
+  appliquer(d, { operation: 'majRdv', id: d.rdv[0].id, evenement: { ...ev, debut: '2026-12-02T09:00:00Z', fin: '2026-12-02T11:00:00Z', lieu: 'Visio' } });
+  assert.deepEqual([d.rdv[0].debut, d.rdv[0].fin, d.rdv[0].lieu], ['2026-12-02T09:00:00Z', '2026-12-02T11:00:00Z', 'Visio']);
+  assert.throws(() => appliquer(d, { operation: 'majRdv', id: d.rdv[0].id, evenement: { ...ev, id: 'autre' } }), /même rendez-vous/);
+  assert.throws(() => appliquer(d, { operation: 'noter', texte: 'x', origine: { rdv: 'rdv-inconnu' } }), /introuvable/);
+  appliquer(d, { operation: 'noter', texte: 'Compte rendu oral', origine: { rdv: d.rdv[0].id } });
+  appliquer(d, { operation: 'promouvoirNote', id: d.notes[1].id });
+  assert.equal(d.actions[1].origine.rdv, d.rdv[0].id);
+  assert.equal(d.actions[1].notes.length, 0, 'sans détails, pas de note');
   appliquer(d, { operation: 'rattacherMail', mail: { threadId: 't1', sujet: '24-117 planning', lien: 'javascript:alert(1)' } });
   assert.equal(d.mails[0].lien, '', 'seuls les liens Gmail sont gardés');
   appliquer(d, { operation: 'detacherMail', id: d.mails[0].id });
   assert.equal(d.mails.length, 0);
+});
+
+test('Cockpit : après-demain toujours « Cette semaine », semaine prochaine, projets qui dorment', () => {
+  const SAMEDI = '2026-12-05', act = (echeance, statut = 'a-faire') => ({ type: 'action', statut, echeance });
+  assert.equal(C.etat(act('2026-12-07'), SAMEDI), 'plustard', 'le Suivi garde son classement');
+  assert.equal(C.etatCockpit(act('2026-12-07'), SAMEDI), 'semaine', 'J+2 après la fin de la semaine : dans « Cette semaine » au Cockpit');
+  assert.equal(C.etatCockpit(act('2026-12-08'), SAMEDI), 'plustard');
+  assert.equal(C.semaineProchaine(act('2026-12-07'), SAMEDI), false, 'J+2 déjà rangé');
+  assert.equal(C.semaineProchaine(act('2026-12-08'), SAMEDI), true);
+  assert.equal(C.semaineProchaine(act('2026-12-13'), SAMEDI), true, 'dimanche prochain');
+  assert.equal(C.semaineProchaine(act('2026-12-14'), SAMEDI), false);
+  assert.equal(C.semaineProchaine(act('2026-12-07'), LUNDI), true, 'lundi prochain vu d\'un lundi');
+  assert.equal(C.semaineProchaine(act('2026-12-08', 'en-cours'), SAMEDI), false, 'en cours : déjà dans sa rubrique');
+  const d = C.vide('24-117', 'prj-a'), maintenant = Date.parse('2026-11-30T08:00:00Z');
+  C.appliquer(d, { operation: 'ajouterAction', texte: 'A' }, { par: 'x', le: '2026-10-20T08:00:00.000Z', op: 'op-d1' });
+  assert.deepEqual(J(C.dormant(d, maintenant)), { ouvertes: 1, jours: 41 });
+  C.appliquer(d, { operation: 'noter', texte: 'N' }, { par: 'x', le: '2026-11-10T08:00:00.000Z', op: 'op-d2' });
+  assert.equal(C.dormant(d, maintenant), null, 'une note récente réveille le projet');
+  const e = C.vide('24-117', 'prj-b');
+  assert.equal(C.dormant(e, maintenant), null, 'sans action ouverte, rien ne dort');
+});
+
+test('C2 : les notes du journal du Cockpit, promues ou non, n\'entrent jamais dans le CR', () => {
+  const d = C.vide('24-117', 'prj-a');
+  appliquer(d, { operation: 'noter', texte: 'Vanne V12 fuit', details: 'à remplacer' });
+  appliquer(d, { operation: 'noter', texte: 'Client absent' });
+  appliquer(d, { operation: 'promouvoirNote', id: d.notes[0].id });
+  appliquer(d, { operation: 'ajouterAction', type: 'info', texte: 'Livraison reçue' });
+  const c = C.contenuCR(d, LUNDI, '2026-11-30T09:00:00.000Z');
+  assert.deepEqual(J(c.journal.map(j => j.texte)), ['Livraison reçue']);
+  assert.deepEqual(J(c.requises.map(r => r.texte)), ['Vanne V12 fuit'], 'la note promue n\'y figure qu\'une fois, comme action');
 });
 
 test('compte rendu : n°, instantané, marquages nouveau / clôturée / était depuis le dernier CR', () => {

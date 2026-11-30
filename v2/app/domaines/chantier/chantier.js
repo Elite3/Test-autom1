@@ -642,6 +642,14 @@
       if (r.le !== vuLe) { vuLe = r.le; recharger(); }   // recharger attend la fin d'une saisie en cours
     });
     peindre();
+    // « Ouvrir » du Cockpit (#chantier/<code>/<projet>/suivi/<id>) : montrer la carte de l'action, centrée et entourée
+    // 2,5 s (v19 ckMontrer_ : quelques essais si la carte n'est pas encore peinte).
+    if (onglet === 'suivi' && params[3]) (function montrer(essai) {
+      if (!contenu.isConnected) return;
+      var c = Array.prototype.filter.call(contenu.querySelectorAll('[data-carte-el]'), function (x) { return x.dataset.carteEl === params[3]; })[0];
+      if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('montree'); setTimeout(function () { c.classList.remove('montree'); }, 2500); return; }
+      if (essai < 15) setTimeout(function () { montrer(essai + 1); }, 200);
+    })(0);
     M.lireChantier(code, projet).then(function (d) {
       if (contenu.isConnected && (d.rev !== doc.rev || !!d._local !== !!doc._local)) { doc = d; repeindreBientot(); }
     }).catch(function () { /* copie locale affichée */ });
