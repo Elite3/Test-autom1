@@ -80,6 +80,41 @@ test('Y2 envoi lent d\'une photo en ligne : un geste du même projet répond san
   assert.equal(o.reseau.journal.filter(x => x.code === 'CONFLIT').length, 0, 'le geste part avec la révision rendue par la photo');
 });
 
+test('Y2-A photo refusée par le serveur pendant son envoi direct : le geste rangé derrière elle part quand même', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  o.reseau.delai = (d, a) => (a === 'envoyerPhoto' ? 80 : 3);
+  o.reseau.avant = (d, a, x) => { if (a === 'envoyerPhoto') x.donnees = 'data:text/plain;base64,QUJD'; };   // refusée (SAISIE)
+  const p = o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '').then(() => 'ok', e => e.code);
+  await attendre(15);
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'terminerAction', id: srv.act2 });
+  assert.notEqual(await p, 'ok', 'la photo est refusée');
+  await attendre(60); await vider();
+  assert.equal(srv.doc().actions[1].statut, 'termine', 'le geste n\'est pas resté bloqué derrière la photo refusée');
+  assert.deepEqual(etatsFile(o), [['ajouterPhoto', 'refusee']], 'la photo reste sur l\'appareil, rangée « refusée »');
+  assert.equal(o.stock.size, 1, 'image gardée');
+});
+
+test('Y2-B conflit sur l\'envoi direct d\'une photo : le geste rangé derrière reste visible pendant le nouvel envoi', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  o.reseau.delai = (d, a) => (a === 'envoyerPhoto' ? 120 : 3);
+  let une = false;
+  o.reseau.avant = (d, a) => {
+    if (a === 'envoyerPhoto' && !une) { une = true; srv.appel('chantier', 'appliquer', { code: '24-117', projet: PRJ(srv), rev: srv.doc().rev, op: 'op-collegue-y2b', operation: 'commenterAction', id: srv.act, texte: 'collègue' }); }
+  };
+  const p = o.M.chantierPhoto('24-117', PRJ(srv), srv.act, JPEG, '');
+  await attendre(15);
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'terminerAction', id: srv.act2 });
+  await attendre(180);   // conflit reçu, copie relue, photo renvoyée (en cours)
+  assert.equal(o.M.chantier('24-117', PRJ(srv)).actions[1].statut, 'termine', 'le geste ne disparaît pas de la vue');
+  await p; await attendre(150); await vider();
+  assert.equal(photosServeur(srv).length, 1);
+  assert.equal(srv.doc().actions[1].statut, 'termine');
+  assert.equal(srv.doc().actions[0].notes.length, 1, 'la note du collègue est conservée');
+  assert.deepEqual(etatsFile(o), []);
+});
+
 test('photos prises coup sur coup (appels séparés) avec un envoi lent : toutes arrivent, chaque image une seule fois', async () => {
   const srv = serveur();
   const o = await ouvert(srv);

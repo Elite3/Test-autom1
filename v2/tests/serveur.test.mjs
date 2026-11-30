@@ -227,6 +227,10 @@ test('préchargement : inclut les chantiers des affaires en cours', () => {
   appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-note-000001', operation: 'noter', texte: 'Démarrage' });
   const t = appel(env, 'affaires', 'tout').r;
   assert.equal(t.chantiers['chantier:24-117/' + prj].notes[0].texte, 'Démarrage');
+  // un projet sans aucune saisie (pas encore de fichier) est préchargé vide : l'appareil le sait chargé
+  const p2 = appel(env, 'affaires', 'ajouterProjet', { code: '24-117', rev: appel(env, 'affaires', 'lire', { code: '24-117' }).r.rev, nom: 'Régulation', op: 'op-projet-regul' }).r.projets[1].id;
+  const t2 = appel(env, 'affaires', 'tout').r;
+  assert.deepEqual(JSON.parse(JSON.stringify([t2.chantiers['chantier:24-117/' + p2].rev, t2.chantiers['chantier:24-117/' + p2].actions])), [0, []]);
 });
 
 test('agenda et mails : lecture seule de l\'utilisateur, refus d\'autorisation explicite', () => {

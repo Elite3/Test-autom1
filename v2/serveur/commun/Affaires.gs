@@ -71,7 +71,8 @@ var Affaires_ = {
         docs[a.code] = lu.doc;
         lu.doc.projets.forEach(function (p) {
           var c = Stockage_.lireJson(d, Chantier_.fichier(p.id));
-          if (c.existe) chantiers[Chantier_.cle(a.code, p.id)] = c.doc;
+          // un projet sans aucune saisie n'a pas encore de fichier : on renvoie son suivi vide, pour que l'appareil le sache chargé
+          chantiers[Chantier_.cle(a.code, p.id)] = c.existe ? c.doc : CHANTIER_.vide(a.code, p.id);
         });
       }
     });

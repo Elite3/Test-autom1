@@ -386,7 +386,7 @@
       '<div class="cr-projet">' + esc(m.projet) + (m.site ? ' · ' + esc(m.site) : '') + (m.client ? ' · client : ' + esc(m.client) : '') + '</div></div>' +
       '<div class="cr-meta">Édité le ' + esc(jourHeure(c.edite)) + '<br>État du projet à cette heure' + (c.precedent ? '<br>CR précédent : n°' + c.precedent.numero + ' du ' + esc(jour(c.precedent.le)) : '<br>Premier compte rendu') + '</div></header>' +
       (c.numeroDejaEmis ? '<p class="cr-alerte">Attention : le n°' + c.numero + ' a déjà été émis pour ce projet (numéro repris volontairement).</p>' : '') +
-      (c.precedent && C.aDuNouveau(c) ? '<p class="cr-legende"><span class="cr-nouveau">●</span> En rouge foncé : nouveau depuis le CR n°' + c.precedent.numero + ' — y compris les actions clôturées et les échéances déplacées depuis ce CR.</p>' : '') +
+      (c.precedent && C.aDuNouveau(c, m.images) ? '<p class="cr-legende"><span class="cr-nouveau">●</span> En rouge foncé : nouveau depuis le CR n°' + c.precedent.numero + ' — y compris les actions clôturées et les échéances déplacées depuis ce CR.</p>' : '') +
       '<section><h2>Présents</h2><p>' + (esc(c.presents) || '—') + '</p>' + (C.prochaine(c) ? '<p><b>Prochaine réunion :</b> ' + esc(C.prochaine(c)) + '</p>' : '') + '</section>' +
       (c.forcages.length ? '<section><h2>Forçages actifs</h2><table><thead><tr><th>Adresse</th><th>Automate / zone</th><th>Motif et risque</th><th>Posé le</th></tr></thead><tbody>' +
         c.forcages.map(function (f) { return '<tr><td><b>' + esc(f.adresse) + '</b></td><td>' + esc([f.automate, f.zone].filter(Boolean).join(' · ')) + '</td><td>' + esc(f.motif) + '</td><td>' + esc(jour(f.pose)) + '</td></tr>'; }).join('') + '</tbody></table></section>' : '') +
@@ -413,8 +413,10 @@
     }).join('') + '</div>';
   };
   /** Vrai si le CR marque quelque chose en rouge (élément, note, photo, clôture ou report depuis le CR précédent). */
-  C.aDuNouveau = function (c) {
-    var n = function (l) { return l.nouveau || l.cloturee || l.etait || [].concat(l.notes || [], l.photos || []).some(function (x) { return x.nouveau; }); };
+  C.aDuNouveau = function (c, images) {
+    // une photo nouvelle ne compte que si son image est imprimée (sinon la légende annoncerait un rouge absent)
+    var n = function (l) { return l.nouveau || l.cloturee || l.etait || (l.notes || []).some(function (x) { return x.nouveau; }) ||
+      (l.photos || []).some(function (p) { return p.nouveau && images && images[p.id]; }); };
     return [].concat(c.requises || [], c.terminees || [], c.journal || []).some(n);
   };
 

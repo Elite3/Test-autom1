@@ -368,12 +368,13 @@
       }
       if (op.a === 'envoyerPhoto' && c === 'conflit') {
         // ajouter une photo ne contredit pas ce qu'un collègue a écrit : on relit et on la range pour un nouvel envoi
-        return appel('chantier', 'lire', { code: op.x.code, projet: op.x.projet }).then(function (doc) { poser(cle, doc); op.x.rev = doc.rev; }, rien)
+        // la file est rejouée sur la copie relue : les gestes rangés derrière la photo restent visibles
+        return appel('chantier', 'lire', { code: op.x.code, projet: op.x.projet }).then(function (doc) { poser(cle, doc); op.x.rev = doc.rev; reprojeter([cle]); }, rien)
           .then(function () { return enFile(op); });
       }
       if (op.a === 'envoyerPhoto') {
         // refus définitif : la photo reste sur l'appareil, rangée « refusée » (Réessayer ou Abandonner)
-        refuser(op, e); sauver(); signaler();
+        refuser(op, e); sauver(); signaler(); relancerCle(cle);   // les gestes rangés derrière elle partent
         e.message = e.message + ' La photo reste sur cet appareil (fenêtre Synchronisation).';
         throw e;
       }
