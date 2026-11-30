@@ -54,6 +54,8 @@
    * Modale. opts = { titre, corps (HTML), actions: [{ libelle, prim, danger, fn }] }.
    * fn(modale) peut renvoyer une Promise : la modale reste ouverte et affiche l'erreur si elle échoue,
    * et se ferme si elle réussit (sauf si fn renvoie false).
+   * Saisie protégée (v19 AT-F19, « Modification non enregistrée ») : si un champ a été modifié, le clic sur le voile,
+   * Échap ou un changement de page demandent d'abord Enregistrer (l'action principale) / Abandonner / Rester.
    */
   ui.modale = function (opts) {
     var avant = document.activeElement;
@@ -61,33 +63,72 @@
       '<header id="modale-titre">' + esc(opts.titre) + '</header><div class="corps">' + (opts.corps || '') + '<div class="message-erreur" hidden></div></div>' +
       '<footer></footer></div></div>');
     var pied = v.querySelector('footer'), msg = v.querySelector('.message-erreur');
+    var touchee = false, principale = null, question = null;
     var m = {
       racine: v,
       fermer: function () {
+        if (!v.parentNode) return;
         v.remove(); document.removeEventListener('keydown', clavier);
         // l'élément d'origine a pu être repeint entre-temps : on revient alors sur la page
         var cible = avant && document.body.contains(avant) ? avant : document.getElementById('zone');
         if (cible && cible.focus) cible.focus({ preventScroll: true });
       },
-      erreur: function (t) { msg.textContent = t; msg.hidden = !t; }
+      erreur: function (t) { msg.textContent = t; msg.hidden = !t; },
+      /** Un champ a été changé par l'utilisateur (et diffère de sa valeur d'ouverture). */
+      modifiee: function () {
+        return touchee && [].some.call(v.querySelectorAll('input,textarea,select'), function (c) {
+          if (c.type === 'checkbox' || c.type === 'radio') return c.checked !== c.defaultChecked;
+          if (c.tagName === 'SELECT') return [].some.call(c.options, function (o) { return o.selected !== o.defaultSelected; });
+          if (/^(file|hidden|button|submit)$/.test(c.type)) return false;
+          return c.value !== c.defaultValue;
+        });
+      },
+      /**
+       * Fermer en protégeant la saisie : sans modification, ferme tout de suite. Sinon, fenêtre « Modification non
+       * enregistrée » (avant = « de fermer cette fenêtre », « d'ouvrir une autre page »…). Rend une promesse :
+       * vrai = fermée (enregistrée ou abandonnée), faux = on reste.
+       */
+      quitter: function (avantDe) {
+        if (!v.parentNode) return Promise.resolve(true);
+        if (!m.modifiee()) { m.fermer(); return Promise.resolve(true); }
+        if (question) return question;
+        question = new Promise(function (fin) {
+          var acts = [];
+          if (principale) acts.push({ libelle: 'Enregistrer', prim: true, fn: function () { executer(principale).then(function (ferme) { fin(ferme); }); } });
+          acts.push({ libelle: 'Abandonner', fn: function () { m.fermer(); fin(true); } });
+          acts.push({ libelle: 'Rester', fn: function () { fin(false); } });
+          ui.modale({ titre: 'Modification non enregistrée', corps: '<p>« ' + esc(opts.titre) + ' » a des changements non enregistrés. Avant ' + esc(avantDe || 'de fermer cette fenêtre') + ' :</p>', actions: acts, surFermeture: function () { fin(false); } });
+        });
+        question.then(function () { question = null; });
+        return question;
+      }
     };
+    v._modale = m;
+    /** Lance une action ; rend une promesse : vrai si la modale s'est fermée. */
+    function executer(a) {
+      if (!a.fn) { m.fermer(); return Promise.resolve(true); }
+      m.erreur('');
+      var r;
+      try { r = a.fn(m); } catch (e) { m.erreur(e.message); return Promise.resolve(false); }
+      if (r && typeof r.then === 'function') {
+        pied.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+        return r.then(function (ok) { if (ok !== false) { m.fermer(); return true; } return false; }, function (e) { m.erreur(e.message); return false; })
+          .then(function (ferme) { pied.querySelectorAll('button').forEach(function (x) { x.disabled = false; }); return ferme; });
+      }
+      if (r !== false) { m.fermer(); return Promise.resolve(true); }
+      return Promise.resolve(false);
+    }
     (opts.actions || [{ libelle: 'Fermer' }]).forEach(function (a) {
       var b = ui.el('<button type="button" class="btn' + (a.prim ? ' prim' : '') + (a.danger ? ' danger' : '') + '">' + esc(a.libelle) + '</button>');
-      b.addEventListener('click', function () {
-        if (!a.fn) { m.fermer(); return; }
-        m.erreur('');
-        var r;
-        try { r = a.fn(m); } catch (e) { m.erreur(e.message); return; }
-        if (r && typeof r.then === 'function') {
-          pied.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
-          r.then(function (ok) { if (ok !== false) m.fermer(); }, function (e) { m.erreur(e.message); })
-            .then(function () { pied.querySelectorAll('button').forEach(function (x) { x.disabled = false; }); });
-        } else if (r !== false) m.fermer();
-      });
+      if (a.prim && a.fn && !principale) principale = a;
+      b.addEventListener('click', function () { executer(a); });
       pied.appendChild(b);
     });
+    // fenêtre de question (Enregistrer / Abandonner / Rester) : Échap ou le voile valent « Rester »
+    var fermerSimple = opts.surFermeture ? function () { m.fermer(); opts.surFermeture(); } : null;
     function clavier(e) {
-      if (e.key === 'Escape') m.fermer();
+      if (ui.modaleOuverte() !== m) return;   // seule la modale du dessus répond au clavier
+      if (e.key === 'Escape') { if (fermerSimple) fermerSimple(); else m.quitter(); }
       if (e.key === 'Tab') {
         var f = v.querySelectorAll('button:not([disabled]),input,select,textarea,[tabindex]:not([tabindex="-1"])');
         if (!f.length) return;
@@ -96,11 +137,18 @@
       }
     }
     document.addEventListener('keydown', clavier);
-    v.addEventListener('mousedown', function (e) { if (e.target === v) m.fermer(); });
+    v.addEventListener('input', function () { touchee = true; });
+    v.addEventListener('change', function () { touchee = true; });
+    v.addEventListener('mousedown', function (e) { if (e.target === v) { if (fermerSimple) fermerSimple(); else m.quitter(); } });
     document.body.appendChild(v);
     var premier = v.querySelector('input,select,textarea') || pied.querySelector('.prim') || pied.querySelector('button');
     if (premier) premier.focus();
     return m;
+  };
+  /** La modale du dessus (ou null). */
+  ui.modaleOuverte = function () {
+    var t = document.querySelectorAll('.voile');
+    return t.length ? t[t.length - 1]._modale || null : null;
   };
 
   /** Valeurs d'un formulaire (champs avec name). */

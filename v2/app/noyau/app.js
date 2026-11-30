@@ -21,7 +21,33 @@
   /* Tous les appels passent par le magasin : il détecte la perte et le retour du réseau. */
   AP2.rpc = AP2.magasin.appel;
 
-  /** Indicateur d'état (bas du menu + barre haute) et fenêtre de synchronisation. */
+  /** Heure d'un aller-retour : « 14:32 », avec le jour s'il n'est pas d'aujourd'hui (v19 apHeure_). */
+  function heureSauve(iso) {
+    var d = new Date(iso || ''); if (isNaN(d)) return '';
+    var h = ui.heure(iso);
+    return d.toDateString() === new Date().toDateString() ? h : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) + ' ' + h;
+  }
+  /** Badge d'état en bas à droite (v19 #autopilot-badge) : [texte, classe, à toucher]. */
+  function texteBadge(r) {
+    if (r.conflits.length) return ['⚠ conflit — toucher', 'erreur', true];
+    if (r.refusees.length) return ['⚠ envoi en échec — toucher', 'erreur', true];
+    var photos = r.photos ? '  • ' + r.photos + ' photo' + (r.photos > 1 ? 's' : '') : '';
+    if (!r.enLigne) return ['○ hors ligne' + (r.attente ? ' · ' + r.attente : '') + photos, 'attente'];
+    if (r.synchro) return ['↻ envoi' + photos, 'envoi'];
+    if (r.attente) return ['● à envoyer' + photos, 'local'];
+    return ['✓ sauvé' + (r.le ? ' ' + heureSauve(r.le) : ''), 'ok'];
+  }
+  var flashJusqua = 0, flashMinuterie = null;
+  /** Message passager dans le badge (réponse du bouton ↻), puis retour à l'état réel. */
+  function flash(texte, classe) {
+    var b = $('badge-synchro');
+    b.textContent = texte; b.className = 'badge-synchro ' + classe;
+    flashJusqua = Date.now() + 2600;
+    clearTimeout(flashMinuterie);
+    flashMinuterie = setTimeout(function () { flashJusqua = 0; peindreEtat(AP2.magasin.etat()); }, 2600);
+  }
+
+  /** Indicateurs d'état : bas du menu, badge en bas à droite, bandeaux « Hors ligne » et « Envoi en échec ». */
   function peindreEtat(r) {
     var classe = r.conflits.length || r.refusees.length ? 'erreur' : !r.enLigne ? 'attente' : '';
     var texte = r.conflits.length ? r.conflits.length + ' conflit' + (r.conflits.length > 1 ? 's' : '') + ' à résoudre'
@@ -32,9 +58,44 @@
     var s = $('statut');
     s.className = 'statut ' + classe;
     s.querySelector('span').textContent = texte;
-    var c = $('statut-court');
-    c.parentNode.className = 'statut-court ' + classe;
-    c.textContent = !r.enLigne ? 'Hors ligne' + (r.attente ? ' · ' + r.attente : '') : r.conflits.length ? 'Conflit' : r.synchro ? 'Synchro…' : 'En ligne';
+    if (Date.now() >= flashJusqua) {
+      var t = texteBadge(r), b = $('badge-synchro');
+      b.textContent = t[0]; b.className = 'badge-synchro ' + t[1];
+      b.title = t[2] ? 'Toucher pour voir les modifications en attente et choisir' : 'Synchronisation : toucher pour le détail';
+    }
+    $('bandeau-hors-ligne').hidden = r.enLigne;
+    var z = $('bandeau-echec');
+    if (!r.refusees.length) { z.hidden = true; return; }
+    var codes = r.refusees.map(function (o) { return o.code; }).filter(function (c, i, t) { return c && t.indexOf(c) === i; });
+    var derniere = r.refusees[r.refusees.length - 1].message;
+    z.querySelector('span').textContent = '⚠ Envoi en échec — ' + codes.join(', ') + '. Tes saisies restent sur cet appareil ; ne vide pas les données du navigateur d’ici là.' + (derniere ? ' Dernière erreur : ' + derniere : '');
+    z.hidden = false;
+  }
+
+  /**
+   * Bouton ↻ (v19 _syncForcer) : envoie tout de suite ce qui attend ; s'il n'y a rien à envoyer, relit le serveur.
+   * Réponses de la v19 dans le badge : « ✓ envoyé », « ✓ à jour », « hors ligne — en attente », « échec : … ».
+   */
+  var forceEnCours = false;
+  function forcer(depuisFenetre) {
+    if (forceEnCours) return;
+    var r = AP2.magasin.etat();
+    if ((r.conflits.length || r.refusees.length) && depuisFenetre !== true) { fenetreSynchro(); return; }
+    forceEnCours = true;
+    var bouton = $('btn-forcer'); bouton.disabled = true;
+    AP2.magasin.forcer().then(function (res) {
+      if (res.horsLigne) return flash('hors ligne — en attente', 'attente');
+      if (res.enCours) return flash('↻ envoi', 'envoi');
+      var e = AP2.magasin.etat();
+      if ((e.conflits.length || e.refusees.length) && depuisFenetre !== true) { fenetreSynchro(); return; }
+      if (res.reste && !res.envoyees) {
+        var op = AP2.magasin.file().filter(function (o) { return o.message; })[0];
+        return flash('échec : ' + (op ? op.message : 'réessaie'), 'erreur');
+      }
+      flash(res.envoyees ? '✓ envoyé' : '✓ à jour', 'ok');
+    }, function (err) { flash('échec : ' + (err && err.message ? err.message : err), 'erreur'); }).then(function () {
+      forceEnCours = false; bouton.disabled = false;
+    });
   }
 
   function fenetreSynchro() {
@@ -50,7 +111,7 @@
             (o.etat === 'conflit' ? '<button class="btn" type="button" data-choix="reappliquer">Réappliquer sur la version actuelle</button>' : '<button class="btn" type="button" data-choix="reessayer">Réessayer</button>') +
             '<button class="btn danger" type="button" data-choix="abandonner">' + (o.a === 'envoyerPhoto' ? 'Abandonner (effacer la photo)' : 'Abandonner ma modification') + '</button></div>' : '') + '</div>';
       }).join('') + '</div>' : ui.vide('Aucune modification en attente.'));
-    var m = ui.modale({ titre: 'Synchronisation', corps: corps, actions: [{ libelle: 'Fermer' }].concat(r.enLigne && r.attente ? [{ libelle: 'Synchroniser maintenant', prim: true, fn: function () { return AP2.magasin.synchroniser(); } }] : []) });
+    var m = ui.modale({ titre: 'Synchronisation', corps: corps, actions: [{ libelle: 'Fermer' }, { libelle: '↻ Envoyer / relire maintenant', prim: true, fn: function () { forcer(true); } }] });
     m.racine.addEventListener('click', function (e) {
       var b = e.target.closest('[data-choix]'); if (!b) return;
       var id = b.closest('[data-op]').dataset.op, choix = b.dataset.choix, op = ops.filter(function (o) { return o.id === id; })[0];
@@ -97,6 +158,15 @@
         return i < items.length - 1 && it[1] ? '<a href="#' + esc(it[1]) + '">' + esc(it[0]) + '</a>' : '<b>' + esc(it[0]) + '</b>';
       }).join('<span class="barre-oblique" aria-hidden="true">/</span>');
     },
+    /**
+     * Affaire choisie, commune à tous les modules (v19 #apAffSel, « 🗂 Affaire »), gardée par appareil. '' = toutes.
+     * choisirAffaire(code) la change et prévient les vues par l'événement « ap2:affaire » sur document.
+     */
+    affaire: function () { try { return localStorage.getItem('ap2:affaire') || ''; } catch (e) { return ''; } },
+    choisirAffaire: function (code) {
+      try { localStorage.setItem('ap2:affaire', code || ''); } catch (e) { /* refusé : rien n'est retenu */ }
+      document.dispatchEvent(new CustomEvent('ap2:affaire', { detail: code || '' }));
+    },
     /** Élément en cours, rappelé en bas du menu : { titre, libelle, hash } ou null. */
     contexte: function (c) {
       var el = $('contexte');
@@ -107,11 +177,23 @@
   };
   AP2.ctx = ctx;
 
-  function peindreMenu(route) {
-    var d = domaineDeRoute(route);
-    $('nav').innerHTML = domaines.filter(function (x) { return x.menu !== false; }).map(function (x) {
+  /** Libellés courts des onglets sur téléphone (v19 : COURT de la coque, icône au-dessus d'un nom court). */
+  var COURT = { chantier: 'Chantier' };
+  var chapitreAide = '';
+  function peindreMenu(route, params) {
+    var d = domaineDeRoute(route), visibles = domaines.filter(function (x) { return x.menu !== false; });
+    $('nav').innerHTML = visibles.map(function (x) {
       return '<a href="#' + esc(x.routes[0]) + '"' + (d && d.id === x.id ? ' aria-current="page"' : '') + '>' + AP2.icone(x.icone) + '<span>' + esc(x.titre) + '</span></a>';
     }).join('');
+    // Téléphone : tous les onglets d'un coup, sans tiroir ni défilement (v19, barre d'onglets à 600 px)
+    $('onglets').innerHTML = visibles.map(function (x) {
+      return '<a href="#' + esc(x.routes[0]) + '" title="' + esc(x.titre) + '"' + (d && d.id === x.id ? ' aria-current="page"' : '') + '>' + AP2.icone(x.icone) + '<span class="lc">' + esc(x.court || COURT[x.id] || x.titre) + '</span></a>';
+    }).join('');
+    var actif = $('onglets').querySelector('[aria-current]');
+    if (actif && actif.scrollIntoView) { try { actif.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) { /* vieux navigateur */ } }
+    // L'aide suit l'onglet affiché (v19 : le « ? » mène au chapitre du module)
+    if (route !== 'aide') chapitreAide = d ? d.id : '';
+    $('btn-aide').href = '#aide' + (route === 'aide' ? (params[0] ? '/' + params[0] : '') : chapitreAide ? '/' + chapitreAide : '');
   }
 
   function menuMobile(ouvert) {
@@ -121,13 +203,39 @@
     $('btn-menu').setAttribute('aria-label', ouvert ? 'Fermer le menu' : 'Ouvrir le menu');
   }
 
+  /**
+   * Changement de page pendant une saisie dans une fenêtre (v19 ckAvantChangement_) : fenêtre « Modification non
+   * enregistrée » — Enregistrer / Abandonner / Rester ; « Rester » remet l'adresse d'avant sans repeindre. Sans saisie
+   * modifiée, les fenêtres ouvertes sont fermées avant de repeindre. Rend vrai si la page peut être repeinte.
+   */
+  var hashAffiche = null;
+  function quitterLesModales() {
+    var m = ui.modaleOuverte();
+    if (!m) return true;
+    var vise = location.hash;
+    if (m.modifiee() && vise !== hashAffiche) {
+      history.replaceState(null, '', hashAffiche || location.pathname + location.search);
+      m.quitter('d\'ouvrir une autre page').then(function (ok) {
+        if (!ok) return;
+        while (ui.modaleOuverte()) ui.modaleOuverte().fermer();
+        if (location.hash === vise) afficher(); else location.hash = vise;
+      });
+      return false;
+    }
+    // même page (repeint demandé par le code) : une saisie modifiée reste à l'écran
+    document.querySelectorAll('.voile').forEach(function (v) { if (v._modale && !v._modale.modifiee()) v._modale.fermer(); });
+    return true;
+  }
+
   function afficher() {
+    if (!quitterLesModales()) return;
+    hashAffiche = location.hash;
     var morceaux = decodeURIComponent(location.hash.replace(/^#\/?/, '')).split('/');
     var route = morceaux[0] || (domaines[0] && domaines[0].routes[0]) || '';
     var params = morceaux.slice(1);
     var zone = $('zone');
     menuMobile(false);
-    peindreMenu(route);
+    peindreMenu(route, params);
     var d = domaineDeRoute(route);
     if (!d) { ctx.fil([['Page inconnue']]); zone.innerHTML = ui.vide('Page inconnue : « ' + route + ' ».', '<a class="btn" href="#">Accueil</a>'); return; }
     ctx.fil([[d.titre]]);
@@ -180,6 +288,15 @@
     $('avatar').textContent = initiales(ctx.moi.email);
     $('avatar').setAttribute('aria-label', 'Votre compte : ' + ctx.moi.email);
     $('avatar').addEventListener('click', bulleCompte);
+    // Barre du haut, comme la v19 : ? (aide), Aa (taille d'affichage), ☀ (plein soleil) — réglages de l'appareil
+    $('btn-taille').addEventListener('click', function () { ui.toast(AP2.taille.suivante(), 'info'); });
+    window.addEventListener('resize', AP2.taille.appliquer);
+    AP2.taille.appliquer();
+    $('btn-soleil').addEventListener('click', function () { AP2.soleil.basculer(); });
+    AP2.soleil.basculer(AP2.soleil.actif());
+    $('btn-forcer').addEventListener('click', function () { forcer(); });
+    $('badge-synchro').addEventListener('click', fenetreSynchro);
+    $('bandeau-echec').addEventListener('click', fenetreSynchro);
     $('btn-apparence').innerHTML = AP2.icone('palette') + '<span class="txt">Apparence</span>';
     $('btn-apparence').setAttribute('aria-label', 'Apparence');
     $('btn-apparence').addEventListener('click', AP2.ouvrirApparence);
@@ -194,7 +311,6 @@
     window.addEventListener('hashchange', afficher);
     AP2.magasin.sur(peindreEtat);
     $('statut').addEventListener('click', fenetreSynchro);
-    $('statut-court').parentNode.addEventListener('click', fenetreSynchro);
     // Tout charger tant que le réseau est là : la navigation continuera s'il tombe.
     var deja = AP2.magasin.estCharge();
     if (deja) afficher(); else ui.chargement($('zone'), 'Chargement des affaires…');

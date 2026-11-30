@@ -1,0 +1,21 @@
+/* Aide : sommaire à gauche (au-dessus sur téléphone), chapitres en cartes. Uniquement des jetons. */
+.aide-page{display:grid;grid-template-columns:240px minmax(0,1fr);gap:18px;align-items:start}
+.aide-sommaire{position:sticky;top:80px}
+.aide-sommaire ul{list-style:none;margin:0;padding:8px}
+.aide-sommaire a{display:block;padding:8px 10px;border-radius:var(--r-btn);color:var(--texte);text-decoration:none;min-height:calc(var(--cible) - 8px)}
+.aide-sommaire a:hover{background:var(--panneau)}
+.aide-sommaire a[aria-current]{background:var(--select);color:var(--lien);font-weight:650}
+.aide-texte{display:grid;gap:14px;min-width:0}
+.aide-chapitre{scroll-margin-top:130px}
+.aide-chapitre .corps{padding:4px 18px 14px;line-height:1.55}
+.aide-chapitre.cible{border-color:var(--prim);box-shadow:0 0 0 1px var(--prim)}
+.aide-chapitre h3{margin:0}
+.aide-chapitre .corps h3{font-size:var(--corps);margin:16px 0 6px}
+.aide-chapitre li{margin:3px 0}
+.touche-aide{display:inline-block;font:600 12px/1.5 var(--police);border:1px solid var(--bord);border-bottom-width:2px;border-radius:6px;padding:0 6px;background:var(--panneau);color:var(--texte);white-space:nowrap}
+.tableau-aide{border-collapse:collapse;width:100%;font-size:var(--second)}
+.tableau-aide th,.tableau-aide td{text-align:left;vertical-align:top;border-bottom:1px solid var(--bord);padding:7px 8px}
+.tableau-aide th{background:var(--panneau)}
+.encadre-aide{border-radius:8px;padding:10px 14px;margin:12px 0;border:1px solid var(--res);background:var(--res-f);color:var(--res)}
+.encadre-aide b{display:block;margin-bottom:2px}
+@media(max-width:860px){.aide-page{grid-template-columns:minmax(0,1fr)}.aide-sommaire{position:static}}

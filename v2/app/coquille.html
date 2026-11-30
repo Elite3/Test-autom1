@@ -21,11 +21,15 @@
   <div class="corps-appli">
     <header class="haut">
       <div class="fil-ariane"><button class="icone-btn menu-mobile" type="button" id="btn-menu" aria-label="Ouvrir le menu" aria-expanded="false"></button><nav id="fil" aria-label="Fil d'Ariane"></nav></div>
-      <div class="actions-haut"><button class="statut-court" type="button"><i></i><span id="statut-court">…</span></button><button class="btn petit contour" type="button" id="btn-apparence"></button><button class="avatar" type="button" id="avatar" aria-haspopup="true" aria-expanded="false"></button></div>
+      <div class="actions-haut"><a class="icone-btn bouton-barre" id="btn-aide" href="#aide" title="Aide — la documentation de cet onglet" aria-label="Aide — la documentation de cet onglet">?</a><button class="icone-btn bouton-barre" type="button" id="btn-taille" title="Taille d'affichage" aria-label="Taille d'affichage">Aa</button><button class="icone-btn bouton-barre" type="button" id="btn-soleil" aria-pressed="false" aria-label="Mode plein soleil" title="Mode plein soleil">☀</button><button class="btn petit contour" type="button" id="btn-apparence"></button><button class="avatar" type="button" id="avatar" aria-haspopup="true" aria-expanded="false"></button></div>
     </header>
+    <nav class="onglets-modules" id="onglets" aria-label="Modules"></nav>
+    <div class="bandeau-hl" id="bandeau-hors-ligne" role="status" aria-live="polite" hidden>Hors ligne — tes saisies restent sur cet appareil et partiront au retour du réseau. Ne ferme pas et ne recharge pas cet onglet d’ici là.</div>
+    <div class="bandeau-hl echec" id="bandeau-echec" role="alert" hidden><span></span><button type="button" aria-label="Choisir : réessayer ou abandonner">Choisir</button></div>
     <main class="zone-page" id="zone" tabindex="-1"></main>
   </div>
 </div>
+<div class="barre-synchro" id="barre-synchro"><button class="badge-synchro" type="button" id="badge-synchro" aria-live="polite">…</button><button class="forcer-synchro" type="button" id="btn-forcer" title="Forcer la sauvegarde maintenant — envoie vers le serveur sans attendre" aria-label="Forcer la sauvegarde maintenant">↻</button></div>
 <script>/*@AMORCE@*/</script>
 <script>/*@NOYAU_JS@*/</script>
 </body>

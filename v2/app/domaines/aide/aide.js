@@ -1,0 +1,84 @@
+/* Aide (v19 : page « ?p=aide » ouverte par le « ? » de la barre, au chapitre de l'onglet affiché ; sommaire et
+   recherche). Route #aide/<chapitre> ; le « ? » de la barre y mène avec le chapitre du module affiché.
+   Seuls les écrans déjà refaits en v2 sont documentés ; le reste viendra avec ses modules. */
+(function () {
+  var AP2 = window.AP2, ui = AP2.ui, esc = ui.esc;
+  var b = function (t) { return '<span class="touche-aide">' + esc(t) + '</span>'; };
+
+  /* id : ancre (#aide/<id>) ; modules : ids de domaine dont le « ? » mène ici. */
+  var CHAPITRES = [
+    { id: 'demarrer', titre: 'Prise en main', html:
+      '<h3>Les modules</h3><ul>' +
+      '<li>Sur ordinateur, les modules sont dans le menu (sur le côté ou en haut, selon la disposition choisie dans l\'Apparence).</li>' +
+      '<li>Sur téléphone, <b>tous les onglets tiennent dans la barre</b> : une icône au-dessus d\'un nom court (Cockpit · Chantier · Affaires). Un seul appui pour changer de module. ' + b('☰') + ' ouvre le menu complet (élément en cours, état de la synchronisation, version).</li>' +
+      '<li>Tout est chargé à l\'ouverture : changer d\'onglet est instantané, même sans réseau.</li></ul>' +
+      '<h3>Les boutons de la barre du haut</h3><div class="defile"><table class="tableau-aide"><tr><th>Bouton</th><th>Rôle</th></tr>' +
+      '<tr><td>' + b('?') + '</td><td>Ouvre cette aide, au chapitre de l\'onglet affiché.</td></tr>' +
+      '<tr><td>' + b('Aa') + '</td><td>Taille d\'affichage (ordinateur et tablette ; masqué sur téléphone, où l\'on zoome aux doigts). Chaque appui passe à la suivante : 90 % → 100 % → 115 % → 130 % → 150 % → <b>Auto</b>. En Auto, l\'écran reste à 100 % jusqu\'à 1 500 px de large, puis grandit avec l\'écran (≈ 125 % sur un écran 1920) ; une tablette tactile reste à 100 %. L\'appareil retient le réglage.</td></tr>' +
+      '<tr><td>' + b('☀') + '</td><td>Mode plein soleil : fonds clairs et contraste renforcé pour lire dehors. Fond jaune quand il est actif. Il vaut pour tous les onglets et l\'appareil s\'en souvient ; un nouvel appui rend les couleurs de votre apparence.</td></tr>' +
+      '<tr><td>' + b('Apparence') + '</td><td>Couleurs, forme, police, densité et disposition, enregistrées pour votre compte sur tous vos appareils.</td></tr>' +
+      '<tr><td>Initiales</td><td>Votre compte et votre rôle.</td></tr></table></div>' +
+      '<h3>Une fenêtre avec des changements non enregistrés</h3><p>Si vous touchez le fond, appuyez sur Échap ou changez de page alors qu\'une fenêtre a des champs modifiés, la fenêtre « Modification non enregistrée » demande : <b>Enregistrer</b> (comme son bouton ; si l\'enregistrement est refusé, vous restez, avec un message), <b>Abandonner</b> (fermer sans enregistrer) ou <b>Rester</b> (rien ne change).</p>' },
+    { id: 'sauvegarde', titre: 'Sauvegarde et synchronisation', html:
+      '<p>Il n\'y a pas de bouton Enregistrer : chaque saisie est écrite sur le Drive tout de suite, ou gardée sur l\'appareil puis envoyée dès que possible.</p>' +
+      '<h3 id="aide-multi">Plusieurs appareils, plusieurs personnes</h3><p>Si un collègue a écrit sur le même projet entre-temps, votre saisie n\'est pas perdue : le projet est relu et votre geste (case cochée, note, statut, report…) est <b>rejoué sur la version à jour</b>, qui garde aussi ce qu\'a fait le collègue. Il n\'est refusé que s\'il ne s\'applique plus (action supprimée entre-temps, par exemple), avec la raison.</p>' +
+      '<h3>Le badge en bas à droite</h3><div class="defile"><table class="tableau-aide"><tr><th>Badge</th><th>Signification</th></tr>' +
+      '<tr><td><b>✓ sauvé 14:32</b> (vert)</td><td>Le Drive a tout ; l\'heure est celle de la dernière relecture (la date s\'ajoute si ce n\'est pas aujourd\'hui).</td></tr>' +
+      '<tr><td><b>● à envoyer</b> (gris)</td><td>Gardé sur l\'appareil, pas encore parti : l\'envoi suit.</td></tr>' +
+      '<tr><td><b>↻ envoi</b> (orange)</td><td>Envoi en cours.</td></tr>' +
+      '<tr><td><b>○ hors ligne</b> (gris)</td><td>Pas de réseau. Le nombre de saisies en attente suit ; elles partiront seules.</td></tr>' +
+      '<tr><td><b>• N photo(s)</b></td><td>Photos encore à envoyer.</td></tr>' +
+      '<tr><td><b>⚠ conflit — toucher</b> (rouge)</td><td>Une saisie n\'a pas pu être rejouée sur la version à jour : touchez le badge pour choisir (Réappliquer sur la version actuelle, ou Abandonner).</td></tr>' +
+      '<tr><td><b>⚠ envoi en échec — toucher</b> (rouge)</td><td>Le serveur a refusé une saisie, ou trois essais de suite ont échoué. Elle reste sur l\'appareil ; un bandeau rouge en haut le dit aussi. Touchez pour Réessayer ou Abandonner.</td></tr></table></div>' +
+      '<p>Le bouton rond ' + b('↻') + ' à côté envoie tout de suite ce qui attend — et, s\'il n\'y a rien à envoyer, <b>relit le serveur</b> (pour voir ce qui a été fait sur un autre appareil). Il répond « ✓ envoyé », « ✓ à jour », « hors ligne — en attente » ou « échec : … ». Toucher le badge ouvre la fenêtre <b>Synchronisation</b> : la liste de ce qui attend, et « ↻ Envoyer / relire maintenant ».</p>' +
+      '<h3 id="aide-hors-ligne">Hors ligne</h3><p>Sans réseau, on continue de travailler : saisies et photos attendent dans une file et partent seules au retour du réseau. Le badge affiche « ○ hors ligne » et un bandeau sous la barre le rappelle.</p>' +
+      '<div class="encadre-aide piege"><b>Ne rechargez pas l\'onglet hors ligne</b> C\'est Apps Script qui sert la page : un onglet rechargé, fermé puis rouvert sans réseau affiche une page d\'erreur du navigateur jusqu\'au retour du réseau. Vos saisies, elles, restent sur l\'appareil et repartiront.</div>' },
+    { id: 'cockpit', modules: ['cockpit'], titre: 'Cockpit', html:
+      '<p>L\'écran du matin : <b>quoi faire maintenant</b>, tous projets confondus. Rubriques <i>En retard</i>, <i>Aujourd\'hui</i>, <i>À débloquer</i>, <i>Demain</i>, <i>Cette semaine</i>, avec le responsable ; chaque rubrique porte son nombre.</p><ul>' +
+      '<li><b>Fait</b> et <b>Reporter</b> (demain, dans une semaine, une date) agissent sur l\'action sans quitter le Cockpit ; <b>Ouvrir</b> mène au Suivi du projet.</li>' +
+      '<li><b>Forçages actifs</b>, en tête : chaque shunt, forçage, pontage posé et pas encore levé ; <b>Lever</b> quand il est retiré (il reste au registre du projet).</li>' +
+      '<li><b>Journal</b> : choisissez le projet, écrivez une note courte, <b>Noter</b> ; <b>→ Action</b> la transforme en action « À faire ».</li>' +
+      '<li><b>Agenda</b> : votre agenda Google, en lecture seule ; un rendez-vous peut être rattaché à un projet (le Suivi en garde une copie). <b>Mails liés</b> : les mails récents qui citent vos affaires, en lecture seule.</li>' +
+      '<li>Sans réseau, le Cockpit montre la dernière copie, avec sa date.</li></ul>' },
+    { id: 'chantier', modules: ['chantier'], titre: 'Suivi chantier', html:
+      '<p>Le carnet de chantier : on note les actions (qui fait quoi, pour quand) et les informations (décisions, constats), on les suit, et on sort un compte rendu numéroté. Trois onglets : <b>Saisie</b>, <b>Suivi</b> (avec un badge rouge qui compte les urgences) et <b>CR</b>. En haut : le projet, choisi dans le menu déroulant.</p>' +
+      '<h3 id="aide-saisie">Saisie rapide</h3><ol><li>Choisissez ' + b('Action') + ' ou ' + b('Info') + '.</li><li>Écrivez le texte. Raccourcis : <code>@Nom</code> le responsable, <code>#25/03</code> ou <code>#25/03/2027</code> l\'échéance, <code>/a</code> ou <code>/i</code> en début de texte : action ou info pour cette saisie.</li>' +
+      '<li>' + b('Ajouter ↵') + ' ou Entrée (Maj + Entrée pour aller à la ligne). L\'élément arrive « À faire », marqué nouveau.</li></ol>' +
+      '<h3 id="aide-suivi">Suivi des actions</h3><ul><li><b>Changer le statut</b> : touchez la pastille (À faire → Planifié → En cours → À valider → À faire). <b>Terminer, c\'est la case à cocher.</b></li>' +
+      '<li>Sur la carte : photo, galerie, notes (« Ajouter une note… », puis « ↳ répondre »), modifier, supprimer.</li>' +
+      '<li><b>Rouge</b> : ce qui est nouveau depuis le dernier compte rendu ; il s\'efface au CR suivant.</li>' +
+      '<li>' + b('Archiver terminés') + ' range les actions terminées : elles sortent des compteurs et des CR.</li>' +
+      '<li><b>Reports</b> : une échéance déjà posée qui change est notée ; la carte montre « 12/11 (prévue le 28/10, reportée 2×) ».</li></ul>' +
+      '<h3 id="aide-cr">Compte rendu par projet</h3><p><b>Présents</b> (gardés d\'un CR à l\'autre) et <b>Prochaine réunion</b> (vidée à chaque CR), puis l\'aperçu exact du document. ' + b('Contrôle') + ' l\'imprime pour relecture sans l\'émettre ; ' + b('Générer le CR n°N') + ' émet le CR (le numéro passe au suivant, le rouge « nouveau » s\'efface) et le dépose en PDF dans le Drive de l\'affaire. Photos : Compact, Normal ou Grand.</p>' +
+      '<h3 id="aide-cr-resp">Compte rendu par responsable</h3><p>' + b('Par responsable') + ' fait le CR d\'une personne ou d\'une entreprise <b>sur tous les projets à la fois</b>, regroupé par projet. Il n\'est pas numéroté ; générer efface le rouge « nouveau » de cette personne seulement.</p>' },
+    { id: 'photos', titre: 'Photos', html:
+      '<ul><li>Sur une carte du Suivi : <b>photo</b> (caméra), <b>galerie</b> (plusieurs à la fois) ; sur ordinateur, collez une capture (Ctrl + V) ou glissez une image dans « Modifier ».</li>' +
+      '<li>La photo est d\'abord gardée sur l\'appareil, puis envoyée dans le Drive de l\'affaire (<code>Affaires/&lt;code&gt;/Suivi chantier/Photos/</code>). Hors ligne, elle part au retour du réseau.</li>' +
+      '<li>Toucher une vignette l\'agrandit ; la <b>légende</b> sous la photo est reprise dans les comptes rendus.</li>' +
+      '<li>Une photo pas encore envoyée n\'est jamais effacée sans votre accord : refusée, elle reste dans la fenêtre Synchronisation (Réessayer, ou Abandonner après confirmation).</li></ul>' },
+    { id: 'affaires', modules: ['affaires'], titre: 'Affaires', html:
+      '<p>La liste des affaires (code, nom, client, site, statut), puis la fiche d\'une affaire : ses projets et son journal. Le Suivi chantier, le Cockpit et les comptes rendus se rangent dans le dossier Drive de l\'affaire.</p>' }
+  ];
+
+  function vue(zone, params, ctx) {
+    var demande = String(params[0] || '');
+    var chap = CHAPITRES.filter(function (c) { return c.id === demande || (c.modules || []).indexOf(demande) >= 0; })[0];
+    ctx.fil([['Aide']].concat(chap ? [[chap.titre]] : []));
+    zone.innerHTML = ui.entete({ surtitre: 'Documentation', titre: 'Aide', sousTitre: 'Le chapitre de l\'onglet que vous regardiez est ouvert ; cherchez un mot pour filtrer.' }) +
+      '<div class="barre-outils">' + ui.recherche('recherche-aide', 'Chercher : conflit, CR, hors ligne…') + '</div>' +
+      '<div class="aide-page"><nav class="aide-sommaire groupe" aria-label="Sommaire"><header><h3>Sommaire</h3></header><ul>' +
+      CHAPITRES.map(function (c) { return '<li><a href="#aide/' + esc(c.id) + '"' + (chap === c ? ' aria-current="true"' : '') + '>' + esc(c.titre) + '</a></li>'; }).join('') +
+      '</ul></nav><div class="aide-texte">' + CHAPITRES.map(function (c) {
+        return '<section class="groupe aide-chapitre' + (chap === c ? ' cible' : '') + '" id="aide-' + esc(c.id) + '"><header><h3>' + esc(c.titre) + '</h3></header><div class="corps">' + c.html + '</div></section>';
+      }).join('') + '<p class="vide-aide attenue" hidden></p></div></div>';
+    var champ = zone.querySelector('#recherche-aide'), vide = zone.querySelector('.vide-aide');
+    champ.addEventListener('input', function () {
+      var q = champ.value.trim().toLowerCase(), n = 0;
+      zone.querySelectorAll('.aide-chapitre').forEach(function (s) { var ok = !q || s.textContent.toLowerCase().indexOf(q) >= 0; s.hidden = !ok; if (ok) n++; });
+      vide.hidden = n > 0; vide.textContent = 'Aucun passage ne contient « ' + champ.value.trim() + ' ».';
+    });
+    if (chap) setTimeout(function () { var s = zone.querySelector('#aide-' + chap.id); if (s && s.isConnected) s.scrollIntoView({ block: 'start' }); }, 0);
+  }
+
+  AP2.domaine({ id: 'aide', vues: { aide: vue } });
+})();

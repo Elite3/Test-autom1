@@ -1,0 +1,10 @@
+{
+  "id": "aide",
+  "titre": "Aide",
+  "icone": "documents",
+  "ordre": 99,
+  "menu": false,
+  "cibles": ["bureau", "terrain"],
+  "routes": ["aide"],
+  "fichiers": { "js": ["aide.js"], "css": ["aide.css"] }
+}

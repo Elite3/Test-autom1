@@ -278,7 +278,7 @@ test('op ajoutée pendant une synchro en cours : envoyée à la fin du tour, san
   assert.equal(photosServeur(srv).length, 2);
 });
 
-test('abandonner un conflit relance la synchro des saisies restées en attente', async () => {
+test('C3 saisies hors ligne pendant qu\'un collègue écrit sur le même projet : relues et rejouées, rien n\'est perdu (v19 : fusion)', async () => {
   const srv = serveur();
   const o = await ouvert(srv);
   couper(o);
@@ -286,9 +286,58 @@ test('abandonner un conflit relance la synchro des saisies restées en attente',
   await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'commenterAction', id: srv.act, texte: 'b' });
   srv.appel('chantier', 'appliquer', { code: '24-117', projet: PRJ(srv), rev: srv.doc().rev, op: 'op-collegue-02', operation: 'commenterAction', id: srv.act2, texte: 'collègue' });
   await retablir(o);
+  assert.deepEqual(etatsFile(o), [], 'aucune fenêtre de conflit : la fusion s\'est faite');
+  assert.deepEqual(srv.doc().actions[0].notes.map(n => n.texte), ['a', 'b']);
+  assert.deepEqual(srv.doc().actions[1].notes.map(n => n.texte), ['collègue'], 'la saisie du collègue est gardée');
+  assert.equal(o.reseau.journal.filter(x => x.code === 'CONFLIT').length, 1, 'un seul conflit, résolu par la relecture');
+});
+
+test('C3 geste en ligne sur une version dépassée : rejoué sur la version actuelle, sans perte ni message de conflit', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  srv.appel('chantier', 'appliquer', { code: '24-117', projet: PRJ(srv), rev: srv.doc().rev, op: 'op-collegue-04', operation: 'commenterAction', id: srv.act2, texte: 'collègue' });
+  const d = await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'terminerAction', id: srv.act });
+  assert.equal(d.actions[0].statut, 'termine', 'le geste est fait');
+  assert.equal(d.actions[1].notes.length, 1, 'la vue rendue contient l\'écriture du collègue');
+  assert.equal(srv.doc().actions[0].statut, 'termine');
+  assert.deepEqual(etatsFile(o), []);
+});
+
+test('C3 geste en ligne qui ne s\'applique plus sur la version actuelle (action supprimée par un collègue) : refusé, avec la raison', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  srv.appel('chantier', 'appliquer', { code: '24-117', projet: PRJ(srv), rev: srv.doc().rev, op: 'op-collegue-05', operation: 'supprimerAction', id: srv.act });
+  await assert.rejects(o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'terminerAction', id: srv.act }), /collègue a modifié ce projet entre-temps/);
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(srv.doc().actions.length, 1);
+});
+
+test('C3 hors ligne : saisie qui ne s\'applique plus après relecture → « refusée » (Réessayer ou Abandonner), la suite part', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  couper(o);
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'terminerAction', id: srv.act });
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'commenterAction', id: srv.act2, texte: 'suite' });
+  srv.appel('chantier', 'appliquer', { code: '24-117', projet: PRJ(srv), rev: srv.doc().rev, op: 'op-collegue-06', operation: 'supprimerAction', id: srv.act });
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), [['terminerAction', 'refusee']]);
+  assert.deepEqual(srv.doc().actions[0].notes.map(n => n.texte), ['suite']);
+});
+
+test('conflit qui persiste au nouvel essai : « Réappliquer / Abandonner » ; abandonner relance la synchro des saisies restées en attente', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  couper(o);
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'commenterAction', id: srv.act, texte: 'a' });
+  await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'commenterAction', id: srv.act, texte: 'b' });
+  let n = 0;
+  // un collègue écrit juste avant chacun des deux premiers envois : l'op relue tombe encore en conflit
+  o.reseau.avant = (d, a) => { if (d === 'chantier' && a === 'appliquer' && n < 2) srv.appel('chantier', 'appliquer', { code: '24-117', projet: PRJ(srv), rev: srv.doc().rev, op: 'op-collegue-1' + (n++), operation: 'commenterAction', id: srv.act2, texte: 'collègue ' + n }); };
+  await retablir(o);
   assert.deepEqual(etatsFile(o), [['commenterAction', 'conflit'], ['commenterAction', 'attente']]);
   await o.M.resoudre(o.M.file()[0].id, 'abandonner'); await vider();
-  assert.deepEqual(etatsFile(o), [['commenterAction', 'conflit']], 'la 2e saisie a été tentée (et tombe en conflit, révision ancienne)');
+  assert.deepEqual(etatsFile(o), [], 'la 2e saisie est partie (relue et rejouée)');
+  assert.deepEqual(srv.doc().actions[0].notes.map(n => n.texte), ['b']);
 });
 
 test('envoi d\'une image : délai proportionnel à sa taille ; un délai dépassé ne coupe pas l\'appli et l\'image n\'est pas renvoyée si le serveur l\'a', async () => {
@@ -377,7 +426,7 @@ test('abandon d\'une photo pendant une panne d\'IndexedDB : l\'effacement est re
   assert.equal(photosServeur(srv).length, 0, 'la photo abandonnée n\'est pas renvoyée');
 });
 
-test('conflit sur une photo puis « Réappliquer » : sa légende suit sans faux conflit', async () => {
+test('C3 photo et légende hors ligne pendant qu\'un collègue écrit : relues et rejouées, la légende suit sans faux conflit', async () => {
   const srv = serveur();
   const o = await ouvert(srv);
   couper(o);
@@ -385,11 +434,10 @@ test('conflit sur une photo puis « Réappliquer » : sa légende suit sans faux
   const idPh = d.actions[0].photos[0].id;
   await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'legenderPhoto', id: srv.act, photo: idPh, legende: 'Vue face' });
   srv.appel('chantier', 'appliquer', { code: '24-117', projet: PRJ(srv), rev: srv.doc().rev, op: 'op-collegue-03', operation: 'commenterAction', id: srv.act2, texte: 'collègue' });
-  await retablir(o);
-  assert.deepEqual(etatsFile(o), [['ajouterPhoto', 'conflit'], ['legenderPhoto', 'attente']]);
-  await o.M.resoudre(o.M.file()[0].id, 'reappliquer'); await vider();
+  await retablir(o); await vider();
   assert.deepEqual(etatsFile(o), []);
   assert.deepEqual(photosServeur(srv).map(p => [p.legende, !!p.fichier]), [['Vue face', true]]);
+  assert.equal(srv.doc().actions[1].notes.length, 1);
 });
 
 test('Y1 réponse perdue sur l\'envoi direct d\'une photo, puis suppression : la suppression part derrière la photo', async () => {
