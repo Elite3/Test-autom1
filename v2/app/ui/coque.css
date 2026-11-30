@@ -230,14 +230,14 @@ a.btn{text-decoration:none}
 /* Fil de notes sous une carte (v19 : notes datées, réponses « ↳ » décalées, nouveau en rouge foncé) */
 .bouton-notes{position:relative}
 .bouton-notes .nb-notes{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;border-radius:9px;background:var(--prim);color:var(--prim-texte);font:700 11px/18px var(--mono);padding:0 4px}
-.panneau-notes{margin-top:8px;padding:8px 10px;border-radius:var(--r-carte);background:color-mix(in srgb,var(--panneau) 70%,var(--carte));display:grid;gap:6px}
-.fil-notes{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.panneau-notes{margin-top:8px;padding:8px 10px;border-radius:var(--r-carte);background:color-mix(in srgb,var(--panneau) 70%,var(--carte));display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.fil-notes{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 .fil-notes .note{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-size:var(--second)}
 .fil-notes .note .date{color:var(--discret);font-size:12px}
 .fil-notes .note.nouvelle .txt{color:var(--nok);font-weight:600}
 .fil-notes .reponse{margin-left:14px;padding-left:8px;border-left:2px solid var(--bord)}
 .fil-notes .reponse.nouvelle{border-left-color:var(--nok)}
-.fil-notes .repondre{margin-left:14px;display:grid;gap:4px}
+.fil-notes .repondre{margin-left:14px;display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 .suppr-note{appearance:none;border:0;background:none;color:var(--discret);font-size:16px;line-height:1;cursor:pointer;padding:0 4px;margin-left:auto;min-width:calc(var(--cible) - 12px);min-height:calc(var(--cible) - 12px)}
 .lien-repondre{appearance:none;border:0;background:none;color:var(--lien);font:inherit;font-size:12px;cursor:pointer;padding:2px 0;justify-self:start;min-height:calc(var(--cible) - 12px)}
 .saisie-note{display:flex;gap:6px}

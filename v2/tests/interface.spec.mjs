@@ -274,6 +274,7 @@ assert.match(await k.textContent('.apercu-cr .cr-legende'), /premier compte rend
 await shot(k, '11b-cr-responsable');
 await k.click('[data-generer-resp]');
 await k.click('.modale button:text-is("Générer")');
+await k.click('.modale button:text-is("Oui, effacer le rouge")');   // après l'impression, confirmation avant d'effacer le rouge
 await k.waitForFunction(() => { const a = Affaires_.lire({ code: '24-117' }); return [0, 1].every(i => { const c = Chantier_.lire({ code: '24-117', projet: a.projets[i].id }); return c.crResp && c.crResp.THOMAS; }); });
 await k.waitForFunction(() => document.querySelector('.apercu-cr .cr-doc') && !document.querySelector('.apercu-cr .cr-legende'));
 assert.equal(await k.evaluate(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); return c.cr.emis.length; }), 1, 'le CR par projet n\'est pas touché');
@@ -299,6 +300,142 @@ await k.waitForFunction(() => document.activeElement && document.activeElement.i
 await k.selectOption('#choix-chantier', { label: '24-117 · Lot 3 · Boues' });
 await k.waitForFunction(() => /Boues/.test(document.querySelector('#choix-chantier').selectedOptions[0].textContent));
 assert.equal(await k.locator('#choix-chantier option[value="__nouveau"]').count(), 1);
+
+// Écran Suivi chantier avec un réseau lent (Apps Script répond en une à deux secondes) : réponses tardives, saisies en cours
+const r = await page('bureau', 1280, 'chantiers');
+await r.waitForSelector('#choix-chantier');
+const SRV = `var a = Affaires_.lire({ code: '24-117' }), prj = i => a.projets[i].id, lire = i => Chantier_.lire({ code: '24-117', projet: prj(i) });`;   // var : visible hors de eval
+const collegue = (texte, i = 1) => r.evaluate(([s, texte, i]) => { eval(s); const c = lire(i); Chantier_.appliquer({ code: '24-117', projet: prj(i), rev: c.rev, op: 'op-col-' + Math.random().toString(36).slice(2), operation: 'ajouterAction', texte, responsable: 'Thomas' }, { email: 'collegue@exemple.fr' }); }, [SRV, texte, i]);
+const lenteur = ms => r.evaluate(ms => {
+  window.__brut = window.__brut || AP2.rpcBrut;
+  const brut = window.__brut, attendre = v => new Promise(ok => setTimeout(() => ok(v), ms));
+  AP2.rpcBrut = (d, a, x) => { const p = brut(d, a, x); return d === 'chantier' && a !== 'lire' && a !== 'lirePhoto' && ms ? p.then(attendre, e => attendre().then(() => { throw e; })) : p; };
+}, ms);
+await r.selectOption('#choix-chantier', { label: '24-117 · Lot 2 · Traitement eaux' });
+await r.waitForFunction(() => /Traitement/.test(document.querySelector('#choix-chantier').selectedOptions[0].textContent));
+await r.click('[data-onglet="suivi"]');
+const LT = '.carte-action:has-text("LT-101")', V410 = '.carte-action:has-text("V-410")';
+await r.waitForSelector(LT);
+await r.click(LT + ' [data-notes]');
+await r.click(V410 + ' [data-notes]');
+await lenteur(1200);
+// Constat 24 : la note part une seule fois ; le champ est vidé ou bloqué pendant l'envoi, un 2e Entrée ne renvoie rien
+const noteLT = LT + ' .saisie-note:not([data-reponse-a]) input', noteV = V410 + ' .saisie-note:not([data-reponse-a]) input';
+await r.fill(noteLT, 'Note unique');
+await r.press(noteLT, 'Enter');
+await r.waitForTimeout(150);
+{ const i = await r.$(noteLT); if (i) await i.evaluate(x => x.form.requestSubmit()); }   // 2e Entrée pendant l'envoi
+// Constat 23 : on tape aussitôt dans la note d'une autre carte ; la réponse du serveur ne doit ni effacer ni déplacer
+await r.click(noteV);
+await r.keyboard.type('Texte en cours de frappe');
+await r.waitForFunction(s => { eval(s); return lire(1).actions.find(x => /LT-101/.test(x.texte)).notes.length > 0; }, SRV, { timeout: 5000 });
+await r.waitForTimeout(1600);   // réponse reçue : la repeinture attend que l'on quitte le champ
+assert.equal(await r.inputValue(noteV), 'Texte en cours de frappe', 'la frappe en cours survit à la repeinture');
+assert.equal(await r.evaluate(() => { const a = document.activeElement; return !!(a && a.closest('.carte-action') && /V-410/.test(a.closest('.carte-action').textContent)); }), true, 'le curseur reste dans le champ où l\'on tape');
+assert.deepEqual(await r.evaluate(s => { eval(s); return lire(1).actions.find(x => /LT-101/.test(x.texte)).notes.map(n => n.texte); }, SRV), ['Note unique'], 'une seule note enregistrée');
+assert.equal(await r.locator('.toast:has-text("pas été enregistrés")').count(), 0, 'aucun faux message d\'échec');
+await r.fill(noteV, '');
+await r.evaluate(() => document.activeElement.blur());
+await r.waitForSelector(LT + ' .fil-notes >> text=Note unique', { timeout: 3000 });   // repeinte une fois le champ quitté
+assert.equal(await r.inputValue(noteLT), '', 'la note envoyée ne reste pas dans le champ');
+// Constat 19 : une réponse tardive du chantier A ne repeint pas la vue du chantier B
+await r.check(LT + ' input[data-fait]');
+await r.waitForTimeout(100);
+await r.selectOption('#choix-chantier', { label: '24-117 · Lot 3 · Boues' });
+await r.waitForFunction(() => /Boues/.test(document.querySelector('#choix-chantier').selectedOptions[0].textContent));
+await r.click('[data-onglet="suivi"]');
+await r.waitForSelector('.carte-action:has-text("M-502")');
+await r.waitForTimeout(1800);
+assert.deepEqual(await r.$$eval('.carte-action .texte-action', l => l.map(x => x.textContent).filter(t => /LT-101|P-301|V-410/.test(t))), [], 'la vue Boues n\'affiche pas les cartes de Traitement eaux');
+await lenteur(0);
+// Constat 27 : dans « Modifier », glisser du texte ou coller texte + image dans un champ reste du texte
+await r.selectOption('#choix-chantier', { label: '24-117 · Lot 2 · Traitement eaux' });
+await r.waitForFunction(() => /Traitement/.test(document.querySelector('#choix-chantier').selectedOptions[0].textContent));
+await r.click('[data-onglet="suivi"]');
+await r.click(V410 + ' [data-geste="modifier"]');
+await r.waitForSelector('.modale #ch-texte');
+const gestesTexte = await r.evaluate(async () => {
+  const ta = document.querySelector('.modale #ch-texte'), dt = new DataTransfer();
+  dt.setData('text/plain', 'texte glissé');
+  const over = ta.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  const drop = ta.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  const cb = new DataTransfer();
+  cb.setData('text/plain', 'Tableau copié depuis un tableur');
+  const c = document.createElement('canvas'); c.width = 4; c.height = 4;
+  const blob = await new Promise(ok => c.toBlob(ok, 'image/png'));
+  cb.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+  const colle = ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: cb, bubbles: true, cancelable: true }));
+  await new Promise(ok => setTimeout(ok, 400));
+  return { over, drop, colle, toastNok: [...document.querySelectorAll('.toast.nok')].some(t => /pas une image/.test(t.textContent)) };
+});
+assert.deepEqual(gestesTexte, { over: true, drop: true, colle: true, toastNok: false }, 'texte glissé ou collé laissé au navigateur');
+await r.click('.modale button:text-is("Annuler")');
+assert.equal(await r.evaluate(s => { eval(s); return (lire(1).actions.find(x => /V-410/.test(x.texte)).photos || []).length; }, SRV), 0, 'pas de photo ajoutée par un collage de texte');
+// Constats 7, 21, 22 : CR par responsable. En ligne, on relit avant de composer ; le rouge ne s'efface qu'après une impression
+// confirmée, et seulement pour ce qui a été imprimé (référence = date serveur de la copie imprimée, pas l'heure de l'appareil).
+await r.click('[data-onglet="cr"]');
+await r.click('[data-vue-cr="resp"]');
+await r.selectOption('#cr-resp', { label: 'Thomas' });
+await r.waitForSelector('.apercu-cr >> text=Compte rendu — Thomas');
+await collegue('Action du collègue avant impression');          // la copie de l'appareil est maintenant périmée
+await r.evaluate(() => { window.__imprime = []; window.__echec = false; AP2.chantierUI.imprimerPuis = h => { window.__imprime.push(h); return window.__echec ? Promise.reject(new Error('Impression refusée par le navigateur.')) : Promise.resolve(); }; });
+const crResp = () => r.evaluate(s => { eval(s); return [0, 1].map(i => (lire(i).crResp || {}).THOMAS || null); }, SRV);
+// impression en échec : rien n'est effacé
+await r.evaluate(() => { window.__echec = true; });
+await r.click('[data-generer-resp]');
+await r.click('.modale button:text-is("Générer")');
+await r.waitForSelector('.modale .message-erreur:not([hidden])');
+assert.match(await r.textContent('.modale .message-erreur'), /rouge n.a pas été effacé/);
+await r.click('.modale button:text-is("Annuler")');
+assert.deepEqual(await crResp(), [null, null], 'impression en échec : rouge gardé');
+assert.match(await r.evaluate(() => window.__imprime[0] || ''), /Action du collègue avant impression/, 'en ligne, la copie est relue avant de composer');
+// impression faite mais non confirmée : rien n'est effacé
+await r.evaluate(() => { window.__echec = false; });
+await r.click('[data-generer-resp]');
+await r.click('.modale button:text-is("Générer")');
+await r.waitForSelector('.modale button:text-is("Non, garder le rouge")');
+await r.click('.modale button:text-is("Non, garder le rouge")');
+assert.deepEqual(await crResp(), [null, null], 'impression non confirmée : rouge gardé');
+// impression confirmée ; entre-temps un collègue ajoute une action (CONFLIT au premier envoi) : elle reste rouge
+await r.click('[data-generer-resp]');
+await r.click('.modale button:text-is("Générer")');
+await r.waitForSelector('.modale button:text-is("Oui, effacer le rouge")');
+await collegue('Ajout tardif non imprimé');
+await r.click('.modale button:text-is("Oui, effacer le rouge")');
+await r.waitForFunction(() => !document.querySelector('.modale'), null, { timeout: 8000 });
+const apres = await r.evaluate(s => {
+  eval(s);
+  const chantiers = [0, 1].map(i => ({ code: '24-117', projet: prj(i), nom: String(i), doc: lire(i) }));
+  const c = CHANTIER_.contenuCRResponsable(chantiers, 'THOMAS', AP2.magasin.aujourdhui(), new Date().toISOString());
+  const lignes = [].concat(...c.projets.map(p => p.requises));
+  const rouge = t => (lignes.find(l => l.texte === t) || {}).nouveau;
+  return { crResp: chantiers.map(x => !!(x.doc.crResp && x.doc.crResp.THOMAS)), imprime: rouge('Action du collègue avant impression'), tardif: rouge('Ajout tardif non imprimé') };
+}, SRV);
+assert.deepEqual(apres, { crResp: [true, true], imprime: false, tardif: true }, 'seul ce qui a été imprimé perd son rouge');
+// Constat 10 : une affaire en cours non préchargée (au-delà de 60) est signalée, puis lue avant « Générer »
+await r.evaluate(() => {
+  const u = { email: 'collegue@exemple.fr' };
+  let d = Affaires_.creer({ code: '25-300', nom: 'Hors préchargement', op: 'op-hors-pre-1' }, u);
+  d = Affaires_.ajouterProjet({ code: '25-300', rev: d.rev, nom: 'Automatisme', op: 'op-hors-pre-2' }, u);
+  Chantier_.appliquer({ code: '25-300', projet: d.projets[0].id, rev: 0, op: 'op-hors-pre-3', operation: 'ajouterAction', texte: 'Action de Thomas sur l\'affaire non préchargée', responsable: 'Thomas' }, u);
+  const brut = window.__brut || AP2.rpcBrut;
+  AP2.rpcBrut = (dd, a, x) => brut(dd, a, x).then(t => { if (dd === 'affaires' && a === 'tout') { delete t.docs['25-300']; Object.keys(t.chantiers).forEach(k => { if (/^chantier:25-300\//.test(k)) delete t.chantiers[k]; }); t.tronque = true; } return t; });
+});
+await r.evaluate(() => AP2.magasin.rafraichir());
+await r.evaluate(() => window.AP2_DEMO.reseau(true));
+await r.click('[data-vue-cr="projet"]');
+await r.click('[data-vue-cr="resp"]');
+await r.selectOption('#cr-resp', { label: 'Thomas' });
+await r.waitForSelector('.avert-non-lus:not([hidden])');
+assert.match(await r.textContent('.avert-non-lus'), /25-300/);
+await r.evaluate(() => window.AP2_DEMO.reseau(false));
+await r.waitForSelector('#statut:has-text("Synchronisé")', { timeout: 10000 });
+await r.evaluate(() => { window.__imprime = []; });
+await r.click('[data-generer-resp]');
+await r.click('.modale button:text-is("Générer")');
+await r.waitForSelector('.modale button:text-is("Oui, effacer le rouge")');
+assert.match(await r.evaluate(() => window.__imprime[0] || ''), /affaire non préchargée/, 'l\'affaire non préchargée est lue avant de composer');
+await r.click('.modale button:text-is("Non, garder le rouge")');
 
 // Terrain sur téléphone : apparence par défaut du terrain
 const t = await page('terrain', 390);
@@ -334,6 +471,9 @@ await t.keyboard.press('Enter');
 await t.waitForSelector(carteLT + ' .fil-notes >> text=Échelle relevée');
 await t.evaluate(() => document.activeElement && document.activeElement.blur());
 assert.equal(await t.evaluate(() => document.documentElement.scrollWidth), 390, 'Suivi : aucune carte ne déborde à 390 px');
+// Constat 26 : les boutons du fil de notes (+, ×, ↳ répondre) restent dans la carte (la carte coupe ce qui dépasse)
+const horsCarte = await t.$eval(carteLT, c => { const bord = c.getBoundingClientRect().right; return [...c.querySelectorAll('.panneau-notes button, .panneau-notes input')].map(x => [x.getAttribute('aria-label') || x.textContent.trim(), Math.round(x.getBoundingClientRect().right), Math.round(bord)]).filter(x => x[1] > x[2] || x[1] > 390); });
+assert.deepEqual(horsCarte, [], 'fil de notes coupé à 390 px');
 // Densité « tactile » du Terrain : chaque bouton de la carte (photo, notes, ×, ↳ répondre, statut) fait au moins 40 px de côté
 const petits = await t.$$eval(carteLT + ' button', l => l.filter(x => x.offsetParent).map(x => { const r = x.getBoundingClientRect(); return [x.getAttribute('aria-label') || x.textContent.trim(), Math.round(Math.min(r.width, r.height))]; }).filter(x => x[1] < 40));
 assert.deepEqual(petits, [], 'cibles tactiles trop petites');

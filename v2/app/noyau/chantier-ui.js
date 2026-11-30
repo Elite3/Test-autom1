@@ -93,14 +93,19 @@
             return appliquer(code, projet, { operation: 'modifierAction', id: id, champs: champs }, info ? 'Info enregistrée' : 'Action enregistrée').then(function (r) { if (apres) apres(); return r; });
           } }] });
         // Comme en v19 : coller ou glisser une image pendant que « Modifier » est ouvert l'ajoute en photo à cet élément.
+        // Seuls des fichiers sont pris : du texte glissé dans un champ, ou collé dans un champ (une copie Office expose
+        // aussi une image PNG du texte), reste au navigateur.
         var md = mm.racine.querySelector('.modale');
         mm.racine.addEventListener('paste', function (ev) {
-          var im = C.imagesDe(ev.clipboardData); if (!im.length) return;
+          var cb = ev.clipboardData, cible = ev.target;
+          if (cible && /^(INPUT|TEXTAREA)$/.test(cible.tagName) && cb && types(cb).indexOf('text/plain') >= 0) return;
+          var im = C.imagesDe(cb); if (!im.length) return;
           ev.preventDefault(); C.ajouterPhotos(code, projet, id, im, apres);
         });
-        md.addEventListener('dragover', function (ev) { ev.preventDefault(); md.classList.add('depot'); });
+        md.addEventListener('dragover', function (ev) { if (!deposeFichiers(ev)) return; ev.preventDefault(); md.classList.add('depot'); });
         md.addEventListener('dragleave', function (ev) { if (!md.contains(ev.relatedTarget)) md.classList.remove('depot'); });
         md.addEventListener('drop', function (ev) {
+          if (!deposeFichiers(ev)) return;
           ev.preventDefault(); md.classList.remove('depot');
           var im = C.imagesDe(ev.dataTransfer); if (im.length) C.ajouterPhotos(code, projet, id, im, apres); else ui.toast('Ce fichier n\'est pas une image : rien n\'a été ajouté.', 'nok');
         });
@@ -301,7 +306,8 @@
 
   // Un fichier lâché à côté d'une cible ne doit pas être ouvert par le navigateur à la place de l'application
   // (la page serait quittée, et une saisie en cours perdue). Les cibles (carte, « Modifier ») ont déjà traité le leur.
-  function deposeFichiers(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }
+  function types(dt) { return Array.prototype.slice.call((dt && dt.types) || []); }
+  function deposeFichiers(e) { return types(e.dataTransfer).indexOf('Files') >= 0; }
   window.addEventListener('dragover', function (e) { if (!e.defaultPrevented && deposeFichiers(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
   window.addEventListener('drop', function (e) { if (!e.defaultPrevented && deposeFichiers(e)) e.preventDefault(); });
 
@@ -471,15 +477,28 @@
     return '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>CR n°' + c.numero + ' — ' + esc(m.affaire) + '</title><style>' + STYLE_CR + 'body{margin:0;padding:12px}</style></head><body>' + C.corpsCR(c, m) + '</body></html>';
   };
 
-  /** Imprime un document HTML (cadre caché). Renvoie false si le navigateur refuse. */
+  /**
+   * Imprime un document HTML (cadre caché) → Promise, résolue une fois le dialogue d'impression rendu, rejetée si le
+   * navigateur refuse. Le navigateur ne dit pas si l'utilisateur a imprimé ou annulé : à l'appelant de le demander.
+   */
+  C.imprimerPuis = function (html) {
+    return new Promise(function (ok, ko) {
+      var f;
+      try {
+        f = document.createElement('iframe');
+        f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+        document.body.appendChild(f);
+        f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+      } catch (e) { if (f) f.remove(); ko(new Error('Impression indisponible ici.')); return; }
+      setTimeout(function () {
+        try { f.contentWindow.focus(); f.contentWindow.print(); ok(); } catch (e) { ko(new Error('Impression refusée par le navigateur.')); }
+        setTimeout(function () { f.remove(); }, 4000);
+      }, 150);
+    });
+  };
+  /** Imprime un CR par projet (émis ou contrôle) ; en cas de refus, renvoie au PDF déposé sur Drive. */
   C.imprimer = function (html) {
-    try {
-      var f = document.createElement('iframe');
-      f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-      document.body.appendChild(f);
-      f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
-      setTimeout(function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { ui.toast('Impression refusée par le navigateur : utilisez le PDF déposé sur Drive.', 'nok'); } setTimeout(function () { f.remove(); }, 4000); }, 150);
-      return true;
-    } catch (e) { ui.toast('Impression indisponible ici : utilisez le PDF déposé sur Drive.', 'nok'); return false; }
+    C.imprimerPuis(html).catch(function (e) { ui.toast(e.message + ' Pour un CR émis, utilisez le PDF déposé sur Drive.', 'nok'); });
+    return true;
   };
 })();
