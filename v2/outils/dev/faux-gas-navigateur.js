@@ -23,7 +23,9 @@
     getFoldersByName: function (x) { return Iter(this.d.filter(function (d) { return d.nom === x; })); },
     getFolders: function () { return Iter(this.d.slice()); },
     getFilesByName: function (x) { return Iter(this.f.filter(function (f) { return f.nom === x; })); },
-    createFolder: function (x) { var d = new Dossier(x); this.d.push(d); return d; },
+    createFolder: function (x) { var d = new Dossier(x); d.parent = this; this.d.push(d); return d; },
+    getUrl: function () { return 'https://drive.google.com/drive/folders/' + this.id; },
+    moveTo: function (dest) { var moi = this; if (moi.parent) moi.parent.d = moi.parent.d.filter(function (d) { return d !== moi; }); dest.d.push(moi); moi.parent = dest; return moi; },
     createFile: function (x, c, t) { if (typeof x === 'object') { c = x.contenu; t = x.type; x = x.nom; } var f = new Fichier(x, c, t, this); this.f.push(f); return f; }
   };
   function Props() { this.m = {}; }

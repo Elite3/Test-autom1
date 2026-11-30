@@ -46,7 +46,11 @@ class Dossier {
     if (!m) throw new Error('requête searchFiles non simulée : ' + q);
     return new Iter(this.fichiers.filter(f => !f.corbeille && f.nom.includes(m[1])));
   }
-  createFolder(n) { const d = new Dossier(n); this.dossiers.push(d); index.set(d.id, d); return d; }
+  createFolder(n) { const d = new Dossier(n); d.parent = this; this.dossiers.push(d); index.set(d.id, d); return d; }
+  getParents() { return new Iter(this.parent ? [this.parent] : []); }
+  getUrl() { return 'https://drive.google.com/drive/folders/' + this.id; }
+  /** Comme Drive : le dossier change de parent, son identifiant et son contenu restent. */
+  moveTo(dest) { if (this.parent) this.parent.dossiers = this.parent.dossiers.filter(d => d !== this); dest.dossiers.push(this); this.parent = dest; return this; }
   createFile(n, c, t) { if (typeof n === 'object') { c = n.contenu; t = n.type; n = n.nom; } const f = new Fichier(n, c, t, this); this.fichiers.push(f); index.set(f.id, f); return f; }
 }
 

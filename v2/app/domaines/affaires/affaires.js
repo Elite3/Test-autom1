@@ -1,165 +1,386 @@
-/* Domaine « affaires » : liste, création, fiche d'affaire et projets. Premier domaine de bout en bout :
-   il sert de modèle aux suivants (vues = fonctions (zone, params, ctx), kit AP2.ui seulement, rpc seulement). */
+/* Domaine « affaires », sur le déroulé de la v19 (AT_Affaires.html) :
+   - liste des affaires EN COURS par code croissant (client, site, projets, retards), puis le résumé replié
+     « N affaires en cours · M archivées ▸ » ; barre « ＋ Nouveau chantier », « 🔄 Relire », « ＋ Nouvelle affaire » ;
+   - création : code normalisé (« Code retenu : … »), nom facultatif ; une affaire qui existe déjà est rendue telle quelle ;
+   - fiche : « ✎ Corriger » (nom, client, site ; le code ne se corrige jamais), projets, « 🗑 Archiver le projet »,
+     « 🗄 Archiver… » (rapport puis confirmation, propriétaire), « 📂 Ouvrir dans Drive » (propriétaire), journal par jour.
+   Règles partagées avec le serveur : AFFAIRES_ (partage/affaires.js). Vues = fonctions (zone, params, ctx), kit AP2.ui. */
 (function () {
-  var ui = AP2.ui, esc = ui.esc;
-  var STATUTS = { 'en-cours': ['cours', 'En cours', 'chantier'], terminee: ['ok', 'Terminées', 'essais'], archivee: ['bloq', 'Archivées', 'documents'] };
-  var LIBELLE = { 'en-cours': 'En cours', terminee: 'Terminée', archivee: 'Archivée' };
-  var statut = function (s) { var x = STATUTS[s] || ['cours']; return ui.etat(x[0], LIBELLE[s] || s); };
+  var ui = AP2.ui, esc = ui.esc, M = AP2.magasin, A = AFFAIRES_;
   var sansAccents = function (t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
+  var pluriel = function (n, mot) { return n + ' ' + mot + (n > 1 ? 's' : ''); };
 
-  /* Projections locales (saisie hors ligne) : même règles de base que le serveur, qui reste seul juge à la
-     synchronisation. La révision n'est jamais modifiée ici : c'est celle que l'utilisateur avait sous les yeux. */
-  var M = AP2.magasin;
+  /* Projections locales (saisie hors ligne) : mêmes règles que le serveur, qui reste seul juge à la synchronisation.
+     La révision n'est jamais modifiée ici : c'est celle que l'utilisateur avait sous les yeux. */
   var maintenant = function (moi) { return { par: moi, le: new Date().toISOString() }; };
-  var texte = function (v, nom, max, obligatoire) {
+  var texte = function (v, nom, max) {
     var t = String(v === undefined || v === null ? '' : v).trim();
-    if (obligatoire && !t) throw new Error('Le champ « ' + nom + ' » est obligatoire.');
     if (t.length > max) throw new Error('Le champ « ' + nom + ' » dépasse ' + max + ' caractères.');
     return t;
   };
   M.projeter('creer', function (doc, x, moi) {
-    if (doc) throw new Error('Une affaire ' + x.code + ' existe déjà.');
-    if (!/^[A-Z0-9][A-Z0-9._-]{1,30}$/.test(x.code)) throw new Error('Code d\'affaire invalide : 2 à 31 caractères, lettres, chiffres, point, tiret ou souligné (ex. 24-117).');
+    var r = A.refusCode(x.code);
+    if (r) throw new Error('Code d\'affaire refusé : ' + r + '.');
+    if (doc) { doc.existait = true; return doc; }   // comme le serveur : rendue telle quelle
     var m = maintenant(moi);
-    return { format: 'autopilot2-affaire', version: 1, rev: 0, code: x.code, nom: texte(x.nom, 'nom', 120, true), client: texte(x.client, 'client', 120), site: texte(x.site, 'site', 120),
-      description: texte(x.description, 'description', 2000), statut: 'en-cours', projets: [], cree: m, modifie: m, _local: true };
-  }, function (x) { return 'Création de l\'affaire'; });
+    return { format: 'autopilot2-affaire', version: 1, rev: 0, code: x.code, nom: texte(x.nom, 'nom', 120), client: texte(x.client, 'client', 120),
+      site: texte(x.site, 'site', 120), statut: 'en-cours', projets: [], cree: m, modifie: m, _local: true };
+  }, function () { return 'Création de l\'affaire'; });
   M.projeter('modifier', function (doc, x, moi) {
     if (!doc) throw new Error('Affaire non chargée sur cet appareil.');
-    var max = { nom: 120, client: 120, site: 120, description: 2000 };
     Object.keys(x.champs || {}).forEach(function (k) {
-      if (k === 'statut') { if (!LIBELLE[x.champs.statut]) throw new Error('Statut invalide.'); doc.statut = x.champs.statut; }
-      else if (max[k]) doc[k] = texte(x.champs[k], k, max[k], k === 'nom');
+      if (['nom', 'client', 'site'].indexOf(k) < 0) throw new Error('Champ non modifiable : ' + k);
+      doc[k] = texte(x.champs[k], k, 120);
     });
-    doc.modifie = maintenant(moi); doc._local = true;
+    doc.modifie = doc.corrigee = maintenant(moi); doc._local = true;
     return doc;
-  }, function (x) { return 'Modification : ' + Object.keys(x.champs || {}).join(', '); });
+  }, function (x) { return 'Correction : ' + Object.keys(x.champs || {}).join(', '); });
   M.projeter('ajouterProjet', function (doc, x, moi) {
     if (!doc) throw new Error('Affaire non chargée sur cet appareil.');
-    var nom = texte(x.nom, 'nom du projet', 120, true);
-    if (doc.projets.some(function (p) { return p.nom.toLowerCase() === nom.toLowerCase(); })) throw new Error('Un projet « ' + nom + ' » existe déjà dans cette affaire.');
-    doc.projets.push({ id: 'prj-' + x.op.replace(/^op-/, ''), nom: nom, lot: texte(x.lot, 'lot', 40) });   // même id que le serveur
+    var nom = A.verifierNomProjet(doc, x.nom);
+    doc.projets.push({ id: 'prj-' + x.op.replace(/^op-/, ''), nom: nom });   // même id que le serveur
     doc.modifie = maintenant(moi); doc._local = true;
     return doc;
-  }, function (x) { return 'Ajout du projet ' + x.nom; });
+  }, function (x) { return 'Ajout du projet ' + A.nomProjet(x.nom); });
+  M.projeter('archiverProjet', function (doc, x, moi) {
+    if (!doc) throw new Error('Affaire non chargée sur cet appareil.');
+    var p = doc.projets.filter(function (q) { return q.id === x.projet; })[0];
+    if (!p) throw new Error('Projet introuvable dans l\'affaire ' + doc.code + '.');
+    if (p.statut === 'archive') throw new Error('Le projet « ' + p.nom + ' » est déjà archivé.');
+    p.statut = 'archive'; p.archive = maintenant(moi);
+    doc.modifie = maintenant(moi); doc._local = true;
+    return doc;
+  }, function (x) { return 'Archivage du projet ' + (x.nom || ''); });
 
   var attente = function (d) { return d && (d._local || d.local) ? ui.etat('res', 'En attente de synchronisation') : ''; };
   var annonce = function (d, texteOk) { ui.toast(d && d._local ? texteOk + ' sur cet appareil : ' + M.quandEnvoi() : texteOk, d && d._local ? 'info' : 'ok'); };
+  var deux = function (n) { return ('0' + n).slice(-2); };
+  /** « Lu à HH:MM » (aujourd'hui) ou « Lu le JJ/MM à HH:MM » (v19 luTexte_). */
+  function luTexte(iso) {
+    var d = new Date(iso || ''), j = new Date();
+    if (isNaN(d)) return '';
+    var meme = d.getFullYear() === j.getFullYear() && d.getMonth() === j.getMonth() && d.getDate() === j.getDate();
+    return (meme ? 'Lu à ' : 'Lu le ' + deux(d.getDate()) + '/' + deux(d.getMonth() + 1) + ' à ') + deux(d.getHours()) + ':' + deux(d.getMinutes());
+  }
+  /** Actions en retard d'un projet (hors ligne : d'après le suivi gardé sur l'appareil). */
+  function retards(code, prj, jour) {
+    var c = M.chantier(code, prj);
+    return c ? c.actions.filter(function (x) { return !x.archive && x.type !== 'info' && x.statut !== 'termine' && CHANTIER_.etat(x, jour) === 'retard'; }).length : 0;
+  }
+  var corrigeeTexte = function (c) { return c && c.par ? 'corrigée par ' + c.par + (c.le ? ' le ' + ui.jour(c.le) : '') : ''; };
 
-  function formAffaire(a, creation) {
-    return '<div class="formulaire">' +
-      (creation ? ui.champ('code', 'Code de l\'affaire', '', { requis: true, max: 31, indice: 'ex. 24-117' }) : '') +
-      ui.champ('nom', 'Nom', a.nom, { requis: true, max: 120, indice: 'ex. Station d\'épuration Lyon-Sud' }) +
-      '<div class="deux-col">' + ui.champ('client', 'Client', a.client, { max: 120 }) + ui.champ('site', 'Site', a.site, { max: 120 }) + '</div>' +
-      ui.champ('description', 'Description', a.description, { long: true, max: 2000 }) +
-      (creation ? '' : ui.champ('statut', 'Statut', a.statut, { choix: Object.keys(LIBELLE).map(function (k) { return [k, LIBELLE[k]]; }) })) +
-      '</div>';
+  /* ---------- Formulaire de code d'affaire : « Code retenu : … » en direct ---------- */
+  function champCode(nom, indice) {
+    return ui.champ(nom, 'Code de l’affaire', '', { max: 120, indice: indice }) + '<p class="attenue" data-code-retenu="' + esc(nom) + '"></p>';
+  }
+  function suivreCode(racine, nom, apres) {
+    var i = racine.querySelector('#ch-' + nom), sortie = racine.querySelector('[data-code-retenu="' + nom + '"]');
+    var maj = function () {
+      var c = A.code(i.value), r = c ? A.refusCode(c) : '';
+      sortie.textContent = i.value.trim() ? 'Code retenu : ' + (c || '—') + (r ? ' — ⚠ ' + r : '') : '';
+      if (apres) apres();
+    };
+    i.addEventListener('input', maj); maj();
+  }
+  /** Code saisi → code retenu, ou lève le refus v19. */
+  function codeSaisi(v) {
+    if (!String(v || '').trim()) throw new Error('Saisis le code de l’affaire.');
+    var c = A.code(v), r = A.refusCode(c);
+    if (r) throw new Error('Code d\'affaire refusé : ' + r + '.');
+    return c;
+  }
+
+  /* ---------- ＋ Nouveau chantier (v19 L1-AT-71) : l'affaire (nouvelle ou en cours) et le projet, en un formulaire ----------
+     opts.ouvrir(code, projet) : appelé à la fin (Suivi chantier : ouvre le chantier) ; sans lui, un rapport des étapes. */
+  function nouveauChantier(ctx, opts) {
+    opts = opts || {};
+    var aff = M.liste().slice().sort(function (a, b) { return a.code < b.code ? -1 : a.code > b.code ? 1 : 0; });
+    var nomTouche = false;
+    var m = ui.modale({ titre: '＋ Nouveau chantier', corps: '<div class="formulaire">' +
+      '<p class="attenue">L’affaire et le projet, déjà liés.</p>' +
+      ui.champ('affaire', 'Affaire', '', { choix: [['', '＋ Nouvelle affaire']].concat(aff.map(function (a) { return [a.code, a.code + (a.nom ? ' — ' + a.nom : '')]; })) }) +
+      '<div class="nouvelle-affaire formulaire">' + champCode('code', 'ex. A2099-042') + ui.champ('nomAffaire', 'Nom', '', { max: 120 }) +
+      '<div class="deux-col">' + ui.champ('client', 'Client', '', { max: 120 }) + ui.champ('site', 'Site', '', { max: 120 }) + '</div></div>' +
+      ui.champ('projet', 'Nom du projet', '', { max: A.NOM_MAX }) +
+      '<p class="attenue">Proposé depuis l’affaire, modifiable. Un projet en cours du même nom est repris, jamais recréé.</p></div>',
+      actions: [{ libelle: 'Fermer' }, { libelle: 'Créer le chantier', prim: true, fn: envoyer }] });
+    var r = m.racine, sel = r.querySelector('#ch-affaire'), bloc = r.querySelector('.nouvelle-affaire'), champP = r.querySelector('#ch-projet');
+    function proposer() {
+      if (nomTouche) return;
+      var a = sel.value && M.liste().filter(function (x) { return x.code === sel.value; })[0];
+      champP.value = a ? A.nomPropose(a.code, a.nom) : A.nomPropose(A.code(r.querySelector('#ch-code').value), r.querySelector('#ch-nomAffaire').value.trim());
+    }
+    var maj = function () { bloc.hidden = !!sel.value; proposer(); };
+    sel.addEventListener('change', maj);
+    r.querySelector('#ch-nomAffaire').addEventListener('input', proposer);
+    champP.addEventListener('input', function () { nomTouche = true; });
+    suivreCode(r, 'code', proposer);
+    maj();
+
+    function envoyer(mo) {
+      var v = ui.valeurs(mo.racine), neuve = !v.affaire, etapes = [];
+      var code = neuve ? codeSaisi(v.code) : v.affaire;
+      if (!String(v.projet || '').trim()) throw new Error('Saisis le nom du projet.');
+      nomTouche = true;   // le nom du projet est figé au lancement : une relance vise le même projet
+      var dejaLa = M.liste().some(function (a) { return a.code === code; });
+      var p1 = neuve && !dejaLa ? M.ecrire('creer', { code: code, nom: v.nomAffaire, client: v.client, site: v.site }) : M.lireAffaire(code).catch(function () { return M.affaire(code); });
+      return p1.then(function (a) {
+        if (!a) throw new Error('Affaire ' + code + ' non chargée sur cet appareil : 🔄 Relire, puis relance.');
+        var titre = 'Affaire ' + code + (a.nom ? ' « ' + a.nom + ' »' : '');
+        etapes.push('✓ ' + titre + (!neuve ? ' : en cours, reprise telle quelle.' : (dejaLa || a.existait ? ' : elle existait déjà, reprise telle quelle (rien n’a été changé).' : ' créée.')));
+        var nom = A.nomProjet(v.projet), ex = A.projetExistant(a, nom);
+        if (ex && ex.nom === nom) { etapes.push('✓ Projet « ' + ex.nom + ' » : déjà en cours, repris (rien en double).'); return { a: a, p: ex }; }
+        if (ex) {   // même nom à la casse ou aux accents près : mis à la place dans le formulaire (v19)
+          champP.value = ex.nom;
+          throw new Error(etapes.join(' ') + ' Projet : ⚠ ' + A.doublonTexte(String(v.projet).trim(), ex.nom) + ' « ' + ex.nom + ' » est mis à la place dans le formulaire : relance pour le reprendre.');
+        }
+        return M.ecrire('ajouterProjet', { code: code, rev: a.rev, nom: v.projet }).then(function (a2) {
+          var p = A.projetExistant(a2, nom);
+          etapes.push('✓ Projet « ' + p.nom + ' » créé.');
+          return { a: a2, p: p };
+        }, function (e) { throw new Error((etapes.length ? etapes.join(' ') + ' ' : '') + 'Projet « ' + nom + ' » : ⚠ ' + e.message + ' L’affaire ' + code + ' est gardée et reprise, rien en double.'); });
+      }).then(function (res) {
+        var local = res.a._local;
+        if (opts.ouvrir) {
+          ui.toast(etapes.join(' ') + (local ? ' Sur cet appareil : ' + M.quandEnvoi() + '.' : ''), local ? 'info' : 'ok');
+          opts.ouvrir(code, res.p.id);
+          return true;
+        }
+        ui.modale({ titre: 'Nouveau chantier', corps: '<ol class="rapport-etapes">' + etapes.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
+          (local ? '<p class="attenue">Gardé sur cet appareil : ' + esc(M.quandEnvoi()) + '.</p>' : ''),
+          actions: [{ libelle: 'Fermer' }, { libelle: 'Ouvrir le chantier', prim: true, fn: function () { ctx.aller('chantier/' + code + '/' + res.p.id + '/saisie'); return true; } }] });
+        return true;
+      });
+    }
+  }
+
+  /* ---------- 🗑 Archiver le projet (v19 AT-F12) : rien ne part tant que des saisies du projet attendent l'envoi ---------- */
+  function archiverProjet(code, projet, apres) {
+    var aff = M.affaire(code), p = aff && aff.projets.filter(function (x) { return x.id === projet; })[0];
+    if (!p) { ui.toast('Projet introuvable sur cet appareil.', 'nok'); return; }
+    var cle = 'chantier:' + code + '/' + projet;
+    var enFile = M.file().filter(function (o) { return o.cle === cle; }).length;
+    if (enFile) {
+      ui.modale({ titre: 'Archivage annulé', corps: '<p>' + esc('Archivage annulé : ' + pluriel(enFile, 'saisie') + ' de « ' + p.nom + ' » ' + (enFile > 1 ? 'ne sont' : 'n’est') +
+        ' pas encore parti' + (enFile > 1 ? 'es' : 'e') + ' vers le serveur. Rien n’a bougé : réessaie quand tout est synchronisé.') + '</p>' });
+      return;
+    }
+    var c = M.chantier(code, projet), n = c ? c.actions.length : 0;
+    ui.modale({ titre: 'Archiver le projet', corps: '<p>' + esc('Archiver le projet « ' + p.nom + ' »' + (n > 0 ? ' et ses ' + n + ' élément(s)' : '') +
+      ' ? Les données sont gardées (jamais supprimées), dans le dossier de l’affaire ' + code + ' sur Drive.') + '</p>',
+      actions: [{ libelle: 'Annuler' }, { libelle: '🗑 Archiver le projet', danger: true, fn: function () {
+        return M.ecrire('archiverProjet', { code: code, rev: aff.rev, projet: projet, nom: p.nom }).then(function (d) {
+          annonce(d, 'Projet « ' + p.nom + ' » archivé');
+          if (apres) apres(d);
+        });
+      } }] });
+  }
+
+  /* ---------- 🗄 Archiver… / 📤 Désarchiver… (v19 L1-AT-62) : le RAPPORT d'abord (rien ne bouge), puis « Confirmer » ---------- */
+  function archivage(ctx, code, sens, apres) {
+    var ar = sens === 'archiver', rapport = null;
+    var m = ui.modale({ titre: (ar ? '🗄 Archiver ' : '📤 Désarchiver ') + code, corps: '<div data-rapport role="status">⏳ Rapport…</div>',
+      actions: [{ libelle: 'Annuler' }, { libelle: ar ? 'Confirmer l’archivage' : 'Confirmer le désarchivage', prim: true, fn: function () {
+        if (!rapport) return false;
+        return ctx.rpc('affaires', 'archiverConfirmer', { code: code, sens: sens, le: rapport.le }).then(function (res) {
+          ui.modale({ titre: (ar ? '🗄 Archiver ' : '📤 Désarchiver ') + code, corps:
+            '<p role="status">' + esc('✓ ' + code + (ar ? ' archivée (Drive › AutoPilot v2 › Archives).' : ' de nouveau en cours (Drive › AutoPilot v2 › Affaires).')) + '</p>' +
+            (res.signalements.length ? '<ul>' + res.signalements.map(function (s) { return '<li>' + esc('⚠ ' + s) + '</li>'; }).join('') + '</ul>' : '') +
+            (res.projetsOuverts.length ? '<p class="attenue">' + esc('Encore ouverts : ' + res.projetsOuverts.join(', ') + ' — 🗑 dans chaque projet pour les archiver.') + '</p>' : '') });
+          return M.rafraichir().catch(function () { /* la liste se relira au prochain « 🔄 Relire » */ }).then(function () { if (apres) apres(); return true; });
+        }, function (e) { M.rafraichir().catch(function () {}); throw e; });   // v19 : relire aussi après un échec
+      } }] });
+    var bouton = m.racine.querySelector('footer .prim'), z = m.racine.querySelector('[data-rapport]');
+    bouton.disabled = true;
+    ctx.rpc('affaires', 'archivageRapport', { code: code, sens: sens }).then(function (r) {
+      rapport = r; bouton.disabled = false;
+      var forc = [];
+      r.projets.forEach(function (p) { p.forcages.forEach(function (f) { forc.push(p.nom + ' · ' + f.adresse + (f.motif ? ' — ' + f.motif : '')); }); });
+      z.innerHTML = '<p class="attenue">Rapport de ' + esc(ui.heure(r.le)) + ' : rien n’a bougé. Lis-le, puis confirme.</p>' +
+        (r.nom ? '<p><strong>' + esc(code + ' — ' + r.nom) + '</strong></p>' : '') +
+        '<b>Projets liés</b><ul>' + (r.projets.length ? r.projets.map(function (p) {
+          return '<li>' + esc(p.nom + ' — ' + (p.statut === 'actif' ? 'en cours · ' + pluriel(p.ouvertes, 'action') + ' ouverte' + (p.ouvertes > 1 ? 's' : '') : 'archivé')) + '</li>';
+        }).join('') : '<li>aucun</li>') + '</ul>' +
+        '<b>Forçages actifs</b><ul>' + (forc.length ? forc.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') : '<li>aucun</li>') + '</ul>' +
+        (ar ? '<p class="attenue">Les projets liés ne sont pas archivés d’office : archive chacun par 🗑 (Archiver le projet). Le dossier garde son identifiant : les liens restent valables.</p>' : '');
+    }, function (e) { z.textContent = '⚠ ' + e.message; });
   }
 
   function vueListe(zone, params, ctx) {
     ctx.fil([['Affaires']]);
     ctx.contexte(null);
+    var ecr = ctx.peut('ecriture'), admin = ctx.peut('admin');
     zone.innerHTML = ui.entete({
       surtitre: 'Bureau d\'études et chantier', titre: 'Les affaires,', accent: 'au même endroit.',
       sousTitre: 'Retrouvez chaque affaire, ses projets et son historique. Une seule source, partagée par le Bureau et le Terrain.',
-      actions: ctx.peut('ecriture') ? '<button class="btn prim" type="button" id="nouvelle">' + AP2.icone('plus') + ' Nouvelle affaire</button>' : ''
-    }) + '<div class="barre-outils">' + ui.recherche('filtre-affaires', 'Rechercher un code, un nom, un client, un site…') +
-      ui.champ('filtre-statut', 'Statut', '', { choix: [['', 'Tous les statuts']].concat(Object.keys(LIBELLE).map(function (k) { return [k, LIBELLE[k]]; })) }).replace('class="champ"', 'class="champ" style="min-width:180px"') +
-      '</div><div id="liste" style="display:grid;gap:14px"></div>';
-    var liste = zone.querySelector('#liste'), toutes = [];
-    var nouvelle = zone.querySelector('#nouvelle');
-    if (nouvelle) nouvelle.addEventListener('click', function () {
-      ui.modale({
-        titre: 'Nouvelle affaire', corps: formAffaire({}, true),
-        actions: [{ libelle: 'Annuler' }, { libelle: 'Créer', prim: true, fn: function (m) {
-          return M.ecrire('creer', ui.valeurs(m.racine)).then(function (a) { annonce(a, 'Affaire ' + a.code + ' créée'); ctx.aller('affaire/' + a.code); });
+      actions: (ecr ? '<button class="btn prim" type="button" id="nouveau-chantier">＋ Nouveau chantier</button>' : '') +
+        '<button class="btn" type="button" id="relire" title="Relire toutes les affaires">🔄 Relire</button>' +
+        (ecr ? '<button class="btn" type="button" id="nouvelle">＋ Nouvelle affaire</button>' : '')
+    }) + '<p class="attenue" id="etat-lecture" role="status"></p><div id="message-affaires" role="status"></div>' +
+      '<div class="barre-outils">' + ui.recherche('filtre-affaires', 'Rechercher un code, un nom, un client, un site…') + '</div>' +
+      '<div id="liste" style="display:grid;gap:14px"></div><div id="resume"></div>';
+    var liste = zone.querySelector('#liste'), toutes = [], archives = [], lecture = '', ouvert = false;
+    var message = function (t, ok) { zone.querySelector('#message-affaires').innerHTML = t ? ui.etat(ok ? 'ok' : 'nok', t) : ''; };
+
+    function peindreEtat() {
+      var e = M.etat(), el = zone.querySelector('#etat-lecture');
+      el.textContent = lecture || (e.le ? luTexte(e.le) + (e.enLigne ? '' : ' (copie de cet appareil)') : '');
+    }
+    function chargerArchives() {
+      return M.copieLue('affaires:archives', 'affaires', 'archives', {}).then(function (r) {
+        if (r && Array.isArray(r.valeur)) archives = r.valeur;
+        if (document.body.contains(liste)) peindreResume();
+      }, function () { /* la liste des archivées reste celle d'avant */ });
+    }
+    function peindreResume() {
+      var z = zone.querySelector('#resume'), n = toutes.length, k = archives.length;
+      z.innerHTML = '<details class="carte resume-affaires" style="padding:12px 16px"' + (ouvert ? ' open' : '') + '><summary>' +
+        esc(pluriel(n, 'affaire') + ' en cours · ' + k + ' archivée' + (k > 1 ? 's' : '') + (k ? ' ▸' : '')) + '</summary>' +
+        (k ? '<p class="attenue">' + esc('Archivées (dans Drive › AutoPilot v2 › Archives) : ' + archives.join(', ')) + '</p>' : '') +
+        (k && admin ? archives.map(function (c) {
+          return '<div class="rang"><span class="mono">' + esc(c) + '</span><button class="btn petit" type="button" data-desarchiver="' + esc(c) + '">📤 Désarchiver…</button></div>';
+        }).join('') : '') + '</details>';
+      z.querySelector('details').addEventListener('toggle', function (e) { ouvert = e.target.open; });
+    }
+    zone.querySelector('#resume').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-desarchiver]');
+      if (b) archivage(ctx, b.dataset.desarchiver, 'desarchiver', chargerArchives);
+    });
+
+    var bNouv = zone.querySelector('#nouvelle');
+    if (bNouv) bNouv.addEventListener('click', function () {
+      var m = ui.modale({
+        titre: '＋ Nouvelle affaire', corps: '<div class="formulaire">' + champCode('code', 'ex. A2099-041') + ui.champ('nom', 'Nom', '', { max: 120 }) +
+          '<div class="deux-col">' + ui.champ('client', 'Client', '', { max: 120 }) + ui.champ('site', 'Site', '', { max: 120 }) + '</div>' +
+          '<p class="attenue">Le code est normalisé (majuscules, chiffres, « - » et « . ») ; une affaire qui existe déjà est rendue telle quelle. Aucun projet n’est créé : « ＋ Projet » sur la fiche de l’affaire ensuite.</p></div>',
+        actions: [{ libelle: 'Annuler' }, { libelle: 'Créer l’affaire', prim: true, fn: function (mo) {
+          var v = ui.valeurs(mo.racine), code = codeSaisi(v.code);
+          if (M.liste().some(function (a) { return a.code === code; })) { message('Affaire ' + code + ' : elle existait déjà, rien n’a été changé.', true); return true; }
+          return M.ecrire('creer', { code: code, nom: v.nom, client: v.client, site: v.site }).then(function (a) {
+            if (a.existait) message('Affaire ' + a.code + ' : elle existait déjà, rien n’a été changé.', true);
+            else message('✓ Affaire ' + a.code + ' créée.' + (a._local ? ' Sur cet appareil : ' + M.quandEnvoi() + '.' : ''), true);
+          });
         } }]
       });
+      suivreCode(m.racine, 'code');
     });
+    var bCh = zone.querySelector('#nouveau-chantier');
+    if (bCh) bCh.addEventListener('click', function () { nouveauChantier(ctx); });
+    zone.querySelector('#relire').addEventListener('click', function () {
+      var avant = M.etat().le;
+      lecture = (avant ? luTexte(avant) + (M.etat().enLigne ? '' : ' (copie de cet appareil)') + ' · ' : '') + 'mise à jour…'; peindreEtat();
+      M.rafraichir().then(function () { lecture = ''; peindreEtat(); return chargerArchives(); }, function (e) {
+        lecture = '⚠ Non à jour : ' + e.message + (avant ? ' (affiché : ' + luTexte(avant) + ')' : '') + '. 🔄 Relire pour réessayer.';
+        peindreEtat();
+      });
+    });
+
+    function ligne(a, jour) {
+      var doc = M.affaire(a.code), actifs = doc ? A.projetsActifs(doc) : null;
+      var meta = [];
+      if (a.client) meta.push('Client : ' + a.client);
+      if (a.site) meta.push('Site : ' + a.site);
+      var corr = corrigeeTexte(doc ? doc.corrigee : a.corrigee);
+      if (corr) meta.push(corr);
+      meta.push('Projets : ' + (actifs ? (actifs.length ? actifs.map(function (p) { return p.nom; }).join(', ') : 'aucun') : pluriel(a.projets, 'projet')));
+      var n = actifs ? actifs.reduce(function (s, p) { return s + retards(a.code, p.id, jour); }, 0) : 0;
+      var r = actifs && actifs.length ? (n ? ui.etat('nok', '⏰ ' + n + ' en retard') : '<span class="attenue nowrap">rien en retard</span>') : '';
+      return { code: a.code, libelle: a.nom || '(sans nom)', detail: meta.join(' · '), href: 'affaire/' + a.code, valeur: attente(a) + (attente(a) && r ? '<br>' : '') + r };
+    }
     function peindre() {
-      var f = sansAccents(zone.querySelector('#filtre-affaires').value), s = zone.querySelector('#ch-filtre-statut').value;
-      var vues = toutes.filter(function (a) {
-        return (!s || a.statut === s) && (!f || sansAccents([a.code, a.nom, a.client, a.site].join(' ')).indexOf(f) >= 0);
-      });
+      var f = sansAccents(zone.querySelector('#filtre-affaires').value), jour = M.aujourdhui();
+      var vues = toutes.filter(function (a) { return !f || sansAccents([a.code, a.nom, a.client, a.site].join(' ')).indexOf(f) >= 0; });
       liste.innerHTML = '';
-      if (!toutes.length) { liste.innerHTML = ui.vide('Aucune affaire pour l\'instant.', ctx.peut('ecriture') ? '<p class="attenue">Créez la première avec « Nouvelle affaire ».</p>' : ''); return; }
+      peindreEtat(); peindreResume();
+      if (!toutes.length) { liste.innerHTML = ui.vide('Aucune affaire en cours.', ecr ? '<p class="attenue">Créez la première avec « ＋ Nouveau chantier » ou « ＋ Nouvelle affaire ».</p>' : ''); return; }
       if (!vues.length) { liste.innerHTML = ui.vide('Aucune affaire ne correspond à la recherche.'); return; }
-      Object.keys(STATUTS).forEach(function (k) {
-        var lot = vues.filter(function (a) { return a.statut === k; });
-        if (!lot.length) return;
-        liste.appendChild(ui.groupe({
-          titre: STATUTS[k][1], icone: STATUTS[k][2],
-          lignes: lot.map(function (a) {
-            return { code: a.code, libelle: a.nom, detail: [a.client, a.site].filter(Boolean).join(' · '), href: 'affaire/' + a.code,
-              valeur: attente(a) + (a.local ? '<br>' : '') + '<span class="nowrap">' + a.projets + ' projet' + (a.projets > 1 ? 's' : '') + '</span><br><span class="attenue nowrap">modifiée le ' + esc(ui.jour(a.modifie && a.modifie.le)) + '</span>' };
-          })
-        }));
-      });
+      liste.appendChild(ui.groupe({ titre: 'En cours', icone: 'chantier', lignes: vues.map(function (a) { return ligne(a, jour); }) }));
     }
     zone.querySelector('#filtre-affaires').addEventListener('input', peindre);
-    zone.querySelector('#ch-filtre-statut').addEventListener('change', peindre);
     // La liste vient du magasin (préchargée) et se repeint à chaque changement tant que la vue est affichée.
-    function maj() { if (!document.body.contains(liste)) { arreter(); return; } toutes = M.liste(); if (M.estCharge() || toutes.length) peindre(); }
+    function maj() {
+      if (!document.body.contains(liste)) { arreter(); return; }
+      toutes = M.liste().sort(function (a, b) { return a.code < b.code ? -1 : a.code > b.code ? 1 : 0; });
+      if (M.estCharge() || toutes.length) peindre();
+    }
     var arreter = M.sur(maj);
     if (M.estCharge()) maj(); else ui.chargement(liste, 'Chargement des affaires…');
+    chargerArchives();
   }
 
   function vueFiche(zone, params, ctx) {
     var code = params[0] || '';
+    if (params[1] === 'journal') { vueJournal(zone, code, ctx); return; }
     ctx.fil([['Affaires', 'affaires'], [code]]);
     var a = null, projetChoisi = null;
     function charger() {
       var copieLocale = M.affaire(code);
       if (copieLocale) { a = copieLocale; peindre(); } else ui.chargement(zone);
-      M.lireAffaire(code).then(function (doc) { if (!a || doc.rev !== a.rev || doc._local !== a._local) { a = doc; peindre(); } })
+      M.lireAffaire(code).then(function (doc) { if (!a || doc.rev !== a.rev || doc._local !== a._local || doc.url !== a.url) { a = doc; peindre(); } })
         .catch(function (e) { if (!a) ui.panne(zone, e, charger); });
     }
     /** Écriture avec contrôle de révision (en ligne) ou mise en file (hors ligne). */
     function ecrire(action, x) {
       x.code = a.code; x.rev = a.rev;
-      return M.ecrire(action, x).then(function (doc) { a = doc; peindre(); return doc; }, function (e) {
+      return M.ecrire(action, x).then(function (doc) { if (!doc.url && a.url) doc.url = a.url; a = doc; peindre(); return doc; }, function (e) {
         if (e.code === 'CONFLIT') { ui.toast(e.message, 'nok'); charger(); return false; }
         throw e;
       });
     }
     function peindre() {
+      if (!zone.isConnected) return;
       ctx.fil([['Affaires', 'affaires'], [a.code]]);
-      ctx.contexte({ titre: 'Affaire en cours', libelle: a.code + ' · ' + a.nom, hash: 'affaire/' + a.code });
-      var ecr = ctx.peut('ecriture');
-      if (!a.projets.some(function (p) { return p.id === projetChoisi; })) projetChoisi = a.projets[0] ? a.projets[0].id : null;
-      zone.innerHTML = ui.entete({ surtitre: 'Affaire ' + a.code, titre: a.nom, accent: a.site ? '· ' + a.site : '',
-        actions: ecr ? '<button class="btn" type="button" id="modifier">Modifier</button><button class="btn prim" type="button" id="ajout-projet">' + AP2.icone('plus') + ' Projet</button>' : '' }) +
-        '<section class="bandeau"><div class="pastilles">' + statut(a.statut) + attente(a) + (a.client ? '<span class="etat e-cours" style="border-color:transparent">' + esc(a.client) + '</span>' : '') + '</div>' +
-        '<h2>' + esc(a.projets.length ? a.projets.length + ' projet' + (a.projets.length > 1 ? 's' : '') : 'Aucun projet') + '</h2>' +
-        (a.description ? '<p style="white-space:pre-wrap">' + esc(a.description) + '</p>' : '<p>Ajoutez une description pour situer l\'affaire (périmètre, interlocuteurs, contraintes).</p>') +
-        '<div class="meta"><span>' + AP2.icone('journal') + 'Créée le ' + esc(ui.date(a.cree.le)) + '</span><span>Modifiée le ' + esc(ui.date(a.modifie.le)) + ' par ' + esc(a.modifie.par) + '</span><span class="mono">Révision ' + a.rev + '</span></div></section>' +
-        '<div id="projets" style="display:grid;gap:14px"></div><div id="journal"></div>';
+      ctx.contexte({ titre: 'Affaire en cours', libelle: a.code + (a.nom ? ' · ' + a.nom : ''), hash: 'affaire/' + a.code });
+      var ecr = ctx.peut('ecriture'), admin = ctx.peut('admin'), actifs = A.projetsActifs(a);
+      var archives = a.projets.filter(function (p) { return p.statut === 'archive'; });
+      if (!actifs.some(function (p) { return p.id === projetChoisi; })) projetChoisi = actifs[0] ? actifs[0].id : null;
+      var meta = [];
+      if (a.client) meta.push('Client : ' + a.client);
+      if (a.site) meta.push('Site : ' + a.site);
+      zone.innerHTML = ui.entete({ surtitre: 'Affaire ' + a.code, titre: a.nom || '(sans nom)', accent: a.site ? '· ' + a.site : '',
+        actions: (ecr ? '<button class="btn" type="button" id="corriger">✎ Corriger</button><button class="btn prim" type="button" id="ajout-projet">＋ Projet</button>' : '') +
+          '<a class="btn" id="voir-journal" href="#affaire/' + esc(a.code) + '/journal">' + AP2.icone('journal') + ' Journal</a>' +
+          (admin ? '<button class="btn" type="button" id="archiver">🗄 Archiver…</button>' : '') +
+          (admin && /^https:\/\//.test(a.url || '') ? '<a class="btn" id="drive" href="' + esc(a.url) + '" target="_blank" rel="noopener">📂 Ouvrir dans Drive</a>' : '') }) +
+        '<section class="bandeau"><div class="pastilles">' + attente(a) + '</div>' +
+        '<h2>' + esc(actifs.length ? pluriel(actifs.length, 'projet') + ' en cours' : 'Aucun projet en cours') + '</h2>' +
+        (meta.length ? '<p>' + esc(meta.join(' · ')) + '</p>' : '') +
+        (a.corrigee ? '<p class="attenue" id="corrigee">' + esc(corrigeeTexte(a.corrigee)) + '</p>' : '') +
+        '<div class="meta"><span>' + AP2.icone('journal') + 'Créée le ' + esc(ui.jour(a.cree.le)) + ' par ' + esc(a.cree.par) + '</span>' +
+        '<span class="mono attenue" title="Révision du document (information technique)">r' + a.rev + '</span></div></section>' +
+        '<div id="projets" style="display:grid;gap:14px"></div>' +
+        (archives.length ? '<p class="attenue">' + esc('Projets archivés : ' + archives.map(function (p) { return p.nom; }).join(', ')) + '</p>' : '');
       var zp = zone.querySelector('#projets');
-      if (a.projets.length) {
-        zp.appendChild(ui.choix(a.projets.map(function (p) { return { id: p.id, titre: p.nom, detail: p.lot || 'Projet' }; }), projetChoisi, function (id) { projetChoisi = id; peindreProjet(); }));
+      if (actifs.length) {
+        zp.appendChild(ui.choix(actifs.map(function (p) { return { id: p.id, titre: p.nom, detail: 'Projet' }; }), projetChoisi, function (id) { projetChoisi = id; peindreProjet(); }));
         zp.appendChild(ui.el('<div id="projet-detail"></div>'));
         peindreProjet();
       } else {
-        zp.innerHTML = ui.vide('Aucun projet dans cette affaire.', ecr ? '<p class="attenue">Un projet regroupe les automates, E/S et essais d\'un lot.</p>' : '');
+        zp.innerHTML = ui.vide('Aucun projet en cours dans cette affaire.', ecr ? '<p class="attenue">Un projet regroupe le suivi de chantier, les automates, E/S et essais.</p>' : '');
       }
-      var bm = zone.querySelector('#modifier');
-      if (bm) bm.addEventListener('click', function () {
-        ui.modale({ titre: 'Modifier l\'affaire ' + a.code, corps: formAffaire(a, false), actions: [{ libelle: 'Annuler' }, { libelle: 'Enregistrer', prim: true, fn: function (m) {
-          // N'envoyer que les champs réellement changés : un renvoi après conflit ne touche pas aux autres.
-          var v = ui.valeurs(m.racine), champs = {};
-          Object.keys(v).forEach(function (k) { if (String(v[k]).trim() !== String(a[k] === undefined || a[k] === null ? '' : a[k])) champs[k] = v[k]; });
-          if (!Object.keys(champs).length) { ui.toast('Aucune modification', 'info'); return true; }
-          return ecrire('modifier', { champs: champs }).then(function (r) { if (r) annonce(r, 'Affaire enregistrée'); return r; });
-        } }] });
+      var bc = zone.querySelector('#corriger');
+      if (bc) bc.addEventListener('click', function () {
+        ui.modale({ titre: 'Corriger l’affaire ' + a.code, corps: '<div class="formulaire">' + ui.champ('nom', 'Nom', a.nom, { max: 120 }) +
+          '<div class="deux-col">' + ui.champ('client', 'Client', a.client, { max: 120 }) + ui.champ('site', 'Site', a.site, { max: 120 }) + '</div>' +
+          '<p class="attenue">Le code ne se corrige jamais.</p></div>',
+          actions: [{ libelle: 'Annuler' }, { libelle: 'Enregistrer la correction', prim: true, fn: function (m) {
+            // N'envoyer que les champs réellement changés : un renvoi après conflit ne touche pas aux autres.
+            var v = ui.valeurs(m.racine), champs = {};
+            Object.keys(v).forEach(function (k) { if (String(v[k]).trim() !== String(a[k] === undefined || a[k] === null ? '' : a[k])) champs[k] = v[k]; });
+            if (!Object.keys(champs).length) { ui.toast('Aucune correction', 'info'); return true; }
+            return ecrire('modifier', { champs: champs }).then(function (r) { if (r) annonce(r, '✓ Correction enregistrée'); return r; });
+          } }] });
       });
       var bp = zone.querySelector('#ajout-projet');
       if (bp) bp.addEventListener('click', function () {
-        ui.modale({ titre: 'Nouveau projet', corps: '<div class="formulaire">' + ui.champ('nom', 'Nom du projet', '', { requis: true, max: 120, indice: 'ex. Traitement eaux' }) + ui.champ('lot', 'Lot', '', { max: 40, indice: 'ex. Lot 2' }) + '</div>',
+        ui.modale({ titre: 'Nouveau projet', corps: '<div class="formulaire">' + ui.champ('nom', 'Nom du projet', '', { max: A.NOM_MAX, indice: 'ex. TRAITEMENT EAUX' }) +
+          '<p class="attenue">En capitales, 80 caractères au plus ; les caractères / \\ : * ? " &lt; &gt; | sont refusés.</p></div>',
           actions: [{ libelle: 'Annuler' }, { libelle: 'Ajouter', prim: true, fn: function (m) {
             return ecrire('ajouterProjet', ui.valeurs(m.racine)).then(function (r) { if (r) annonce(r, 'Projet ajouté'); return r; });
           } }] });
       });
-      chargerJournal();
+      var ba = zone.querySelector('#archiver');
+      if (ba) ba.addEventListener('click', function () { archivage(ctx, a.code, 'archiver', function () { ctx.aller('affaires'); }); });
     }
     function peindreProjet() {
       var p = a.projets.filter(function (x) { return x.id === projetChoisi; })[0], el = zone.querySelector('#projet-detail');
@@ -168,23 +389,91 @@
       var c = M.chantier(a.code, p.id), jour = M.aujourdhui();
       var ouvertes = c ? c.actions.filter(function (x) { return !x.archive && x.type !== 'info' && x.statut !== 'termine'; }) : [];
       var retard = ouvertes.filter(function (x) { return CHANTIER_.etat(x, jour) === 'retard'; }).length;
-      el.appendChild(ui.groupe({ titre: (p.lot ? p.lot + ' · ' : '') + p.nom, icone: 'automate', compteur: p.id, lignes: [
-        { code: 'Chantier', libelle: 'Suivi chantier', href: 'chantier/' + a.code + '/' + p.id, detail: ouvertes.length + ' action' + (ouvertes.length > 1 ? 's' : '') + ' ouverte' + (ouvertes.length > 1 ? 's' : '') + (c && c.forcages.some(function (f) { return !f.leve; }) ? ' · forçage actif' : ''), valeur: retard ? ui.etat('nok', retard + ' en retard') : '' },
+      var lignes = [
+        { code: 'Chantier', libelle: 'Suivi chantier', href: 'chantier/' + a.code + '/' + p.id, detail: pluriel(ouvertes.length, 'action') + ' ouverte' + (ouvertes.length > 1 ? 's' : '') + (c && c.forcages.some(function (f) { return !f.leve; }) ? ' · forçage actif' : ''), valeur: retard ? ui.etat('nok', '⏰ ' + retard + ' en retard') : '' },
         { code: 'Bientôt', libelle: 'Automates, entrées/sorties, essais, réseau…', detail: 'Ces vues du projet arrivent avec les domaines métier.' }
-      ] }));
-    }
-    function chargerJournal() {
-      var j = zone.querySelector('#journal');
-      if (!M.etat().enLigne) { j.innerHTML = ''; j.appendChild(ui.groupe({ titre: 'Journal', icone: 'journal', lignes: [], vide: 'Le journal se consulte avec le réseau.' })); return; }
-      ctx.rpc('affaires', 'journal', { code: a.code }).then(function (l) {
-        j.innerHTML = '';
-        j.appendChild(ui.groupe({ titre: 'Journal', icone: 'journal', lignes: l.map(function (e) {
-          return { code: 'r' + e.rev, libelle: e.quoi, detail: e.par + ' · ' + ui.date(e.le) };
-        }), vide: 'Journal vide.' }));
-      }).catch(function (err) { ui.panne(j, err, chargerJournal); });
+      ];
+      if (ctx.peut('ecriture')) lignes.push({ code: '🗑', libelle: 'Archiver le projet', detail: 'Il sort des listes ; ses données restent dans le dossier de l’affaire.', valeur: '<button class="btn petit danger" type="button" id="archiver-projet">🗑 Archiver le projet</button>' });
+      var g = ui.groupe({ titre: p.nom, icone: 'automate', compteur: p.id, lignes: lignes });
+      el.appendChild(g);
+      var b = g.querySelector('#archiver-projet');
+      if (b) b.addEventListener('click', function () { archiverProjet(a.code, p.id, function (d) { if (!d.url && a.url) d.url = a.url; a = d; peindre(); }); });
     }
     charger();
   }
 
+  /* ---------- Journal de l'affaire (v19 SOC-F27) : depuis un jour, par jour de Paris, plus récent en haut ---------- */
+  var PARIS = 'Europe/Paris';
+  var jourParis = function (iso) { return new Date(iso).toLocaleDateString('sv-SE', { timeZone: PARIS }); };
+  var heureParis = function (iso) { return new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: PARIS }); };
+  function ilYa(n) { var d = new Date(jourParis(new Date().toISOString()) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); }
+  /** Objet et détail d'une entrée du journal (libellés v19 : créé, modifié, retiré). */
+  function decrire(e, doc) {
+    var q = String(e.quoi || ''), m;
+    var nomPrj = function (id) { var p = doc && doc.projets.filter(function (x) { return x.id === id; })[0]; return p ? p.nom : id; };
+    if (q === 'Création de l\'affaire') return { objet: 'Affaire ' + (doc ? doc.code : ''), detail: 'créé' };
+    if ((m = /^(?:Correction|Modification) : (.*)$/.exec(q))) return { objet: 'Affaire ' + (doc ? doc.code : ''), detail: 'modifié (' + m[1] + ')' };
+    if ((m = /^Ajout du projet (.*)$/.exec(q))) return { objet: 'Projet ' + m[1], detail: 'créé' };
+    if ((m = /^Archivage du projet (.*)$/.exec(q))) return { objet: 'Projet ' + m[1], detail: 'retiré' };
+    if (q === 'Archivage de l’affaire') return { objet: 'Affaire ' + (doc ? doc.code : ''), detail: 'archivée' };
+    if (q === 'Désarchivage de l’affaire') return { objet: 'Affaire ' + (doc ? doc.code : ''), detail: 'remise en cours' };
+    if ((m = /^Chantier (prj-[^ ]+) · (.*)$/.exec(q))) return { objet: 'Suivi chantier ' + nomPrj(m[1]), detail: m[2] };
+    return { objet: q, detail: '' };
+  }
+  function vueJournal(zone, code, ctx) {
+    ctx.fil([['Affaires', 'affaires'], [code, 'affaire/' + code], ['Journal']]);
+    var depuis = ilYa(1), doc = M.affaire(code), entrees = [];
+    zone.innerHTML = ui.entete({ surtitre: 'Affaire ' + code, titre: 'Journal', accent: doc && doc.nom ? '· ' + doc.nom : '',
+      actions: '<button class="btn" type="button" id="imprimer-journal">Imprimer (A4)</button><a class="btn" href="#affaire/' + esc(code) + '">Retour à l’affaire</a>' }) +
+      '<div class="barre-outils rang"><label class="champ" style="min-width:180px">Depuis<input type="date" id="journal-depuis" value="' + depuis + '" max="' + ilYa(0) + '"></label>' +
+      '<button class="btn petit" type="button" data-raccourci="1">Hier</button><button class="btn petit" type="button" data-raccourci="7">7 jours</button><button class="btn petit" type="button" data-raccourci="30">30 jours</button></div>' +
+      '<div id="journal" style="display:grid;gap:14px"></div>';
+    var z = zone.querySelector('#journal'), champ = zone.querySelector('#journal-depuis');
+    function parJour() {
+      var jours = [], groupes = {};
+      entrees.forEach(function (e) { var j = jourParis(e.le); if (!groupes[j]) { groupes[j] = []; jours.push(j); } groupes[j].push(e); });
+      return jours.map(function (j) { return { jour: j, entrees: groupes[j] }; });
+    }
+    var titreJour = function (j) { return new Date(j + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }); };
+    function charger() {
+      if (!M.etat().enLigne) { z.innerHTML = ui.vide('Le journal se consulte avec le réseau.'); return; }
+      ui.chargement(z, 'Chargement du journal…');
+      ctx.rpc('affaires', 'journal', { code: code, depuis: depuis }).then(function (l) {
+        if (!z.isConnected) return;
+        entrees = l; z.innerHTML = '';
+        if (!l.length) { z.innerHTML = ui.vide('Rien depuis le ' + ui.jour(depuis + 'T12:00:00') + '.'); return; }
+        parJour().forEach(function (g) {
+          z.appendChild(ui.groupe({ titre: titreJour(g.jour), icone: 'journal', lignes: g.entrees.map(function (e) {
+            var d = decrire(e, doc);
+            return { code: heureParis(e.le), libelle: d.objet, detail: [d.detail, e.par].filter(Boolean).join(' · ') };
+          }) }));
+        });
+      }).catch(function (err) { ui.panne(z, err, charger); });
+    }
+    champ.addEventListener('change', function () {
+      if (!champ.value) return;
+      if (champ.value > ilYa(0)) { champ.value = ilYa(0); ui.toast('La date « depuis » ne peut pas être dans le futur.', 'nok'); }
+      depuis = champ.value; charger();
+    });
+    zone.querySelector('.barre-outils').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-raccourci]'); if (!b) return;
+      depuis = champ.value = ilYa(+b.dataset.raccourci); charger();
+    });
+    zone.querySelector('#imprimer-journal').addEventListener('click', function () {
+      var corps = parJour().map(function (g) {
+        return '<h2>' + esc(titreJour(g.jour)) + '</h2><table><thead><tr><th style="width:12%">Heure</th><th>Objet</th><th>Détail</th><th style="width:24%">Par</th></tr></thead><tbody>' +
+          g.entrees.map(function (e) { var d = decrire(e, doc); return '<tr><td>' + esc(heureParis(e.le)) + '</td><td>' + esc(d.objet) + '</td><td>' + esc(d.detail) + '</td><td>' + esc(e.par) + '</td></tr>'; }).join('') + '</tbody></table>';
+      }).join('') || '<p>Rien sur la période.</p>';
+      AP2.chantierUI.imprimerPuis('<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Journal ' + esc(code) + '</title><style>' +
+        'body{font:12px/1.45 Arial,Helvetica,sans-serif;margin:0;padding:12px}h1{font-size:18px;margin:0 0 4px}h2{font-size:13px;margin:16px 0 6px;border-bottom:1.5px solid;text-transform:capitalize}' +
+        'table{width:100%;border-collapse:collapse}th,td{border:1px solid;padding:4px 6px;text-align:left;vertical-align:top}@page{size:A4;margin:14mm 12mm 16mm}</style></head><body>' +
+        '<h1>' + esc('Journal de l’affaire ' + code + (doc && doc.nom ? ' — ' + doc.nom : '')) + '</h1><p>' + esc('Depuis le ' + ui.jour(depuis + 'T12:00:00') + ' · imprimé le ' + ui.date(new Date().toISOString())) + '</p>' +
+        corps + '</body></html>').catch(function (e) { ui.toast(e.message, 'nok'); });
+    });
+    charger();
+  }
+
+  /** Partagé avec le Suivi chantier : « ＋ Nouveau chantier… » du menu des chantiers, « 🗑 » de l'en-tête. */
+  AP2.affaires = { nouveauChantier: nouveauChantier, archiverProjet: archiverProjet };
   AP2.domaine({ id: 'affaires', vues: { affaires: vueListe, affaire: vueFiche } });
 })();
