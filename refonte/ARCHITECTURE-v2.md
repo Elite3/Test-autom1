@@ -1,0 +1,159 @@
+# AutoPilot v2 — Architecture cible (refonte de zéro)
+
+> Statut : **proposition à valider**. Elle découle de l'audit v19 (`audit/AUDIT-DETTE-TECHNIQUE-v19.md`).
+> La v19 est le **prototype** : on n'en reprend pas le code, on en reprend **les réponses**. Ces réponses sont le modèle de données du référentiel commun, les règles métier, les écrans qui fonctionnent, et le principe des pages hébergées sur Drive.
+> Le cahier de recette, c'est-à-dire la liste exhaustive des fonctionnalités à conserver, est dans `refonte/inventaire/`.
+
+---
+
+## 1. Principes non négociables
+
+| # | Principe | Ce qu'il élimine (dettes v19) |
+|---|---|---|
+| P1 | **Une seule source de vérité** : le référentiel de l'affaire. Plus de fichiers par app, plus de miroir. | Double écriture, B5, ancres, resync |
+| P2 | **Organisation par domaine métier**, pas par ancienne app. Une fonctionnalité existe une seule fois. | 6 implémentations du concept « affaire », bibliothèque copiée 5 fois |
+| P3 | **Un seul kit d'interface** et des thèmes faits de jetons. Aucun composant ne fixe une couleur ou une taille en dur. | 3 kits d'interface, 307 variables CSS, adaptateurs injectés |
+| P4 | **Serveur fin, client riche** : le serveur garde, protège et produit les documents. Les calculs sont du JS pur, testable, exécuté dans le navigateur. | Fichiers serveur de 14 000 lignes, simulation des services Google |
+| P5 | **Mise à jour par Drive** : l'interface et les modules sont des fichiers dans un dossier Drive versionné. Le serveur change rarement. | Copier-coller de 9 fichiers d'environ 1 Mo, deux projets à recoller |
+| P6 | **API en liste blanche**, déclarée par domaine | `api()` en liste noire |
+| P7 | **Code testé, sources dans git, livraison par script** | Aucun test visible, zip = sortie de build |
+| P8 | **Commentaires « pourquoi »** ; l'historique va dans git et dans `CHANGELOG.md` | Commentaires-journal (40 % du code) devenus faux |
+
+---
+
+## 2. Vue d'ensemble
+
+```
+ Navigateur (ordinateur / mobile terrain)
+ ┌────────────────────────────────────────────────────────────────────┐
+ │  Coquille v2 (shell)                                               │
+ │   ├─ ui/   kit unique : jetons + thèmes + composants (Tableau,     │
+ │   │        Modale, Toast, Fiche, Formulaire, Carte d'état, Arbre…) │
+ │   ├─ noyau-client/  store, routeur (#vue), appels serveur typés,   │
+ │   │        cache, file d'attente hors-ligne (terrain)              │
+ │   └─ domaines/  chargés à la demande depuis Drive                  │
+ │        affaires · automates-materiel · es · process · reseau ·     │
+ │        essais-controle · terrain · carte-bilan · catalogue ·       │
+ │        documents · outils-terrain                                  │
+ └──────────────▲─────────────────────────────────────────────────────┘
+                │ google.script.run → rpc(domaine, action, données, rev)
+ ┌──────────────┴─────────────────────────────────────────────────────┐
+ │  Serveur Apps Script v2 (stable, ≈ 3 000 à 5 000 lignes visées)    │
+ │   Entree.gs     doGet : sert la coquille, lit le manifeste Drive    │
+ │   Rpc.gs        point d'entrée unique + LISTE BLANCHE par domaine   │
+ │   Droits.gs     rôles (propriétaire, bureau, terrain, lecture)      │
+ │   Referentiel.gs lecture / écriture d'une affaire : révision +      │
+ │                 verrou + journal (une seule implémentation)         │
+ │   Drive.gs      arborescence, pièces jointes, photos, archives      │
+ │   Documents.gs  PDF / Sheets / CSV produits à partir de gabarits    │
+ │   Pages.gs      lecture du manifeste et des fichiers Drive (cache)  │
+ │   Admin.gs      diagnostic unique, installation, import v19         │
+ └──────────────▲─────────────────────────────────────────────────────┘
+                │
+ Drive  AutoPilot/
+   ├─ Affaires/<code>/referentiel.json   ← LA source de vérité
+   ├─ Affaires/<code>/Documents, Photos, Exports
+   ├─ Bibliotheques/  (catalogue matériel commun, gabarits)
+   ├─ Archives/
+   └─ _app/v2.3.0/  manifest.json + coquille, ui, domaines (HTML/JS/CSS)
+                    ← mise à jour = déposer un nouveau dossier de version
+```
+
+---
+
+## 3. Mise à jour par Drive (P5)
+
+**Reprise de l'idée v19 (`pages-drive`), poussée jusqu'au bout.**
+
+1. Le dossier Drive `_app/` contient un sous-dossier par version (`v2.3.0/`) et un fichier `courante.json` qui indique la version active.
+2. Chaque version a un `manifest.json` : la liste des fichiers, l'empreinte SHA-256 de chacun, la version minimale du serveur requise, et les domaines avec leurs dépendances.
+3. `doGet` lit `courante.json`, puis le manifeste, et sert la coquille. La coquille charge ensuite les domaines **à la demande**, ce qui évite le découpage en morceaux de 500 Ko de la v19. Le contenu est mis en cache (`CacheService`) avec l'empreinte comme clé.
+4. **Mettre à jour = déposer le dossier `v2.x.y/`, puis changer `courante.json`.** Il n'y a ni redéploiement ni copier-coller.
+5. **Revenir en arrière = remettre l'ancienne version dans `courante.json`.** Les anciennes versions restent sur Drive.
+6. Le diagnostic vérifie les empreintes. Un fichier modifié à la main ou incomplet est **refusé**, au lieu d'être servi silencieusement.
+
+### Et le code serveur ?
+
+| Option | Mise à jour serveur | Avantages | Risques | Avis |
+|---|---|---|---|---|
+| **A. Serveur fin + `clasp`** | Rare : une commande `clasp push` (ou un bouton de CI), plus de copier-coller | Sûr, simple, rapide | Il faut quand même publier une nouvelle version du déploiement de temps en temps | **Recommandé** |
+| B. Serveur chargé depuis Drive (`new Function`) | Comme les pages : déposer sur Drive | Toutes les mises à jour se font par Drive | Quiconque peut écrire dans `_app/` exécute du code avec les droits du propriétaire ; débogage difficile ; chaque appel est plus lent | Seulement si `_app/` est réservé au propriétaire **et** que les empreintes du manifeste sont contrôlées |
+
+Avec le principe P4 (calculs côté client), **plus de 90 % des évolutions sont des fichiers Drive**. Le serveur ne change que pour une nouvelle action d'écriture ou un nouveau type de document.
+
+Étape suivante possible : une action « Mettre à jour » dans l'admin, qui récupère elle-même la dernière version publiée (release GitHub) et la dépose dans `_app/`.
+
+---
+
+## 4. Données (P1)
+
+- **Reprise du contrat v19 `referentiel-v1`** : entités affaire, projet, ligne, automate, station, E/S, équipement, réseau, VLAN, rack… avec des identifiants préfixés (`aut-`, `prj-`, `lig-`, `vl-`, `rk-`…). C'est la partie la plus aboutie du prototype. Elle sera documentée précisément dans `inventaire/SOCLE-MegaApp.md`, section 4, puis figée dans `refonte/contrats/referentiel-v2.md`.
+- **Un fichier `referentiel.json` par affaire**, avec une révision (`rev`). Chaque écriture se fait sous verrou avec contrôle de la révision lue : si elle a changé, l'écriture est refusée et l'utilisateur est prévenu, sans écrasement silencieux.
+- **Les écritures sont des opérations nommées** (`es.ajouter`, `essai.valider`, `automate.deplacer`…). Elles sont validées par un schéma partagé client/serveur et notées dans un journal par affaire (qui, quand, quoi, avant → après).
+- Les préférences utilisateur (thème, densité, dernières affaires) vont dans `UserProperties`. **Aucune donnée métier dans les propriétés du script.**
+- **Import v19 unique** : un assistant lit les référentiels et fichiers v19, produit des référentiels v2 et un rapport des écarts. Les données v19 ne sont jamais modifiées. On peut recommencer l'import tant que la v2 n'est pas en service.
+
+---
+
+## 5. Domaines (P2) — découpage provisoire
+
+> À confirmer quand les 6 inventaires seront terminés. Chaque fonctionnalité inventoriée (`AP-F12`, `PIO-F40`…) recevra un domaine cible dans une matrice de correspondance (`refonte/inventaire/MATRICE.md`). C'est elle qui garantit qu'aucune fonctionnalité n'est perdue.
+
+| Domaine v2 | Reprend (v19) | Contenu |
+|---|---|---|
+| `affaires` | Socle (Navigation, Referentiel, Paquet, Remise, Journal, Recherche) | Affaires, projets, lignes, droits, recherche globale, journal, export de paquet |
+| `automates-materiel` | PIO, catalogue commun | Architecture automate, racks et cartes, face avant, adressage, armoires, nomenclature, catalogue |
+| `es` | PIO, Socle (EntreesSorties), AP | Liste d'E/S unique, repères, étiquettes, contrôles de cohérence |
+| `process` | AP | Synoptiques, logique, schémas, échanges, annexes, pré-étude |
+| `reseau` | AA, RA, Socle (Reseau) | Architecture, VLAN, plan d'adressage IP, racks réseau, vue 3D |
+| `essais-controle` | AC, AT (Essais, MES), Socle (Essais, Atelier) | Campagnes, essais boucle, réserves (punch list), rapports, mise en service |
+| `terrain` | AT (Suivi, Chantier, Interventions, Affaires) | Suivi chantier, interventions, photos, feuille de route, mode hors ligne |
+| `outils-terrain` | AT Outils (Électricité, Régulation, Réseau, Codage, Process) | Calculettes et outils, en JS pur et sans serveur |
+| `carte-bilan` | CA | Carte des sites, bilan |
+| `documents` | Socle (Pret, Propositions), modules | Propositions d'étude, PDF, exports Sheets et CSV, gabarits |
+
+**Bureau et Terrain** deviennent **une seule application** avec deux points d'entrée (`?espace=terrain`, ou automatiquement sur mobile) et des droits par rôle. Il n'y a plus deux projets Apps Script à tenir. *(À confirmer : y a-t-il une raison, par exemple des comptes ou des droits différents, d'avoir deux projets distincts ?)*
+
+---
+
+## 6. Interface (P3)
+
+- `ui/jetons.css` contient les jetons, avec le même contrat que la planche d'essais (`refonte/design/essais-themes.html`) : `--fond`, `--carte`, `--texte`, `--prim`, les 5 états métier (`--ok`, `--nok`, `--res`, `--cours`, `--bloq`), `--cible`, les rayons et les polices.
+- `ui/themes/*.css` : un fichier par thème, qui ne fait que redéfinir les jetons. La densité (compacte, confort, tactile) se combine avec n'importe quel thème.
+- `ui/composants.js` : Tableau (tri, filtre, sélection, édition en ligne, export), Modale, Toast, Fiche, Formulaire (validation), Carte d'état, Arbre, Onglets, Fil d'Ariane, Recherche, Barre d'actions, États vides, d'erreur et de chargement. **Chaque domaine n'utilise que ces composants.**
+- Accessibilité reprise de la v19 : cibles de 44 px minimum, contrastes mesurés, focus visible, mode plein soleil.
+- Impression et PDF : feuille `@media print` commune, indépendante du thème.
+- **Technique** : JS moderne sans étape de compilation obligatoire (Preact + htm, environ 4 Ko, embarqués dans `_app/`, sans dépendance à un CDN), ou composants natifs. À trancher au premier prototype de la coquille.
+
+---
+
+## 7. Qualité (P7)
+
+- Dépôt git : `v2/serveur/` (`.gs`), `v2/app/` (coquille, ui, domaines), `v2/contrats/`, `v2/outils/` (construction du dossier de version + manifeste, publication sur Drive).
+- Tests : la logique pure des domaines (adressage, calculs électriques, PID, contrôles, conversions) est testée avec `node --test`. Le parcours d'interface est testé avec Playwright et un faux `google.script.run`, en captures dans les 5 thèmes.
+- CI : tests, construction, `audit/outils/mesures.py` (pour suivre les doublons) et publication de la version comme artefact.
+- **Recette** : chaque fonctionnalité de la matrice est cochée quand elle est démontrée en v2.
+
+---
+
+## 8. Feuille de route
+
+| Phase | Contenu | Critère de sortie |
+|---|---|---|
+| **0. Cadrage** (en cours) | Inventaire exhaustif, matrice de correspondance, choix du thème, validation de cette architecture | Matrice complète et validée par toi |
+| **1. Fondations** | Serveur v2 (Rpc, Droits, Referentiel, Pages), mise à jour par Drive, coquille, kit d'interface et thèmes, import v19 | Une affaire v19 importée, navigable en v2, mise à jour déposée par Drive |
+| **2. Domaines cœur** | `affaires`, `es`, `automates-materiel` | Fonctionnalités cochées dans la matrice |
+| **3. Domaines métier** | `process`, `reseau`, `essais-controle` | idem |
+| **4. Terrain** | `terrain`, `outils-terrain`, hors ligne | idem, testé sur mobile |
+| **5. Bascule** | `documents`, `carte-bilan`, import final, v19 en lecture seule | Matrice à 100 % |
+
+La **v19 reste en service** pendant toute la refonte. La bascule se fait quand la matrice est complète, sans cohabitation de données (pas de nouveau miroir).
+
+---
+
+## 9. Décisions attendues
+
+1. Thème ou thèmes retenus : planche `refonte/design/essais-themes.html`, publiée en lien privé.
+2. Un seul projet (Bureau + Terrain) ou deux ?
+3. Serveur : option A (`clasp`, recommandée) ou B (chargé depuis Drive) ?
+4. Terrain : faut-il un vrai mode **hors ligne**, avec saisie sans réseau et synchronisation au retour ?

@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoPilot v2 — Thèmes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Hanken+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;600&family=Inter+Tight:wght@400;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE  outil de travail : sobre, dense, lisible sur chantier comme au bureau
+   IDEA   un nuancier de pupitre : le même écran AutoPilot rendu dans 5 thèmes, à comparer et à retenir
+   PICTURE l'écran réel (fil d'affaire, indicateurs, tableau d'E/S, fiche automate, réserves) + la vue mobile terrain
+   COLOUR chaque thème porte sa palette ; les 5 états métier (OK, NOK, réserve, en cours, bloqué) gardent le même sens partout
+   TYPE   Inter / Inter Tight / Hanken Grotesk / Atkinson Hyperlegible + une mono pour repères et adresses
+   LAYOUT barre de choix en haut, écran bureau à gauche, mobile à droite ; sous 900px tout s'empile */
+
+/* ============ 1. JETONS DU SYSTÈME (le contrat : tout composant n'utilise QUE ces variables) ============ */
+[data-t]{--police:Inter,system-ui,sans-serif;--police-titre:var(--police);--mono:'JetBrains Mono',ui-monospace,Consolas,monospace;
+  --corps:15px;--second:13px;--titre:20px;--cible:40px;--esp:12px;--r-carte:12px;--r-btn:10px;--trait:1px;--bord-etat:4px;--ombre:0 1px 2px rgba(0,0,0,.08);
+  font-family:var(--police);font-size:var(--corps);color:var(--texte);background:var(--fond)}
+[data-t=atelier]{--fond:#FAFAF9;--panneau:#F1F1EE;--carte:#FFF;--bord:#D4D4D2;--texte:#1A1A1A;--discret:#595959;--prim:#1F3A5F;--prim-texte:#FFF;--entete:#1F3A5F;--entete-texte:#FFF;--lien:#1F3A5F;--focus:#1E40AF;--select:#DBE7F7;
+  --ok:#1B7A40;--ok-f:#E6F4EA;--nok:#9B1C1C;--nok-f:#FDE8E8;--res:#8A4B08;--res-f:#FEF3C7;--cours:#1E40AF;--cours-f:#E0E9FB;--bloq:#6D28D9;--bloq-f:#EDE9FE}
+[data-t=cockpit]{--fond:#0F141C;--panneau:#161D28;--carte:#1F2937;--bord:#334155;--texte:#F1F5F9;--discret:#94A3B8;--prim:#2563EB;--prim-texte:#FFF;--entete:#0B1018;--entete-texte:#F1F5F9;--lien:#7DD3FC;--focus:#FBBF24;--select:#172A4A;--ombre:0 1px 3px rgba(0,0,0,.5);
+  --ok:#4ADE80;--ok-f:#10291B;--nok:#F87171;--nok-f:#361515;--res:#FBBF24;--res-f:#33270A;--cours:#60A5FA;--cours-f:#132540;--bloq:#C4B5FD;--bloq-f:#261D42}
+[data-t=controle]{--police:Inter,system-ui,sans-serif;--police-titre:'Inter Tight',Inter,sans-serif;--mono:'IBM Plex Mono',ui-monospace,monospace;--r-carte:4px;--r-btn:3px;--ombre:none;
+  --fond:#D5DBE0;--panneau:#C9D0D6;--carte:#E8ECEF;--bord:#97A2AC;--texte:#101417;--discret:#3B454D;--prim:#2B3640;--prim-texte:#FFF;--entete:#2B3640;--entete-texte:#FFF;--lien:#0B4F9E;--focus:#0B63CE;--select:#BFD3EA;
+  --ok:#1D6B3A;--ok-f:#D4E5D9;--nok:#B3140B;--nok-f:#F5D2CF;--res:#7A5000;--res-f:#F1E2B4;--cours:#0B4F9E;--cours-f:#D2E0F2;--bloq:#5B3A8E;--bloq-f:#E0D8EE}
+[data-t=etudes]{--police:'Hanken Grotesk',system-ui,sans-serif;--mono:'JetBrains Mono',ui-monospace,monospace;--r-carte:2px;--r-btn:2px;--ombre:none;
+  --fond:#FFF;--panneau:#F4F4F1;--carte:#FFF;--bord:#1A1A1A;--texte:#0E0E0E;--discret:#545454;--prim:#0E0E0E;--prim-texte:#FFF;--entete:#FFF;--entete-texte:#0E0E0E;--lien:#1F4FD8;--focus:#1F4FD8;--select:#FFF59E;
+  --ok:#146C2E;--ok-f:#E2F2E6;--nok:#B00020;--nok-f:#FBE0E4;--res:#875500;--res-f:#FFF3B0;--cours:#1F4FD8;--cours-f:#E1E8FB;--bloq:#5E35B1;--bloq-f:#ECE6F7}
+[data-t=soleil]{--police:'Atkinson Hyperlegible',system-ui,sans-serif;--corps:17px;--second:15px;--titre:22px;--cible:56px;--trait:2px;--bord-etat:8px;--r-carte:6px;--r-btn:6px;--ombre:none;
+  --fond:#FFF;--panneau:#FFF;--carte:#FFF;--bord:#000;--texte:#000;--discret:#1F1F1F;--prim:#000;--prim-texte:#FFF;--entete:#000;--entete-texte:#FFF;--lien:#0033CC;--focus:#0047FF;--select:#FFE600;
+  --ok:#005A1F;--ok-f:#C6EFD0;--nok:#A00000;--nok-f:#FFD0D0;--res:#5E3A00;--res-f:#FFDE7A;--cours:#003FB3;--cours-f:#CFE0FF;--bloq:#4B1E8C;--bloq-f:#E3D6FF}
+/* densité : se combine à n'importe quel thème (le plein soleil garde ses cibles de 56 px) */
+[data-d=compact]:not([data-t=soleil]){--corps:13px;--second:12px;--titre:17px;--cible:32px;--esp:8px}
+[data-d=tactile]:not([data-t=soleil]){--corps:16px;--second:14px;--titre:21px;--cible:48px;--esp:14px}
+
+/* ============ 2. COMPOSANTS (identiques pour tous les thèmes) ============ */
+.ecran{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);border:var(--trait) solid var(--bord);border-radius:var(--r-carte);overflow:hidden;min-height:620px}
+.barre{grid-column:1/-1;display:flex;align-items:center;gap:var(--esp);padding:8px 14px;background:var(--entete);color:var(--entete-texte);flex-wrap:wrap}
+[data-t=etudes] .barre{border-bottom:2px solid var(--bord);box-shadow:inset 0 -6px 0 -2px var(--select)}
+.marque{font-family:var(--police-titre);font-weight:700;font-size:var(--titre);letter-spacing:-.01em}
+.fil{font-size:var(--second);opacity:.9;display:flex;gap:6px;flex-wrap:wrap;flex:1}
+.fil b{font-weight:600}
+.recherche{background:color-mix(in srgb,var(--entete-texte) 12%,transparent);border:var(--trait) solid color-mix(in srgb,var(--entete-texte) 35%,transparent);color:inherit;border-radius:var(--r-btn);padding:0 10px;min-height:calc(var(--cible) - 6px);font:inherit;font-size:var(--second);width:180px}
+.nav{background:var(--panneau);border-right:var(--trait) solid var(--bord);padding:var(--esp) 8px;display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;justify-content:space-between;align-items:center;min-height:var(--cible);padding:0 10px;border-radius:var(--r-btn);color:var(--texte);text-decoration:none;font-weight:500}
+.nav a[aria-current]{background:var(--select);font-weight:700}
+.nav a:hover{background:color-mix(in srgb,var(--select) 60%,transparent)}
+.zone{padding:calc(var(--esp)*1.5);display:grid;gap:var(--esp);align-content:start;background:var(--fond)}
+.titre{display:flex;justify-content:space-between;align-items:center;gap:var(--esp);flex-wrap:wrap}
+.titre h2{margin:0;font-family:var(--police-titre);font-size:var(--titre);letter-spacing:-.01em}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:var(--esp)}
+.kpi{background:var(--carte);border:var(--trait) solid var(--bord);border-radius:var(--r-carte);padding:10px 12px;box-shadow:var(--ombre)}
+.kpi span{display:block;color:var(--discret);font-size:var(--second)}
+.kpi strong{font-family:var(--mono);font-size:calc(var(--titre) + 4px);font-variant-numeric:tabular-nums}
+.kpi .jauge{height:6px;background:var(--panneau);border-radius:3px;margin-top:6px;overflow:hidden}
+.kpi .jauge i{display:block;height:100%;background:var(--ok)}
+.deux{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:var(--esp);align-items:start}
+.carte{background:var(--carte);border:var(--trait) solid var(--bord);border-radius:var(--r-carte);box-shadow:var(--ombre);overflow:hidden}
+.carte>header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-bottom:var(--trait) solid var(--bord);font-weight:700;flex-wrap:wrap}
+.defile{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:var(--second)}
+th{text-align:left;font-weight:600;color:var(--discret);padding:6px 10px;border-bottom:var(--trait) solid var(--bord);white-space:nowrap;background:var(--panneau)}
+td{padding:0 10px;height:calc(var(--cible) - 4px);border-bottom:1px solid color-mix(in srgb,var(--bord) 55%,transparent)}
+tr:hover td{background:color-mix(in srgb,var(--select) 45%,transparent)}
+.rep,.adr{font-family:var(--mono);white-space:nowrap}
+.rep{font-weight:600;color:var(--lien)}
+.etat{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:999px;font-size:var(--second);font-weight:600;white-space:nowrap;border:1px solid currentColor}
+.etat::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+[data-t=soleil] .etat{border-width:2px}
+.e-ok{color:var(--ok);background:var(--ok-f)}.e-nok{color:var(--nok);background:var(--nok-f)}.e-res{color:var(--res);background:var(--res-f)}.e-cours{color:var(--cours);background:var(--cours-f)}.e-bloq{color:var(--bloq);background:var(--bloq-f)}
+.type{font-family:var(--mono);font-size:var(--second);padding:0 6px;border:1px solid var(--bord);border-radius:4px}
+.fiche{padding:10px 12px;display:grid;gap:6px}
+.fiche dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0}
+.fiche dt{color:var(--discret)}.fiche dd{margin:0;font-weight:600}
+.actions{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px;border-top:var(--trait) solid var(--bord)}
+.btn{appearance:none;min-height:var(--cible);padding:0 14px;border-radius:var(--r-btn);border:var(--trait) solid var(--bord);background:var(--carte);color:var(--texte);font:inherit;font-weight:600;cursor:pointer}
+.btn:hover{background:var(--panneau)}
+.btn.prim{background:var(--prim);color:var(--prim-texte);border-color:var(--prim)}
+.btn.prim:hover{filter:brightness(1.12)}
+.btn.danger{color:var(--nok);border-color:var(--nok)}
+[data-t] :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+[data-t=soleil] :focus-visible{outline-width:5px}
+.reserve{background:var(--carte);border:var(--trait) solid var(--bord);border-left:var(--bord-etat) solid var(--discret);border-radius:var(--r-carte);padding:8px 12px;display:grid;gap:2px}
+.reserve.ok{border-left-color:var(--ok)}.reserve.nok{border-left-color:var(--nok)}.reserve.res{border-left-color:var(--res)}.reserve.cours{border-left-color:var(--cours)}.reserve.bloq{border-left-color:var(--bloq)}
+.reserve small{color:var(--discret);font-size:var(--second)}
+.liste{display:grid;gap:8px;padding:10px 12px}
+.champ{display:grid;gap:4px;font-size:var(--second);color:var(--discret)}
+.champ input,.champ select{min-height:var(--cible);border:var(--trait) solid var(--bord);border-radius:var(--r-btn);background:var(--carte);color:var(--texte);font:inherit;font-size:16px;padding:0 10px}
+.toast{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:var(--r-carte);background:var(--ok-f);color:var(--ok);border:var(--trait) solid var(--ok);font-weight:600}
+/* mobile terrain */
+.tel{width:300px;border:var(--trait) solid var(--bord);border-radius:22px;overflow:hidden;box-shadow:var(--ombre);display:flex;flex-direction:column;min-height:620px}
+.tel .barre{border-radius:0}
+.tel .zone{flex:1}
+.gros{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.gros .btn{min-height:calc(var(--cible) + 16px);font-size:var(--corps)}
+.gros .b-ok{background:var(--ok);border-color:var(--ok);color:#FFF}.gros .b-res{background:var(--res-f);border-color:var(--res);color:var(--res)}.gros .b-nok{background:var(--nok);border-color:var(--nok);color:#FFF}
+[data-t=cockpit] .gros .b-ok,[data-t=cockpit] .gros .b-nok{color:#0F141C}
+.mesure{display:flex;justify-content:space-between;align-items:baseline;background:var(--carte);border:var(--trait) solid var(--bord);border-radius:var(--r-carte);padding:10px 12px}
+.mesure strong{font-family:var(--mono);font-size:28px}
+
+/* ============ 3. LA PLANCHE (hors système : suit le thème du lecteur) ============ */
+:root{color-scheme:light dark;--l-bg:light-dark(#ECEDEA,#141518);--l-ink:light-dark(#151617,#ECEDEA);--l-mute:light-dark(#5A5D60,#A2A6AA);--l-card:light-dark(#FFF,#1E2024);--l-line:light-dark(#CFD1CC,#34373C);--l-acc:light-dark(#1F3A5F,#8EB4E6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--l-bg);color:var(--l-ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:20px max(3vw,16px)}
+h1{font:600 clamp(28px,4vw,40px)/1.05 'Inter Tight',Inter,sans-serif;letter-spacing:-.02em;margin:0 0 6px;text-wrap:balance}
+.intro{color:var(--l-mute);margin:0;max-width:72ch}
+.choix{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:16px}
+.pastille{display:grid;gap:6px;text-align:left;padding:10px;border-radius:12px;border:2px solid var(--l-line);background:var(--l-card);color:var(--l-ink);font:inherit;cursor:pointer;min-height:44px}
+.pastille[aria-pressed=true]{border-color:var(--l-acc);box-shadow:0 0 0 2px var(--l-acc) inset}
+.pastille b{font-size:15px}.pastille small{color:var(--l-mute);font-size:13px;line-height:1.35}
+.nuancier{display:flex;height:18px;border-radius:4px;overflow:hidden;border:1px solid var(--l-line)}.nuancier i{flex:1}
+.retenu{font-size:13px;font-weight:600;color:var(--l-acc)}
+.outils{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-top:14px}
+.seg{display:inline-flex;border:1px solid var(--l-line);border-radius:10px;overflow:hidden;background:var(--l-card)}
+.seg button{border:0;background:none;color:var(--l-ink);font:inherit;font-size:14px;padding:0 14px;min-height:44px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--l-acc);color:var(--l-bg);font-weight:600}
+.lbl{font-size:13px;color:var(--l-mute);margin-right:6px}
+.btn-l{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--l-line);background:var(--l-card);color:var(--l-ink);font:inherit;font-weight:600;cursor:pointer}
+.btn-l.on{background:var(--l-acc);color:var(--l-bg);border-color:var(--l-acc)}
+.scene{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}
+.scene>.ecran{flex:1 1 640px}
+.grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}
+.mini{border-radius:12px;overflow:hidden;border:1px solid var(--l-line)}
+.mini h3{margin:0;padding:8px 12px;font-size:15px;background:var(--l-card);display:flex;justify-content:space-between}
+.mini .zone{padding:12px}
+.note{font-size:13px;color:var(--l-mute);margin-top:12px}
+.resume{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px;padding:12px;border-radius:12px;background:var(--l-card);border:1px solid var(--l-line)}
+.resume code{font-size:14px;overflow-wrap:anywhere}
+[hidden]{display:none!important}
+@media(max-width:900px){.ecran{grid-template-columns:1fr}.nav{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:var(--trait) solid var(--bord)}.nav a{flex:none}.deux{grid-template-columns:1fr}.tel{width:100%;max-width:380px}.recherche{width:100%}}
+@media(prefers-reduced-motion:no-preference){[data-t]{transition:background-color .25s,color .25s}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>Choisir le thème d'AutoPilot v2</h1>
+  <p class="intro">Un seul système de composants, cinq thèmes. Clique un thème pour le voir sur l'écran réel, compare-les côte à côte, puis retiens ceux que tu veux garder. Le choix pourra rester proposé aux utilisateurs dans les réglages.</p>
+  <div class="choix" id="choix"></div>
+  <div class="outils">
+    <div><span class="lbl">Densité</span><span class="seg" id="densite"><button data-v="compact">Compacte</button><button data-v="confort" aria-pressed="true">Confort</button><button data-v="tactile">Tactile</button></span></div>
+    <div><span class="lbl">Affichage</span><span class="seg" id="vue"><button data-v="un" aria-pressed="true">Un thème</button><button data-v="tous">Côte à côte</button></span></div>
+    <button class="btn-l" id="retenir" type="button">Retenir ce thème</button>
+  </div>
+</header>
+
+<main class="band" style="padding-top:0">
+  <section id="v-un">
+    <div class="scene" id="scene"></div>
+  </section>
+  <section id="v-tous" hidden><div class="grille" id="grille"></div></section>
+  <p class="note">Données d'exemple (affaire, repères et mesures fictifs).</p>
+  <div class="resume"><span class="lbl">Mon choix</span><code id="sortie">aucun thème retenu</code><button class="btn-l" id="copier" type="button">Copier</button></div>
+</main>
+
+<script>
+{
+const THEMES=[
+  {id:'atelier',nom:'Atelier',desc:'Clair, bleu marine. Dans la continuité de la v19.',nuances:['#FAFAF9','#FFFFFF','#1F3A5F','#1B7A40','#8A4B08','#9B1C1C']},
+  {id:'cockpit',nom:'Cockpit',desc:'Sombre, reprend le Suivi d\'AutoTerrain. Repose les yeux.',nuances:['#0F141C','#1F2937','#2563EB','#4ADE80','#FBBF24','#F87171']},
+  {id:'controle',nom:'Salle de contrôle',desc:'Gris acier, façon IHM ISA-101 : la couleur ne sert qu\'aux états.',nuances:['#D5DBE0','#E8ECEF','#2B3640','#1D6B3A','#7A5000','#B3140B']},
+  {id:'etudes',nom:'Bureau d\'études',desc:'Blanc papier, trait noir, surligneur jaune. Angles vifs.',nuances:['#FFFFFF','#F4F4F1','#0E0E0E','#FFE600','#1F4FD8','#B00020']},
+  {id:'soleil',nom:'Plein soleil',desc:'Contraste maximal, cibles de 56 px, police Atkinson. Pour le chantier.',nuances:['#FFFFFF','#000000','#FFE600','#005A1F','#5E3A00','#A00000']}
+];
+const ES=[
+  ['LT-101','Niveau bâche eaux brutes','AI','%IW1.0','R1.S4.V1','ok','OK'],
+  ['FT-201','Débit sortie clarificateur','AI','%IW1.2','R1.S4.V2','cours','En essai'],
+  ['P-301.MA','Pompe relevage 1 — marche','DI','%I0.3','R1.S2.V3','ok','OK'],
+  ['P-301.DF','Pompe relevage 1 — défaut','DI','%I0.4','R1.S2.V4','nok','NOK'],
+  ['V-410.CO','Vanne by-pass — commande','DO','%Q1.0','R1.S6.V1','res','Réserve'],
+  ['M-502','Agitateur bassin anoxie','DO','%Q1.1','R1.S6.V2','bloq','Bloqué'],
+  ['TT-610','Température local surpresseurs','AI','%IW2.0','R1.S5.V1','ok','OK']
+];
+const RES=[
+  ['nok','P-301.DF inversé au bornier','Câblage — signalé par T. Roux, 12/11'],
+  ['res','V-410 : fin de course ouverte à régler','Mécanique — à lever avant MES'],
+  ['bloq','M-502 attend la consignation électrique','Électricité — bloqué depuis 2 j'],
+  ['ok','LT-101 : échelle 0–4 m validée','Essai boucle — 10/11']
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let etat={theme:'atelier',densite:'confort',vue:'un',retenus:[]};
+try{const s=JSON.parse(localStorage.getItem('ap2-themes')||'null');if(s&&THEMES.some(t=>t.id===s.theme))etat={...etat,...s}}catch(e){}
+const sauver=()=>{try{localStorage.setItem('ap2-themes',JSON.stringify(etat))}catch(e){}};
+
+const tableau=()=>`<div class="defile"><table><thead><tr><th>Repère</th><th>Libellé</th><th>Type</th><th>Adresse</th><th>Voie</th><th>État</th></tr></thead><tbody>${
+  ES.map(r=>`<tr><td class="rep">${esc(r[0])}</td><td>${esc(r[1])}</td><td><span class="type">${r[2]}</span></td><td class="adr">${esc(r[3])}</td><td class="adr">${esc(r[4])}</td><td><span class="etat e-${r[5]}">${esc(r[6])}</span></td></tr>`).join('')}</tbody></table></div>`;
+const reserves=n=>`<div class="liste">${RES.slice(0,n).map(r=>`<div class="reserve ${r[0]}"><strong>${esc(r[1])}</strong><small>${esc(r[2])}</small></div>`).join('')}</div>`;
+const bureau=()=>`<div class="ecran">
+  <div class="barre"><span class="marque">AutoPilot</span>
+    <nav class="fil" aria-label="Fil d'Ariane"><span>Affaires</span>›<span>24-117 STEP Lyon-Sud</span>›<span>Lot 2 Traitement</span>›<b>API-02</b></nav>
+    <input class="recherche" type="search" placeholder="Rechercher un repère…" aria-label="Rechercher"></div>
+  <nav class="nav" aria-label="Vues du projet"><a href="#" onclick="return false">Synthèse</a><a href="#" onclick="return false">Automates</a><a href="#" aria-current="page" onclick="return false">Entrées / sorties <span class="type">412</span></a><a href="#" onclick="return false">Équipements</a><a href="#" onclick="return false">Réseau</a><a href="#" onclick="return false">Essais</a><a href="#" onclick="return false">Documents</a></nav>
+  <div class="zone">
+    <div class="titre"><h2>Entrées / sorties — API-02</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn">Exporter</button><button class="btn prim">+ Ajouter une E/S</button></div></div>
+    <div class="kpis">
+      <div class="kpi"><span>E/S câblées</span><strong>374</strong><span>sur 412</span></div>
+      <div class="kpi"><span>Essais validés</span><strong>71 %</strong><div class="jauge"><i style="width:71%"></i></div></div>
+      <div class="kpi"><span>Réserves ouvertes</span><strong>12</strong><span>dont 3 bloquantes</span></div>
+      <div class="kpi"><span>Révision</span><strong>B</strong><span>diffusée le 14/11</span></div>
+    </div>
+    <div class="toast" role="status">✓ Liste d'E/S enregistrée (révision B)</div>
+    <div class="deux">
+      <section class="carte"><header>Liste des E/S <span class="etat e-cours">7 affichées</span></header>${tableau()}</section>
+      <div style="display:grid;gap:var(--esp)">
+        <section class="carte"><header>Fiche automate</header><div class="fiche"><dl><dt>Repère</dt><dd class="rep">API-02</dd><dt>CPU</dt><dd>RX3i CPE330</dd><dt>Adresse IP</dt><dd class="adr">10.20.2.12</dd><dt>Rack</dt><dd>R1 — 12 emplacements</dd></dl>
+          <label class="champ">Ligne de rattachement<select><option>L2 — Clarification</option><option>L3 — Boues</option></select></label></div>
+          <div class="actions"><button class="btn prim">Enregistrer</button><button class="btn">Face avant</button><button class="btn danger">Retirer</button></div></section>
+        <section class="carte"><header>Réserves</header>${reserves(3)}</section>
+      </div>
+    </div>
+  </div></div>`;
+const mobile=()=>`<div class="tel">
+  <div class="barre"><span class="marque">Terrain</span><span class="fil"><b>Essai boucle</b></span></div>
+  <div class="zone">
+    <div><span class="rep">FT-201</span><div style="font-weight:700;font-size:var(--titre)">Débit sortie clarificateur</div><small style="color:var(--discret)">AI · %IW1.2 · 4–20 mA · 0–250 m³/h</small></div>
+    <div class="mesure"><span>Mesure lue</span><strong>12,1 mA</strong></div>
+    <div class="mesure"><span>Valeur API</span><strong>126 m³/h</strong></div>
+    <label class="champ">Commentaire<input type="text" value="Écart 0,8 % — tolérance 1 %"></label>
+    <div class="gros"><button class="btn b-ok">OK</button><button class="btn b-res">Réserve</button><button class="btn b-nok">NOK</button></div>
+    ${reserves(2)}
+  </div></div>`;
+const extrait=()=>`<div class="zone"><div class="titre"><h2>API-02</h2><button class="btn prim">Enregistrer</button></div>
+  <div class="kpis"><div class="kpi"><span>Essais validés</span><strong>71 %</strong><div class="jauge"><i style="width:71%"></i></div></div><div class="kpi"><span>Réserves</span><strong>12</strong></div></div>
+  <section class="carte">${tableau().replace(/<tr><td class="rep">(M-502|TT-610|P-301\.MA)[\s\S]*?<\/tr>/g,'')}</section>
+  <div class="gros"><button class="btn b-ok">OK</button><button class="btn b-res">Réserve</button><button class="btn b-nok">NOK</button></div>
+  ${reserves(2)}</div>`;
+
+const $=id=>document.getElementById(id);
+function peindre(){
+  $('choix').innerHTML=THEMES.map(t=>`<button class="pastille" type="button" data-id="${t.id}" aria-pressed="${t.id===etat.theme}"><b>${esc(t.nom)}</b><span class="nuancier">${t.nuances.map(c=>`<i style="background:${c}"></i>`).join('')}</span><small>${esc(t.desc)}</small>${etat.retenus.includes(t.id)?'<span class="retenu">★ retenu</span>':''}</button>`).join('');
+  document.querySelectorAll('#densite button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===etat.densite));
+  document.querySelectorAll('#vue button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===etat.vue));
+  $('v-un').hidden=etat.vue!=='un';$('v-tous').hidden=etat.vue!=='tous';
+  if(etat.vue==='un'){$('scene').innerHTML=`<div data-t="${etat.theme}" data-d="${etat.densite}" style="display:contents">${bureau()}${mobile()}</div>`;
+    $('scene').querySelectorAll(':scope>div>*').forEach(n=>{n.dataset.t=etat.theme;n.dataset.d=etat.densite});}
+  else $('grille').innerHTML=THEMES.map(t=>`<div class="mini"><h3>${esc(t.nom)}${etat.retenus.includes(t.id)?'<span class="retenu">★ retenu</span>':''}</h3><div data-t="${t.id}" data-d="${etat.densite}">${extrait()}</div></div>`).join('');
+  const on=etat.retenus.includes(etat.theme);$('retenir').classList.toggle('on',on);$('retenir').textContent=on?'★ Thème retenu':'Retenir ce thème';
+  $('sortie').textContent=etat.retenus.length?`Thèmes retenus : ${etat.retenus.map(id=>THEMES.find(t=>t.id===id).nom).join(', ')} · densité ${etat.densite}`:'aucun thème retenu';
+  sauver();
+}
+$('choix').addEventListener('click',e=>{const b=e.target.closest('.pastille');if(!b)return;etat.theme=b.dataset.id;if(etat.vue==='tous')etat.vue='un';peindre()});
+$('densite').addEventListener('click',e=>{const b=e.target.closest('button');if(b){etat.densite=b.dataset.v;peindre()}});
+$('vue').addEventListener('click',e=>{const b=e.target.closest('button');if(b){etat.vue=b.dataset.v;peindre()}});
+$('retenir').addEventListener('click',()=>{const i=etat.retenus.indexOf(etat.theme);i<0?etat.retenus.push(etat.theme):etat.retenus.splice(i,1);peindre()});
+$('copier').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('sortie').textContent);$('copier').textContent='Copié'}catch(e){$('copier').textContent='Copie refusée'}setTimeout(()=>$('copier').textContent='Copier',1500)});
+peindre();
+}
+</script>
+</body>
+</html>
