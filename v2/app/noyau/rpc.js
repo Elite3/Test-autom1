@@ -7,13 +7,19 @@
   ErreurServeur.prototype = Object.create(Error.prototype);
   AP2.ErreurServeur = ErreurServeur;
 
-  AP2.rpc = function (d, a, x) {
+  var DELAI_MS = 45000;   // au-delà, on considère le réseau perdu (l'op éventuellement appliquée sera reconnue au renvoi)
+
+  /** Appel brut au serveur. La coquille le surveille (magasin.appel) pour savoir si l'on est hors ligne. */
+  AP2.rpcBrut = AP2.rpc = function (d, a, x) {
     return new Promise(function (resoudre, rejeter) {
+      var fini = false;
+      var minuterie = setTimeout(function () { panne(new Error('pas de réponse après ' + DELAI_MS / 1000 + ' s')); }, DELAI_MS);
       var fin = function (rep) {
+        if (fini) return; fini = true; clearTimeout(minuterie);
         if (rep && rep.ok) resoudre(rep.r);
         else rejeter(new ErreurServeur(rep && rep.code || 'ERREUR', rep && rep.message || 'Réponse du serveur illisible.'));
       };
-      var panne = function (e) { rejeter(new ErreurServeur('RESEAU', 'Le serveur ne répond pas (' + (e && e.message ? e.message : e) + '). Vérifiez la connexion puis réessayez.')); };
+      var panne = function (e) { if (fini) return; fini = true; clearTimeout(minuterie); rejeter(new ErreurServeur('RESEAU', 'Le serveur ne répond pas (' + (e && e.message ? e.message : e) + '). Vérifiez la connexion puis réessayez.')); };
       var requete = { d: d, a: a, x: x === undefined ? {} : x };
       if (window.google && google.script && google.script.run) {
         google.script.run.withSuccessHandler(fin).withFailureHandler(panne).rpc(requete);

@@ -162,3 +162,32 @@ test('coquille : un « < » dans les données ne peut pas fermer la balise scrip
   env.ctx.PropertiesService.getUserProperties().setProperty('ap2.apparence', '{"c":"</script><b>"}');
   assert.doesNotMatch(env.ctx.doGet().contenu, /<\/script><b>/);
 });
+
+test('hors ligne : une modification renvoyée avec le même identifiant n\'est appliquée qu\'une fois', () => {
+  const env = installe();
+  const c1 = appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP', op: 'op-creation-0001' });
+  const c2 = appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP', op: 'op-creation-0001' });
+  assert.equal(c2.ok, true);
+  assert.equal(c2.r.rev, c1.r.rev);
+  assert.equal(appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP', op: 'op-autre-0002' }).code, 'EXISTE');
+  const p1 = appel(env, 'affaires', 'ajouterProjet', { code: '24-117', rev: 1, nom: 'Lot 2', op: 'op-projet-0003' });
+  // réponse perdue : la file renvoie la même modification avec la même révision de départ
+  const p2 = appel(env, 'affaires', 'ajouterProjet', { code: '24-117', rev: 1, nom: 'Lot 2', op: 'op-projet-0003' });
+  assert.equal(p2.ok, true);
+  assert.equal(p2.r.rev, p1.r.rev);
+  assert.equal(p2.r.projets.length, 1);
+  assert.equal(appel(env, 'affaires', 'journal', { code: '24-117' }).r.length, 2);
+  assert.equal(appel(env, 'affaires', 'modifier', { code: '24-117', rev: 2, champs: { site: 'x' }, op: 'court' }).code, 'REQUETE');
+});
+
+test('préchargement : liste complète + documents des affaires en cours', () => {
+  const env = installe();
+  appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP' });
+  appel(env, 'affaires', 'creer', { code: '25-001', nom: 'Usine' });
+  appel(env, 'affaires', 'modifier', { code: '25-001', rev: 1, champs: { statut: 'archivee' } });
+  const t = appel(env, 'affaires', 'tout').r;
+  assert.equal(t.liste.length, 2);
+  assert.deepEqual(Object.keys(t.docs), ['24-117']);
+  assert.equal(t.docs['24-117'].nom, 'STEP');
+  assert.equal(t.tronque, false);
+});

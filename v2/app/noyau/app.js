@@ -18,23 +18,43 @@
   var domaines = (A.domaines || []).slice().sort(function (a, b) { return (a.ordre || 0) - (b.ordre || 0); });
   function domaineDeRoute(route) { return domaines.filter(function (d) { return (d.routes || []).indexOf(route) >= 0; })[0]; }
 
-  /* État de la liaison avec le serveur, affiché en bas du menu et dans la barre haute. */
-  var rpcBrut = AP2.rpc;
-  function etat(ok, texte) {
-    ['statut', 'statut-court'].forEach(function (id) {
-      var el = $(id); if (!el) return;
-      var cible = el.classList.contains('statut') ? el : el.parentNode;
-      cible.classList.toggle('erreur', !ok);
-    });
-    var s = $('statut'); if (s) s.querySelector('span').textContent = texte;
-    var c = $('statut-court'); if (c) c.textContent = ok ? 'Drive' : 'Hors ligne';
+  /* Tous les appels passent par le magasin : il détecte la perte et le retour du réseau. */
+  AP2.rpc = AP2.magasin.appel;
+
+  /** Indicateur d'état (bas du menu + barre haute) et fenêtre de synchronisation. */
+  function peindreEtat(r) {
+    var classe = r.conflits.length || r.refusees.length ? 'erreur' : !r.enLigne ? 'attente' : '';
+    var texte = r.conflits.length ? r.conflits.length + ' conflit' + (r.conflits.length > 1 ? 's' : '') + ' à résoudre'
+      : r.refusees.length ? r.refusees.length + ' modification' + (r.refusees.length > 1 ? 's' : '') + ' refusée' + (r.refusees.length > 1 ? 's' : '')
+      : !r.enLigne ? 'Hors ligne' + (r.attente ? ' · ' + r.attente + ' en attente' : '')
+      : r.synchro ? 'Synchronisation…'
+      : r.attente ? r.attente + ' en attente' : 'Synchronisé avec le Drive';
+    var s = $('statut');
+    s.className = 'statut ' + classe;
+    s.querySelector('span').textContent = texte;
+    var c = $('statut-court');
+    c.parentNode.className = 'statut-court ' + classe;
+    c.textContent = !r.enLigne ? 'Hors ligne' + (r.attente ? ' · ' + r.attente : '') : r.conflits.length ? 'Conflit' : r.synchro ? 'Synchro…' : 'En ligne';
   }
-  AP2.rpc = function (d, a, x) {
-    return rpcBrut(d, a, x).then(function (r) { etat(true, 'Connecté au Drive'); return r; }, function (e) {
-      if (e.code === 'RESEAU') etat(false, 'Serveur injoignable'); else etat(true, 'Connecté au Drive');
-      throw e;
+
+  function fenetreSynchro() {
+    var ops = AP2.magasin.file(), r = AP2.magasin.etat();
+    var LIB = { attente: ['res', 'En attente'], conflit: ['nok', 'Conflit'], refusee: ['nok', 'Refusée'] };
+    var corps = '<p>' + (r.enLigne ? 'Connecté au Drive.' : 'Hors ligne : la navigation continue sur les données chargées ; vos saisies partiront au retour du réseau.') +
+      (r.le ? ' Dernière copie : ' + esc(ui.date(r.le)) + '.' : '') + '</p>' +
+      (ops.length ? '<div style="display:grid;gap:8px">' + ops.map(function (o) {
+        var l = LIB[o.etat] || ['cours', o.etat];
+        return '<div class="ligne" data-op="' + esc(o.id) + '"><div class="rang" style="justify-content:space-between"><b>' + esc(o.code) + ' · ' + esc(o.quoi) + '</b>' + ui.etat(l[0], l[1]) + '</div>' +
+          '<span class="attenue">' + esc(ui.date(o.le)) + (o.message ? ' · ' + esc(o.message) : '') + '</span>' +
+          (o.etat !== 'attente' ? '<div class="rang">' + (o.etat === 'conflit' ? '<button class="btn" type="button" data-choix="reappliquer">Réappliquer sur la version actuelle</button>' : '') + '<button class="btn danger" type="button" data-choix="abandonner">Abandonner ma modification</button></div>' : '') + '</div>';
+      }).join('') + '</div>' : ui.vide('Aucune modification en attente.'));
+    var m = ui.modale({ titre: 'Synchronisation', corps: corps, actions: [{ libelle: 'Fermer' }].concat(r.enLigne && r.attente ? [{ libelle: 'Synchroniser maintenant', prim: true, fn: function () { return AP2.magasin.synchroniser(); } }] : []) });
+    m.racine.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-choix]'); if (!b) return;
+      b.disabled = true;
+      AP2.magasin.resoudre(b.closest('[data-op]').dataset.op, b.dataset.choix).then(function () { m.fermer(); ui.toast(b.dataset.choix === 'abandonner' ? 'Modification abandonnée' : 'Modification renvoyée'); afficher(); }, function (err) { m.erreur(err.message); b.disabled = false; });
     });
-  };
+  }
 
   /** Charge les fichiers d'un domaine depuis Drive (via le serveur) et les injecte. */
   function charger(d) {
@@ -117,6 +137,15 @@
     var b = ui.el('<div class="bulle" role="dialog" aria-label="Votre compte"><div><b>' + esc(ctx.moi.email) + '</b><p class="attenue">Rôle : ' + esc(ctx.moi.role) + '</p></div>' +
       '<button class="btn" type="button" data-app>' + AP2.icone('palette') + ' Apparence</button><p class="attenue">' + esc(A.nomCible || 'AutoPilot') + ' · interface v' + esc(A.version || '?') + '</p></div>');
     b.querySelector('[data-app]').addEventListener('click', function () { b.remove(); AP2.ouvrirApparence(); });
+    if (window.AP2_DEMO) {
+      var coupe = !AP2.magasin.etat().enLigne;
+      var demo = ui.el('<div style="display:grid;gap:8px;border-top:1px dashed var(--bord);padding-top:10px"><span class="attenue">Démonstration</span>' +
+        '<button class="btn" type="button" id="demo-reseau">' + (coupe ? 'Rétablir le réseau' : 'Simuler une coupure réseau') + '</button>' +
+        '<button class="btn" type="button" id="demo-collegue">Un collègue modifie l\'affaire 24-117</button></div>');
+      demo.querySelector('#demo-reseau').addEventListener('click', function () { window.AP2_DEMO.reseau(!coupe); b.remove(); ui.toast(coupe ? 'Réseau rétabli : synchronisation' : 'Réseau coupé (simulation)', 'info'); });
+      demo.querySelector('#demo-collegue').addEventListener('click', function () { window.AP2_DEMO.collegue('24-117'); b.remove(); ui.toast('Un collègue vient de modifier 24-117 sur le serveur', 'info'); });
+      b.appendChild(demo);
+    }
     document.body.appendChild(b);
     bouton.setAttribute('aria-expanded', 'true');
     setTimeout(function () {
@@ -151,7 +180,16 @@
       if (e.key === '/' && !champ) { var r = document.querySelector('[data-raccourci="/"]'); if (r) { e.preventDefault(); r.focus(); } }
     });
     window.addEventListener('hashchange', afficher);
-    afficher();
+    AP2.magasin.sur(peindreEtat);
+    $('statut').addEventListener('click', fenetreSynchro);
+    $('statut-court').parentNode.addEventListener('click', fenetreSynchro);
+    // Tout charger tant que le réseau est là : la navigation continuera s'il tombe.
+    var deja = AP2.magasin.estCharge();
+    if (deja) afficher(); else ui.chargement($('zone'), 'Chargement des affaires…');
+    AP2.magasin.demarrer().then(function () {
+      domaines.forEach(function (d) { charger(d).catch(function () {}); });
+      if (!deja) afficher();
+    });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', demarrer); else demarrer();
 })();

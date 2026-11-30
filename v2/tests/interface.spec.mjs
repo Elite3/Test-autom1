@@ -75,6 +75,62 @@ await shot(p, '4b-liste-signal');
 await p.goto(p.url().replace(/#.*$/, '') + '#nimporte');
 await p.waitForSelector('text=Page inconnue');
 
+// Hors ligne : navigation sur les données préchargées, saisies en file, synchronisation au retour, conflit.
+const h = await page('bureau');
+await h.waitForSelector('#liste .rangee-ligne');
+await h.click('#liste >> text=Station d\'épuration Lyon-Sud');
+await h.waitForSelector('.bandeau');
+await h.evaluate(() => window.AP2_DEMO.reseau(true));
+await h.waitForSelector('#statut:has-text("Hors ligne")');
+await h.click('nav#nav >> text=Affaires');
+await h.click('#liste >> text=Usine d\'eau potable');
+await h.waitForSelector('h1:has-text("Usine d\'eau potable")');          // affaire jamais ouverte : vient du préchargement
+await h.click('nav#nav >> text=Affaires');
+await h.click('#liste >> text=Station d\'épuration Lyon-Sud');
+await h.click('#modifier');
+await h.fill('#ch-site', 'Saint-Fons (hors ligne)');
+await h.click('.modale >> text=Enregistrer');
+await h.waitForSelector('.bandeau >> text=En attente de synchronisation');
+await h.click('#ajout-projet');
+await h.fill('#ch-nom', 'Supervision');
+await h.click('.modale >> text=Ajouter');
+await h.waitForSelector('.choix:has-text("Supervision")');
+await h.click('nav#nav >> text=Affaires');
+await h.click('#nouvelle');
+await h.fill('#ch-code', '25-200');
+await h.fill('#ch-nom', 'Créée sans réseau');
+await h.click('.modale >> text=Créer');
+await h.waitForSelector('h1:has-text("Créée sans réseau")');
+await h.waitForSelector('#statut:has-text("3 en attente")');
+await shot(h, '7-hors-ligne');
+assert.equal(await h.evaluate(() => { try { Affaires_.lire({ code: '25-200' }); return 'existe'; } catch (e) { return 'absente'; } }), 'absente');
+await h.evaluate(() => window.AP2_DEMO.reseau(false));
+await h.waitForSelector('#statut:has-text("Synchronisé")', { timeout: 10000 });
+const serveur = await h.evaluate(() => { const a = Affaires_.lire({ code: '24-117' }); return { site: a.site, projets: a.projets.map(p => p.nom), cree: Affaires_.lire({ code: '25-200' }).nom }; });
+assert.equal(serveur.site, 'Saint-Fons (hors ligne)');
+assert.ok(serveur.projets.includes('Supervision'));
+assert.equal(serveur.cree, 'Créée sans réseau');
+// Conflit : modification hors ligne pendant qu'un collègue modifie la même affaire sur le serveur
+await h.click('nav#nav >> text=Affaires');
+await h.click('#liste >> text=Station d\'épuration Lyon-Sud');
+await h.waitForSelector('.bandeau');
+await h.evaluate(() => window.AP2_DEMO.reseau(true));
+await h.click('#modifier');
+await h.fill('#ch-description', 'Ma version depuis le chantier');
+await h.click('.modale >> text=Enregistrer');
+await h.evaluate(() => window.AP2_DEMO.collegue('24-117'));
+await h.evaluate(() => window.AP2_DEMO.reseau(false));
+await h.waitForSelector('#statut:has-text("1 conflit")', { timeout: 10000 });
+await h.click('#statut');
+await h.waitForSelector('.modale >> text=Réappliquer sur la version actuelle');
+await shot(h, '8-conflit');
+await h.click('.modale >> text=Réappliquer sur la version actuelle');
+await h.waitForSelector('#statut:has-text("Synchronisé")', { timeout: 10000 });
+assert.equal(await h.evaluate(() => Affaires_.lire({ code: '24-117' }).description), 'Ma version depuis le chantier');
+assert.equal(await h.evaluate(() => Affaires_.journal({ code: '24-117' })[0].quoi), 'Modification : description');
+const journal = await h.evaluate(() => Affaires_.journal({ code: '24-117' }).map(e => e.par));
+assert.ok(journal.includes('collegue@exemple.fr'));
+
 // Terrain sur téléphone : apparence par défaut du terrain
 const t = await page('terrain', 390);
 await t.waitForSelector('#liste .rangee-ligne');

@@ -37,9 +37,14 @@ La démo `dist/dev/bureau.html` s'ouvre directement dans un navigateur. Elle ex�
 - **Interface (cas courant)** : déposer le nouveau dossier `v2.x.y/` sur Drive, puis l'activer. Il n'y a rien à recoller ni à redéployer. Pour revenir en arrière, il suffit de réactiver l'ancienne version. Un fichier retouché ou incomplet est refusé à l'activation comme au service.
 - **Serveur (rare)** : `clasp push` sur les deux projets, puis Déployer > Gérer les déploiements > Nouvelle version. Le manifeste d'une interface indique la version minimale du serveur qu'elle exige.
 
+## Hors ligne
+
+Tout est chargé à la connexion : sans réseau, la navigation continue, les saisies partent dans une file d'attente, puis sont synchronisées dans l'ordre au retour du réseau. Les conflits sont signalés dans la fenêtre « Synchronisation » (clic sur l'état en bas du menu). Le code est dans `app/noyau/magasin.js`. Dans la démo, le menu du compte (avatar) permet de **simuler une coupure réseau** et la **modification d'une affaire par un collègue**.
+
 ## Règles du code
 
 - **Serveur** : seules `rpc` et `doGet` sont publiques. Chaque domaine déclare ses actions dans `routes()` avec un niveau de droit, et rien d'autre n'est appelable. Toute écriture passe par `Stockage_.modifier` : verrou, contrôle de révision (refus `CONFLIT`, jamais d'écrasement) et journal.
 - **Apps Script ne garantit pas l'ordre de chargement des fichiers** : aucun code ne s'exécute au chargement d'un fichier, sauf des déclarations.
+- **Écritures depuis l'interface** : toujours par `AP2.magasin.ecrire`. Le domaine déclare la projection locale de chaque action (`AP2.magasin.projeter`) pour que la saisie hors ligne soit possible.
 - **Interface** : un domaine = `app/domaines/<id>/domaine.json` + ses fichiers. Il n'utilise que `AP2.ui` (modale, toast, tableau, champ…) et `ctx.rpc`. Aucune couleur en dur, tout passe par les jetons (un test le vérifie).
 - **Apparence** : 5 axes indépendants (couleurs, skin, police, densité, disposition), choisis par chaque utilisateur. Une palette ne fixe que des couleurs, un skin que des formes. Les valeurs doivent être identiques dans `Apparence.gs` et `noyau/apparence.js` (un test le vérifie).

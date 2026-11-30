@@ -168,4 +168,15 @@ La **v19 reste en service** pendant la refonte pour les affaires en cours. La v2
 1. Valeurs à garder sur chaque axe d'apparence, et préréglage par défaut de chaque projet (planche `refonte/design/essais-themes.html`).
 2. ~~Un seul projet ou deux~~ : **deux projets, une seule base de code** (décidé).
 3. Serveur : option A (`clasp`, recommandée) ou B (chargé depuis Drive) ?
-4. Terrain : faut-il un vrai mode **hors ligne**, avec saisie sans réseau et synchronisation au retour ?
+4. ~~Hors ligne~~ : **décidé**. Tout est chargé à la connexion, puis la navigation et la saisie continuent sans réseau, et la synchronisation se fait au retour (voir § 10).
+
+---
+
+## 10. Hors ligne (décision)
+
+- **À la connexion**, la page charge le code de toutes les rubriques, la liste des affaires et le document des affaires en cours (60 plus récentes ; les autres restent consultables une fois ouvertes). Tout est gardé dans le navigateur, par projet et par compte.
+- **Sans réseau**, la navigation continue (affaires, projets). Les saisies sont appliquées tout de suite sur la copie locale et rangées dans une **file d'attente**, conservée même si l'onglet se ferme.
+- **Au retour du réseau** (détecté par un test toutes les 15 s et par le navigateur), la file part **dans l'ordre**. Chaque saisie porte un identifiant unique : le serveur ignore une saisie déjà appliquée, donc une réponse perdue puis renvoyée ne crée jamais de doublon.
+- **Conflit** : si quelqu'un a modifié la même affaire entre-temps, la saisie passe « en conflit ». L'utilisateur choisit entre réappliquer sa saisie sur la version actuelle (seuls ses champs changent) et l'abandonner. Rien n'est écrasé en silence.
+- **Limite d'Apps Script** : la page ne peut pas être *rechargée* sans réseau. Tant que l'onglet reste ouvert, tout fonctionne.
+- **Piste pour plus tard** (hypothétique, non bloquante) : un HTML local autonome qui travaille hors ligne et se synchronise avec Apps Script au retour du réseau, avec les mêmes identifiants de saisie et la même file.

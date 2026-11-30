@@ -32,6 +32,10 @@
 .statut,.statut-court{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--discret)}
 .statut i,.statut-court i{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none}
 .statut.erreur i,.statut-court.erreur i{background:var(--nok)}
+.statut.attente i,.statut-court.attente i{background:var(--res)}
+button.statut,button.statut-court{appearance:none;border:0;background:none;font:inherit;font-size:11px;padding:4px 0;cursor:pointer;text-align:left}
+button.statut:hover span,button.statut-court:hover span{text-decoration:underline}
+.statut.attente span,.statut.erreur span{color:var(--texte);font-weight:600}
 .pied-lateral small{font-size:10px;color:var(--discret)}
 /* ---- barre haute ---- */
 .corps-appli{min-width:0;display:flex;flex-direction:column}

@@ -12,6 +12,7 @@ var Affaires_ = {
   routes: function () {
     return {
       liste: { droit: 'lecture', fn: Affaires_.liste },
+      tout: { droit: 'lecture', fn: Affaires_.tout },
       lire: { droit: 'lecture', fn: Affaires_.lire },
       creer: { droit: 'ecriture', fn: Affaires_.creer },
       modifier: { droit: 'ecriture', fn: Affaires_.modifier },
@@ -52,6 +53,25 @@ var Affaires_ = {
     return Object.keys(t).map(function (k) { return t[k]; }).sort(function (a, b) { return a.code < b.code ? 1 : a.code > b.code ? -1 : 0; });
   },
 
+  PRECHARGE_MAX: 60,
+
+  /**
+   * Préchargement à la connexion : la liste complète et le document des affaires en cours les plus récentes,
+   * pour que la navigation continue si le réseau tombe ensuite.
+   */
+  tout: function () {
+    var liste = Affaires_.liste();
+    var parent = Affaires_.dossierAffaires_(), docs = {};
+    var enCours = liste.filter(function (a) { return a.statut === 'en-cours'; })
+      .sort(function (a, b) { return String(b.modifie && b.modifie.le || '').localeCompare(String(a.modifie && a.modifie.le || '')); });
+    enCours.slice(0, Affaires_.PRECHARGE_MAX).forEach(function (a) {
+      var d = Stockage_.dossier(parent, a.code, false);
+      var lu = d ? Stockage_.lireJson(d, 'affaire.json') : { existe: false };
+      if (lu.existe) docs[a.code] = lu.doc;
+    });
+    return { liste: liste, docs: docs, tronque: enCours.length > Affaires_.PRECHARGE_MAX, le: new Date().toISOString() };
+  },
+
   dossierDe_: function (code) {
     var d = Stockage_.dossier(Affaires_.dossierAffaires_(), code, false);
     if (!d) throw erreur_('ABSENT', 'Affaire introuvable : ' + code);
@@ -66,7 +86,7 @@ var Affaires_ = {
   },
 
   creer: function (x, u) {
-    var code = Affaires_.code_(x.code);
+    var code = Affaires_.code_(x.code), op = Stockage_.op(x.op);
     var doc = {
       format: Affaires_.FORMAT, version: 1, rev: 1, code: code,
       nom: Affaires_.texte_(x.nom, 'nom', true), client: Affaires_.texte_(x.client, 'client', false),
@@ -77,10 +97,16 @@ var Affaires_ = {
     doc.modifie = doc.cree;
     return Stockage_.sousVerrou(function () {
       var parent = Affaires_.dossierAffaires_();
-      if (Stockage_.dossier(parent, code, false)) throw erreur_('EXISTE', 'Une affaire ' + code + ' existe déjà.');
+      var existant = Stockage_.dossier(parent, code, false);
+      if (existant) {
+        if (op && Stockage_.dejaFaite(existant, op)) return Stockage_.lireJson(existant, 'affaire.json').doc;
+        throw erreur_('EXISTE', 'Une affaire ' + code + ' existe déjà.');
+      }
       var d = parent.createFolder(code);
       Stockage_.ecrireJson(d, 'affaire.json', doc);
-      Stockage_.noter(d, { rev: 1, par: u.email, le: doc.cree.le, quoi: 'Création de l\'affaire' });
+      var entree = { rev: 1, par: u.email, le: doc.cree.le, quoi: 'Création de l\'affaire' };
+      if (op) entree.op = op;
+      Stockage_.noter(d, entree);
       Affaires_.majIndex_(parent, doc);
       return doc;
     });
@@ -88,7 +114,7 @@ var Affaires_ = {
 
   /** x = { code, rev, champs: { nom?, client?, site?, description?, statut? } }. Refuse INCHANGE si rien ne change. */
   modifier: function (x, u) {
-    var code = Affaires_.code_(x.code), champs = x.champs || {}, changes = [];
+    var code = Affaires_.code_(x.code), champs = x.champs || {}, changes = [], op = Stockage_.op(x.op);
     var parent = Affaires_.dossierAffaires_();
     var doc = Stockage_.modifier(Affaires_.dossierDe_(code), 'affaire.json', x.rev, function (d) {
       Object.keys(champs).forEach(function (k) {
@@ -104,21 +130,21 @@ var Affaires_ = {
         if (d[k] !== v) { changes.push(k); d[k] = v; }
       });
       if (!changes.length) throw erreur_('INCHANGE', 'Aucune modification à enregistrer.');
-    }, function () { return 'Modification : ' + changes.join(', '); }, u);
+    }, function () { return 'Modification : ' + changes.join(', '); }, u, op);
     Stockage_.sousVerrou(function () { Affaires_.majIndex_(parent, doc); });
     return doc;
   },
 
   /** x = { code, rev, nom, lot? } */
   ajouterProjet: function (x, u) {
-    var code = Affaires_.code_(x.code);
+    var code = Affaires_.code_(x.code), op = Stockage_.op(x.op);
     var nom = String(x.nom || '').trim();
     if (!nom || nom.length > 120) throw erreur_('SAISIE', 'Nom de projet obligatoire (120 caractères au plus).');
     var parent = Affaires_.dossierAffaires_();
     var doc = Stockage_.modifier(Affaires_.dossierDe_(code), 'affaire.json', x.rev, function (d) {
       if (d.projets.some(function (p) { return p.nom.toLowerCase() === nom.toLowerCase(); })) throw erreur_('EXISTE', 'Un projet « ' + nom + ' » existe déjà dans cette affaire.');
       d.projets.push({ id: 'prj-' + Utilities.getUuid().replace(/-/g, '').slice(0, 10), nom: nom, lot: String(x.lot || '').trim().slice(0, 40) });
-    }, 'Ajout du projet ' + nom, u);
+    }, 'Ajout du projet ' + nom, u, op);
     Stockage_.sousVerrou(function () { Affaires_.majIndex_(parent, doc); });
     return doc;
   },

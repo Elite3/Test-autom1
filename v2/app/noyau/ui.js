@@ -38,6 +38,7 @@
     var pile = document.querySelector('.toasts') || document.body.appendChild(ui.el('<div class="toasts" aria-live="polite"></div>'));
     var t = ui.el('<div class="toast ' + (type || 'ok') + '" role="status">' + esc(texte) + '</div>');
     pile.appendChild(t);
+    while (pile.children.length > 3) pile.firstElementChild.remove();
     setTimeout(function () { t.remove(); }, type === 'nok' ? 7000 : 3500);
   };
 

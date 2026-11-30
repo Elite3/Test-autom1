@@ -61,13 +61,17 @@ var Stockage_ = {
    * Modifie un document sous verrou.
    * @param mutateur function(doc) : modifie doc en place (ou lève une erreur_ pour refuser).
    * @param quoi texte du journal, ou function() appelée après le mutateur (pour décrire ce qui a changé).
+   * @param op identifiant unique de la modification, fourni par le navigateur (facultatif). Si une modification
+   *        portant ce même identifiant est déjà au journal, elle a déjà été appliquée (réponse perdue lors d'une
+   *        coupure réseau, puis renvoi par la file d'attente) : on renvoie le document sans rien réappliquer.
    * @return le document enregistré (rev incrémentée).
    */
-  modifier: function (dossier, nom, revAttendue, mutateur, quoi, utilisateur) {
+  modifier: function (dossier, nom, revAttendue, mutateur, quoi, utilisateur, op) {
     return Stockage_.sousVerrou(function () {
       var lu = Stockage_.lireJson(dossier, nom);
       if (!lu.existe) throw erreur_('ABSENT', 'Document introuvable : ' + nom);
       var doc = lu.doc;
+      if (op && Stockage_.dejaFaite(dossier, op)) return doc;
       if (doc.rev !== revAttendue) {
         var m = doc.modifie || {};
         throw erreur_('CONFLIT', 'Modifié entre-temps' + (m.par ? ' par ' + m.par : '') + (m.le ? ' (' + m.le + ')' : '') + '. Rechargez avant de recommencer : vos changements n\'ont pas été enregistrés.');
@@ -76,9 +80,24 @@ var Stockage_ = {
       doc.rev = revAttendue + 1;
       doc.modifie = { par: utilisateur.email, le: new Date().toISOString() };
       Stockage_.ecrireJson(dossier, nom, doc, lu.fichier);
-      Stockage_.noter(dossier, { rev: doc.rev, par: utilisateur.email, le: doc.modifie.le, quoi: typeof quoi === 'function' ? quoi() : quoi });
+      var entree = { rev: doc.rev, par: utilisateur.email, le: doc.modifie.le, quoi: typeof quoi === 'function' ? quoi() : quoi };
+      if (op) entree.op = op;
+      Stockage_.noter(dossier, entree);
       return doc;
     });
+  },
+
+  /** Identifiant de modification valide (généré par le navigateur), ou '' s'il est absent. */
+  op: function (x) {
+    if (x === undefined || x === null || x === '') return '';
+    if (typeof x !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(x)) throw erreur_('REQUETE', 'Identifiant de modification invalide.');
+    return x;
+  },
+
+  /** Vrai si une modification portant cet identifiant figure déjà au journal du dossier. */
+  dejaFaite: function (dossier, op) {
+    var j = Stockage_.lireJson(dossier, 'journal.json');
+    return j.existe && j.doc.entrees.some(function (e) { return e.op === op; });
   },
 
   /** Ajoute une entrée au journal du dossier (à appeler sous verrou). */

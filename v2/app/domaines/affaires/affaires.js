@@ -7,6 +7,45 @@
   var statut = function (s) { var x = STATUTS[s] || ['cours']; return ui.etat(x[0], LIBELLE[s] || s); };
   var sansAccents = function (t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
 
+  /* Projections locales (saisie hors ligne) : même règles de base que le serveur, qui reste seul juge à la
+     synchronisation. La révision n'est jamais modifiée ici : c'est celle que l'utilisateur avait sous les yeux. */
+  var M = AP2.magasin;
+  var maintenant = function (moi) { return { par: moi, le: new Date().toISOString() }; };
+  var texte = function (v, nom, max, obligatoire) {
+    var t = String(v === undefined || v === null ? '' : v).trim();
+    if (obligatoire && !t) throw new Error('Le champ « ' + nom + ' » est obligatoire.');
+    if (t.length > max) throw new Error('Le champ « ' + nom + ' » dépasse ' + max + ' caractères.');
+    return t;
+  };
+  M.projeter('creer', function (doc, x, moi) {
+    if (doc) throw new Error('Une affaire ' + x.code + ' existe déjà.');
+    if (!/^[A-Z0-9][A-Z0-9._-]{1,30}$/.test(x.code)) throw new Error('Code d\'affaire invalide : 2 à 31 caractères, lettres, chiffres, point, tiret ou souligné (ex. 24-117).');
+    var m = maintenant(moi);
+    return { format: 'autopilot2-affaire', version: 1, rev: 0, code: x.code, nom: texte(x.nom, 'nom', 120, true), client: texte(x.client, 'client', 120), site: texte(x.site, 'site', 120),
+      description: texte(x.description, 'description', 2000), statut: 'en-cours', projets: [], cree: m, modifie: m, _local: true };
+  }, function (x) { return 'Création de l\'affaire'; });
+  M.projeter('modifier', function (doc, x, moi) {
+    if (!doc) throw new Error('Affaire non chargée sur cet appareil.');
+    var max = { nom: 120, client: 120, site: 120, description: 2000 };
+    Object.keys(x.champs || {}).forEach(function (k) {
+      if (k === 'statut') { if (!LIBELLE[x.champs.statut]) throw new Error('Statut invalide.'); doc.statut = x.champs.statut; }
+      else if (max[k]) doc[k] = texte(x.champs[k], k, max[k], k === 'nom');
+    });
+    doc.modifie = maintenant(moi); doc._local = true;
+    return doc;
+  }, function (x) { return 'Modification : ' + Object.keys(x.champs || {}).join(', '); });
+  M.projeter('ajouterProjet', function (doc, x, moi) {
+    if (!doc) throw new Error('Affaire non chargée sur cet appareil.');
+    var nom = texte(x.nom, 'nom du projet', 120, true);
+    if (doc.projets.some(function (p) { return p.nom.toLowerCase() === nom.toLowerCase(); })) throw new Error('Un projet « ' + nom + ' » existe déjà dans cette affaire.');
+    doc.projets.push({ id: 'prj-local-' + x.op.slice(-8), nom: nom, lot: texte(x.lot, 'lot', 40) });
+    doc.modifie = maintenant(moi); doc._local = true;
+    return doc;
+  }, function (x) { return 'Ajout du projet ' + x.nom; });
+
+  var attente = function (d) { return d && (d._local || d.local) ? ui.etat('res', 'En attente de synchronisation') : ''; };
+  var annonce = function (d, texteOk) { ui.toast(d && d._local ? texteOk + ' sur cet appareil : envoi au retour du réseau' : texteOk, d && d._local ? 'info' : 'ok'); };
+
   function formAffaire(a, creation) {
     return '<div class="formulaire">' +
       (creation ? ui.champ('code', 'Code de l\'affaire', '', { requis: true, max: 31, indice: 'ex. 24-117' }) : '') +
@@ -33,7 +72,7 @@
       ui.modale({
         titre: 'Nouvelle affaire', corps: formAffaire({}, true),
         actions: [{ libelle: 'Annuler' }, { libelle: 'Créer', prim: true, fn: function (m) {
-          return ctx.rpc('affaires', 'creer', ui.valeurs(m.racine)).then(function (a) { ui.toast('Affaire ' + a.code + ' créée'); ctx.aller('affaire/' + a.code); });
+          return M.ecrire('creer', ui.valeurs(m.racine)).then(function (a) { annonce(a, 'Affaire ' + a.code + ' créée'); ctx.aller('affaire/' + a.code); });
         } }]
       });
     });
@@ -52,18 +91,17 @@
           titre: STATUTS[k][1], icone: STATUTS[k][2],
           lignes: lot.map(function (a) {
             return { code: a.code, libelle: a.nom, detail: [a.client, a.site].filter(Boolean).join(' · '), href: 'affaire/' + a.code,
-              valeur: '<span class="nowrap">' + a.projets + ' projet' + (a.projets > 1 ? 's' : '') + '</span><br><span class="attenue nowrap">modifiée le ' + esc(ui.jour(a.modifie && a.modifie.le)) + '</span>' };
+              valeur: attente(a) + (a.local ? '<br>' : '') + '<span class="nowrap">' + a.projets + ' projet' + (a.projets > 1 ? 's' : '') + '</span><br><span class="attenue nowrap">modifiée le ' + esc(ui.jour(a.modifie && a.modifie.le)) + '</span>' };
           })
         }));
       });
     }
     zone.querySelector('#filtre-affaires').addEventListener('input', peindre);
     zone.querySelector('#ch-filtre-statut').addEventListener('change', peindre);
-    function charger() {
-      ui.chargement(liste);
-      ctx.rpc('affaires', 'liste').then(function (aff) { toutes = aff; peindre(); }).catch(function (e) { ui.panne(liste, e, charger); });
-    }
-    charger();
+    // La liste vient du magasin (préchargée) et se repeint à chaque changement tant que la vue est affichée.
+    function maj() { if (!document.body.contains(liste)) { arreter(); return; } toutes = M.liste(); if (M.estCharge() || toutes.length) peindre(); }
+    var arreter = M.sur(maj);
+    if (M.estCharge()) maj(); else ui.chargement(liste, 'Chargement des affaires…');
   }
 
   function vueFiche(zone, params, ctx) {
@@ -71,13 +109,15 @@
     ctx.fil([['Affaires', 'affaires'], [code]]);
     var a = null, projetChoisi = null;
     function charger() {
-      ui.chargement(zone);
-      ctx.rpc('affaires', 'lire', { code: code }).then(function (doc) { a = doc; peindre(); }).catch(function (e) { ui.panne(zone, e, charger); });
+      var copieLocale = M.affaire(code);
+      if (copieLocale) { a = copieLocale; peindre(); } else ui.chargement(zone);
+      M.lireAffaire(code).then(function (doc) { if (!a || doc.rev !== a.rev || doc._local !== a._local) { a = doc; peindre(); } })
+        .catch(function (e) { if (!a) ui.panne(zone, e, charger); });
     }
-    /** Écriture avec contrôle de révision : en cas de conflit, on recharge et on prévient. */
+    /** Écriture avec contrôle de révision (en ligne) ou mise en file (hors ligne). */
     function ecrire(action, x) {
       x.code = a.code; x.rev = a.rev;
-      return ctx.rpc('affaires', action, x).then(function (doc) { a = doc; peindre(); return doc; }, function (e) {
+      return M.ecrire(action, x).then(function (doc) { a = doc; peindre(); return doc; }, function (e) {
         if (e.code === 'CONFLIT') { ui.toast(e.message, 'nok'); charger(); return false; }
         throw e;
       });
@@ -89,7 +129,7 @@
       if (!a.projets.some(function (p) { return p.id === projetChoisi; })) projetChoisi = a.projets[0] ? a.projets[0].id : null;
       zone.innerHTML = ui.entete({ surtitre: 'Affaire ' + a.code, titre: a.nom, accent: a.site ? '· ' + a.site : '',
         actions: ecr ? '<button class="btn" type="button" id="modifier">Modifier</button><button class="btn prim" type="button" id="ajout-projet">' + AP2.icone('plus') + ' Projet</button>' : '' }) +
-        '<section class="bandeau"><div class="pastilles">' + statut(a.statut) + (a.client ? '<span class="etat e-cours" style="border-color:transparent">' + esc(a.client) + '</span>' : '') + '</div>' +
+        '<section class="bandeau"><div class="pastilles">' + statut(a.statut) + attente(a) + (a.client ? '<span class="etat e-cours" style="border-color:transparent">' + esc(a.client) + '</span>' : '') + '</div>' +
         '<h2>' + esc(a.projets.length ? a.projets.length + ' projet' + (a.projets.length > 1 ? 's' : '') : 'Aucun projet') + '</h2>' +
         (a.description ? '<p style="white-space:pre-wrap">' + esc(a.description) + '</p>' : '<p>Ajoutez une description pour situer l\'affaire (périmètre, interlocuteurs, contraintes).</p>') +
         '<div class="meta"><span>' + AP2.icone('journal') + 'Créée le ' + esc(ui.date(a.cree.le)) + '</span><span>Modifiée le ' + esc(ui.date(a.modifie.le)) + ' par ' + esc(a.modifie.par) + '</span><span class="mono">Révision ' + a.rev + '</span></div></section>' +
@@ -105,14 +145,18 @@
       var bm = zone.querySelector('#modifier');
       if (bm) bm.addEventListener('click', function () {
         ui.modale({ titre: 'Modifier l\'affaire ' + a.code, corps: formAffaire(a, false), actions: [{ libelle: 'Annuler' }, { libelle: 'Enregistrer', prim: true, fn: function (m) {
-          return ecrire('modifier', { champs: ui.valeurs(m.racine) }).then(function (r) { if (r) ui.toast('Affaire enregistrée'); return r; });
+          // N'envoyer que les champs réellement changés : un renvoi après conflit ne touche pas aux autres.
+          var v = ui.valeurs(m.racine), champs = {};
+          Object.keys(v).forEach(function (k) { if (String(v[k]).trim() !== String(a[k] === undefined || a[k] === null ? '' : a[k])) champs[k] = v[k]; });
+          if (!Object.keys(champs).length) { ui.toast('Aucune modification', 'info'); return true; }
+          return ecrire('modifier', { champs: champs }).then(function (r) { if (r) annonce(r, 'Affaire enregistrée'); return r; });
         } }] });
       });
       var bp = zone.querySelector('#ajout-projet');
       if (bp) bp.addEventListener('click', function () {
         ui.modale({ titre: 'Nouveau projet', corps: '<div class="formulaire">' + ui.champ('nom', 'Nom du projet', '', { requis: true, max: 120, indice: 'ex. Traitement eaux' }) + ui.champ('lot', 'Lot', '', { max: 40, indice: 'ex. Lot 2' }) + '</div>',
           actions: [{ libelle: 'Annuler' }, { libelle: 'Ajouter', prim: true, fn: function (m) {
-            return ecrire('ajouterProjet', ui.valeurs(m.racine)).then(function (r) { if (r) ui.toast('Projet ajouté'); return r; });
+            return ecrire('ajouterProjet', ui.valeurs(m.racine)).then(function (r) { if (r) annonce(r, 'Projet ajouté'); return r; });
           } }] });
       });
       chargerJournal();
@@ -125,6 +169,7 @@
     }
     function chargerJournal() {
       var j = zone.querySelector('#journal');
+      if (!M.etat().enLigne) { j.innerHTML = ''; j.appendChild(ui.groupe({ titre: 'Journal', icone: 'journal', lignes: [], vide: 'Le journal se consulte avec le réseau.' })); return; }
       ctx.rpc('affaires', 'journal', { code: a.code }).then(function (l) {
         j.innerHTML = '';
         j.appendChild(ui.groupe({ titre: 'Journal', icone: 'journal', lignes: l.map(function (e) {
