@@ -78,6 +78,7 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 - **Repeints tardifs** : un rappel asynchrone doit vérifier que sa vue est encore affichée (`if (!zone.querySelector('#contenu')) return`).
 - **Ne jamais commiter les sources v19** (code privé) : le push a été refusé. Le zip est dans `/root/.claude/uploads/c115eb18-…/17720812-AutoPilot-v19.zip`. Il est dézippé dans le scratchpad (`src/`, `split/`), qui est éphémère : redézipper si besoin.
 - **Commits** : messages en français, avec en fin `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` et `Claude-Session: https://claude.ai/code/session_013Gg7VzqEAHGwZuk8W8VeDZ`. Pousser sur `ccr-ee6ff60d-6oyl5u`. Un hook exige que tout soit commité et poussé en fin de tour.
+- **Agents et workflows (consigne de l'utilisateur)** : régler pour chaque agent le niveau de réflexion (`effort`) et le modèle selon le besoin. Tâches mécaniques (recherche, extraction, captures) : `effort: 'low'`, modèle léger (`haiku` ou `sonnet`). Relecture courante : `sonnet`, `effort: 'medium'`. Vérification adversariale, sécurité, conception : modèle de la session, `effort: 'high'` ou plus.
 - **Utilisateur** : il écrit en français, veut des réponses directes et structurées. Les questions se posent « en dynamique » (AskUserQuestion). Il teste sur téléphone (Android) dans l'app Claude.
 
 ## 7. État du Terrain (inventaire AT)
