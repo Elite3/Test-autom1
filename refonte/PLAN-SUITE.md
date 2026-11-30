@@ -3,6 +3,29 @@
 > But : reprendre le travail sans perte de contexte. À lire en premier après une compaction.
 > Mis à jour le 30/11/2026, après le commit « Suivi chantier : menu déroulant, arrivée sur la Saisie ».
 
+## 0. ÉTAT EN COURS (à lire en premier après une compaction)
+
+_Mis à jour le 2026-11-30 vers 22 h 30. Dernier commit poussé : voir `git log -1`. CI verte sur f1c53c0._
+
+**Consignes de l'utilisateur à respecter en continu**
+- On enchaîne sans attendre de validation (travail de nuit) ; ne s'arrêter que sur une vraie décision.
+- RÈGLE N°1 : ne pas s'éloigner du prototype v19 (voir § 6) ; boucle d'audit de conformité à chaque module.
+- Régler l'`effort` et le modèle de chaque agent selon la tâche (voir § 6).
+- Tableau de suivi à mettre à jour à chaque étape (§ 5), démo à republier.
+- Autocompaction à 500 k : tenir ce § 0 à jour à chaque étape.
+
+**Workflows lancés (résultats dans le journal du workflow, `.../subagents/workflows/<run>/journal.jsonl`)**
+1. `wf_5f505934-d4a` « audit-conformite-v19 » : 5 zones (navigation, affaires, suivi, documents, cockpit), écarts contre-vérifiés, puis critique. → À FAIRE ENSUITE : corriger les écarts confirmés (workflow de correction, puis nouvel audit jusqu'à « aucun écart non justifié »).
+2. `wf_90d9caaa-d4c` « interventions-conception » : plan d'implémentation du module Interventions + relecture critique (plan corrigé complet dans le résultat de l'agent « relire »). → À FAIRE ENSUITE : coder Interventions tranche par tranche (T1 données/règles/serveur, T2 liste, T3 fiche, T4 photos, T5 documents, T6 « Faire en intervention », T7 temps/export), tests, audit de conformité, revue adversariale.
+
+**Fichiers de travail (scratchpad, éphémère, jamais dans le dépôt)** : `/tmp/claude-0/-home-user-Test-autom1/c115eb18-5172-5f4a-9518-a025cac380c6/scratchpad/`
+- `interventions/spec-a.md` (documents), `spec-b.md` (écrans et gestes), `spec-c.md` (lien Suivi ↔ Interventions), `critique.md` (corrections, prioritaires).
+- `revue/` : constats et rapports de la revue photos/notes/CR (terminée).
+- `suivi/*.json` : brouillons des jeux de données du tableau de suivi.
+- Sources v19 : `src/`, `split/` (si le scratchpad a été vidé : redézipper le zip v19 des uploads, voir plus bas).
+
+**Décision attendue de l'utilisateur** : verrou Bureau/Terrain (déploiement unique recommandé, ou bibliothèque) ; Interventions puis Essais (ordre par défaut retenu).
+
 ## 1. Le projet en une minute
 
 - **AutoPilot** est une suite Google Apps Script pour automaticiens. La v19 (zip fourni par l'utilisateur) agrège 8 apps (AP, PIO, AA, AC, RA, CA, AS, AT) dans une « méga-app ». L'audit (`audit/AUDIT-DETTE-TECHNIQUE-v19.md`) a conclu que la fusion était un emballage, avec une double écriture et une bibliothèque copiée 5 fois.
