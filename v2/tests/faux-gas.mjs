@@ -61,7 +61,8 @@ class Proprietes {
 
 /** Crée un environnement neuf et y charge les fichiers .gs donnés. */
 export function environnement(fichiersGs) {
-  compteur = 0; index.clear();
+  // Identifiants Drive uniques entre environnements (jamais remis à zéro) : un onglet d'un test précédent encore
+  // actif (rappels asynchrones en retard, CI lente) ne retrouve jamais les fichiers du test suivant par leur id.
   const monDrive = new Dossier('Mon Drive');
   const script = new Proprietes();
   const parUtilisateur = new Map();
