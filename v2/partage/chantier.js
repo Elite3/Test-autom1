@@ -7,7 +7,7 @@ var CHANTIER_ = (function () {
   var STATUTS = ['a-faire', 'planifie', 'en-cours', 'a-valider', 'termine'];
   var LIBELLES = { 'a-faire': 'À faire', planifie: 'Planifié', 'en-cours': 'En cours', 'a-valider': 'À valider', termine: 'Terminé' };
   var TYPES_FORCAGE = ['forcage', 'shunt', 'pontage', 'inhibition', 'simulation'];
-  var MAX = { texte: 2000, responsable: 40, note: 2000, champ: 200 };
+  var MAX = { texte: 2000, responsable: 40, note: 2000, champ: 200, photos: 100 };
 
   function Refus(message) { var e = new Error(message); e.saisie = true; return e; }
   function a(o, k) { return o !== null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k); }
@@ -34,6 +34,46 @@ var CHANTIER_ = (function () {
     throw Refus(quoi + ' introuvable (supprimé ou pas encore synchronisé).');
   }
   function action(doc, id) { return trouver(doc.actions, id, 'Action'); }
+  /** Photo d'une action ou d'une info : { el, photo }. Cherche aussi dans les CR émis (réimpression d'un ancien CR). */
+  function trouverPhoto(doc, id) {
+    for (var i = 0; i < doc.actions.length; i++) {
+      var ph = doc.actions[i].photos || [];
+      for (var k = 0; k < ph.length; k++) if (ph[k].id === id) return { el: doc.actions[i], photo: ph[k] };
+    }
+    var emis = (doc.cr && doc.cr.emis) || [];
+    for (var e = emis.length - 1; e >= 0; e--) {
+      var c = emis[e].instantane || {}, lignes = [].concat(c.requises || [], c.terminees || [], c.journal || []);
+      for (var l = 0; l < lignes.length; l++) {
+        var pl = lignes[l].photos || [];
+        for (var m = 0; m < pl.length; m++) if (pl[m].id === id) return { el: null, photo: pl[m] };
+      }
+    }
+    return null;
+  }
+
+  /** Clé d'un responsable : espaces réduits, accents retirés, majuscules (« Éric », « eric  » → « ERIC »), comme en v19. */
+  function cleResp(nom) { return String(nom || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase(); }
+  var ecriture = function (nom) { return String(nom || '').replace(/\s+/g, ' ').trim(); };
+  /** Libellé d'un responsable : l'écriture la plus fréquente ; à égalité, celle en capitales (sigles), puis l'ordre alphabétique. */
+  function libelleResp(compte, cle) {
+    var e = Object.keys(compte);
+    if (!e.length) return cle;
+    e.sort(function (p, q) { return compte[q] - compte[p] || ((q === q.toUpperCase()) - (p === p.toUpperCase())) || p.localeCompare(q, 'fr'); });
+    return e[0];
+  }
+  /** Notes dans l'ordre du fil : chaque note suivie de ses réponses (une réponse orpheline reste à sa place). */
+  function filNotes(notes) {
+    notes = notes || [];
+    var ids = {}, r = [];
+    notes.forEach(function (n) { ids[n.id] = true; });
+    notes.forEach(function (n) {
+      if (n.reponseA && ids[n.reponseA]) return;
+      r.push(n);
+      notes.forEach(function (z) { if (z.reponseA === n.id) r.push(z); });
+    });
+    return r;
+  }
+  var photosDe = function (el) { return (el.photos || []).map(function (p) { return { id: p.id, legende: p.legende || '', fichier: p.fichier || null }; }); };
 
   function vide(code, projet) {
     return { format: 'autopilot2-chantier', version: 1, rev: 0, affaire: code, projet: projet, actions: [], forcages: [], notes: [], rdv: [], mails: [],
@@ -68,7 +108,12 @@ var CHANTIER_ = (function () {
     modifierAction: function (doc, x, ctx) {
       var act = action(doc, x.id), c = x.champs || {};
       if (a(c, 'texte')) act.texte = txt(c.texte, 'texte', MAX.texte, true);
-      if (a(c, 'responsable')) act.responsable = txt(c.responsable, 'responsable', MAX.responsable).replace(/^@/, '');
+      if (a(c, 'responsable')) {
+        var nouveauResp = txt(c.responsable, 'responsable', MAX.responsable).replace(/^@/, '');
+        // Attribuée à quelqu'un d'autre : elle redevient « nouvelle » pour ce responsable (CR par responsable).
+        if (nouveauResp && cleResp(nouveauResp) !== cleResp(act.responsable)) act.attribue = { par: ctx.par, le: ctx.le };
+        act.responsable = nouveauResp;
+      }
       if (a(c, 'echeance')) changerEcheance(act, date(c.echeance, 'échéance'), ctx);
       if (a(c, 'statut')) {
         if (STATUTS.indexOf(c.statut) < 0 || c.statut === 'termine') throw Refus('Statut invalide (« Terminé » se pose avec la case).');
@@ -90,10 +135,23 @@ var CHANTIER_ = (function () {
       else { act.statut = 'termine'; act.termine = { par: ctx.par, le: ctx.le }; }
       act.modifie = { par: ctx.par, le: ctx.le };
     },
+    /** Note datée sur une action ou une info ; x.reponseA = note à laquelle on répond (fil sur 2 niveaux, comme en v19). */
     commenterAction: function (doc, x, ctx) {
-      var act = action(doc, x.id);
+      var act = action(doc, x.id), parent = null;
       act.notes = act.notes || [];
-      act.notes.push({ id: ctx.id('com'), texte: txt(x.texte, 'commentaire', MAX.note, true), par: ctx.par, le: ctx.le });
+      if (x.reponseA) {
+        parent = trouver(act.notes, x.reponseA, 'Note');
+        if (parent.reponseA) parent = trouver(act.notes, parent.reponseA, 'Note');   // on répond à la note, jamais à une réponse
+      }
+      var n = { id: ctx.id('com'), texte: txt(x.texte, 'note', MAX.note, true), par: ctx.par, le: ctx.le };
+      if (parent) n.reponseA = parent.id;
+      act.notes.push(n);
+    },
+    /** Supprime une note (et ses réponses) ou une réponse. */
+    supprimerNote: function (doc, x) {
+      var act = action(doc, x.id);
+      trouver(act.notes || [], x.note, 'Note');
+      act.notes = act.notes.filter(function (n) { return n.id !== x.note && n.reponseA !== x.note; });
     },
     supprimerAction: function (doc, x) {
       action(doc, x.id);
@@ -101,7 +159,8 @@ var CHANTIER_ = (function () {
     },
     archiverTermines: function (doc, x, ctx) {
       var n = 0;
-      doc.actions.forEach(function (z) { if (z.statut === 'termine' && !z.archive) { z.archive = { par: ctx.par, le: ctx.le }; n++; } });
+      // Les infos du journal de bord ne s'archivent pas (comme en v19) : seules les actions terminées sont rangées.
+      doc.actions.forEach(function (z) { if (z.type !== 'info' && z.statut === 'termine' && !z.archive) { z.archive = { par: ctx.par, le: ctx.le }; n++; } });
       if (!n) throw Refus('Aucune action terminée à archiver.');
     },
     poserForcage: function (doc, x, ctx) {
@@ -172,7 +231,41 @@ var CHANTIER_ = (function () {
       var e = trouver(blocCR(doc).emis, x.id, 'CR');
       e.pdf = { fichier: txt(x.fichier, 'fichier', 200, true), nom: txt(x.nom, 'nom', MAX.champ), lien: /^https:\/\/(drive|docs)\.google\.com\//.test(String(x.lien || '')) ? String(x.lien) : '' };
     },
-    detacherMail: function (doc, x) { trouver(doc.mails, x.id, 'Mail'); doc.mails = doc.mails.filter(function (r) { return r.id !== x.id; }); }
+    detacherMail: function (doc, x) { trouver(doc.mails, x.id, 'Mail'); doc.mails = doc.mails.filter(function (r) { return r.id !== x.id; }); },
+    /**
+     * CR par responsable généré : ce qui était « nouveau » pour cette personne dans ce projet ne l'est plus.
+     * x.le = heure de l'impression (une op envoyée plus tard ne doit pas effacer ce qui a été noté entre-temps).
+     */
+    noterCRResponsable: function (doc, x, ctx) {
+      var cle = cleResp(x.responsable);
+      if (!cle) throw Refus('Responsable manquant.');
+      var le = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(String(x.le || '')) && x.le <= ctx.le ? x.le : ctx.le;
+      doc.crResp = doc.crResp || {};
+      doc.crResp[cle] = { le: le, par: ctx.par, libelle: txt(x.libelle, 'responsable', MAX.responsable) || cle };
+    },
+    /**
+     * Photo sur une action ou une info. L'identifiant de la photo dérive de l'op ('pho-<op>') : le navigateur range
+     * l'image sous cet identifiant avant l'envoi. Le serveur dépose l'image dans Drive et note `fichier` ; cette
+     * opération n'arrive au serveur qu'avec l'image (route envoyerPhoto), jamais seule.
+     */
+    ajouterPhoto: function (doc, x, ctx) {
+      var el = action(doc, x.id);
+      el.photos = el.photos || [];
+      if (el.photos.length >= MAX.photos) throw Refus(MAX.photos + ' photos au plus par élément.');
+      el.photos.push({ id: ctx.id('pho'), legende: txt(x.legende, 'légende', MAX.champ), fichier: null, par: ctx.par, le: ctx.le });
+      el.modifie = { par: ctx.par, le: ctx.le };
+    },
+    legenderPhoto: function (doc, x, ctx) {
+      var el = action(doc, x.id), p = trouver(el.photos || [], x.photo, 'Photo');
+      p.legende = txt(x.legende, 'légende', MAX.champ);
+      el.modifie = { par: ctx.par, le: ctx.le };
+    },
+    retirerPhoto: function (doc, x, ctx) {
+      var el = action(doc, x.id);
+      trouver(el.photos || [], x.photo, 'Photo');
+      el.photos = el.photos.filter(function (p) { return p.id !== x.photo; });
+      el.modifie = { par: ctx.par, le: ctx.le };
+    }
   };
 
   var DESCRIPTIONS = {
@@ -180,7 +273,8 @@ var CHANTIER_ = (function () {
     modifierAction: function (x) { return 'Modification d\'une action (' + Object.keys(x.champs || {}).join(', ') + ')'; },
     reporterAction: function () { return 'Report d\'une échéance'; },
     terminerAction: function (x) { return x.fait === false ? 'Action rouverte' : 'Action terminée'; },
-    commenterAction: function () { return 'Commentaire sur une action'; },
+    commenterAction: function (x) { return x.reponseA ? 'Réponse à une note' : 'Note sur un élément'; },
+    supprimerNote: function () { return 'Note supprimée'; },
     supprimerAction: function () { return 'Action supprimée'; },
     archiverTermines: function () { return 'Archivage des actions terminées'; },
     poserForcage: function (x) { return 'Forçage posé : ' + String(x.adresse || ''); },
@@ -194,7 +288,11 @@ var CHANTIER_ = (function () {
     majReunion: function () { return 'Préparation du compte rendu'; },
     fixerNumeroCR: function (x) { return 'Prochain CR numéroté ' + x.numero; },
     emettreCR: function () { return 'Compte rendu émis'; },
-    noterPdfCR: function () { return 'PDF du compte rendu déposé'; }
+    noterPdfCR: function () { return 'PDF du compte rendu déposé'; },
+    noterCRResponsable: function (x) { return 'Compte rendu de ' + String(x.libelle || x.responsable || '').slice(0, 40) + ' généré'; },
+    ajouterPhoto: function (x) { return 'Photo ajoutée' + (x.legende ? ' : ' + String(x.legende).slice(0, 80) : ''); },
+    legenderPhoto: function (x) { return 'Légende de photo : ' + String(x.legende || '').slice(0, 80); },
+    retirerPhoto: function () { return 'Photo supprimée'; }
   };
 
 
@@ -219,18 +317,22 @@ var CHANTIER_ = (function () {
   function contenuCR(doc, aujourdhui, maintenant) {
     var cr = doc.cr || { presents: '', prochaine: '', libelle: '', prochainNumero: 1, emis: [] }, m = depuisCR(doc), premier = !m.dernier;
     var marque = function (act) { return premier ? '' : m.nouveau(act) ? 'nouveau' : ''; };
+    var depuisLe = m.dernier ? m.dernier.le : '';
+    // Notes (fil de commentaires) et photos de chaque élément, reprises sous la ligne dans le CR.
+    var notesDe = function (el) { return filNotes(el.notes).map(function (n) { return { texte: n.texte, par: n.par, le: n.le, reponseA: n.reponseA || null, nouveau: !premier && String(n.le) > depuisLe }; }); };
     var ligne = function (act) {
       var e = etat(act, aujourdhui);
       return { id: act.id, texte: act.texte, responsable: act.responsable || '', echeance: act.echeance || null, statut: act.statut, etat: e,
         reports: (act.reports || []).filter(function (r) { return r.a > r.de; }).length, echeanceInitiale: act.echeanceInitiale || null,
-        nouveau: marque(act) === 'nouveau', etait: premier ? null : m.etait(act), cloturee: premier ? false : m.cloturee(act), termine: act.termine ? act.termine.le : null };
+        nouveau: marque(act) === 'nouveau', etait: premier ? null : m.etait(act), cloturee: premier ? false : m.cloturee(act), termine: act.termine ? act.termine.le : null,
+        notes: notesDe(act), photos: photosDe(act) };
     };
     var actives = trier(doc.actions, aujourdhui).filter(function (z) { return z.type !== 'info'; });
     var requises = actives.filter(function (z) { return z.statut !== 'termine'; }).map(ligne);
     var terminees = actives.filter(function (z) { return z.statut === 'termine'; }).map(ligne);
     var depuis = m.dernier ? m.dernier.le : '';
-    var journal = doc.actions.filter(function (z) { return z.type === 'info' && !z.archive; }).map(function (z) { return { le: z.cree.le, texte: z.texte, par: z.cree.par, nouveau: !premier && m.nouveau(z) }; })
-      .concat(doc.notes.map(function (n) { return { le: n.le, texte: n.texte + (n.details ? ' — ' + n.details : ''), par: n.par, nouveau: !premier && m.nouveau(n) }; }))
+    var journal = doc.actions.filter(function (z) { return z.type === 'info' && !z.archive; }).map(function (z) { return { id: z.id, le: z.cree.le, texte: z.texte, par: z.cree.par, nouveau: !premier && m.nouveau(z), notes: notesDe(z), photos: photosDe(z) }; })
+      .concat(doc.notes.map(function (n) { return { id: n.id, le: n.le, texte: n.texte + (n.details ? ' — ' + n.details : ''), par: n.par, nouveau: !premier && m.nouveau(n), notes: [], photos: [] }; }))
       .filter(function (j) { return !depuis || j.le > depuis; })
       .sort(function (p, q) { return String(q.le).localeCompare(String(p.le)); });
     var rdv = doc.rdv.filter(function (r) { return !depuis || r.debut > depuis || r.debut.slice(0, 10) >= aujourdhui; })
@@ -245,8 +347,63 @@ var CHANTIER_ = (function () {
       requises: requises, terminees: terminees, journal: journal, rdv: rdv,
       forcages: doc.forcages.filter(function (f) { return !f.leve; }).map(function (f) { return { adresse: f.adresse, automate: f.automate, zone: f.zone, motif: f.motif, pose: f.pose.le }; }),
       compte: { requises: requises.length, terminees: terminees.length, notes: journal.length, clotures: terminees.filter(function (z) { return z.cloturee; }).length,
-        reports: requises.filter(function (z) { return z.etait; }).length, nouvelles: requises.filter(function (z) { return z.nouveau; }).length }
+        reports: requises.filter(function (z) { return z.etait; }).length, nouvelles: requises.filter(function (z) { return z.nouveau; }).length,
+        photos: [].concat(requises, terminees, journal).reduce(function (n, z) { return n + (z.photos || []).length; }, 0) }
     };
+  }
+
+  /* ---------- CR par responsable (tous projets confondus, non numéroté) ---------- */
+  /** Responsables des actions non archivées : [{ cle, libelle }] triés. chantiers = [{ code, projet, nom, doc }]. */
+  function responsables(chantiers) {
+    var ecr = {};
+    chantiers.forEach(function (c) {
+      (c.doc.actions || []).forEach(function (z) {
+        var k = cleResp(z.responsable);
+        if (z.type === 'info' || z.archive || !k) return;
+        ecr[k] = ecr[k] || {};
+        ecr[k][ecriture(z.responsable)] = (ecr[k][ecriture(z.responsable)] || 0) + 1;
+      });
+    });
+    return Object.keys(ecr).map(function (k) { return { cle: k, libelle: libelleResp(ecr[k], k) }; })
+      .sort(function (p, q) { return p.libelle.localeCompare(q.libelle, 'fr', { sensitivity: 'base' }); });
+  }
+  /**
+   * Contenu du CR d'une personne : par projet où elle a des actions, ses actions à faire et terminées (non archivées),
+   * le journal du projet sur 30 jours (infos à elle ou à personne, 8 au plus) et la référence au dernier CR du projet.
+   * « Nouveau » (rouge) = créé, attribué ou noté depuis son dernier CR dans ce projet ; tout l'est la première fois.
+   */
+  function contenuCRResponsable(chantiers, cle, aujourdhui, maintenant) {
+    var ecr = {}, projets = [], rouge = false, premier = true;
+    var limite = new Date(new Date(maintenant).getTime() - 30 * 864e5).toISOString();
+    chantiers.forEach(function (c) {
+      var doc = c.doc, ref = doc.crResp && doc.crResp[cle] ? doc.crResp[cle].le : '';
+      var miennes = (doc.actions || []).filter(function (z) { return z.type !== 'info' && !z.archive && cleResp(z.responsable) === cle; });
+      if (!miennes.length) return;
+      if (ref) premier = false;
+      var nouveau = function (z) { return !ref || String(z.cree && z.cree.le || '') > ref || !!(z.attribue && String(z.attribue.le) > ref); };
+      var ligne = function (z, marquer) {
+        var l = { id: z.id, code: c.code, projet: c.projet, texte: z.texte, echeance: z.echeance || null, statut: z.statut, etat: etat(z, aujourdhui),
+          reports: (z.reports || []).filter(function (r) { return r.a > r.de; }).length, echeanceInitiale: z.echeanceInitiale || null, termine: z.termine ? z.termine.le : null,
+          nouveau: marquer && nouveau(z), photos: photosDe(z),
+          notes: filNotes(z.notes).map(function (n) { return { texte: n.texte, par: n.par, le: n.le, reponseA: n.reponseA || null, nouveau: !ref || String(n.le) > ref }; }) };
+        if (l.nouveau || l.notes.some(function (n) { return n.nouveau; })) rouge = true;
+        return l;
+      };
+      miennes.forEach(function (z) { ecr[ecriture(z.responsable)] = (ecr[ecriture(z.responsable)] || 0) + 1; });
+      var tri = trier(miennes, aujourdhui), d = dernierCR(doc);
+      projets.push({ code: c.code, projet: c.projet, nom: c.nom, reference: d ? { numero: d.numero, le: d.le } : null,
+        requises: tri.filter(function (z) { return z.statut !== 'termine'; }).map(function (z) { return ligne(z, true); }),
+        terminees: tri.filter(function (z) { return z.statut === 'termine'; }).map(function (z) { return ligne(z, false); }),
+        journal: (doc.actions || []).filter(function (z) { var k = cleResp(z.responsable); return z.type === 'info' && !z.archive && (!k || k === cle) && String(z.cree && z.cree.le || '') >= limite; })
+          .sort(function (p, q) { return String(q.cree.le).localeCompare(String(p.cree.le)); }).slice(0, 8)
+          .map(function (z) { return { id: z.id, le: z.cree.le, texte: z.texte, responsable: z.responsable || '' }; }) });
+    });
+    projets.sort(function (p, q) { return String(p.nom).localeCompare(String(q.nom), 'fr', { sensitivity: 'base' }); });
+    var somme = function (k) { return projets.reduce(function (n, p) { return n + p[k].length; }, 0); };
+    return { cle: cle, responsable: libelleResp(ecr, cle), edite: maintenant || '', premier: premier, rouge: rouge, projets: projets,
+      compte: { projets: projets.length, requises: somme('requises'), terminees: somme('terminees'),
+        nouvelles: projets.reduce(function (n, p) { return n + p.requises.filter(function (l) { return l.nouveau; }).length; }, 0),
+        photos: projets.reduce(function (n, p) { return n + p.requises.concat(p.terminees).reduce(function (m, l) { return m + l.photos.length; }, 0); }, 0) } };
   }
 
   /** Applique une opération sur le document (modifié en place). ctx = { par, le (ISO), op }. */
@@ -304,6 +461,7 @@ var CHANTIER_ = (function () {
     STATUTS: STATUTS, LIBELLES: LIBELLES, TYPES_FORCAGE: TYPES_FORCAGE, OPERATIONS: Object.keys(OPS),
     vide: vide, appliquer: appliquer, decrire: function (x) { return a(DESCRIPTIONS, x && x.operation) ? DESCRIPTIONS[x.operation](x) : 'Modification'; },
     etat: etat, trier: trier, analyserSaisie: analyserSaisie, plusJours: plusJours, finSemaine: finSemaine,
-    dernierCR: dernierCR, depuisCR: depuisCR, contenuCR: contenuCR
+    dernierCR: dernierCR, depuisCR: depuisCR, contenuCR: contenuCR, trouverPhoto: trouverPhoto, MAX: MAX,
+    cleResp: cleResp, responsables: responsables, contenuCRResponsable: contenuCRResponsable, filNotes: filNotes
   };
 })();

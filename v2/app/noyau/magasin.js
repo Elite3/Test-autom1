@@ -1,6 +1,9 @@
 /* Magasin local : tout est chargé à la connexion, la navigation continue si le réseau tombe, les saisies faites
    hors ligne attendent dans une file et partent dans l'ordre au retour du réseau.
 
+   Les images des photos ne vont pas dans localStorage (trop petit) : AP2.photos les garde dans IndexedDB ; l'op
+   « photo » de la file ne contient que la référence, l'image est jointe au moment de l'envoi.
+
    Documents gardés (localStorage, par projet et par compte) :
      clé '<code>'                    → document d'affaire          (rpc affaires.*)
      clé 'chantier:<code>/<prj-id>'  → document du Suivi chantier  (rpc chantier.*)
@@ -28,10 +31,23 @@
   }
   function resume() {
     var parEtat = function (x) { return etat.file.filter(function (o) { return o.etat === x; }); };
-    return { enLigne: enLigne, synchro: synchro, attente: parEtat('attente').length, conflits: parEtat('conflit'), refusees: parEtat('refusee'), le: etat.le };
+    return { enLigne: enLigne, synchro: synchro, attente: parEtat('attente').length, conflits: parEtat('conflit'), refusees: parEtat('refusee'), le: etat.le,
+      photos: etat.file.filter(function (o) { return o.a === 'envoyerPhoto' && o.etat === 'attente'; }).length };
   }
   function signaler() { var r = resume(); ecouteurs.slice().forEach(function (f) { try { f(r); } catch (e) { console.error(e); } }); }
   function idOp() { return 'op-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+  /** Identifiant de la photo créée par une op « photo » (même règle que CHANTIER_ : préfixe + base de l'op). */
+  var idPhoto = function (op) { return 'pho-' + String(op).replace(/^op-/, ''); };
+  /** Complète une requête avant envoi : une op « photo » emporte son image, relue sur l'appareil. */
+  function preparer(op, x) {
+    if (op.a !== 'envoyerPhoto') return Promise.resolve(x);
+    return AP2.photos.local(idPhoto(op.id)).then(function (enr) {
+      if (!enr || !enr.donnees) { var e = new Error('Image introuvable sur cet appareil (stockage du navigateur effacé ?) : abandonnez cette photo et reprenez-la.'); e.code = 'PHOTO_ABSENTE'; throw e; }
+      x.donnees = enr.donnees;
+      return x;
+    });
+  }
+  function envoye(op) { if (op.a === 'envoyerPhoto') AP2.photos.marquerEnvoyee(idPhoto(op.id)); }
   function aujourdhui() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 
   var cleChantier = function (code, projet) { return 'chantier:' + code + '/' + projet; };
@@ -49,7 +65,7 @@
   function projeter(op, doc) {
     var p = projections[op.d + '.' + op.a];
     if (p) return p(doc, op.x, moi);
-    if (op.d === 'chantier' && op.a === 'appliquer') {
+    if (op.d === 'chantier' && (op.a === 'appliquer' || op.a === 'envoyerPhoto')) {
       var d = doc || CHANTIER_.vide(op.x.code, op.x.projet);
       try { CHANTIER_.appliquer(d, op.x, { par: moi, le: op.le, op: op.id }); }
       catch (e) { throw new Error(e.message); }
@@ -119,10 +135,11 @@
         if (coupure || bloques[op.cle]) return;
         var x = copie(op.x);
         if (revServeur[op.cle] !== undefined) x.rev = revServeur[op.cle];
-        return AP2.rpcBrut(op.d, op.a, x).then(function (doc) {
+        return preparer(op, x).then(function (x2) { return AP2.rpcBrut(op.d, op.a, x2); }).then(function (doc) {
           etat.file = etat.file.filter(function (o) { return o.id !== op.id; });
           poser(op.cle, doc);
           revServeur[op.cle] = doc.rev;
+          envoye(op);
         }, function (e) {
           if (e.code === 'RESEAU') { coupure = true; return; }
           op.etat = e.code === 'CONFLIT' ? 'conflit' : 'refusee';
@@ -141,10 +158,10 @@
     });
   }
 
-  /** Écriture générique : cle du document, rpc d/a, x (avec rev = révision vue), quoi = libellé pour la file. */
-  function ecrireDoc(cle, d, a, x, quoi) {
+  /** Écriture générique : cle du document, rpc d/a, x (avec rev = révision vue), quoi = libellé pour la file ; idOp imposé (photo). */
+  function ecrireDoc(cle, d, a, x, quoi, opImpose) {
     x = copie(x);
-    x.op = idOp();
+    x.op = opImpose || idOp();
     var op = { id: x.op, d: d, a: a, x: x, cle: cle, code: x.code, etat: 'attente', le: new Date().toISOString(), quoi: quoi };
     function enFile() {
       var doc;
@@ -154,7 +171,7 @@
       return Promise.resolve(copie(doc));
     }
     if (!enLigne || enAttente(cle)) return enFile();
-    return appel(d, a, x).then(function (doc) { poser(cle, doc); sauver(); signaler(); return copie(doc); }, function (e) {
+    return preparer(op, copie(x)).then(function (x2) { return appel(d, a, x2); }).then(function (doc) { poser(cle, doc); sauver(); signaler(); envoye(op); return copie(doc); }, function (e) {
       if (e.code === 'RESEAU') return enFile();
       throw e;
     });
@@ -214,6 +231,20 @@
       return ecrireDoc(cle, 'chantier', 'appliquer', x, (prj ? prj.nom + ' · ' : '') + CHANTIER_.decrire(x));
     },
 
+    /**
+     * Ajoute une photo (data URL déjà réduite) à une action ou une info. L'image est d'abord rangée sur l'appareil,
+     * puis envoyée avec l'op (ou plus tard, au retour du réseau). Renvoie le document projeté.
+     */
+    chantierPhoto: function (code, projet, idAction, donnees, legende) {
+      var cle = cleChantier(code, projet), doc = etat.docs[cle], op = idOp();
+      var x = { operation: 'ajouterPhoto', code: code, projet: projet, rev: doc ? doc.rev : 0, id: idAction, legende: legende || '' };
+      var aff = etat.docs[code], prj = aff && aff.projets.filter(function (p) { return p.id === projet; })[0];
+      return AP2.photos.garder(idPhoto(op), code, projet, donnees, false).then(function () {
+        return ecrireDoc(cle, 'chantier', 'envoyerPhoto', x, (prj ? prj.nom + ' · ' : '') + CHANTIER_.decrire(x), op);
+      }).then(function (d) { return d; }, function (e) { AP2.photos.oublier(idPhoto(op)); throw e; });
+    },
+    idPhoto: idPhoto,
+
     /** Dépose le PDF d'un CR émis (réseau requis). */
     deposerCR: function (code, projet, id, html) {
       var cle = cleChantier(code, projet);
@@ -235,6 +266,7 @@
       if (!op) return Promise.resolve();
       if (choix === 'abandonner') {
         etat.file = etat.file.filter(function (o) { return o.id !== id; });
+        if (op.a === 'envoyerPhoto') AP2.photos.oublier(idPhoto(op.id));
         sauver(); signaler();
         return enLigne ? rafraichir().catch(function () {}) : Promise.resolve();
       }

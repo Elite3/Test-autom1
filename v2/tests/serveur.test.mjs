@@ -263,3 +263,41 @@ test('compte rendu : émission puis dépôt du PDF sur Drive, rejouable sans dou
   assert.equal(dossierCR.fichiers.length, 1, 'pas de second PDF');
   assert.equal(appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: 'cr-inconnu', html: '<p>x</p>' }).code, 'ABSENT');
 });
+
+test('photos : dépôt Drive avec l\'image, renvoi sans doublon, relecture, légende = nom du fichier, corbeille', () => {
+  const env = installe();
+  const prj = avecProjet(env);
+  const JPEG = 'data:image/jpeg;base64,' + Buffer.from('faux jpeg ÿØÿ').toString('base64');
+  let r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-ph-action01', operation: 'ajouterAction', texte: 'Tableau TGBT' }).r;
+  const act = r.actions[0].id;
+  // une photo ne passe jamais sans son image
+  assert.equal(appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: r.rev, op: 'op-ph-seule001', operation: 'ajouterPhoto', id: act }).code, 'REQUETE');
+  assert.equal(appel(env, 'chantier', 'envoyerPhoto', { code: '24-117', projet: prj, rev: r.rev, op: 'op-ph-texte001', id: act, donnees: 'data:text/html;base64,PHNjcmlwdD4=' }).code, 'SAISIE');
+  const x = { code: '24-117', projet: prj, rev: r.rev, op: 'op-ph-photo001', id: act, legende: 'Borniers X12 : vue/face', donnees: JPEG };
+  const p1 = appel(env, 'chantier', 'envoyerPhoto', x);
+  assert.equal(p1.ok, true, p1.message);
+  const ph = p1.r.actions[0].photos[0];
+  assert.equal(ph.id, 'pho-ph-photo001', 'id de la photo dérivé de l\'op (connu de l\'appareil avant l\'envoi)');
+  assert.ok(ph.fichier);
+  const racine = env.ctx.DriveApp.getFolderById(env.script.getProperty('AP2_RACINE_ID'));
+  const photos = racine.getFoldersByName('Affaires').next().getFoldersByName('24-117').next().getFoldersByName('Suivi chantier').next().getFoldersByName('Photos').next();
+  assert.equal(photos.fichiers.length, 1);
+  assert.equal(photos.fichiers[0].nom, 'pho-ph-photo001 - Borniers X12 vue face.jpg', 'nom « <id> - <légende> », caractères interdits retirés');
+  assert.equal(photos.fichiers[0].type, 'image/jpeg');
+  assert.equal(appel(env, 'chantier', 'envoyerPhoto', x).r.actions[0].photos.length, 1, 'renvoi après réponse perdue : pas de doublon');
+  assert.equal(photos.fichiers.length, 1, 'pas de second fichier');
+  const lu = appel(env, 'chantier', 'lirePhoto', { code: '24-117', projet: prj, photo: ph.id });
+  assert.equal(lu.r.donnees, JPEG, 'image relue à l\'identique (autre appareil, CR)');
+  assert.equal(appel(env, 'chantier', 'lirePhoto', { code: '24-117', projet: prj, photo: 'pho-inconnue' }).code, 'ABSENT');
+  r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: p1.r.rev, op: 'op-ph-legende1', operation: 'legenderPhoto', id: act, photo: ph.id, legende: 'Après reprise' }).r;
+  assert.equal(r.actions[0].photos[0].legende, 'Après reprise');
+  assert.equal(photos.fichiers[0].nom, 'pho-ph-photo001 - Après reprise.jpg');
+  r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: r.rev, op: 'op-ph-retire01', operation: 'retirerPhoto', id: act, photo: ph.id }).r;
+  assert.equal(r.actions[0].photos.length, 0);
+  assert.equal(photos.fichiers[0].corbeille, true, 'fichier mis à la corbeille Drive (30 jours)');
+  assert.equal(appel(env, 'chantier', 'lirePhoto', { code: '24-117', projet: prj, photo: ph.id }).code, 'ABSENT');
+  // lecture seule : peut voir, pas envoyer
+  env.script.setProperty('AP2_ROLES', JSON.stringify({ 'lecteur@exemple.fr': 'lecture' }));
+  env.etat.email = 'lecteur@exemple.fr';
+  assert.equal(appel(env, 'chantier', 'envoyerPhoto', { ...x, op: 'op-ph-lecteur1', rev: r.rev }).code, 'ACCES');
+});

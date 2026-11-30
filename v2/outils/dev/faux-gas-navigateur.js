@@ -4,10 +4,14 @@
 (function (g) {
   var n = 0;
   function Iter(t) { var i = 0; return { hasNext: function () { return i < t.length; }, next: function () { return t[i++]; } }; }
-  function Fichier(nom, c) { this.id = 'f' + (++n); this.nom = nom; this.c = c; this.cree = new Date(); }
+  // Octets simulés : la démo garde le base64 tel quel (pas de conversion octet par octet dans le navigateur).
+  function Octets(b64) { this.b64 = b64; this.length = Math.floor(b64.length * 3 / 4); }
+  function Fichier(nom, c, type, parent) { this.id = 'f' + (++n); this.nom = nom; this.c = c; this.type = type || 'text/plain'; this.parent = parent; this.corbeille = false; this.cree = new Date(); index[this.id] = this; }
   Fichier.prototype = {
-    getId: function () { return this.id; }, getName: function () { return this.nom; }, isTrashed: function () { return false; },
-    getBlob: function () { var c = this.c; return { getDataAsString: function () { return c; } }; },
+    getId: function () { return this.id; }, getName: function () { return this.nom; }, setName: function (x) { this.nom = x; return this; },
+    isTrashed: function () { return this.corbeille; }, setTrashed: function (b) { this.corbeille = b; return this; },
+    getMimeType: function () { return this.type; }, getParents: function () { return Iter(this.parent ? [this.parent] : []); },
+    getBlob: function () { var c = this.c, t = this.type; return { getDataAsString: function () { return c instanceof Octets ? atob(c.b64) : c; }, getBytes: function () { return c; }, getContentType: function () { return t; } }; },
     setContent: function (t) { this.c = t; return this; }, getDateCreated: function () { return this.cree; },
     getUrl: function () { return 'https://drive.google.com/file/d/' + this.id; }
   };
@@ -20,7 +24,7 @@
     getFolders: function () { return Iter(this.d.slice()); },
     getFilesByName: function (x) { return Iter(this.f.filter(function (f) { return f.nom === x; })); },
     createFolder: function (x) { var d = new Dossier(x); this.d.push(d); return d; },
-    createFile: function (x, c) { if (typeof x === 'object') { c = x.contenu; x = x.nom; } var f = new Fichier(x, c); this.f.push(f); return f; }
+    createFile: function (x, c, t) { if (typeof x === 'object') { c = x.contenu; t = x.type; x = x.nom; } var f = new Fichier(x, c, t, this); this.f.push(f); return f; }
   };
   function Props() { this.m = {}; }
   Props.prototype = {
@@ -30,7 +34,8 @@
   var drive = new Dossier('Mon Drive'), script = new Props(), utilisateur = new Props(), cache = {};
   g.FAUX_GAS = { email: 'demo@exemple.fr' };
   g.DriveApp = {
-    getFolderById: function (id) { if (!index[id]) throw new Error('introuvable'); return index[id]; },
+    getFolderById: function (id) { if (!(index[id] instanceof Dossier)) throw new Error('introuvable'); return index[id]; },
+    getFileById: function (id) { if (!(index[id] instanceof Fichier)) throw new Error('introuvable'); return index[id]; },
     getFoldersByName: function (x) { return drive.getFoldersByName(x); },
     createFolder: function (x) { return drive.createFolder(x); }
   };
@@ -38,7 +43,12 @@
   g.LockService = { getScriptLock: function () { return { tryLock: function () { return true; }, releaseLock: function () {} }; } };
   g.CacheService = { getScriptCache: function () { return { get: function (k) { return cache[k] === undefined ? null : cache[k]; }, put: function (k, v) { cache[k] = v; } }; } };
   g.Session = { getActiveUser: function () { return { getEmail: function () { return g.FAUX_GAS.email; } }; }, getEffectiveUser: function () { return { getEmail: function () { return g.FAUX_GAS.email; } }; } };
-  g.Utilities = { getUuid: function () { return (g.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2) + String(Date.now()); } };
+  g.Utilities = {
+    getUuid: function () { return (g.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2) + String(Date.now()); },
+    base64Decode: function (b) { return new Octets(String(b)); },
+    base64Encode: function (o) { return o instanceof Octets ? o.b64 : btoa(String(o)); },
+    newBlob: function (o, type, nom) { return { contenu: o, type: type, nom: nom, getBytes: function () { return o; }, getContentType: function () { return type; }, setName: function (x) { this.nom = x; return this; } }; }
+  };
   g.Logger = { log: function () {} };
   g.HtmlService = { createHtmlOutput: function (h) { return { getAs: function (mime) { return { contenu: h, type: mime, nom: '', setName: function (n) { this.nom = n; return this; } }; } }; } };
   g.FAUX_GAS.evenements = []; g.FAUX_GAS.fils = [];

@@ -12,9 +12,11 @@ const nouvelId = () => 'id' + (++compteur);
 class Iter { constructor(t) { this.t = t; this.i = 0; } hasNext() { return this.i < this.t.length; } next() { return this.t[this.i++]; } }
 
 class Fichier {
-  constructor(nom, contenu) { this.id = nouvelId(); this.nom = nom; this.contenu = contenu; this.corbeille = false; this.cree = new Date(); }
-  getId() { return this.id; } getName() { return this.nom; } isTrashed() { return this.corbeille; } setTrashed(b) { this.corbeille = b; }
-  getBlob() { const c = this.contenu; return { getDataAsString: () => c }; }
+  constructor(nom, contenu, type, parent) { this.id = nouvelId(); this.nom = nom; this.contenu = contenu; this.type = type || 'text/plain'; this.parent = parent; this.corbeille = false; this.cree = new Date(); }
+  getId() { return this.id; } getName() { return this.nom; } setName(n) { this.nom = n; return this; } isTrashed() { return this.corbeille; } setTrashed(b) { this.corbeille = b; return this; }
+  getMimeType() { return this.type; } getSize() { return Buffer.isBuffer(this.contenu) ? this.contenu.length : Buffer.byteLength(String(this.contenu)); }
+  getParents() { return new Iter(this.parent ? [this.parent] : []); }
+  getBlob() { const c = this.contenu, t = this.type; return { getDataAsString: () => (Buffer.isBuffer(c) ? c.toString('utf8') : c), getBytes: () => Array.from(Buffer.isBuffer(c) ? c : Buffer.from(String(c))), getContentType: () => t }; }
   setContent(t) { this.contenu = t; return this; }
   getDateCreated() { return this.cree; }
   getUrl() { return 'https://drive.google.com/file/d/' + this.id; }
@@ -28,7 +30,7 @@ class Dossier {
   getFolders() { return new Iter(this.dossiers.slice()); }
   getFilesByName(n) { return new Iter(this.fichiers.filter(f => f.nom === n)); }
   createFolder(n) { const d = new Dossier(n); this.dossiers.push(d); index.set(d.id, d); return d; }
-  createFile(n, c) { if (typeof n === 'object') { c = n.contenu; n = n.nom; } const f = new Fichier(n, c); this.fichiers.push(f); index.set(f.id, f); return f; }
+  createFile(n, c, t) { if (typeof n === 'object') { c = n.contenu; t = n.type; n = n.nom; } const f = new Fichier(n, c, t, this); this.fichiers.push(f); index.set(f.id, f); return f; }
 }
 
 const index = new Map();
@@ -53,6 +55,7 @@ export function environnement(fichiersGs) {
     Logger: { log() {} },
     DriveApp: {
       getFolderById(id) { const d = index.get(id); if (!(d instanceof Dossier)) throw new Error('introuvable'); return d; },
+      getFileById(id) { const f = index.get(id); if (!(f instanceof Fichier)) throw new Error('introuvable'); return f; },
       getFoldersByName(n) { return monDrive.getFoldersByName(n); },
       createFolder(n) { return monDrive.createFolder(n); }
     },
@@ -66,7 +69,10 @@ export function environnement(fichiersGs) {
     Utilities: {
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
       computeDigest: (algo, texte) => Array.from(createHash('sha256').update(texte, 'utf8').digest()).map(o => (o > 127 ? o - 256 : o)),
-      getUuid: () => randomUUID()
+      getUuid: () => randomUUID(),
+      base64Decode: b => Array.from(Buffer.from(String(b), 'base64')).map(o => (o > 127 ? o - 256 : o)),
+      base64Encode: octets => Buffer.from(Array.from(octets, o => o & 255)).toString('base64'),
+      newBlob: (octets, type, nom) => ({ contenu: Buffer.from(Array.from(octets, o => o & 255)), type, nom, getBytes() { return Array.from(this.contenu); }, getContentType() { return type; }, setName(n) { this.nom = n; return this; } })
     },
     CalendarApp: {
       getDefaultCalendar() {

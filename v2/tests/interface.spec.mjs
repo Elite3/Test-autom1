@@ -11,7 +11,7 @@ const b = await chromium.launch();
 const erreurs = [];
 async function page(cible, largeur = 1280, hash = 'affaires') {
   const p = await b.newPage({ viewport: { width: largeur, height: 860 } });
-  p.on('pageerror', e => erreurs.push(cible + ' : ' + e.message));
+  p.on('pageerror', e => { erreurs.push(cible + ' : ' + e.message); console.error('✗ ' + cible + ' : ' + e.message); });
   p.on('console', m => { if (m.type() === 'error' && !/fonts\.g/.test(m.text())) erreurs.push(cible + ' console : ' + m.text()); });
   await p.goto('file://' + path.join(dist, cible + '.html') + (hash ? '#' + hash : ''));
   return p;
@@ -179,10 +179,56 @@ await k.waitForSelector('#choix-chantier');
 assert.match((await k.$eval('#choix-chantier', s => s.selectedOptions[0].textContent)), /Traitement eaux/);
 await k.waitForSelector('[data-onglet="suivi"][aria-selected="true"]');   // « Ouvrir » du Cockpit mène au Suivi
 assert.match(await k.textContent('.carte-action:has-text("Contrôler les borniers")'), /nouveau/, 'aucun CR émis : tout est nouveau');
-await k.click('.carte-action:has-text("Contrôler les borniers") [data-geste="commenter"]');
-await k.fill('#ch-texte', 'Borniers X12 vérifiés à 50 %');
-await k.click('.modale button:text-is("Ajouter")');
-await k.waitForSelector('.carte-action:has-text("Contrôler les borniers") >> text=Borniers X12 vérifiés à 50 %');
+// Fil de notes (v19) : 💬 ouvre le fil sous la carte, curseur dans le champ ; « ↳ répondre » ; on enchaîne sans recliquer
+await k.click('.carte-action:has-text("Contrôler les borniers") [data-notes]');
+await k.waitForFunction(() => document.activeElement && document.activeElement.closest('.saisie-note:not([data-reponse-a])'));
+await k.keyboard.type('Borniers X12 vérifiés à 50 %');
+await k.keyboard.press('Enter');
+await k.waitForSelector('.carte-action:has-text("Contrôler les borniers") .fil-notes >> text=Borniers X12 vérifiés à 50 %');
+await k.click('.carte-action:has-text("Contrôler les borniers") [data-repondre]');
+await k.waitForFunction(() => document.activeElement && document.activeElement.closest('.saisie-note[data-reponse-a]'));
+await k.keyboard.type('Reste le bornier X13');
+await k.keyboard.press('Enter');
+await k.waitForSelector('.carte-action:has-text("Contrôler les borniers") .fil-notes .reponse >> text=Reste le bornier X13');
+await k.waitForFunction(() => document.activeElement && document.activeElement.closest('.saisie-note[data-reponse-a]'));
+assert.equal(await k.evaluate(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); const n = c.actions.find(x => x.texte === 'Contrôler les borniers X12').notes; return n[1].reponseA === n[0].id; }), true);
+await shot(k, '9b-fil-notes');
+// Photos (v19) : 🖼️ sur la carte → réduite en JPEG, rangée dans Drive ; légende ; visionneuse ; hors ligne puis envoi
+const image = await k.screenshot({ clip: { x: 0, y: 0, width: 640, height: 420 } });   // une vraie image PNG
+const photoSur = async (texte, nom) => {
+  const [choix] = await Promise.all([k.waitForEvent('filechooser'), k.click(`.carte-action:has-text("${texte}") [data-photo-prendre="galerie"]`)]);
+  await choix.setFiles({ name: nom, mimeType: 'image/png', buffer: image });
+};
+await photoSur('Contrôler les borniers', 'tgbt.png');
+await k.waitForSelector('.carte-action:has-text("Contrôler les borniers") .vignette img[src^="data:image/jpeg"]');
+const ph1 = await k.evaluate(() => {
+  const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id });
+  const p = c.actions.find(x => x.texte === 'Contrôler les borniers X12').photos[0];
+  return { id: p.id, fichier: !!p.fichier, type: DriveApp.getFileById(p.fichier).getMimeType() };
+});
+assert.deepEqual({ fichier: ph1.fichier, type: ph1.type }, { fichier: true, type: 'image/jpeg' }, 'PNG réduit et converti en JPEG, déposé dans Drive');
+await k.fill('.carte-action:has-text("Contrôler les borniers") [data-legende]', 'TGBT avant reprise');
+await k.press('.carte-action:has-text("Contrôler les borniers") [data-legende]', 'Tab');
+await k.waitForFunction(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); return c.actions.find(x => x.texte === 'Contrôler les borniers X12').photos[0].legende === 'TGBT avant reprise'; });
+await k.click('.carte-action:has-text("Contrôler les borniers") .vignette .voir');
+await k.waitForSelector('.visionneuse img');
+await k.click('.visionneuse');
+assert.equal(await k.locator('.visionneuse').count(), 0);
+await k.evaluate(() => window.AP2_DEMO.reseau(true));
+await photoSur('Valider l\'échelle LT-101', 'lt101.png');
+await k.waitForSelector('.carte-action:has-text("Valider l\'échelle LT-101") .vignette >> text=à envoyer');
+await k.waitForSelector('.carte-action:has-text("Valider l\'échelle LT-101") .vignette img[src^="data:image/jpeg"]');   // affichée depuis l'appareil
+await k.waitForSelector('#statut:has-text("1 en attente")');
+await shot(k, '10a-photos-hors-ligne');
+await k.evaluate(() => window.AP2_DEMO.reseau(false));
+await k.waitForSelector('#statut:has-text("Synchronisé")', { timeout: 10000 });
+await k.waitForFunction(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); const p = c.actions.find(x => /LT-101/.test(x.texte)).photos[0]; return p && !!p.fichier; });
+assert.equal(await k.evaluate(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); return c.actions.find(x => /LT-101/.test(x.texte)).photos[0].id; }).then(id => /^pho-op-/.test(id) || /^pho-/.test(id)), true);
+// Suppression d'une photo (confirmation, corbeille Drive)
+await k.click('.carte-action:has-text("Valider l\'échelle LT-101") .vignette .retirer');
+await k.click('.modale button:text-is("Supprimer")');
+await k.waitForFunction(() => !document.querySelector('.carte-action[data-carte-el] .vignette') || ![...document.querySelectorAll('.carte-action')].some(c => /LT-101/.test(c.textContent) && c.querySelector('.vignette')));
+assert.equal(await k.evaluate(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); return c.actions.find(x => /LT-101/.test(x.texte)).photos.length; }), 0);
 // Saisie hors ligne, puis case « Terminée » dans le Suivi
 await k.evaluate(() => window.AP2_DEMO.reseau(true));
 await k.click('[data-onglet="saisie"]');
@@ -206,11 +252,31 @@ await k.click('[data-onglet="cr"]');
 await k.fill('#ch-presents', 'Damien, Thomas, M. Martin');
 await k.press('#ch-presents', 'Tab');
 await k.waitForSelector('.apercu-cr >> text=Damien, Thomas, M. Martin');
+// Photos dans le CR : ligne pleine largeur sous l'action, légende, taille Compact / Normal / Grand
+await k.waitForSelector('.apercu-cr .cr-imgs img[src^="data:image/jpeg"]');
+assert.match(await k.textContent('.apercu-cr .cr-imgs figcaption'), /TGBT avant reprise/);
+await k.click('.reglage-photos [data-taille="grand"]');
+await k.waitForSelector('.apercu-cr .cr-imgs.t-grand img');
+await shot(k, '10b-cr-photos-grand');
+await k.click('.reglage-photos [data-taille="normal"]');
+await k.waitForSelector('.apercu-cr .cr-imgs.t-normal img');
 await k.click('[data-generer]');
 await k.click('.modale button:text-is("Générer le CR n°1")');
 await k.waitForSelector('.groupe:has-text("Derniers CR émis") >> text=PDF ✓', { timeout: 10000 });
 await k.waitForSelector('#pastille-cr >> text=CR n°2');
 await shot(k, '11-cr-emis');
+// CR par responsable : tous projets confondus, non numéroté ; « Générer » efface le rouge de la personne seulement
+await k.click('[data-vue-cr="resp"]');
+await k.selectOption('#cr-resp', { label: 'Thomas' });
+await k.waitForSelector('.apercu-cr >> text=Compte rendu — Thomas');
+assert.match(await k.textContent('.apercu-cr .cr-doc'), /Tous projets confondus — 2 projets/);
+assert.match(await k.textContent('.apercu-cr .cr-legende'), /premier compte rendu de Thomas/);
+await shot(k, '11b-cr-responsable');
+await k.click('[data-generer-resp]');
+await k.click('.modale button:text-is("Générer")');
+await k.waitForFunction(() => { const a = Affaires_.lire({ code: '24-117' }); return [0, 1].every(i => { const c = Chantier_.lire({ code: '24-117', projet: a.projets[i].id }); return c.crResp && c.crResp.THOMAS; }); });
+await k.waitForFunction(() => document.querySelector('.apercu-cr .cr-doc') && !document.querySelector('.apercu-cr .cr-legende'));
+assert.equal(await k.evaluate(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); return c.cr.emis.length; }), 1, 'le CR par projet n\'est pas touché');
 const crSrv = await k.evaluate(() => {
   const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id });
   return { n: c.cr.emis.length, numero: c.cr.emis[0].numero, presents: c.cr.emis[0].presents, pdf: !!c.cr.emis[0].pdf, prochain: c.cr.prochainNumero };
