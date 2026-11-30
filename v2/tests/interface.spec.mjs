@@ -224,6 +224,77 @@ assert.equal(await h.evaluate(() => Affaires_.lire({ code: '24-117' }).client), 
 assert.equal(await h.evaluate(() => Affaires_.journal({ code: '24-117' })[0].quoi), 'Correction : client');
 const journal = await h.evaluate(() => Affaires_.journal({ code: '24-117' }).map(e => e.par));
 assert.ok(journal.includes('collegue@exemple.fr'));
+// Badge d'état en bas à droite (v19) : « ✓ sauvé HH:MM » ; ↻ relit le serveur s'il n'y a rien à envoyer ;
+// hors ligne : « ○ hors ligne » et bandeau « ne recharge pas cet onglet »
+await h.waitForSelector('#badge-synchro:has-text("✓ sauvé")');
+assert.match(await h.textContent('#badge-synchro'), /✓ sauvé \d\d:\d\d/);
+assert.equal(await h.isVisible('#bandeau-hors-ligne'), false);
+await h.click('#btn-forcer');
+await h.waitForSelector('#badge-synchro:has-text("✓ à jour")');
+await h.evaluate(() => window.AP2_DEMO.reseau(true));
+await h.waitForSelector('#badge-synchro:has-text("○ hors ligne")');
+assert.equal(await h.isVisible('#bandeau-hors-ligne'), true);
+assert.match(await h.textContent('#bandeau-hors-ligne'), /Hors ligne — tes saisies restent sur cet appareil.*Ne ferme pas et ne recharge pas cet onglet/);
+await h.click('#btn-forcer');
+await h.waitForSelector('#badge-synchro:has-text("hors ligne — en attente")');
+await h.evaluate(() => window.AP2_DEMO.reseau(false));
+await h.waitForSelector('#badge-synchro:has-text("✓ sauvé")', { timeout: 10000 });
+assert.equal(await h.isVisible('#bandeau-hors-ligne'), false);
+// Fenêtre « Synchronisation » : « ↻ Envoyer / relire maintenant » toujours proposé
+await h.click('#badge-synchro');
+await h.click('.modale button:text-is("↻ Envoyer / relire maintenant")');
+await h.waitForSelector('#badge-synchro:has-text("✓ à jour")');
+// Saisie protégée (v19 « Modification non enregistrée ») : voile, Échap et changement de page → Enregistrer / Abandonner / Rester
+const QUESTION = '.modale header:text-is("Modification non enregistrée")';
+await h.click('nav#nav >> text=Affaires');
+await h.click('#nouvelle');
+await h.keyboard.press('Escape');
+assert.equal(await h.locator('.voile').count(), 0, 'sans saisie, Échap ferme tout de suite');
+await h.click('#nouvelle');
+await h.fill('#ch-nom', 'Brouillon');
+await h.keyboard.press('Escape');
+await h.waitForSelector(QUESTION);
+await h.click('.modale button:text-is("Rester")');
+assert.equal(await h.inputValue('#ch-nom'), 'Brouillon');
+await h.click('.voile', { position: { x: 5, y: 5 } });
+await h.waitForSelector(QUESTION);
+await h.click('.modale button:text-is("Rester")');
+const hashAvant = await h.evaluate(() => location.hash);
+await h.evaluate(() => { location.hash = 'cockpit'; });
+await h.waitForSelector(QUESTION);
+await h.click('.modale button:text-is("Rester")');
+assert.equal(await h.evaluate(() => location.hash), hashAvant, '« Rester » remet l\'adresse d\'avant');
+assert.equal(await h.inputValue('#ch-nom'), 'Brouillon', 'la saisie est intacte');
+await h.keyboard.press('Escape');
+await h.click('.modale button:text-is("Enregistrer")');           // comme le bouton Créer : refusé (code manquant) → on reste, avec le message
+await h.waitForSelector('.modale .message-erreur:not([hidden])');
+assert.match(await h.textContent('.modale .message-erreur'), /Code d'affaire invalide/);
+await h.evaluate(() => { location.hash = 'cockpit'; });
+await h.waitForSelector(QUESTION);
+await h.click('.modale button:text-is("Abandonner")');
+await h.waitForSelector('#rubriques');
+assert.equal(await h.locator('.voile').count(), 0);
+assert.equal(await h.evaluate(() => location.hash), '#cockpit');
+// Barre du haut (v19) : « ? » ouvre l'aide au chapitre de l'onglet affiché ; Aa et ☀ sont des réglages de l'appareil
+await h.click('#btn-aide');
+await h.waitForSelector('#aide-cockpit.cible');
+assert.equal(await h.evaluate(() => location.hash), '#aide/cockpit');
+await h.fill('#recherche-aide', 'ne recharge');
+assert.equal(await h.isVisible('#aide-sauvegarde'), true);
+assert.equal(await h.isVisible('#aide-affaires'), false);
+await h.click('#btn-taille');
+await h.waitForSelector('.toast:has-text("Taille d\'affichage : 90 %")');
+assert.equal(await h.evaluate(() => getComputedStyle(document.querySelector('.zone-page')).zoom), '0.9');
+for (const n of ['100 %', '115 %', '130 %', '150 %']) { await h.click('#btn-taille'); await h.waitForSelector('.toast:has-text("Taille d\'affichage : ' + n + '")'); }
+assert.equal(await h.evaluate(() => getComputedStyle(document.querySelector('.haut')).zoom), '1.5', 'la barre suit quand on agrandit');
+await h.click('#btn-taille');
+await h.waitForSelector('.toast:has-text("Taille d\'affichage : auto — 100 %")');
+assert.equal(await h.evaluate(() => localStorage.getItem('ap2:taille')), 'auto');
+const couleurCompte = await h.getAttribute('html', 'data-c');
+await h.click('#btn-soleil');
+assert.deepEqual([await h.getAttribute('html', 'data-c'), await h.getAttribute('#btn-soleil', 'aria-pressed'), await h.evaluate(() => localStorage.getItem('ap2:soleil'))], ['soleil', 'true', '1']);
+await h.click('#btn-soleil');
+assert.deepEqual([await h.getAttribute('html', 'data-c'), await h.getAttribute('#btn-soleil', 'aria-pressed')], [couleurCompte, 'false'], 'retour à la palette du compte');
 
 // Cockpit (page d'accueil) et Suivi chantier
 const k = await page('bureau', 1400, '');
@@ -339,6 +410,8 @@ await k.evaluate(() => { const vrai = window.AP2_FAUX_SERVEUR; window.AP2_REFUS 
 await photoSur('Valider l\'échelle LT-101', 'refusee.png');
 await k.waitForSelector('#statut:has-text("1 modification refusée")', { timeout: 10000 });
 assert.match(await k.textContent('body'), /La photo reste sur cet appareil/);
+assert.match(await k.textContent('#bandeau-echec'), /⚠ Envoi en échec — 24-117\. Tes saisies restent sur cet appareil/);
+assert.match(await k.textContent('#badge-synchro'), /⚠ envoi en échec — toucher/);
 await k.click('#statut');
 await k.click('.modale button:text-is("Abandonner (effacer la photo)")');
 await k.waitForSelector('.modale header:text-is("Effacer cette photo ?")');
@@ -347,6 +420,7 @@ assert.equal(await k.evaluate(() => AP2.magasin.file().filter(o => o.etat === 'r
 await k.evaluate(() => { window.AP2_REFUS = false; });
 await k.click('.modale button:text-is("Réessayer")');
 await k.waitForSelector('#statut:has-text("Synchronisé")', { timeout: 10000 });
+assert.equal(await k.isVisible('#bandeau-echec'), false);
 await k.waitForFunction(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); const p = c.actions.find(x => /LT-101/.test(x.texte)).photos[0]; return p && !!p.fichier; });
 await k.click('.carte-action:has-text("Valider l\'échelle LT-101") .vignette .retirer');
 await k.click('.modale button:text-is("Supprimer")');
@@ -493,28 +567,23 @@ const gestesTexte = await r.evaluate(async () => {
 assert.deepEqual(gestesTexte, { over: true, drop: true, colle: true, toastNok: false }, 'texte glissé ou collé laissé au navigateur');
 await r.click('.modale button:text-is("Annuler")');
 assert.equal(await r.evaluate(s => { eval(s); return (lire(1).actions.find(x => /V-410/.test(x.texte)).photos || []).length; }, SRV), 0, 'pas de photo ajoutée par un collage de texte');
-// Y5 : CONFLIT (un collègue a écrit depuis l'affichage) : rien n'est enregistré, la vue est relue ; la fenêtre reste
-// ouverte avec l'erreur, et une note refusée revient dans son champ
+// C3 (v19 AT-F04/F06 : fusion) : un collègue a écrit depuis l'affichage. La vue est relue et le geste rejoué sur la
+// version à jour : rien n'est perdu, ni le geste ni l'écriture du collègue, et aucune fenêtre de conflit ne s'ouvre
 await collegue('Action du collègue pendant la modification');
 await r.click(V410 + ' [data-geste="modifier"]');
 await r.waitForSelector('.modale #ch-texte');
-await r.fill('.modale #ch-texte', 'Vanne V-410 : texte refusé par conflit');
+await r.fill('.modale #ch-texte', 'Vanne V-410 : texte gardé malgré le collègue');
 await r.click('.modale button:text-is("Enregistrer")');
-await r.waitForSelector('.modale .message-erreur:not([hidden])', { timeout: 5000 });
-assert.match(await r.textContent('.modale .message-erreur'), /Modifié entre-temps.*pas été enregistrés/);
-assert.equal(await r.evaluate(s => { eval(s); return lire(1).actions.some(x => /texte refusé/.test(x.texte)); }, SRV), false, 'rien d\'écrit sur le serveur');
-await r.waitForSelector('.carte-action:has-text("Action du collègue pendant la modification")', { timeout: 5000 });   // vue relue
-await r.click('.modale button:text-is("Enregistrer")');   // la vue est à jour : le second essai passe
 await r.waitForFunction(() => !document.querySelector('.modale'), null, { timeout: 5000 });
-assert.equal(await r.evaluate(s => { eval(s); return lire(1).actions.some(x => /texte refusé par conflit/.test(x.texte)); }, SRV), true);
+assert.deepEqual(await r.evaluate(s => { eval(s); const c = lire(1); return [c.actions.some(x => /texte gardé malgré le collègue/.test(x.texte)), c.actions.some(x => /pendant la modification/.test(x.texte))]; }, SRV), [true, true]);
+await r.waitForSelector('.carte-action:has-text("Action du collègue pendant la modification")', { timeout: 5000 });   // vue relue
 await collegue('Autre action du collègue');
 if (!(await r.$(noteLT))) await r.click(LT + ' [data-notes]');
-await r.fill(noteLT, 'Note refusée par conflit');
+await r.fill(noteLT, 'Note gardée malgré le collègue');
 await r.press(noteLT, 'Enter');
-await r.waitForSelector('.toast:has-text("pas été enregistrés")', { timeout: 5000 });
+await r.waitForFunction(s => { eval(s); return lire(1).actions.find(x => /LT-101/.test(x.texte)).notes.some(n => /gardée malgré le collègue/.test(n.texte)); }, SRV, { timeout: 5000 });
 await r.waitForSelector('.carte-action:has-text("Autre action du collègue")', { timeout: 5000 });
-assert.equal(await r.inputValue(noteLT), 'Note refusée par conflit', 'la note non enregistrée revient dans son champ');
-assert.equal(await r.evaluate(s => { eval(s); return lire(1).actions.find(x => /LT-101/.test(x.texte)).notes.some(n => /refusée par conflit/.test(n.texte)); }, SRV), false);
+assert.equal(await r.locator('.toast.nok').count(), 0, 'aucun message de refus');
 await r.fill(noteLT, '');
 // Constats 7, 21, 22 : CR par responsable. En ligne, on relit avant de composer ; le rouge ne s'efface qu'après une impression
 // confirmée, et seulement pour ce qui a été imprimé (référence = date serveur de la copie imprimée, pas l'heure de l'appareil).
@@ -641,10 +710,17 @@ await t.waitForFunction(() => document.querySelector('.lateral').getBoundingClie
 await shot(t, '6-terrain-menu');
 await t.click('#voile-menu', { position: { x: 370, y: 400 } });
 assert.equal(await t.locator('.lateral.ouvert').count(), 0);
+// v19 : sur téléphone, tous les onglets restent dans la barre (icône + nom court) ; un seul appui pour changer de module.
+// L'état de la synchronisation reste visible (badge en bas à droite et ↻) ; Aa est masqué (on zoome aux doigts).
+assert.deepEqual(await t.$$eval('#onglets a', l => l.map(a => a.textContent.trim())), ['Cockpit', 'Chantier', 'Affaires']);
+assert.ok(await t.isVisible('#onglets a[aria-current]:has-text("Affaires")'));
+assert.ok(await t.isVisible('#badge-synchro:has-text("✓ sauvé")'));
+assert.ok(await t.isVisible('#btn-forcer'));
+assert.equal(await t.isVisible('#btn-taille'), false);
+const coins = await t.evaluate(() => [document.querySelector('#barre-synchro').getBoundingClientRect().right, ...[...document.querySelectorAll('#onglets a')].map(a => Math.round(a.getBoundingClientRect().height))]);
+assert.ok(coins[0] <= 390 && coins.slice(1).every(hh => hh >= 54), 'onglets de 54 px au moins, badge dans l\'écran : ' + coins);
 // Suivi chantier sur téléphone : carte avec photo et fil de notes, puis CR ; rien ne déborde à 390 px
-await t.click('#btn-menu');
-await t.waitForSelector('.lateral.ouvert');
-await t.click('.lateral.ouvert >> text=Suivi chantier');
+await t.click('#onglets >> text=Chantier');
 await t.waitForSelector('#choix-chantier');
 await t.selectOption('#choix-chantier', { label: '24-117 · TRAITEMENT EAUX' });
 await t.click('[data-onglet="suivi"]');

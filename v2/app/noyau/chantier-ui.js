@@ -35,8 +35,9 @@
 
   /**
    * Écrit une opération et annonce le succès. Rend le document écrit (ou projeté s'il attend son envoi).
-   * CONFLIT (un collègue a écrit depuis) : la vue est relue, puis la promesse est REJETÉE (rien n'est enregistré) ;
-   * l'appelant garde la fenêtre ouverte ou rend le texte saisi, et affiche l'erreur.
+   * Un collègue a écrit depuis : le magasin relit et rejoue l'op sur la version actuelle (C3, fusion v19). Un CONFLIT
+   * n'arrive donc ici que pour une op non rejouable (émission d'un CR) : la vue est relue, puis la promesse est REJETÉE
+   * (rien n'est enregistré) ; l'appelant garde la fenêtre ouverte ou rend le texte saisi, et affiche l'erreur.
    */
   function appliquer(code, projet, x, succes) {
     return M.chantierAppliquer(code, projet, x).then(function (doc) {

@@ -15,8 +15,11 @@
      ferme ; si le réseau tombe ou si l'erreur est passagère, elle reste dans la file pour un nouvel essai.
    - Écriture hors ligne : appliquée tout de suite sur la copie locale (projection), rangée dans la file avec un
      identifiant unique (op) ; le serveur ignore un op déjà appliqué (pas de doublon après une réponse perdue).
-   - Synchronisation dans l'ordre ; révision contrôlée par le serveur ; conflit → l'utilisateur choisit
-     (réappliquer sur la version actuelle, ou abandonner). Rien n'est écrasé en silence.
+   - Synchronisation dans l'ordre ; révision contrôlée par le serveur. Conflit sur une op du Suivi chantier (un
+     collègue a écrit sur le même projet) : comme la v19 (fusion, AT-F04/F06), le document est relu et l'op — une
+     intention, avec son id idempotent — est rejouée une fois sur la version actuelle ; elle n'est refusée que si
+     elle ne s'y applique plus (élément supprimé…). Sinon (affaires, émission d'un CR, conflit qui persiste) →
+     l'utilisateur choisit (réappliquer sur la version actuelle, ou abandonner). Rien n'est écrasé en silence.
    - Erreur passagère (serveur occupé, erreur inattendue, fichier momentanément illisible, délai dépassé pour une
      image, IndexedDB momentanément illisible) : l'op reste en attente et repart seule un peu plus tard.
      Après 3 essais en échec (hors serveur occupé et réseau), l'op passe « refusée » pour ne pas tourner sans fin.
@@ -264,6 +267,26 @@
     return o.etat === 'attente' && !(pause[o.cle] > Date.now()) && !etat.file.some(function (v) { return v.cle === o.cle && v.etat === 'envoi'; });
   }
 
+  /**
+   * Op rejouable sur la version actuelle après un CONFLIT (C3, v19 AT-F04/F06 : fusion plutôt que perte) : toute op du
+   * Suivi chantier est une intention (cocher telle action, ajouter telle note…) que le serveur applique ou refuse sur
+   * le document du moment. Pas l'émission d'un CR : son contenu est celui de l'aperçu que l'utilisateur a contrôlé.
+   */
+  function rejouable(op) { return op.d === 'chantier' && op.x.operation !== 'emettreCR'; }
+  /**
+   * Relit le document d'une op en conflit, le pose (la vue suit l'écriture du collègue) et cale sur sa révision l'op et
+   * celles qui attendent derrière elle ; l'op reste visible (projetée) le temps de son nouvel envoi. Rend le document lu.
+   */
+  function relirePourRejouer(op, via) {
+    return via('chantier', 'lire', { code: op.x.code, projet: op.x.projet }).then(function (lu) {
+      poser(op.cle, lu);
+      etat.file.forEach(function (o) { if (o.cle === op.cle && (o === op || o.etat === 'attente')) o.x.rev = lu.rev; });
+      try { poser(op.cle, projeter(op, copie(etat.docs[op.cle]))); } catch (e) { /* ne s'applique plus : le serveur le dira */ }
+      reprojeter([op.cle]); sauver(); signaler();
+      return lu;
+    });
+  }
+
   function synchroniser() {
     if (!enLigne) return Promise.resolve();
     if (synchro) { relancer = true; return Promise.resolve(); }   // une op arrivée pendant le tour partira à sa fin
@@ -278,8 +301,15 @@
         var x = copie(op.x);
         x.rev = revSuivie(op.cle, x.rev);
         op.etat = 'envoi';
-        return (op.expire ? dejaRecue(op) : Promise.resolve(null)).then(function (doc) {
-          return doc || preparer(op, x).then(function (x2) { tenter(op); return AP2.rpcBrut(op.d, op.a, x2, delaiPour(op.a, x2)); });
+        var envoyer = function () {
+          return (op.expire ? dejaRecue(op) : Promise.resolve(null)).then(function (doc) {
+            return doc || preparer(op, x).then(function (x2) { tenter(op); return AP2.rpcBrut(op.d, op.a, x2, delaiPour(op.a, x2)); });
+          });
+        };
+        return envoyer().then(null, function (e) {
+          // un collègue a écrit sur le même projet : relu, puis l'op rejouée une fois sur la version actuelle
+          if (e.code !== 'CONFLIT' || !rejouable(op)) throw e;
+          return relirePourRejouer(op, AP2.rpcBrut).then(function (lu) { x = copie(op.x); x.rev = lu.rev; return envoyer(); });
         }).then(function (doc) {
           // écriture différée : son appelant n'attend plus, l'avertissement est annoncé ici
           var avert = reussi(op, x.rev, doc);
@@ -294,7 +324,7 @@
           }
           if (c === 'refusee') { refuser(op, e); return; }
           op.etat = c;
-          op.message = e.message.replace(/^Modifié entre-temps/, 'Modifié sur le serveur pendant que vous étiez hors ligne').replace(/\. Rechargez.*$/, '.') + ' Réappliquer : votre saisie est rejouée sur la version actuelle, le reste de ses changements est conservé.';
+          op.message = e.message.replace(/^Modifié entre-temps/, rejouable(op) ? 'Modifié encore sur le serveur pendant le nouvel essai' : 'Modifié sur le serveur pendant que vous étiez hors ligne').replace(/\. Rechargez.*$/, '.') + ' Réappliquer : votre saisie est rejouée sur la version actuelle, le reste de ses changements est conservé.';
           // un conflit arrête le document (les saisies suivantes en dépendent) ; un refus n'arrête pas les suivantes
           bloques[op.cle] = true;
         });
@@ -353,8 +383,14 @@
     op.x.rev = revSuivie(cle, op.x.rev);
     if (!enLigne || enAttente(cle)) return enFile(op);
     op.etat = 'envoi'; op.direct = true; etat.file.push(op); sauver();
-    var envoi = copie(op.x);
-    return preparer(op, envoi).then(function (x2) { tenter(op); return appel(op.d, op.a, x2, delaiPour(op.a, x2)); }).then(function (doc) {
+    var envoi = copie(op.x), rejouee = false;
+    var envoyer = function () { return preparer(op, envoi).then(function (x2) { tenter(op); return appel(op.d, op.a, x2, delaiPour(op.a, x2)); }); };
+    return envoyer().then(null, function (e) {
+      // C3 : un collègue a écrit sur le même projet → relu, et le geste rejoué une fois sur la version actuelle
+      if (e.code !== 'CONFLIT' || !rejouable(op)) throw e;
+      rejouee = true;
+      return relirePourRejouer(op, appel).then(function (lu) { envoi = copie(op.x); envoi.rev = lu.rev; return envoyer(); });
+    }).then(function (doc) {
       var avert = reussi(op, envoi.rev, doc); relancerCle(cle);
       var rendu = copie(etat.docs[cle]);
       if (avert) rendu.avertissement = avert;
@@ -365,6 +401,10 @@
       if (c === 'passager') {
         mettreEnPause(op, e);   // premier essai : jamais refusée ici
         return enFile(op).catch(function () { delete pause[cle]; throw e; });
+      }
+      if (rejouee && c === 'conflit') {
+        // encore modifié pendant le nouvel essai : rangé dans la file, la synchro le rejoue (ou propose de choisir)
+        return enFile(op);
       }
       if (op.a === 'envoyerPhoto' && c === 'conflit') {
         // ajouter une photo ne contredit pas ce qu'un collègue a écrit : on relit et on la range pour un nouvel envoi
@@ -379,6 +419,8 @@
         throw e;
       }
       retirerDeFile(op); sauver(); signaler(); relancerCle(cle);
+      // rejoué sur la version d'un collègue et refusé (élément supprimé entre-temps…) : on dit pourquoi
+      if (rejouee) e.message = 'Un collègue a modifié ce projet entre-temps et votre geste ne s\'y applique plus : ' + e.message;
       throw e;
     });
   }
@@ -459,6 +501,23 @@
     rafraichir: rafraichir, passerHorsLigne: passerHorsLigne, sonder: sonder, appel: appel,
     /** « Synchroniser maintenant » : retente aussi tout de suite les documents en attente d'un nouvel essai. */
     synchroniser: function () { pause = {}; return synchroniser(); },
+    /**
+     * Bouton ↻ (v19 _syncForcer) : envoie tout de suite ce qui attend ; s'il n'y a rien à envoyer, relit le serveur.
+     * Rend { horsLigne } (rien n'est parti), { enCours } (un envoi tourne déjà), ou { envoyees, reste } après la
+     * réponse du serveur ; rejette si le serveur n'a pas répondu à la relecture.
+     */
+    forcer: function () {
+      if (!enLigne) { sonder(); return Promise.resolve({ horsLigne: true }); }
+      if (synchro) return Promise.resolve({ enCours: true });
+      pause = {};
+      var avant = etat.file.filter(pret).length;
+      var suite = avant ? synchroniser() : rafraichir();
+      return suite.then(function () {
+        if (!enLigne) return { horsLigne: true };
+        var r = resume();
+        return { envoyees: avant - r.attente, reste: r.attente, photos: r.photos };
+      });
+    },
 
     lireAffaire: function (code) {
       code = String(code || '').toUpperCase();

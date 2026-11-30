@@ -29,12 +29,12 @@
 .contexte a:hover{color:var(--lien)}
 .pied-lateral{margin-top:auto;padding:20px 8px 0;display:grid;gap:10px}
 .trait-accent{display:block;width:24px;height:3px;background:var(--prim)}
-.statut,.statut-court{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--discret)}
-.statut i,.statut-court i{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none}
-.statut.erreur i,.statut-court.erreur i{background:var(--nok)}
-.statut.attente i,.statut-court.attente i{background:var(--res)}
-button.statut,button.statut-court{appearance:none;border:0;background:none;font:inherit;font-size:11px;padding:4px 0;cursor:pointer;text-align:left}
-button.statut:hover span,button.statut-court:hover span{text-decoration:underline}
+.statut{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--discret)}
+.statut i{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none}
+.statut.erreur i{background:var(--nok)}
+.statut.attente i{background:var(--res)}
+button.statut{appearance:none;border:0;background:none;font:inherit;font-size:11px;padding:4px 0;cursor:pointer;text-align:left}
+button.statut:hover span{text-decoration:underline}
 .statut.attente span,.statut.erreur span{color:var(--texte);font-weight:600}
 .pied-lateral small{font-size:10px;color:var(--discret)}
 /* ---- barre haute ---- */
@@ -51,11 +51,31 @@ button.statut:hover span,button.statut-court:hover span{text-decoration:underlin
 .btn.contour{background:var(--carte)}
 .icone-btn{appearance:none;display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--bord);border-radius:var(--r-btn);background:var(--carte);color:var(--texte);cursor:pointer}
 .menu-mobile{display:none}
+/* boutons de la barre (v19 : ? aide, Aa taille, ☀ plein soleil) */
+.bouton-barre{font:700 16px/1 var(--police);text-decoration:none;min-width:max(40px,var(--cible));min-height:max(40px,var(--cible));width:auto;height:auto;padding:0 8px}
+#btn-soleil[aria-pressed=true]{background:var(--res-f);border-color:var(--res);color:var(--texte)}
 .avatar{appearance:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--bord);background:var(--panneau);color:var(--texte);font:600 12px var(--police);cursor:pointer}
 .bulle{position:fixed;top:60px;right:24px;z-index:45;width:min(300px,calc(100% - 32px));background:var(--carte);color:var(--texte);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:var(--r-carte);box-shadow:0 12px 40px rgba(0,0,0,.18);padding:14px;display:grid;gap:10px}
 .bulle .attenue{margin:0}
+/* ---- onglets du téléphone, bandeaux, badge d'état (v19 : barre d'onglets, #apHorsLigne, #apEnvoi, #autopilot-barre) ---- */
+.onglets-modules{display:none}
+.bandeau-hl{background:var(--res-f);color:var(--res);border-bottom:1px solid var(--res);font-weight:600;font-size:var(--second);line-height:1.35;padding:7px 12px;text-align:center}
+.bandeau-hl.echec{display:flex;align-items:center;gap:10px;text-align:left;background:var(--nok-f);color:var(--nok);border-color:var(--nok);cursor:pointer}
+.bandeau-hl.echec span{flex:1}
+.bandeau-hl.echec button{flex:none;appearance:none;border:1px solid currentColor;background:transparent;color:inherit;border-radius:6px;min-width:44px;min-height:44px;padding:0 10px;font:700 var(--second) var(--police);cursor:pointer}
+.barre-synchro{position:fixed;right:8px;bottom:8px;z-index:40;display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.4}
+.badge-synchro{appearance:none;border:0;padding:4px 10px;border-radius:11px;background:var(--texte);color:var(--fond);font:600 12px/1.4 var(--police);letter-spacing:.3px;white-space:nowrap;cursor:pointer;display:flex;align-items:center;gap:6px;max-width:calc(100vw - 80px);overflow:hidden;text-overflow:ellipsis}
+.badge-synchro::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.badge-synchro.local::before,.badge-synchro.attente::before{background:var(--discret)}
+.badge-synchro.envoi::before{background:var(--res)}
+.badge-synchro.erreur::before{background:var(--nok)}
+.forcer-synchro{appearance:none;width:44px;height:44px;min-width:44px;border-radius:50%;padding:0;border:1px solid var(--bord);background:var(--texte);color:var(--fond);font:700 17px/1 var(--police);cursor:pointer;display:grid;place-items:center}
+.forcer-synchro:disabled{opacity:.45;cursor:default}
+/* Aa : l'échelle s'applique à la page ; la barre ne suit qu'en agrandissant */
+:root.ech .zone-page{zoom:var(--ech)}
+:root.ech-barre .haut,:root.ech-barre .onglets-modules{zoom:var(--ech)}
 /* ---- page ---- */
-.zone-page{padding:32px 36px 28px;width:100%;max-width:1500px;margin:0 auto;display:grid;gap:22px;align-content:start}
+.zone-page{padding:32px 36px 72px;width:100%;max-width:1500px;margin:0 auto;display:grid;gap:22px;align-content:start}
 .zone-page:focus{outline:none}
 .entete-page{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
 .surtitre{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.6px;color:var(--discret);margin-bottom:10px}
@@ -110,7 +130,7 @@ button.rangee-ligne{appearance:none;width:100%;border:0;background:none;font:inh
 .touche{font:11px var(--mono);border:1px solid var(--bord);border-radius:4px;padding:1px 5px;color:var(--discret);white-space:nowrap}
 .barre-outils{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 /* toast sombre centré (remplace le style par état) */
-.toasts{left:50%;bottom:24px}
+.toasts{left:50%;bottom:64px}
 .toast,.toast.ok,.toast.nok,.toast.info{background:var(--texte);color:var(--fond);border:0;display:flex;align-items:center;gap:10px;font-weight:500}
 .toast::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
 .toast.nok::before{background:var(--nok)}.toast.info::before{background:var(--cours)}
@@ -137,11 +157,22 @@ button.rangee-ligne{appearance:none;width:100%;border:0;background:none;font:inh
   .voile-menu{position:fixed;inset:0;background:color-mix(in srgb,#000 35%,transparent);z-index:25}
   .menu-mobile{display:grid}
   .haut{padding:0 14px;height:58px}
-  .statut-court,.btn.petit .txt{display:none}
-  .zone-page{padding:22px 16px}
+  .btn.petit .txt{display:none}
+  .zone-page{padding:22px 16px 72px}
+  /* v19 : sur téléphone, tous les onglets restent visibles, icône au-dessus d'un nom court, sans tiroir ni défilement */
+  :root[data-n=haut] .haut{position:sticky}
+  .onglets-modules{display:flex;position:sticky;top:58px;z-index:19;background:var(--carte);border-bottom:max(var(--trait),var(--trait-min),1px) solid var(--bord);overflow-x:hidden}
+  .onglets-modules a{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:7px 1px 5px;min-height:54px;font-size:12px;line-height:1.1;color:var(--discret);text-decoration:none;position:relative}
+  .onglets-modules a .ico{width:20px;height:20px}
+  .onglets-modules .lc{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .onglets-modules a[aria-current]{color:var(--lien);font-weight:650}
+  .onglets-modules a[aria-current]::after{content:"";position:absolute;left:18%;right:18%;bottom:0;height:3px;border-radius:3px 3px 0 0;background:var(--prim)}
+  :root[data-c=cockpit] .onglets-modules a[aria-current]::after{background:var(--lien)}
+  .actions-haut{gap:6px}
   .entete-page h1 span{display:block}
 }
-@media print{.lateral,.haut,.voile-menu,.bulle{display:none!important}.appli{display:block}.zone-page{padding:0}}
+@media(max-width:600px){#btn-taille{display:none}}
+@media print{.lateral,.haut,.voile-menu,.bulle,.onglets-modules,.bandeau-hl,.barre-synchro{display:none!important}:root.ech .zone-page{zoom:1}.appli{display:block}.zone-page{padding:0}}
 /* ---- Cockpit et Suivi chantier ---- */
 .cockpit-grille{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:18px;align-items:start}
 .cockpit-col{display:grid;gap:14px;align-content:start}
