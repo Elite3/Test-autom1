@@ -452,7 +452,7 @@ test('Y3 erreur qui revient à chaque essai : après 3 essais l\'op est « refus
   await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'terminerAction', id: srv.act2 });
   for (let i = 0; i < 3; i++) { await o.M.synchroniser(); await vider(); }
   const f = o.M.file();
-  assert.deepEqual(f.map(x => [x.x.operation, x.etat]), [['commenterAction', 'refusee']]);
+  assert.deepEqual(f.map(x => [x.x.operation, x.etat]), [['commenterAction', 'refusee']], 'file : ' + JSON.stringify(f.map(x => ({ op: x.x.operation, etat: x.etat, rev: x.x.rev, essais: x.essais, message: x.message }))) + ' · serveur rev ' + srv.doc().rev + ' · appels ' + JSON.stringify(o.reseau.journal.map(z => [z.a, z.operation, z.rev, z.code])));
   assert.match(f[0].message, /bogue/);
   assert.match(f[0].message, /3 essais/);
   assert.equal(srv.doc().actions[1].statut, 'termine', 'la saisie suivante n\'est plus bloquée');
