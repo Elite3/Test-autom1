@@ -1,0 +1,146 @@
+/* Kit d'interface : petites fonctions que TOUS les domaines utilisent. Aucun domaine ne fabrique sa propre
+   modale, son propre toast ou son propre tableau. Tout texte venant des données passe par esc(). */
+(function () {
+  var AP2 = window.AP2 = window.AP2 || {};
+  var ui = AP2.ui = {};
+
+  ui.esc = function (s) {
+    return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  };
+  var esc = ui.esc;
+
+  ui.el = function (html) { var t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+
+  /** Pastille d'état métier : type ∈ ok | nok | res | cours | bloq. */
+  ui.etat = function (type, libelle) { return '<span class="etat e-' + esc(type) + '">' + esc(libelle) + '</span>'; };
+
+  ui.date = function (iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  };
+
+  ui.chargement = function (zone, texte) { zone.innerHTML = '<div class="chargement" role="status">' + esc(texte || 'Chargement…') + '</div>'; };
+
+  ui.vide = function (texte, actionHtml) { return '<div class="vide"><p>' + esc(texte) + '</p>' + (actionHtml || '') + '</div>'; };
+
+  /** Affiche une erreur dans la zone, avec un bouton Réessayer. */
+  ui.panne = function (zone, err, reessayer) {
+    zone.innerHTML = '<div class="panne" role="alert"><p>' + esc(err && err.message ? err.message : err) + '</p>' + (reessayer ? '<button class="btn" type="button">Réessayer</button>' : '') + '</div>';
+    if (reessayer) zone.querySelector('button').addEventListener('click', reessayer);
+  };
+
+  ui.toast = function (texte, type) {
+    var pile = document.querySelector('.toasts') || document.body.appendChild(ui.el('<div class="toasts" aria-live="polite"></div>'));
+    var t = ui.el('<div class="toast ' + (type || 'ok') + '" role="status">' + esc(texte) + '</div>');
+    pile.appendChild(t);
+    setTimeout(function () { t.remove(); }, type === 'nok' ? 7000 : 3500);
+  };
+
+  /**
+   * Modale. opts = { titre, corps (HTML), actions: [{ libelle, prim, danger, fn }] }.
+   * fn(modale) peut renvoyer une Promise : la modale reste ouverte et affiche l'erreur si elle échoue,
+   * et se ferme si elle réussit (sauf si fn renvoie false).
+   */
+  ui.modale = function (opts) {
+    var avant = document.activeElement;
+    var v = ui.el('<div class="voile"><div class="modale" role="dialog" aria-modal="true" aria-labelledby="modale-titre">' +
+      '<header id="modale-titre">' + esc(opts.titre) + '</header><div class="corps">' + (opts.corps || '') + '<div class="message-erreur" hidden></div></div>' +
+      '<footer></footer></div></div>');
+    var pied = v.querySelector('footer'), msg = v.querySelector('.message-erreur');
+    var m = {
+      racine: v,
+      fermer: function () { v.remove(); document.removeEventListener('keydown', clavier); if (avant && avant.focus) avant.focus(); },
+      erreur: function (t) { msg.textContent = t; msg.hidden = !t; }
+    };
+    (opts.actions || [{ libelle: 'Fermer' }]).forEach(function (a) {
+      var b = ui.el('<button type="button" class="btn' + (a.prim ? ' prim' : '') + (a.danger ? ' danger' : '') + '">' + esc(a.libelle) + '</button>');
+      b.addEventListener('click', function () {
+        if (!a.fn) { m.fermer(); return; }
+        m.erreur('');
+        var r;
+        try { r = a.fn(m); } catch (e) { m.erreur(e.message); return; }
+        if (r && typeof r.then === 'function') {
+          pied.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+          r.then(function (ok) { if (ok !== false) m.fermer(); }, function (e) { m.erreur(e.message); })
+            .then(function () { pied.querySelectorAll('button').forEach(function (x) { x.disabled = false; }); });
+        } else if (r !== false) m.fermer();
+      });
+      pied.appendChild(b);
+    });
+    function clavier(e) {
+      if (e.key === 'Escape') m.fermer();
+      if (e.key === 'Tab') {
+        var f = v.querySelectorAll('button:not([disabled]),input,select,textarea,[tabindex]:not([tabindex="-1"])');
+        if (!f.length) return;
+        if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+        else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+      }
+    }
+    document.addEventListener('keydown', clavier);
+    v.addEventListener('mousedown', function (e) { if (e.target === v) m.fermer(); });
+    document.body.appendChild(v);
+    var premier = v.querySelector('input,select,textarea') || pied.querySelector('.prim') || pied.querySelector('button');
+    if (premier) premier.focus();
+    return m;
+  };
+
+  /** Valeurs d'un formulaire (champs avec name). */
+  ui.valeurs = function (racine) {
+    var o = {};
+    racine.querySelectorAll('[name]').forEach(function (c) { o[c.name] = c.type === 'checkbox' ? c.checked : c.value; });
+    return o;
+  };
+
+  ui.champ = function (nom, libelle, valeur, opts) {
+    opts = opts || {};
+    var attrs = ' id="ch-' + esc(nom) + '" name="' + esc(nom) + '"' + (opts.requis ? ' required' : '') + (opts.max ? ' maxlength="' + opts.max + '"' : '') + (opts.indice ? ' placeholder="' + esc(opts.indice) + '"' : '');
+    var saisie = opts.long ? '<textarea' + attrs + '>' + esc(valeur) + '</textarea>'
+      : opts.choix ? '<select' + attrs + '>' + opts.choix.map(function (c) { return '<option value="' + esc(c[0]) + '"' + (c[0] === valeur ? ' selected' : '') + '>' + esc(c[1]) + '</option>'; }).join('') + '</select>'
+      : '<input type="text"' + attrs + ' value="' + esc(valeur) + '">';
+    return '<label class="champ" for="ch-' + esc(nom) + '">' + esc(libelle) + (opts.requis ? ' <span class="requis" aria-hidden="true">*</span>' : '') + saisie + '</label>';
+  };
+
+  /**
+   * Tableau triable et filtrable.
+   * opts = { colonnes: [{ cle, titre, mono, rendu(ligne) → HTML }], lignes, surClic(ligne), vide }
+   * Renvoie { racine, filtrer(texte) }.
+   */
+  ui.tableau = function (opts) {
+    var tri = { cle: null, sens: 1 }, filtre = '';
+    var racine = ui.el('<div class="defile"><table class="empilable"><thead></thead><tbody></tbody></table></div>');
+    var texteDe = function (l, c) { return String(c.texte ? c.texte(l) : (l[c.cle] === undefined || l[c.cle] === null ? '' : l[c.cle])); };
+    function peindre() {
+      racine.querySelector('thead').innerHTML = '<tr>' + opts.colonnes.map(function (c) {
+        var s = tri.cle === c.cle ? (tri.sens > 0 ? ' ▲' : ' ▼') : '';
+        return '<th scope="col" aria-sort="' + (tri.cle === c.cle ? (tri.sens > 0 ? 'ascending' : 'descending') : 'none') + '"><button type="button" data-cle="' + esc(c.cle) + '">' + esc(c.titre) + s + '</button></th>';
+      }).join('') + '</tr>';
+      var f = filtre.toLowerCase();
+      var lignes = opts.lignes.filter(function (l) { return !f || opts.colonnes.some(function (c) { return texteDe(l, c).toLowerCase().indexOf(f) >= 0; }); });
+      if (tri.cle) {
+        var c = opts.colonnes.filter(function (x) { return x.cle === tri.cle; })[0];
+        lignes.sort(function (a, b) { return texteDe(a, c).localeCompare(texteDe(b, c), 'fr', { numeric: true }) * tri.sens; });
+      }
+      var corps = racine.querySelector('tbody');
+      corps.innerHTML = lignes.length ? lignes.map(function (l, i) {
+        return '<tr' + (opts.surClic ? ' class="cliquable" tabindex="0"' : '') + ' data-i="' + opts.lignes.indexOf(l) + '">' + opts.colonnes.map(function (c) {
+          return '<td data-l="' + esc(c.titre) + '"' + (c.mono ? ' class="mono"' : '') + '>' + (c.rendu ? c.rendu(l) : esc(texteDe(l, c))) + '</td>';
+        }).join('') + '</tr>';
+      }).join('') : '<tr><td colspan="' + opts.colonnes.length + '">' + ui.vide(opts.vide || 'Aucune ligne.') + '</td></tr>';
+    }
+    racine.addEventListener('click', function (e) {
+      var b = e.target.closest('th button');
+      if (b) { tri.sens = tri.cle === b.dataset.cle ? -tri.sens : 1; tri.cle = b.dataset.cle; peindre(); return; }
+      var tr = e.target.closest('tr[data-i]');
+      if (tr && opts.surClic) opts.surClic(opts.lignes[+tr.dataset.i]);
+    });
+    racine.addEventListener('keydown', function (e) {
+      var tr = e.target.closest('tr[data-i]');
+      if (tr && opts.surClic && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); opts.surClic(opts.lignes[+tr.dataset.i]); }
+    });
+    peindre();
+    return { racine: racine, filtrer: function (t) { filtre = t || ''; peindre(); } };
+  };
+})();

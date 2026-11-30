@@ -1,0 +1,92 @@
+/**
+ * Stockage : documents JSON sur Drive, avec révision, verrou et journal.
+ *
+ * Arborescence (racine = propriété du script AP2_RACINE_ID, créée par Admin_.installer) :
+ *   <racine>/Affaires/<code>/affaire.json   document de l'affaire (seule source de vérité)
+ *   <racine>/Affaires/<code>/journal.json   qui a fait quoi, quand (1000 dernières entrées)
+ *   <racine>/Archives/                      affaires archivées
+ *   <racine>/_app/                          versions de l'interface (Pages.gs)
+ *
+ * Règle d'écriture : on écrit toujours sous le verrou du script, en relisant le document et en
+ * vérifiant que sa révision est celle que l'utilisateur avait sous les yeux. Sinon : refus CONFLIT,
+ * jamais d'écrasement silencieux.
+ */
+var Stockage_ = {
+  JOURNAL_MAX: 1000,
+
+  racine: function () {
+    var id = PropertiesService.getScriptProperties().getProperty('AP2_RACINE_ID');
+    if (!id) throw erreur_('INSTALLATION', 'AutoPilot n\'est pas installé : lancez INSTALLER depuis l\'éditeur Apps Script.');
+    var d;
+    try { d = DriveApp.getFolderById(id); } catch (e) { throw erreur_('INSTALLATION', 'Dossier AutoPilot introuvable (AP2_RACINE_ID). Relancez INSTALLER.'); }
+    if (d.isTrashed()) throw erreur_('INSTALLATION', 'Le dossier AutoPilot est dans la corbeille.');
+    return d;
+  },
+
+  /** Sous-dossier vivant nommé `nom` ; créé si `creer`, sinon null s'il manque. */
+  dossier: function (parent, nom, creer) {
+    var it = parent.getFoldersByName(nom);
+    while (it.hasNext()) { var f = it.next(); if (!f.isTrashed()) return f; }
+    return creer ? parent.createFolder(nom) : null;
+  },
+
+  fichier_: function (dossier, nom) {
+    var it = dossier.getFilesByName(nom);
+    while (it.hasNext()) { var f = it.next(); if (!f.isTrashed()) return f; }
+    return null;
+  },
+
+  /** { existe, doc, fichier } */
+  lireJson: function (dossier, nom) {
+    var f = Stockage_.fichier_(dossier, nom);
+    if (!f) return { existe: false, doc: null, fichier: null };
+    var texte = f.getBlob().getDataAsString('UTF-8');
+    try { return { existe: true, doc: JSON.parse(texte), fichier: f }; }
+    catch (e) { throw erreur_('DONNEES', nom + ' est illisible (JSON invalide). Restaurez une version précédente depuis Drive (Gérer les versions).'); }
+  },
+
+  ecrireJson: function (dossier, nom, doc, fichier) {
+    var texte = JSON.stringify(doc, null, 1);
+    var f = fichier || Stockage_.fichier_(dossier, nom);
+    if (f) f.setContent(texte); else dossier.createFile(nom, texte, 'application/json');
+  },
+
+  sousVerrou: function (fn) {
+    var v = LockService.getScriptLock();
+    if (!v.tryLock(20000)) throw erreur_('OCCUPE', 'Le serveur est occupé par une autre écriture : réessayez dans quelques secondes.');
+    try { return fn(); } finally { v.releaseLock(); }
+  },
+
+  /**
+   * Modifie un document sous verrou.
+   * @param mutateur function(doc) : modifie doc en place (ou lève une erreur_ pour refuser).
+   * @param quoi texte du journal, ou function() appelée après le mutateur (pour décrire ce qui a changé).
+   * @return le document enregistré (rev incrémentée).
+   */
+  modifier: function (dossier, nom, revAttendue, mutateur, quoi, utilisateur) {
+    return Stockage_.sousVerrou(function () {
+      var lu = Stockage_.lireJson(dossier, nom);
+      if (!lu.existe) throw erreur_('ABSENT', 'Document introuvable : ' + nom);
+      var doc = lu.doc;
+      if (doc.rev !== revAttendue) {
+        var m = doc.modifie || {};
+        throw erreur_('CONFLIT', 'Modifié entre-temps' + (m.par ? ' par ' + m.par : '') + (m.le ? ' (' + m.le + ')' : '') + '. Rechargez avant de recommencer : vos changements n\'ont pas été enregistrés.');
+      }
+      mutateur(doc);
+      doc.rev = revAttendue + 1;
+      doc.modifie = { par: utilisateur.email, le: new Date().toISOString() };
+      Stockage_.ecrireJson(dossier, nom, doc, lu.fichier);
+      Stockage_.noter(dossier, { rev: doc.rev, par: utilisateur.email, le: doc.modifie.le, quoi: typeof quoi === 'function' ? quoi() : quoi });
+      return doc;
+    });
+  },
+
+  /** Ajoute une entrée au journal du dossier (à appeler sous verrou). */
+  noter: function (dossier, entree) {
+    var lu = Stockage_.lireJson(dossier, 'journal.json');
+    var j = lu.existe ? lu.doc : { format: 'autopilot2-journal', entrees: [] };
+    j.entrees.push(entree);
+    if (j.entrees.length > Stockage_.JOURNAL_MAX) j.entrees = j.entrees.slice(-Stockage_.JOURNAL_MAX);
+    Stockage_.ecrireJson(dossier, 'journal.json', j, lu.fichier);
+  }
+};

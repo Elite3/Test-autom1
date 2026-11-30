@@ -1,0 +1,26 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  v2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tests serveur et construction
+        run: npm test
+      - name: Construction Bureau + Terrain
+        run: npm run construire
+      - name: Parcours d'interface (navigateur)
+        run: |
+          npm install --no-save playwright@1.48.2
+          npx playwright install --with-deps chromium
+          node v2/tests/interface.spec.mjs
+      - name: Dossiers à déposer sur Drive et à pousser dans Apps Script
+        uses: actions/upload-artifact@v4
+        with:
+          name: autopilot-v2
+          path: dist/

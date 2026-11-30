@@ -1,0 +1,13 @@
+/* Palettes : ne fixent QUE des couleurs. Ajouter une palette = un bloc ici + son nom dans AXES (apparence.js et Apparence.gs). */
+:root[data-c=atelier]{--fond:#FAFAF9;--panneau:#F1F1EE;--carte:#FFF;--bord:#D4D4D2;--texte:#1A1A1A;--discret:#595959;--prim:#1F3A5F;--prim-texte:#FFF;--entete:#1F3A5F;--entete-texte:#FFF;--lien:#1F3A5F;--focus:#1E40AF;--select:#DBE7F7;
+  --ok:#1B7A40;--ok-f:#E6F4EA;--nok:#9B1C1C;--nok-f:#FDE8E8;--res:#8A4B08;--res-f:#FEF3C7;--cours:#1E40AF;--cours-f:#E0E9FB;--bloq:#6D28D9;--bloq-f:#EDE9FE}
+:root[data-c=cockpit]{--fond:#0F141C;--panneau:#18202C;--carte:#1F2937;--bord:#334155;--texte:#F1F5F9;--discret:#94A3B8;--prim:#38BDF8;--prim-texte:#0F141C;--entete:#18202C;--entete-texte:#F1F5F9;--lien:#38BDF8;--focus:#FBBF24;--select:#172A4A;
+  --ok:#22C55E;--ok-f:#10291B;--nok:#F87171;--nok-f:#361515;--res:#F59E0B;--res-f:#33270A;--cours:#38BDF8;--cours-f:#0E2A3D;--bloq:#C4B5FD;--bloq-f:#261D42}
+:root[data-c=controle]{--fond:#D5DBE0;--panneau:#C9D0D6;--carte:#E8ECEF;--bord:#97A2AC;--texte:#101417;--discret:#3B454D;--prim:#2B3640;--prim-texte:#FFF;--entete:#2B3640;--entete-texte:#FFF;--lien:#0B4F9E;--focus:#0B63CE;--select:#BFD3EA;
+  --ok:#1D6B3A;--ok-f:#D4E5D9;--nok:#B3140B;--nok-f:#F5D2CF;--res:#7A5000;--res-f:#F1E2B4;--cours:#0B4F9E;--cours-f:#D2E0F2;--bloq:#5B3A8E;--bloq-f:#E0D8EE}
+:root[data-c=etudes]{--fond:#FFF;--panneau:#F4F4F1;--carte:#FFF;--bord:#1A1A1A;--texte:#0E0E0E;--discret:#545454;--prim:#0E0E0E;--prim-texte:#FFF;--entete:#FFF;--entete-texte:#0E0E0E;--lien:#1F4FD8;--focus:#1F4FD8;--select:#FFF59E;
+  --ok:#146C2E;--ok-f:#E2F2E6;--nok:#B00020;--nok-f:#FBE0E4;--res:#875500;--res-f:#FFF3B0;--cours:#1F4FD8;--cours-f:#E1E8FB;--bloq:#5E35B1;--bloq-f:#ECE6F7}
+:root[data-c=soleil]{--trait-min:2px;--fond:#FFF;--panneau:#FFF;--carte:#FFF;--bord:#000;--texte:#000;--discret:#1F1F1F;--prim:#000;--prim-texte:#FFF;--entete:#000;--entete-texte:#FFF;--lien:#0033CC;--focus:#0047FF;--select:#FFE600;
+  --ok:#005A1F;--ok-f:#C6EFD0;--nok:#A00000;--nok-f:#FFD0D0;--res:#5E3A00;--res-f:#FFDE7A;--cours:#003FB3;--cours-f:#CFE0FF;--bloq:#4B1E8C;--bloq-f:#E3D6FF}
+:root[data-c=foret]{--fond:#F3F5F1;--panneau:#E6EBE3;--carte:#FFF;--bord:#C3CCBE;--texte:#17201A;--discret:#4D5A50;--prim:#2F5D46;--prim-texte:#FFF;--entete:#2F5D46;--entete-texte:#FFF;--lien:#2F5D46;--focus:#B45309;--select:#D7E6DB;
+  --ok:#1B7A40;--ok-f:#E1F1E5;--nok:#A3261E;--nok-f:#F9E1DE;--res:#8A4B08;--res-f:#FBEFC9;--cours:#245A8C;--cours-f:#DFEAF5;--bloq:#6A3D8F;--bloq-f:#ECE3F3}

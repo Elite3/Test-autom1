@@ -1,0 +1,45 @@
+# AutoPilot v2 — Bureau et Terrain
+
+Logiciel **neuf**, sans migration depuis la v19. Il y a **une seule base de code** et **deux projets Apps Script** (Bureau, Terrain). Les deux partagent le même dossier Drive « AutoPilot v2 ».
+
+```
+v2/
+  serveur/commun/   code serveur partagé (identique dans les deux projets)
+  serveur/bureau/   Cible.gs du projet Bureau (+ domaines serveur propres au Bureau)
+  serveur/terrain/  Cible.gs du projet Terrain
+  app/              interface : coquille, kit d'interface (ui/), noyau/, domaines/<id>/
+  outils/           construction des deux cibles, démo autonome
+  tests/            tests serveur (faux Apps Script) et parcours d'interface (navigateur)
+  version.json      version de l'interface et du serveur
+```
+
+## Commandes
+
+| Commande | Effet |
+|---|---|
+| `npm test` | Tests serveur et construction (Node 20+, sans dépendance) |
+| `npm run construire` | Produit `dist/bureau`, `dist/terrain` et les démos `dist/dev/*.html` |
+| `npm run test:interface` | Construit, puis parcourt la démo dans Chromium (Playwright) |
+
+La démo `dist/dev/bureau.html` s'ouvre directement dans un navigateur. Elle exécute **le vrai code serveur** sur un faux Drive en mémoire, avec des affaires d'exemple, et tout est perdu au rechargement.
+
+## Installer (une fois par projet)
+
+1. Créer le projet Apps Script (« AutoPilot Bureau » ou « AutoPilot Terrain »). Y pousser `dist/<cible>/serveur/`, avec `clasp push` ou en collant les fichiers.
+2. Dans l'éditeur, lancer **INSTALLER**. Cela crée (ou retrouve) le dossier Drive « AutoPilot v2 » et vous enregistre comme propriétaire administrateur.
+3. Déposer le dossier `dist/<cible>/app/v2.x.y/` dans `AutoPilot v2/_app/<cible>/` sur Drive, puis lancer **ACTIVER_DERNIERE_VERSION**.
+4. **Déployer** l'application web : exécuter en tant que l'utilisateur qui accède, accès aux utilisateurs connectés à un compte Google.
+5. Partager le dossier « AutoPilot v2 » avec l'équipe (l'application agit avec les droits Drive de chacun). Donner ensuite un rôle à chaque personne (`lecture`, `ecriture`, `admin`) dans la propriété du script `AP2_ROLES`, et bientôt depuis l'écran Administration. **Sans rôle, aucun accès.**
+6. **DIAGNOSTIC** vérifie le tout.
+
+## Mettre à jour
+
+- **Interface (cas courant)** : déposer le nouveau dossier `v2.x.y/` sur Drive, puis l'activer. Il n'y a rien à recoller ni à redéployer. Pour revenir en arrière, il suffit de réactiver l'ancienne version. Un fichier retouché ou incomplet est refusé à l'activation comme au service.
+- **Serveur (rare)** : `clasp push` sur les deux projets, puis Déployer > Gérer les déploiements > Nouvelle version. Le manifeste d'une interface indique la version minimale du serveur qu'elle exige.
+
+## Règles du code
+
+- **Serveur** : seules `rpc` et `doGet` sont publiques. Chaque domaine déclare ses actions dans `routes()` avec un niveau de droit, et rien d'autre n'est appelable. Toute écriture passe par `Stockage_.modifier` : verrou, contrôle de révision (refus `CONFLIT`, jamais d'écrasement) et journal.
+- **Apps Script ne garantit pas l'ordre de chargement des fichiers** : aucun code ne s'exécute au chargement d'un fichier, sauf des déclarations.
+- **Interface** : un domaine = `app/domaines/<id>/domaine.json` + ses fichiers. Il n'utilise que `AP2.ui` (modale, toast, tableau, champ…) et `ctx.rpc`. Aucune couleur en dur, tout passe par les jetons (un test le vérifie).
+- **Apparence** : 5 axes indépendants (couleurs, skin, police, densité, disposition), choisis par chaque utilisateur. Une palette ne fixe que des couleurs, un skin que des formes. Les valeurs doivent être identiques dans `Apparence.gs` et `noyau/apparence.js` (un test le vérifie).

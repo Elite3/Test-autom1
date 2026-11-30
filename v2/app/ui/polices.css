@@ -1,0 +1,11 @@
+/* Polices (texte + mono assortie) et densités. */
+:root[data-p=inter]{--police:Inter,system-ui,sans-serif}
+:root[data-p=plex]{--police:'IBM Plex Sans',system-ui,sans-serif;--mono:'IBM Plex Mono',ui-monospace,monospace}
+:root[data-p=atkinson]{--police:'Atkinson Hyperlegible',system-ui,sans-serif}
+:root[data-p=source]{--police:'Source Sans 3',system-ui,sans-serif}
+:root[data-p=barlow]{--police:Barlow,system-ui,sans-serif}
+:root[data-p=hanken]{--police:'Hanken Grotesk',system-ui,sans-serif}
+:root[data-p=systeme]{--police:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--mono:ui-monospace,Consolas,Menlo,monospace}
+:root[data-d=compacte]{--corps:13px;--second:12px;--titre:16px;--cible:32px;--esp:8px}
+:root[data-d=tactile]{--corps:17px;--second:15px;--titre:21px;--cible:52px;--esp:14px}
+:root[data-c=soleil]:not([data-d=compacte]){--cible:56px}

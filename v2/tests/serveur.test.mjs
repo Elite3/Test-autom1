@@ -1,0 +1,164 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { environnement, fichiersServeur, sha256 } from './faux-gas.mjs';
+
+function installe(cible = 'bureau') {
+  const env = environnement(fichiersServeur(cible));
+  env.ctx.INSTALLER();
+  return env;
+}
+// JSON aller-retour : les objets du contexte vm n'ont pas les prototypes de Node (comparaison stricte).
+const appel = (env, d, a, x) => JSON.parse(JSON.stringify(env.ctx.rpc({ d, a, x })));
+
+/** Dépose une version d'interface minimale et l'active. */
+function deposerVersion(env, version, fichiers, cible = 'bureau', dossierCible = cible) {
+  const racine = env.ctx.DriveApp.getFolderById(env.script.getProperty('AP2_RACINE_ID'));
+  const base = racine.getFoldersByName('_app').next().getFoldersByName(dossierCible).next();
+  const v = base.createFolder('v' + version);
+  const m = { format: 'autopilot2-manifeste', version, cible, serveurMin: '2.0.0', coquille: 'coquille.html',
+    noyau: { css: ['ui.css'], js: ['noyau.js'] }, domaines: [], fichiers: {} };
+  for (const [n, t] of Object.entries(fichiers)) { v.createFile(n, t); m.fichiers[n] = sha256(t); }
+  v.createFile('manifest.json', JSON.stringify(m));
+  return v;
+}
+const VERSION_MINI = {
+  'coquille.html': '<style>/*@NOYAU_CSS@*/</style><script>/*@AMORCE@*/</script><script>/*@NOYAU_JS@*/</script>',
+  'ui.css': 'body{color:red}', 'noyau.js': 'console.log("é")'
+};
+
+test('installation : propriétaire enregistré et admin, arborescence créée', () => {
+  const env = installe();
+  assert.equal(env.script.getProperty('AP2_PROPRIETAIRE'), 'damien@exemple.fr');
+  const r = appel(env, 'session', 'moi');
+  assert.equal(r.ok, true);
+  assert.equal(r.r.role, 'admin');
+  assert.equal(r.r.cible, 'bureau');
+});
+
+test('INSTALLER ne peut pas être relancé par un autre compte', () => {
+  const env = installe();
+  env.etat.email = 'intrus@exemple.fr';
+  assert.throws(() => env.ctx.INSTALLER(), /réservé au propriétaire/);
+});
+
+test('Bureau et Terrain retrouvent le même dossier AutoPilot v2', () => {
+  const env = installe('bureau');
+  const id = env.script.getProperty('AP2_RACINE_ID');
+  env.script.deleteProperty('AP2_RACINE_ID');
+  env.ctx.INSTALLER();
+  assert.equal(env.script.getProperty('AP2_RACINE_ID'), id);
+});
+
+test('rpc : action inconnue, domaine inconnu, fonction privée refusés', () => {
+  const env = installe();
+  assert.equal(appel(env, 'affaires', 'supprimerTout').code, 'INCONNUE');
+  assert.equal(appel(env, 'routes_', 'x').code, 'INCONNUE');
+  assert.equal(appel(env, 'affaires', 'toString').code, 'INCONNUE');
+  assert.equal(appel(env, 'affaires', '__proto__').code, 'INCONNUE');
+  assert.equal(env.ctx.rpc(null).code, 'REQUETE');
+  assert.equal(appel(env, 'affaires', 'liste', [1]).code, 'REQUETE');
+});
+
+test('droits : sans rôle aucun accès ; lecture ne peut pas écrire ; admin réservé', () => {
+  const env = installe();
+  env.etat.email = 'inconnu@exemple.fr';
+  assert.equal(appel(env, 'affaires', 'liste').code, 'ACCES');
+  env.script.setProperty('AP2_ROLES', JSON.stringify({ 'Lecteur@Exemple.fr': 'lecture', 'tech@exemple.fr': 'ecriture' }));
+  env.etat.email = 'lecteur@exemple.fr';
+  assert.equal(appel(env, 'affaires', 'liste').ok, true);
+  assert.equal(appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP' }).code, 'ACCES');
+  env.etat.email = 'tech@exemple.fr';
+  assert.equal(appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP' }).ok, true);
+  assert.equal(appel(env, 'admin', 'roles').code, 'ACCES');
+});
+
+test('affaires : création, index, unicité, validation', () => {
+  const env = installe();
+  const c = appel(env, 'affaires', 'creer', { code: ' 24-117 ', nom: 'STEP Lyon-Sud', client: 'Métropole' });
+  assert.equal(c.ok, true);
+  assert.equal(c.r.code, '24-117');
+  assert.equal(c.r.rev, 1);
+  assert.equal(appel(env, 'affaires', 'creer', { code: '24-117', nom: 'Autre' }).code, 'EXISTE');
+  assert.equal(appel(env, 'affaires', 'creer', { code: 'x', nom: 'A' }).code, 'SAISIE');
+  assert.equal(appel(env, 'affaires', 'creer', { code: '24-118', nom: '  ' }).code, 'SAISIE');
+  appel(env, 'affaires', 'creer', { code: '25-001', nom: 'Usine eau' });
+  const l = appel(env, 'affaires', 'liste').r;
+  assert.deepEqual(l.map(a => a.code), ['25-001', '24-117']);
+  assert.equal(l[1].client, 'Métropole');
+});
+
+test('affaires : révision contrôlée, conflit refusé, journal tenu', () => {
+  const env = installe();
+  appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP' });
+  const m = appel(env, 'affaires', 'modifier', { code: '24-117', rev: 1, champs: { site: 'Lyon-Sud' } });
+  assert.equal(m.ok, true);
+  assert.equal(m.r.rev, 2);
+  const conflit = appel(env, 'affaires', 'modifier', { code: '24-117', rev: 1, champs: { site: 'Autre' } });
+  assert.equal(conflit.code, 'CONFLIT');
+  assert.equal(appel(env, 'affaires', 'lire', { code: '24-117' }).r.site, 'Lyon-Sud');
+  assert.equal(appel(env, 'affaires', 'modifier', { code: '24-117', rev: 2, champs: { rev: 99 } }).code, 'SAISIE');
+  assert.equal(appel(env, 'affaires', 'modifier', { code: '24-117', rev: 2, champs: { statut: 'fini' } }).code, 'SAISIE');
+  const p = appel(env, 'affaires', 'ajouterProjet', { code: '24-117', rev: 2, nom: 'Lot 2 Traitement' });
+  assert.equal(p.ok, true);
+  assert.match(p.r.projets[0].id, /^prj-[0-9a-f]{10}$/);
+  assert.equal(appel(env, 'affaires', 'ajouterProjet', { code: '24-117', rev: 3, nom: 'lot 2 traitement' }).code, 'EXISTE');
+  assert.equal(appel(env, 'affaires', 'liste').r[0].projets, 1);
+  const j = appel(env, 'affaires', 'journal', { code: '24-117' }).r;
+  assert.deepEqual(j.map(e => e.rev), [3, 2, 1]);
+  assert.equal(j[1].quoi, 'Modification : site');
+  assert.equal(appel(env, 'affaires', 'modifier', { code: '24-117', rev: 3, champs: { site: 'Lyon-Sud', nom: 'STEP' } }).code, 'INCHANGE');
+});
+
+test('verrou occupé : refus propre, rien écrit', () => {
+  const env = installe();
+  env.etat.verrouLibre = false;
+  assert.equal(appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP' }).code, 'OCCUPE');
+  env.etat.verrouLibre = true;
+  assert.equal(appel(env, 'affaires', 'liste').r.length, 0);
+});
+
+test('apparence : défaut de la cible, liste blanche, propre à chaque utilisateur', () => {
+  const env = installe('terrain');
+  assert.equal(appel(env, 'apparence', 'lire').r.c, 'cockpit');
+  const r = appel(env, 'apparence', 'enregistrer', { c: 'soleil', s: 'pirate', p: 'atkinson' }).r;
+  assert.deepEqual([r.c, r.s, r.p], ['soleil', 'moderne', 'atkinson']);
+  env.script.setProperty('AP2_ROLE_DEFAUT', 'lecture');
+  env.etat.email = 'autre@exemple.fr';
+  assert.equal(appel(env, 'apparence', 'lire').r.c, 'cockpit');
+});
+
+test('pages : version absente puis activée ; coquille assemblée ; fichier retouché refusé', () => {
+  const env = installe();
+  assert.match(env.ctx.doGet().contenu, /Aucune version/);
+  const v = deposerVersion(env, '2.0.0', VERSION_MINI);
+  assert.match(env.ctx.ACTIVER_DERNIERE_VERSION(), /2\.0\.0/);
+  const html = env.ctx.doGet().contenu;
+  assert.match(html, /body\{color:red\}/);
+  assert.match(html, /window\.AP2_AMORCE=\{"version":"2\.0\.0","cible":"bureau"/);
+  assert.match(html, /console\.log\("é"\)/);
+  assert.equal(appel(env, 'pages', 'fichier', { nom: 'ui.css' }).r, 'body{color:red}');
+  assert.equal(appel(env, 'pages', 'fichier', { nom: '../secret' }).code, 'ABSENT');
+  // retouche manuelle d'un fichier sur Drive → refus (après vidage du cache)
+  v.getFilesByName('noyau.js').next().setContent('alert(1)');
+  env.cache.clear();
+  assert.equal(appel(env, 'pages', 'fichier', { nom: 'noyau.js' }).code, 'INSTALLATION');
+});
+
+test('pages : activation refusée si fichier manquant ou mauvaise cible', () => {
+  const env = installe();
+  const v = deposerVersion(env, '2.1.0', VERSION_MINI);
+  v.getFilesByName('ui.css').next().setTrashed(true);
+  assert.match(appel(env, 'admin', 'activer', { version: '2.1.0' }).message, /ui\.css manquant/);
+  const terrain = installe('terrain');
+  deposerVersion(terrain, '2.0.0', VERSION_MINI, 'bureau', 'terrain');
+  assert.match(appel(terrain, 'admin', 'activer', { version: '2.0.0' }).message, /construite pour « bureau »/);
+});
+
+test('coquille : un « < » dans les données ne peut pas fermer la balise script', () => {
+  const env = installe();
+  env.script.setProperty('AP2_ROLES', JSON.stringify({}));
+  deposerVersion(env, '2.0.0', VERSION_MINI);
+  env.ctx.ACTIVER_DERNIERE_VERSION();
+  env.ctx.PropertiesService.getUserProperties().setProperty('ap2.apparence', '{"c":"</script><b>"}');
+  assert.doesNotMatch(env.ctx.doGet().contenu, /<\/script><b>/);
+});
