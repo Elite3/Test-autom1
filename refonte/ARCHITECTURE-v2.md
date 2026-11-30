@@ -47,7 +47,7 @@
  │   Drive.gs      arborescence, pièces jointes, photos, archives      │
  │   Documents.gs  PDF / Sheets / CSV produits à partir de gabarits    │
  │   Pages.gs      lecture du manifeste et des fichiers Drive (cache)  │
- │   Admin.gs      diagnostic unique, installation, import v19         │
+ │   Admin.gs      diagnostic unique, installation neuve               │
  └──────────────▲─────────────────────────────────────────────────────┘
                 │
  Drive  AutoPilot/
@@ -91,7 +91,7 @@ Avec le principe P4 (calculs côté client), **plus de 90 % des évolutions sont
 - **Un fichier `referentiel.json` par affaire**, avec une révision (`rev`). Chaque écriture se fait sous verrou avec contrôle de la révision lue : si elle a changé, l'écriture est refusée et l'utilisateur est prévenu, sans écrasement silencieux.
 - **Les écritures sont des opérations nommées** (`es.ajouter`, `essai.valider`, `automate.deplacer`…). Elles sont validées par un schéma partagé client/serveur et notées dans un journal par affaire (qui, quand, quoi, avant → après).
 - Les préférences utilisateur (thème, densité, dernières affaires) vont dans `UserProperties`. **Aucune donnée métier dans les propriétés du script.**
-- **Import v19 unique** : un assistant lit les référentiels et fichiers v19, produit des référentiels v2 et un rapport des écarts. Les données v19 ne sont jamais modifiées. On peut recommencer l'import tant que la v2 n'est pas en service.
+- **Aucune migration (décision)** : AutoPilot v2 Bureau et Terrain sont des logiciels **neufs**, installés à neuf avec leur propre dossier Drive. Ils ne lisent ni n'importent aucune donnée v19 : pas d'assistant d'import, pas de compatibilité de format, pas de cohabitation. La v19 sert uniquement de référence fonctionnelle (inventaires) ; les affaires en cours y restent jusqu'à leur fin.
 
 ---
 
@@ -153,13 +153,13 @@ Avec le principe P4 (calculs côté client), **plus de 90 % des évolutions sont
 | Phase | Contenu | Critère de sortie |
 |---|---|---|
 | **0. Cadrage** (en cours) | Inventaire exhaustif, matrice de correspondance, choix du thème, validation de cette architecture | Matrice complète et validée par toi |
-| **1. Fondations** | Serveur v2 (Rpc, Droits, Referentiel, Pages), mise à jour par Drive, coquille, kit d'interface et thèmes, import v19 | Une affaire v19 importée, navigable en v2, mise à jour déposée par Drive |
+| **1. Fondations** | Serveur v2 (Rpc, Droits, Referentiel, Pages), mise à jour par Drive, coquille, kit d'interface et thèmes, installation neuve | Une affaire créée de zéro en v2, navigable, et une mise à jour déposée par Drive |
 | **2. Domaines cœur** | `affaires`, `es`, `automates-materiel` | Fonctionnalités cochées dans la matrice |
 | **3. Domaines métier** | `process`, `reseau`, `essais-controle` | idem |
 | **4. Terrain** | `terrain`, `outils-terrain`, hors ligne | idem, testé sur mobile |
-| **5. Bascule** | `documents`, `carte-bilan`, import final, v19 en lecture seule | Matrice à 100 % |
+| **5. Mise en service** | `documents`, `carte-bilan`, installation des deux projets neufs | Matrice à 100 % ; les nouvelles affaires démarrent en v2 |
 
-La **v19 reste en service** pendant toute la refonte. La bascule se fait quand la matrice est complète, sans cohabitation de données (pas de nouveau miroir).
+La **v19 reste en service** pendant la refonte pour les affaires en cours. La v2 démarre **vide** : les nouvelles affaires y sont créées dès sa mise en service, sans transfert de données.
 
 ---
 
