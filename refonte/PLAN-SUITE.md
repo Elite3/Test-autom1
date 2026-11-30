@@ -1,0 +1,110 @@
+# AutoPilot v2 — Plan de reprise (avant compaction)
+
+> But : reprendre le travail sans perte de contexte. À lire en premier après une compaction.
+> Mis à jour le 30/11/2026, après le commit « Suivi chantier : menu déroulant, arrivée sur la Saisie ».
+
+## 1. Le projet en une minute
+
+- **AutoPilot** est une suite Google Apps Script pour automaticiens. La v19 (zip fourni par l'utilisateur) agrège 8 apps (AP, PIO, AA, AC, RA, CA, AS, AT) dans une « méga-app ». L'audit (`audit/AUDIT-DETTE-TECHNIQUE-v19.md`) a conclu que la fusion était un emballage, avec une double écriture et une bibliothèque copiée 5 fois.
+- **Décision : refonte complète, de zéro, en gardant TOUTES les fonctionnalités.** La v19 sert de prototype et de référence fonctionnelle. L'inventaire de 776 fonctionnalités est dans `refonte/inventaire/*.md`. C'est le cahier de recette.
+- **Code v2** dans `v2/` : environ 4 400 lignes, contre 234 000 en v19. La PR GitHub n°1 (`Elite3/Test-autom1`, branche `ccr-ee6ff60d-6oyl5u`) est en brouillon, la CI est verte.
+
+## 2. Décisions prises avec l'utilisateur (ne pas remettre en cause)
+
+| Sujet | Décision |
+|---|---|
+| Refonte | Code entièrement neuf, toutes les fonctionnalités gardées |
+| Migration | **Aucune** : Bureau et Terrain v2 démarrent vides |
+| Projets Apps Script | **Deux projets** (limite de taille), **une seule base de code** |
+| Mises à jour | Interface hébergée **sur Drive** par version (`_app/<cible>/v2.x.y/` + manifeste + activation) ; serveur fin poussé par clasp |
+| Apparence | 5 axes au choix de chaque utilisateur : couleurs, skin, police, densité, disposition. Les **valeurs à garder** restent à décider |
+| Navigation et affichage | Inspirés de la mini-app « Atelier variateurs » : menu latéral à icônes, barre haute, en-têtes, listes groupées |
+| Hors ligne | Tout chargé à la connexion ; saisie hors ligne en file d'attente ; synchronisation au retour ; conflits à résoudre |
+| Cockpit | Accueil de Bureau **et** de Terrain ; il convient à l'utilisateur tel qu'il est |
+| Agenda / mails | Chacun son Google Agenda ; mails liés en **lecture seule** |
+| Suivi chantier | **Déroulé v19 Saisie → Suivi → CR n°N.** Projet choisi par un **menu déroulant** dans l'en-tête, comme en v19. **Pas de page intermédiaire.** On arrive sur la **Saisie**, curseur dans le champ. Le Cockpit « Ouvrir » mène au **Suivi** |
+| HTML local autonome | Piste notée, non bloquante, pour plus tard |
+
+**Leçon** : la première version du Suivi chantier, en gestionnaire de tâches avec des onglets par type d'objet et une page de liste, a été refusée. **Toujours retrouver le déroulé v19** (lire `AT-AutoTerrain.md` et le HTML v19) avant de redessiner un écran. Le nouveau design concerne la *forme*, pas la *logique de travail*.
+
+## 3. Où est quoi
+
+```
+audit/                       audit v19 + audit/outils/mesures.py
+refonte/ARCHITECTURE-v2.md   architecture et décisions (§ 10 hors ligne, § 11 Cockpit / Suivi chantier)
+refonte/inventaire/*.md      inventaire v19 (AT, AP, PIO, AA, AC, RA-CA-AS, SOCLE) = cahier de recette
+refonte/design/essais-themes.html   planche Apparence (5 axes)
+v2/serveur/commun/*.gs       serveur partagé : Rpc (liste blanche), Droits, Stockage (verrou, révision, journal, op idempotente),
+                             Affaires, Chantier (lire, appliquer, deposerCR), Agenda (+Mails), Pages (Drive), Apparence, Admin, Entree
+v2/serveur/{bureau,terrain}/Cible.gs   cible de construction (id, nom, apparence par défaut, domaines propres)
+v2/partage/chantier.js       RÈGLES PARTAGÉES serveur + navigateur (opérations, classement, saisie rapide, CR)
+v2/app/coquille.html         coquille (marqueurs /*@NOYAU_CSS@*/ /*@AMORCE@*/ /*@NOYAU_JS@*/)
+v2/app/ui/*.css              jetons, couleurs, skins, polices, composants, coque
+v2/app/noyau/*.js            rpc, ui (kit), icones, magasin (hors ligne), chantier-ui (gestes, document CR), apparence, app (routeur)
+v2/app/domaines/<id>/        domaine.json + js : affaires, cockpit, chantier
+v2/outils/construire.mjs     construction bureau + terrain + démos dist/dev/*.html
+v2/outils/dev/               faux Apps Script dans le navigateur + données de démo
+v2/tests/                    faux-gas.mjs, serveur/construction/chantier-regles .test.mjs, interface.spec.mjs (Playwright)
+```
+
+## 4. Commandes
+
+```
+npm test                       # 28 tests Node (serveur, règles, construction)
+npm run construire             # dist/bureau, dist/terrain, dist/dev/{bureau,terrain}.html
+node v2/tests/interface.spec.mjs [dossierCaptures]   # parcours navigateur complet (après construire)
+```
+
+Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.url)('playwright')`.
+
+## 5. Artefacts publiés (claude.ai)
+
+| Artefact | slug | Rôle |
+|---|---|---|
+| Démo AutoPilot v2 | `3ba4be31-54dc-49cf-b99b-169589295049` | `index.html` = dist/dev/bureau.html, `terrain.html` = dist/dev/terrain.html. Republier avec `publish_files` + `base_version` (lire `get_artifact`) |
+| Planche Apparence | `31c4a51f-d931-4060-8212-7cdc8b05de43` | refonte/design/essais-themes.html |
+| **Tableau de suivi du projet** | `fc0d413d-4da1-4dc8-851a-4632b08360b4` | Type « Data ». Données = fichiers JSON attachés (phases, modules, etapes, decisions, prochaines, indicateurs) ; brouillons dans le scratchpad `suivi/`. **À mettre à jour à chaque étape livrée** : `upload_asset`, puis `db_write` `update` sur `datasets/<id>` (`source.url` + `updated`) avec `ifVersion` (relire par `db_get`). Page dans `files/index.html` (règle « one writer ») |
+
+## 6. Conventions et pièges appris
+
+- **Apps Script ne garantit pas l'ordre de chargement des fichiers** : aucun code n'est exécuté au chargement, sauf des déclarations. Les routes sont assemblées au premier `rpc`.
+- **Seules `rpc` et `doGet` sont publiques** ; chaque domaine déclare `routes()` avec un niveau de droit. Les fonctions éditeur en MAJUSCULES (INSTALLER, ACTIVER_DERNIERE_VERSION, DIAGNOSTIC) vérifient `AP2_PROPRIETAIRE`.
+- **Exécution en tant qu'utilisateur accédant** : le propriétaire est enregistré par INSTALLER, et **jamais déduit de `getEffectiveUser`** (sinon tout le monde serait admin).
+- **Toute écriture** passe par `Stockage_.modifier` : verrou, révision attendue (sinon CONFLIT), journal, et **op idempotente** (un renvoi après une réponse perdue n'est jamais appliqué deux fois). Les ids créés dérivent de l'op, donc sont identiques hors ligne et en ligne.
+- **Côté navigateur, toute écriture** passe par `AP2.magasin.ecrire` ou `chantierAppliquer` (projection locale, puis file d'attente).
+- **Aucune couleur en dur dans les domaines** (un test le vérifie). Listes d'apparence identiques entre `Apparence.gs` et `noyau/apparence.js` (un test le vérifie).
+- **Pas de `</script` dans un JS inliné** : la construction refuse.
+- **Tests** : objets du contexte `vm` → `JSON.parse(JSON.stringify())` avant `deepStrictEqual`. Playwright : `text=` est ambigu dans les modales, utiliser `.modale button:text-is("…")`. Attendre les transitions (`waitForFunction`). Les captures pleine page déforment les éléments fixes.
+- **Repeints tardifs** : un rappel asynchrone doit vérifier que sa vue est encore affichée (`if (!zone.querySelector('#contenu')) return`).
+- **Ne jamais commiter les sources v19** (code privé) : le push a été refusé. Le zip est dans `/root/.claude/uploads/c115eb18-…/17720812-AutoPilot-v19.zip`. Il est dézippé dans le scratchpad (`src/`, `split/`), qui est éphémère : redézipper si besoin.
+- **Commits** : messages en français, avec en fin `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` et `Claude-Session: https://claude.ai/code/session_013Gg7VzqEAHGwZuk8W8VeDZ`. Pousser sur `ccr-ee6ff60d-6oyl5u`. Un hook exige que tout soit commité et poussé en fin de tour.
+- **Utilisateur** : il écrit en français, veut des réponses directes et structurées. Les questions se posent « en dynamique » (AskUserQuestion). Il teste sur téléphone (Android) dans l'app Claude.
+
+## 7. État du Terrain (inventaire AT)
+
+| Fait | Fonctionnalités AT |
+|---|---|
+| Cockpit (rubriques, forçages, chiffres, agenda + rattachement, mails liés, journal, saisie rapide, filtres) | F38–F42 |
+| Saisie rapide, tableau de bord, statuts, archivage, reports tracés | F58–F60, F62, F63 |
+| CR par projet, Contrôle / Générer + PDF Drive, numérotation | F65–F67 |
+| Apparence (taille, plein soleil), sauvegarde auto, badge d'état, conflit | F03–F05, F08 |
+| Partiel | F06 (multi-appareils → file + conflits), F61 (carte sans photos ni pièces) |
+
+## 8. Prochaines étapes, dans l'ordre proposé
+
+1. **Photos** (AT-F61 et le CR) : bouton 📷 sur une carte d'action, avec la caméra ou un fichier. Compression dans le navigateur (canvas, 1600 px, JPEG 0,8). **Hors ligne : stockage IndexedDB** (pas localStorage, trop petit), puis envoi au retour du réseau. Serveur : `chantier.photo` qui dépose dans `Affaires/<code>/Suivi chantier/Photos/` et note `{id, fichier, legende}` dans l'action (op idempotente). Les photos apparaissent dans le CR, avec une taille réglable (Compact / Normal / Grand, comme en v19).
+2. **CR par responsable** (AT-F68) : tous projets confondus, non numéroté, avec son propre marquage rouge par personne.
+3. **Faire en intervention** (AT-F64) : le lien Suivi → Interventions → retour « À valider ». Il demande d'abord le module **Interventions**.
+4. **Ma journée** (AT-F43/F44) : feuille de route imprimable, puis un PDF à 6 h par déclencheur temporel (installé par l'admin ; règles partagées déjà côté serveur).
+5. **Module Essais** (AT Essais + AC) : campagnes, essais de boucle, punch list, PV. **Relire d'abord l'inventaire et le déroulé v19**.
+6. **Passation**, **Dossier de projet** (AT-F45/F46).
+7. **Écran Administration** : rôles, versions de l'interface, diagnostic.
+8. Puis le Bureau : E/S et automates (PIO), Process (AP), Réseau (AA, RA), Contrôle (AC), Carte (CA).
+
+**Procédure à chaque étape** : relire l'inventaire et le déroulé v19 → coder (règles partagées si la logique est commune) → tests Node + parcours navigateur → captures (ordinateur et téléphone 390 px) → commit et push → republier la démo → **mettre à jour le tableau de suivi**.
+
+## 9. Questions ouvertes à l'utilisateur
+
+- Valeurs d'apparence à garder, et préréglage par défaut de Bureau et de Terrain.
+- Suite du Terrain : **photos + CR par responsable**, ou **module Essais** d'abord ?
+- Forçages actifs dans le CR : ajoutés en v2 (absents en v19). À confirmer.

@@ -1,7 +1,8 @@
 /* Suivi chantier, sur le déroulé de la v19 : Saisie → Suivi → CR n°N.
-   - Pas de page intermédiaire : « Suivi chantier » ouvre le dernier chantier ; on change de projet par le
-     sélecteur de l'en-tête (recherche, récents d'abord) ou « ＋ Nouveau chantier » (affaire + projet en un formulaire).
-   - Saisie : noter vite pendant la visite ou la réunion (« ajouté cette session »).
+   - Comme en v19 : pas de page intermédiaire, le projet se choisit dans un menu déroulant de l'en-tête (regroupé par
+     affaire, avec « ＋ Nouveau chantier… » pour créer affaire + projet en un formulaire). « Suivi chantier » ouvre le
+     dernier chantier, directement sur la Saisie, curseur dans le champ.
+   - Saisie (écran par défaut) : noter vite pendant la visite ou la réunion (« ajouté cette session »).
    - Suivi : le tableau de bord du projet (compteurs, forçages, notes, rendez-vous, actions actives, journal, archives).
      Ce qui est nouveau depuis le dernier CR est marqué en rouge.
    - CR : présents, prochaine réunion, aperçu ; « Contrôle » imprime sans émettre ; « Générer le CR n°N » fige l'état,
@@ -33,32 +34,19 @@
     var cle = code + '/' + projet, rec = lireLocal(RECENTS, []).filter(function (k) { return k !== cle; });
     rec.unshift(cle); ecrireLocal(RECENTS, rec.slice(0, 12)); ecrireLocal(DERNIER, cle);
   }
-  var libelle = function (p) { return p.code + ' · ' + (p.lot ? p.lot + ' · ' : '') + p.nom; };
 
-  /** Liste compacte des chantiers (recherche + lignes), utilisée par le sélecteur et au tout premier usage. */
-  function listeChantiers(surChoix, ctx) {
-    var el = ui.el('<div class="choix-chantier"><div class="barre-outils">' + ui.recherche('cherche-chantier', 'Chercher un chantier (code, affaire, projet, site)') +
-      (ctx.peut('ecriture') ? '<button class="btn prim" type="button" data-nouveau>' + AP2.icone('plus') + ' Nouveau chantier</button>' : '') + '</div><div class="liste-chantiers" role="list"></div></div>');
-    var tous = projets(), zone = el.querySelector('.liste-chantiers');
-    var sans = function (t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
-    function peindre() {
-      var f = sans(el.querySelector('#cherche-chantier').value);
-      var vus = tous.filter(function (p) { return !f || sans([p.code, p.nomAffaire, p.nom, p.lot, p.site].join(' ')).indexOf(f) >= 0; });
-      zone.innerHTML = vus.length ? vus.map(function (p) {
-        var c = M.chantier(p.code, p.projet) || CHANTIER_.vide(p.code, p.projet), j = M.aujourdhui();
-        var ouvertes = c.actions.filter(function (a) { return !a.archive && a.type !== 'info' && a.statut !== 'termine'; });
-        var retard = ouvertes.filter(function (a) { return CHANTIER_.etat(a, j) === 'retard'; }).length;
-        return '<button class="ligne-chantier" type="button" role="listitem" data-cle="' + esc(p.cle) + '"><span class="code">' + esc(p.code) + '</span><span class="libelle">' + esc((p.lot ? p.lot + ' · ' : '') + p.nom) +
-          '<small>' + esc(p.nomAffaire) + (p.rang >= 0 ? ' · récent' : '') + '</small></span><span class="valeur">' + (retard ? ui.etat('nok', retard + ' en retard') : '<span class="attenue nowrap">' + ouvertes.length + ' ouverte' + (ouvertes.length > 1 ? 's' : '') + '</span>') + '</span></button>';
-      }).join('') : ui.vide(tous.length ? 'Aucun chantier ne correspond.' : 'Aucun chantier en cours : créez le premier avec « Nouveau chantier ».');
-    }
-    el.querySelector('#cherche-chantier').addEventListener('input', peindre);
-    el.addEventListener('click', function (e) {
-      var b = e.target.closest('[data-cle]'); if (b) { var k = b.dataset.cle.split('/'); surChoix(k[0], k[1]); return; }
-      if (e.target.closest('[data-nouveau]')) nouveauChantier(ctx, surChoix);
+  /** Options du menu déroulant : un groupe par affaire en cours, puis « ＋ Nouveau chantier… ». */
+  function optionsChantiers(actif, ctx) {
+    var groupes = {}, ordre = [];
+    projets().sort(function (x, y) { return x.code.localeCompare(y.code) || String(x.lot).localeCompare(String(y.lot)) || x.nom.localeCompare(y.nom); }).forEach(function (p) {
+      if (!groupes[p.code]) { groupes[p.code] = { titre: p.code + ' · ' + p.nomAffaire, items: [] }; ordre.push(p.code); }
+      groupes[p.code].items.push(p);
     });
-    peindre();
-    return el;
+    return ordre.map(function (c) {
+      return '<optgroup label="' + esc(groupes[c].titre) + '">' + groupes[c].items.map(function (p) {
+        return '<option value="' + esc(p.cle) + '"' + (p.cle === actif ? ' selected' : '') + '>' + esc(p.code + ' · ' + (p.lot ? p.lot + ' · ' : '') + p.nom) + '</option>';
+      }).join('') + '</optgroup>';
+    }).join('') + (ctx.peut('ecriture') ? '<optgroup label="—"><option value="__nouveau">＋ Nouveau chantier…</option></optgroup>' : '');
   }
 
   /** « ＋ Nouveau chantier » : affaire existante ou nouvelle, puis le projet, en un seul formulaire (marche hors ligne). */
@@ -85,20 +73,21 @@
     sel.addEventListener('change', maj); maj();
   }
 
-  /* ---------- « Suivi chantier » du menu : le dernier chantier, sans page intermédiaire ---------- */
+  /* ---------- « Suivi chantier » du menu : le dernier chantier (ou le premier), sans page intermédiaire ---------- */
   function vueEntree(zone, params, ctx) {
     var d = lireLocal(DERNIER, ''), tous = projets();
-    var ok = d && tous.some(function (p) { return p.cle === d; });
-    var cible = ok ? d : (tous.length === 1 ? tous[0].cle : '');
-    if (cible) { ctx.aller('chantier/' + cible); return; }
+    var cible = d && tous.some(function (p) { return p.cle === d; }) ? d : (tous[0] && tous[0].cle);
+    if (cible) { ctx.aller('chantier/' + cible + '/saisie'); return; }
     ctx.fil([['Suivi chantier']]); ctx.contexte(null);
-    zone.innerHTML = ui.entete({ surtitre: 'Suivi chantier', titre: 'Quel chantier ?', sousTitre: 'Choisissez-le une fois : la prochaine fois, Suivi chantier l\'ouvrira directement.' });
-    zone.appendChild(listeChantiers(function (code, prj) { ctx.aller('chantier/' + code + '/' + prj); }, ctx));
+    zone.innerHTML = ui.entete({ surtitre: 'Suivi chantier', titre: 'Aucun chantier en cours', sousTitre: 'Créez le premier : affaire et projet en un seul formulaire.' }) +
+      (ctx.peut('ecriture') ? '<div><button class="btn prim" type="button" id="premier">' + AP2.icone('plus') + ' Nouveau chantier</button></div>' : '');
+    var b = zone.querySelector('#premier');
+    if (b) b.addEventListener('click', function () { nouveauChantier(ctx, function (code, prj) { ctx.aller('chantier/' + code + '/' + prj + '/saisie'); }); });
   }
 
   /* ---------- Le chantier d'un projet ---------- */
   function vueChantier(zone, params, ctx) {
-    var code = params[0] || '', projet = params[1] || '', onglet = ['saisie', 'suivi', 'cr'].indexOf(params[2]) >= 0 ? params[2] : 'suivi';
+    var code = params[0] || '', projet = params[1] || '', onglet = ['saisie', 'suivi', 'cr'].indexOf(params[2]) >= 0 ? params[2] : 'saisie';
     var aff = M.affaire(code), p = aff && aff.projets.filter(function (x) { return x.id === projet; })[0];
     if (!p) { ecrireLocal(DERNIER, ''); ctx.fil([['Suivi chantier', 'chantiers']]); zone.innerHTML = ui.vide('Chantier introuvable sur cet appareil.', '<a class="btn" href="#chantiers">Choisir un chantier</a>'); return; }
     memoriser(code, projet);
@@ -109,17 +98,17 @@
     var session = [];   // « ajouté cette session » (onglet Saisie)
 
     zone.innerHTML = '<section class="tete-chantier"><div class="surtitre">Suivi chantier · ' + esc(aff.nom) + '</div>' +
-      '<div class="rang tete-ligne"><button class="selecteur-chantier" type="button" id="changer" aria-haspopup="dialog"><span class="code">' + esc(code) + '</span><b>' + esc(nomProjet) + '</b>' + AP2.icone('chevron') + '</button>' +
+      '<div class="rang tete-ligne"><label class="selecteur-chantier"><span class="sr">Chantier</span><select id="choix-chantier">' + optionsChantiers(code + '/' + projet, ctx) + '</select></label>' +
       '<span class="pastille-cr" id="pastille-cr"></span></div>' +
       '<div class="onglets onglets-etapes" role="tablist">' +
       '<button role="tab" type="button" data-onglet="saisie">' + AP2.icone('plus') + ' Saisie</button>' +
       '<button role="tab" type="button" data-onglet="suivi">' + AP2.icone('chantier') + ' Suivi <span class="badge-urgent" id="badge-urgent" hidden></span></button>' +
       '<button role="tab" type="button" data-onglet="cr">' + AP2.icone('documents') + ' CR</button></div></section><div id="contenu" class="contenu-chantier"></div>';
 
-    zone.querySelector('#changer').addEventListener('click', function () {
-      var m = ui.modale({ titre: 'Changer de chantier', corps: '', actions: [{ libelle: 'Fermer' }] });
-      m.racine.querySelector('.corps').prepend(listeChantiers(function (c, prj) { m.fermer(); ctx.aller('chantier/' + c + '/' + prj + '/' + onglet); }, ctx));
-      var r = m.racine.querySelector('#cherche-chantier'); if (r) r.focus();
+    zone.querySelector('#choix-chantier').addEventListener('change', function (e) {
+      var v = e.target.value;
+      if (v === '__nouveau') { e.target.value = code + '/' + projet; nouveauChantier(ctx, function (c, prj) { ctx.aller('chantier/' + c + '/' + prj + '/saisie'); }); return; }
+      ctx.aller('chantier/' + v + '/' + onglet);
     });
     zone.querySelector('.onglets-etapes').addEventListener('click', function (e) {
       var b = e.target.closest('[data-onglet]'); if (!b) return;

@@ -175,8 +175,9 @@ const srv = await k.evaluate(() => {
 assert.deepEqual(srv, { borniers: true, rdv: 1, mails: 1, leve: true });
 // Suivi chantier : Saisie → Suivi → CR (déroulé v19), ouvert depuis le Cockpit
 await k.click('#rub-aujourdhui .rangee:has-text("Contrôler les borniers") a[href^="#chantier/"]');
-await k.waitForSelector('#changer:has-text("Traitement eaux")');
-await k.waitForSelector('[data-onglet="suivi"][aria-selected="true"]');
+await k.waitForSelector('#choix-chantier');
+assert.match((await k.$eval('#choix-chantier', s => s.selectedOptions[0].textContent)), /Traitement eaux/);
+await k.waitForSelector('[data-onglet="suivi"][aria-selected="true"]');   // « Ouvrir » du Cockpit mène au Suivi
 assert.match(await k.textContent('.carte-action:has-text("Contrôler les borniers")'), /nouveau/, 'aucun CR émis : tout est nouveau');
 await k.click('.carte-action:has-text("Contrôler les borniers") [data-geste="commenter"]');
 await k.fill('#ch-texte', 'Borniers X12 vérifiés à 50 %');
@@ -222,16 +223,16 @@ await k.fill('#saisie-texte', 'Vérifier le sens de rotation de P-302');
 await k.press('#saisie-texte', 'Enter');
 await k.click('[data-onglet="suivi"]');
 await k.waitForSelector('.carte-action.nouveau:has-text("P-302")');
-// « Suivi chantier » du menu ouvre directement le dernier chantier ; sélecteur de l'en-tête
+// « Suivi chantier » du menu : dernier chantier, directement sur la Saisie, curseur dans le champ ; menu déroulant
 await k.click('nav#nav >> text=Cockpit');
 await k.waitForSelector('#rubriques .groupe');
 await k.click('nav#nav >> text=Suivi chantier');
-await k.waitForSelector('#changer:has-text("Traitement eaux")');
-await k.click('#changer');
-await k.fill('#cherche-chantier', 'boues');
-assert.equal(await k.locator('.modale .ligne-chantier').count(), 1);
-await k.click('.modale .ligne-chantier');
-await k.waitForSelector('#changer:has-text("Boues")');
+await k.waitForSelector('[data-onglet="saisie"][aria-selected="true"]');
+assert.match((await k.$eval('#choix-chantier', s => s.selectedOptions[0].textContent)), /Traitement eaux/);
+await k.waitForFunction(() => document.activeElement && document.activeElement.id === 'saisie-texte');
+await k.selectOption('#choix-chantier', { label: '24-117 · Lot 3 · Boues' });
+await k.waitForFunction(() => /Boues/.test(document.querySelector('#choix-chantier').selectedOptions[0].textContent));
+assert.equal(await k.locator('#choix-chantier option[value="__nouveau"]').count(), 1);
 
 // Terrain sur téléphone : apparence par défaut du terrain
 const t = await page('terrain', 390);

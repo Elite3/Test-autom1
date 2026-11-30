@@ -28,7 +28,7 @@
       (opts.statut ? '<button class="etat e-' + ETATS[e][0] + '" type="button" data-geste="statut" title="Changer le statut">' + esc(termine ? 'Terminé' : CHANTIER_.LIBELLES[a.statut]) + '</button>' : '') +
       (termine ? bouton('rouvrir', 'reporter', 'Rouvrir') : bouton('fait', 'fait', 'Fait') + bouton('reporter', 'reporter', 'Reporter')) +
       (opts.complet ? bouton('modifier', 'note', 'Modifier') + bouton('commenter', 'commentaire', 'Commenter') + bouton('supprimer', 'corbeille', 'Supprimer') : '') +
-      (opts.ouvrir ? '<a class="btn petit discret" aria-label="Ouvrir le Suivi chantier" title="Ouvrir le Suivi chantier" href="#chantier/' + esc(it.code) + '/' + esc(it.projet) + '">' + AP2.icone('fleche') + '<span class="txt">Ouvrir</span></a>' : '') +
+      (opts.ouvrir ? '<a class="btn petit discret" aria-label="Ouvrir le Suivi chantier" title="Ouvrir le Suivi chantier" href="#chantier/' + esc(it.code) + '/' + esc(it.projet) + '/suivi">' + AP2.icone('fleche') + '<span class="txt">Ouvrir</span></a>' : '') +
       '</span>';
     return { code: opts.contexte ? it.code : '', libelle: a.texte, detail: detail + (a._local ? ' · en attente de synchronisation' : ''), valeur: gestes };
   };

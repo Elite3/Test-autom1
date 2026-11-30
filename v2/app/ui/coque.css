@@ -170,9 +170,9 @@ a.btn{text-decoration:none}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .tete-chantier{display:grid;gap:10px}
 .tete-ligne{justify-content:space-between}
-.selecteur-chantier{appearance:none;display:inline-flex;align-items:center;gap:10px;max-width:100%;padding:8px 12px;min-height:var(--cible);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:var(--r-btn);background:var(--carte);color:var(--texte);font:inherit;cursor:pointer;text-align:left}
-.selecteur-chantier b{font:700 clamp(17px,2.4vw,22px)/1.2 var(--police-titre);letter-spacing:-.4px;overflow-wrap:anywhere}
-.selecteur-chantier:hover{border-color:var(--prim)}
+.selecteur-chantier{display:block;max-width:100%}
+.selecteur-chantier select{max-width:100%;min-height:calc(var(--cible) + 4px);padding:0 36px 0 12px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:700 clamp(17px,2.4vw,22px)/1.2 var(--police-titre);letter-spacing:-.4px;cursor:pointer}
+.selecteur-chantier select:hover{border-color:var(--prim)}
 .pastille-cr{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .onglets-etapes button{display:inline-flex;align-items:center;gap:8px;font-size:var(--corps)}
 .badge-urgent{min-width:20px;height:20px;border-radius:10px;background:var(--nok);color:var(--fond);font:700 12px/20px var(--mono);text-align:center;padding:0 5px}
