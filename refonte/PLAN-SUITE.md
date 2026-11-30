@@ -20,6 +20,8 @@ _Mis à jour le 2026-11-30 vers 22 h 30. Dernier commit poussé : voir `git log 
 
 **Audit de conformité terminé (wf_5f505934-d4a)** : 69 écarts confirmés + 7 du critique, répartis en lots dans `…/sauvegarde/audit/lot-{affaires,navigation,suivi,documents,cockpit}.md` (liste complète : `ecarts.md`). Correction lancée : workflow « corrections-conformite » (run wf_236fefcf-381, reprise possible avec resumeFromRunId) (vague A en parallèle : affaires, navigation + C3, cockpit + C2 ; intégration ; vague B en série : suivi, documents ; puis nouvel audit). Si interrompu : relancer les lots non commités (voir `git log`).
 
+**PAUSE (limite d'usage, reprise après 00 h 10)** : workflow « corrections-conformite » (wf_236fefcf-381) arrêté volontairement. Lots **affaires** et **navigation** FAITS et FUSIONNÉS dans la branche (tests verts). Reste à faire : lots **cockpit** (interrompu), **suivi**, **documents** (fichiers `…/sauvegarde/audit/lot-*.md`), puis le **nouvel audit** de conformité. Reprise conseillée : un nouveau workflow avec seulement ces lots (pas de resumeFromRunId : la vague A est déjà fusionnée). Le worktree `.claude/worktrees/wf_236fefcf-381-3` (cockpit partiel, ignoré par git) peut être supprimé.
+
 **Interventions : conception terminée (wf_90d9caaa-d4c)**, plan corrigé dans `…/sauvegarde/interventions/plan-relu.md` (partie 2 = plan à suivre ; partie 1 = corrections déjà intégrées). Tranches T1 à T7. **Choix provisoires (réversibles, à confirmer par l'utilisateur)** :
 1. Interventions dans Bureau ET Terrain, comme le Suivi chantier (le bouton « 📋 Faire en intervention » existe donc des deux côtés).
 2. « 🗑 Archiver le projet » : réutiliser l'archivage de projet ajouté par la correction de conformité Affaires (E4).

@@ -268,7 +268,7 @@ assert.equal(await h.inputValue('#ch-nom'), 'Brouillon', 'la saisie est intacte'
 await h.keyboard.press('Escape');
 await h.click('.modale button:text-is("Enregistrer")');           // comme le bouton Créer : refusé (code manquant) → on reste, avec le message
 await h.waitForSelector('.modale .message-erreur:not([hidden])');
-assert.match(await h.textContent('.modale .message-erreur'), /Code d'affaire invalide/);
+assert.match(await h.textContent('.modale .message-erreur'), /Saisis le code de l’affaire/);
 await h.evaluate(() => { location.hash = 'cockpit'; });
 await h.waitForSelector(QUESTION);
 await h.click('.modale button:text-is("Abandonner")');
