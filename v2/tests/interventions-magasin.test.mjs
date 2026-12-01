@@ -422,3 +422,45 @@ test('T3 saisie retenue : « Synchroniser maintenant » (↻) l\'envoie aussi', 
   assert.equal(r.envoyees, 1);
   assert.equal(srv.interv().fiches[0].rex, 'Capot pare-soleil');
 });
+
+test('T3 saisie retenue en ligne, même champ changé par un collègue : conflit annoncé sans « hors ligne » (il ne l\'était pas)', async () => {
+  const srv = serveur();
+  const fiche = ficheServeur(srv, 'op-int-ret006', { titre: 'Départ' }).fiches[0].id;
+  const o = await ouvert(srv);
+  await saisir(o, srv, fiche, { titre: 'Terrain' }, { titre: 'Départ' });
+  srv.appel(D, 'appliquer', { code: '24-117', projet: srv.prj, rev: srv.interv().rev, op: 'op-collegue-r6', operation: 'modifierFiche', id: fiche, champs: { titre: 'Bureau' }, avant: { titre: 'Départ' } });
+  await o.M.envoyer(D, '24-117', srv.prj); await vider();
+  assert.deepEqual(etatsFile(o), [['modifierFiche', 'conflit']]);
+  const msg = o.M.file()[0].message;
+  assert.match(msg, /^Modifié entre-temps.*Réappliquer/);
+  assert.doesNotMatch(msg, /hors ligne/, msg);
+  // hors ligne, le message le dit (comme avant)
+  const f2 = ficheServeur(srv, 'op-int-ret007', { titre: 'Deux' }).fiches[0].id;
+  await o.M.resoudre(o.M.file()[0].id, 'abandonner'); await o.M.rafraichir(); await vider();
+  couper(o);
+  await modifier(o, srv, f2, { titre: 'Deux terrain' }, { titre: 'Deux' });
+  srv.appel(D, 'appliquer', { code: '24-117', projet: srv.prj, rev: srv.interv().rev, op: 'op-collegue-r7', operation: 'modifierFiche', id: f2, champs: { titre: 'Deux bureau' }, avant: { titre: 'Deux' } });
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), [['modifierFiche', 'conflit']]);
+  assert.match(o.M.file()[0].message, /^Modifié sur le serveur pendant que vous étiez hors ligne/);
+});
+
+test('archivage d\'un projet : envoyerProjet envoie ce qui attend (saisie retenue, Suivi chantier compris) et rend ce qui reste', async () => {
+  const srv = serveur();
+  const fiche = ficheServeur(srv, 'op-int-arc001', { titre: 'Avant' }).fiches[0].id;
+  const o = await ouvert(srv, { reseau: { delai: () => 30 } });
+  await saisir(o, srv, fiche, { titre: 'Dernière saisie' }, { titre: 'Avant' });
+  await o.M.chantierAppliquer('24-117', srv.prj, { operation: 'ajouterAction', texte: 'Relever les seuils' });
+  o.M.envoyer(D, '24-117', srv.prj);   // un envoi est déjà en cours (sortie du champ) : il est attendu, pas doublé
+  const reste = await o.M.envoyerProjet('24-117', srv.prj);
+  assert.deepEqual(j(reste), [], 'tout est parti avant la réponse');
+  assert.equal(srv.interv().fiches[0].titre, 'Dernière saisie');
+  assert.ok(srv.doc().actions.some(a => a.texte === 'Relever les seuils'));
+  // hors ligne : rien ne part, la saisie est rendue (l'archivage est refusé)
+  couper(o);
+  await saisir(o, srv, fiche, { titre: 'Hors ligne' }, { titre: 'Dernière saisie' });
+  const reste2 = await o.M.envoyerProjet('24-117', srv.prj);
+  assert.deepEqual(reste2.map(x => x.x.operation), ['modifierFiche']);
+  assert.equal(srv.interv().fiches[0].titre, 'Dernière saisie');
+  assert.deepEqual(j(await o.M.envoyerProjet('24-117', 'prj-autre')), [], 'autre projet : rien à envoyer');
+});

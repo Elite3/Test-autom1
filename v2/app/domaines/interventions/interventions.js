@@ -79,6 +79,22 @@
       return doc;
     });
   }
+  /**
+   * Créations de fiches (+ Intervention, ⎘ Dupliquer) l'une après l'autre : le n° de la suivante est calculé sur le
+   * document qui contient déjà la précédente (en ligne, la fiche n'y entre qu'à la réponse du serveur). Un double clic,
+   * ou ⎘ puis + coup sur coup, ne reprend donc jamais le même n° (v19 attribuerNumero_, synchrone). fabriquer(j, n, cree)
+   * rend l'op ; la promesse rend la fiche créée (retrouvée par son n° et son heure de création).
+   */
+  var creations = Promise.resolve();
+  function creerFiche(code, projet, fabriquer, succes) {
+    var suite = creations.then(function () {
+      var d = M.document('interventions', code, projet) || R.vide(code, projet);
+      var j = M.aujourdhui(), n = R.numeroSuivant(d, j, j), cree = new Date().toISOString();
+      return ecrire(code, projet, fabriquer(j, n, cree), succes).then(function (doc) { return creee(doc, n, cree); });
+    });
+    creations = suite.catch(function () { /* l'appelant annonce l'échec ; la suivante part quand même */ });
+    return suite;
+  }
   /** « « titre » (jj/mm/aaaa) » : une fiche nommée dans les avis et les questions (v19 libelleFiche_). */
   var libelleFiche = function (f) { return '« ' + String(f.titre || 'Sans titre') + ' » (' + (R.fmtDate(f.date) || 'sans date') + ')'; };
   /** Fiche créée par une op de l'appareil : retrouvée par son n° et son heure de création (portés par l'op). */
@@ -240,11 +256,9 @@
     var bNouvelle = $('#int-nouvelle');
     if (bNouvelle) bNouvelle.addEventListener('click', function () {
       if (!lu) { ui.toast('Interventions non lues : réessaie quand elles seront chargées.', 'nok'); return; }
-      var j = M.aujourdhui(), n = R.numeroSuivant(doc, j, j), cree = new Date().toISOString();
       bNouvelle.disabled = true;
-      ecrire(code, projet, { operation: 'creerFiche', date: j, statut: 'en-cours', numero: n, creeLe: cree }, 'Intervention créée').then(function (d) {
+      creerFiche(code, projet, function (j, n, cree) { return { operation: 'creerFiche', date: j, statut: 'en-cours', numero: n, creeLe: cree }; }, 'Intervention créée').then(function (f) {
         bNouvelle.disabled = false;
-        var f = creee(d, n, cree);
         if (f && vivante()) ouvrirFiche(f.id, !!idFiche);
       }, function (e) { bNouvelle.disabled = false; ui.toast(e.message, 'nok'); });
     });
@@ -432,9 +446,16 @@
       function peindreFiche(f) {
         modele = JSON.parse(JSON.stringify(f)); vus = {}; attendue = false;
         R.CHAMPS.forEach(function (k) { vus[k] = f[k] === null || f[k] === undefined ? '' : f[k]; });
-        var actif = document.activeElement && ecran.contains(document.activeElement) ? document.activeElement.id : '';
+        var a = document.activeElement && ecran.contains(document.activeElement) ? document.activeElement : null;
+        var actif = a ? a.id : '', valeur = a ? a.value : '', sel = null;
+        try { if (a && typeof a.selectionStart === 'number') sel = [a.selectionStart, a.selectionEnd]; } catch (e) { /* date, nombre : pas de curseur */ }
         ecran.innerHTML = html(f);
-        if (actif) { var el = ecran.querySelector('#' + actif); if (el) el.focus({ preventScroll: true }); }
+        if (!actif) return;
+        var el = ecran.querySelector('#' + actif);
+        if (!el) return;
+        el.focus({ preventScroll: true });
+        // champ où l'on vient d'entrer : curseur gardé si sa valeur n'a pas bougé, sinon à la fin de la valeur reçue
+        try { if (sel) { if (el.value === valeur) el.setSelectionRange(sel[0], sel[1]); else el.setSelectionRange(el.value.length, el.value.length); } } catch (e) { /* type sans curseur */ }
       }
       function enSaisie() {
         var a = document.activeElement;
@@ -480,27 +501,29 @@
       ecran.addEventListener('focusout', function (e) {
         if (!e.target.dataset || !e.target.dataset.f) return;
         envoyer();
-        // relecture venue d'ailleurs pendant la saisie : repeinte une fois sorti des champs de la fiche (v19 apExterneInterv)
-        if (attendue) setTimeout(function () { if (vivante() && attendue && !enSaisie()) repeindre(); }, 0);
+        // relecture venue d'ailleurs pendant la saisie : repeinte dès la sortie du champ, même vers un autre champ de la
+        // fiche (v19 apExterneInterv : render au blur) ; sinon le champ suivant montrerait l'ancienne valeur, et la frappe
+        // écraserait celle du collègue sans conflit (son « avant » serait celui d'avant la relecture)
+        if (attendue) setTimeout(function () { if (vivante() && attendue) repeindre(); }, 0);
       });
 
       /* ---- Gestes de la fiche ---- */
       ecran.addEventListener('click', function (e) {
         var t = e.target;
         if (t.closest('#int-retour')) { e.preventDefault(); retourListe(); return; }
-        if (t.closest('#int-dupliquer')) { dupliquer(); return; }
+        if (t.closest('#int-dupliquer')) { dupliquer(t.closest('#int-dupliquer')); return; }
         if (t.closest('#int-supprimer')) { supprimer(); return; }
         if (t.closest('[data-renum]')) { renumeroter(); return; }
         if (t.closest('[data-delier]')) { delier(); }
       });
       function courante() { return modele && R.trouverFiche(doc, modele.id); }
-      function dupliquer() {
+      function dupliquer(bouton) {
         var f = courante(); if (!f) return;
-        var j = M.aujourdhui(), n = R.numeroSuivant(doc, j, j), cree = new Date().toISOString();
-        ecrire(code, projet, { operation: 'dupliquerFiche', id: f.id, date: j, numero: n, creeLe: cree }, 'Dupliquée').then(function (d) {
-          var c = creee(d, n, cree);
+        bouton.disabled = true;   // comme + Intervention : un double clic ne fait qu'une copie
+        creerFiche(code, projet, function (j, n, cree) { return { operation: 'dupliquerFiche', id: f.id, date: j, numero: n, creeLe: cree }; }, 'Dupliquée').then(function (c) {
+          bouton.disabled = false;
           if (c && vivante()) ouvrirFiche(c.id, true);
-        }, function (err) { ui.toast(err.message, 'nok'); });
+        }, function (err) { bouton.disabled = false; ui.toast(err.message, 'nok'); });
       }
       function supprimer() {
         var f = courante(); if (!f) return;

@@ -122,11 +122,14 @@ assert.match(await p.textContent('.modale'), /✓ Affaire 25-300 « Pompage » c
 await p.click('.modale button:text-is("Ouvrir le chantier")');
 await p.waitForSelector('#choix-chantier');
 assert.match((await p.$eval('#choix-chantier', s => s.selectedOptions[0].textContent)), /25-300 · 25-300 POMPAGE/);
-// 🗑 de l'en-tête du Suivi chantier : refusé tant qu'une saisie du projet attend l'envoi (v19 « Archivage annulé »)
+// 🗑 de l'en-tête du Suivi chantier : la question d'abord, puis ce qui attend est envoyé ; hors ligne, rien ne part,
+// l'archivage est refusé (v19 prjEnvoyerAvantArchive, « Archivage annulé »)
 await p.evaluate(() => window.AP2_DEMO.reseau(true));
 await p.fill('#saisie-texte', 'Relever les seuils');
 await p.press('#saisie-texte', 'Enter');
 await p.click('#archiver-projet');
+assert.match(await p.textContent('.modale'), /Archiver le projet « 25-300 POMPAGE » et ses 1 élément\(s\) \?/);
+await p.click('.modale button:text-is("🗑 Archiver le projet")');
 await p.waitForSelector('.modale >> text=Archivage annulé : 1 saisie de « 25-300 POMPAGE » n’est pas encore partie vers le serveur.');
 await p.click('.modale button:text-is("Fermer")');
 await p.evaluate(() => window.AP2_DEMO.reseau(false));
@@ -1644,6 +1647,54 @@ assert.equal(await fi.inputValue('#int-f-technique'), 'Échelle relevée sur sit
 await fi.waitForFunction(() => !AP2.magasin.file().length);
 const fus = await ficheSrvRe('Contrôle échelle');
 assert.deepEqual([fus.technique, fus.equipement], ['Échelle relevée sur site.', 'Sonde radar LT-101 (collègue)'], 'rien n\'est perdu, aucune fenêtre');
+// la valeur du collègue arrive pendant une saisie, puis on passe directement à un autre champ de la fiche (toucher ou
+// Tab) : la fiche est repeinte au passage (v19 : render au blur), le champ montre la valeur du collègue, la frappe s'y
+// ajoute ; ni écrasement silencieux ni fenêtre
+await fi.click('#int-f-programmation');
+await fi.keyboard.type('Bloc FB3');
+await collegueFiche({ alerte: 'Pièce à commander (collègue)' });
+await fi.evaluate(() => AP2.magasin.forcer());
+await fi.waitForFunction(p => AP2.magasin.document('interventions', '24-117', p).fiches.find(f => /Contrôle échelle/.test(f.titre)).alerte === 'Pièce à commander (collègue)', PRJ);
+assert.equal(await fi.inputValue('#int-f-alerte'), '', 'pendant la saisie : rien ne bouge');
+await fi.click('#int-f-alerte');
+await fi.waitForFunction(() => document.querySelector('#int-f-alerte').value === 'Pièce à commander (collègue)');
+assert.equal(await fi.evaluate(() => document.activeElement.id), 'int-f-alerte', 'le curseur est dans le champ touché');
+assert.equal(await fi.inputValue('#int-f-programmation'), 'Bloc FB3', 'la saisie de l\'autre champ est gardée');
+await fi.keyboard.type(' ; retour à prévoir');
+await fi.evaluate(() => document.activeElement.blur());
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+const fus2 = await ficheSrvRe('Contrôle échelle');
+assert.deepEqual([fus2.programmation, fus2.alerte], ['Bloc FB3', 'Pièce à commander (collègue) ; retour à prévoir'], 'la valeur du collègue n\'est pas perdue');
+// même chose au clavier : Tab vers le champ que le collègue vient de changer
+await fi.fill('#int-f-intervenant', 'Paul');
+await collegueFiche({ heureAppel: '07:45' });
+await fi.evaluate(() => AP2.magasin.forcer());
+await fi.waitForFunction(p => AP2.magasin.document('interventions', '24-117', p).fiches.find(f => /Contrôle échelle/.test(f.titre)).heureAppel === '07:45', PRJ);
+await fi.keyboard.press('Tab');
+await fi.waitForFunction(() => document.querySelector('#int-f-heureAppel').value === '07:45');
+assert.equal(await fi.evaluate(() => document.activeElement.id), 'int-f-heureAppel');
+await fi.evaluate(() => document.activeElement.blur());
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal(await fi.evaluate(() => AP2.magasin.etat().conflits.length), 0, 'aucune fenêtre « Synchronisation »');
+const fus3 = await ficheSrvRe('Contrôle échelle');
+assert.deepEqual([fus3.intervenant, fus3.heureAppel], ['Paul', '07:45']);
+// une saisie finie par une espace (le serveur la garde rognée), puis un autre appareil écrit ailleurs : la saisie
+// suivante du même champ n'est pas un conflit (sa valeur vue est comparée rognée)
+const le0 = await fi.evaluate(() => AP2.magasin.etat().le);
+await fi.fill('#int-f-intervenant', 'Thomas ');
+await fi.evaluate(() => document.activeElement.blur());
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+await fi.waitForFunction(le => AP2.magasin.etat().le !== le, le0);   // relecture de fin d'envoi faite : l'écriture du collègue ne sera pas vue avant la frappe
+await fi.evaluate(p => {
+  const d = Interventions_.lire({ code: '24-117', projet: p }), f = d.fiches.find(x => /Défaut capteur/.test(x.titre));
+  Interventions_.appliquer({ code: '24-117', projet: p, rev: d.rev, op: 'op-col-ailleurs', operation: 'modifierFiche', id: f.id, champs: { equipement: 'Autre fiche (collègue)' } }, { email: 'collegue@exemple.fr' });
+}, PRJ);
+await fi.click('#int-f-intervenant');
+await fi.press('#int-f-intervenant', 'End');
+await fi.keyboard.type('D');
+await fi.evaluate(() => document.activeElement.blur());
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal((await ficheSrvRe('Contrôle échelle')).intervenant, 'Thomas D', 'enregistré, sans fenêtre « Synchronisation »');
 // en quittant la page pendant une frappe, la saisie part (avant le délai)
 await fi.click('#int-f-suiteQuoi');
 await fi.keyboard.type('Rien');
@@ -1672,13 +1723,19 @@ for (const s of ['#int-dupliquer', '#int-supprimer', '#int-photo', '#int-galerie
 assert.equal(await fi.locator('#int-imprimer').count(), 1, '🖨 reste');
 await fi.evaluate(() => { AP2.ctx.moi.role = 'admin'; AP2.ctx.aller(location.hash.slice(1)); });
 await fi.waitForSelector('#int-dupliquer');
-// 🗑 Archiver le projet (choix 2 : l'archivage commun) : refusé tant qu'une saisie de ses fiches attend l'envoi ;
-// question v19 (« et ses N intervention(s) ») ; le projet sort des sélecteurs, Interventions comme Suivi chantier
+// 🗑 Archiver le projet (choix 2 : l'archivage commun) : question v19 (« et ses N intervention(s) ») d'abord ; puis ce
+// qui attend part (v19 prjEnvoyerAvantArchive) ; hors ligne, rien ne part : refusé, rien n'a bougé ; le projet sort des
+// sélecteurs, Interventions comme Suivi chantier
 await fi.evaluate(() => window.AP2_DEMO.reseau(true));
 await fi.fill('#int-f-rex', 'Hors ligne');
 await fi.click('#int-archiver');
+assert.equal(await fi.textContent('.modale .corps p'), 'Archiver le projet "TRAITEMENT EAUX" et ses 5 intervention(s) ? Les données ne sont jamais supprimées : le projet sort des sélecteurs ; ses documents restent dans Affaires/24-117/ sur Drive.');
+await fi.click('.modale button:text-is("🗑 Archiver le projet")');
+await fi.waitForSelector('.modale header:text-is("Archivage annulé")');
 assert.match(await fi.textContent('.modale .corps'), /^Archivage annulé : 1 saisie de « TRAITEMENT EAUX » n’est pas encore partie vers le serveur\. Rien n’a bougé : réessaie quand tout est synchronisé\.$/);
+assert.equal(await fi.locator('.modale').count(), 1, 'la question est fermée');
 await fi.click('.modale button:text-is("Fermer")');
+assert.equal(await fi.evaluate(() => Affaires_.lire({ code: '24-117' }).projets.find(p => p.nom === 'TRAITEMENT EAUX').statut || ''), '', 'rien n\'a bougé');
 await fi.evaluate(() => window.AP2_DEMO.reseau(false));
 await fi.waitForFunction(() => !AP2.magasin.file().length);
 await fi.click('#int-archiver');
@@ -1688,8 +1745,21 @@ await fi.selectOption('#int-projet', { label: '24-117 · BOUES' });
 await fi.waitForSelector('.int-vide');
 await fi.click('#int-archiver');
 assert.equal(await fi.textContent('.modale .corps p'), 'Archiver le projet "BOUES" ? Les données ne sont jamais supprimées : le projet sort des sélecteurs ; ses documents restent dans Affaires/24-117/ sur Drive.');
+await fi.click('.modale button:text-is("Annuler")');
+// en ligne, une saisie qui vient d'être tapée (encore retenue dans la file) part d'abord, puis le projet est archivé
+// (v19 E-107 : la dernière saisie manquait dans l'archive) ; jamais « Archivage annulé » pour elle
+await fi.click('#int-nouvelle');
+await fi.waitForSelector('.int-fiche');
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+await fi.click('#int-f-titre');
+await fi.keyboard.type('Dernière saisie avant archivage');
+assert.equal((await fi.evaluate(() => AP2.magasin.file().map(o => o.etat))).join(), 'attente', 'la frappe attend dans la file');
+await fi.click('#int-archiver');
+assert.equal(await fi.textContent('.modale .corps p'), 'Archiver le projet "BOUES" et ses 1 intervention(s) ? Les données ne sont jamais supprimées : le projet sort des sélecteurs ; ses documents restent dans Affaires/24-117/ sur Drive.');
 await fi.click('.modale button:text-is("🗑 Archiver le projet")');
 await fi.waitForSelector('.toast:has-text("Projet « BOUES » archivé")');
+assert.equal(await fi.locator('.modale header:text-is("Archivage annulé")').count(), 0);
+assert.deepEqual(await fi.evaluate(() => { const p = Affaires_.lire({ code: '24-117' }).projets.find(x => x.nom === 'BOUES'); return Interventions_.lire({ code: '24-117', projet: p.id }).fiches.map(f => f.titre); }), ['Dernière saisie avant archivage'], 'la saisie est dans le document archivé');
 await fi.waitForFunction(() => document.querySelector('#int-projet') && document.querySelector('#int-projet').selectedOptions[0].textContent === '24-117 · PRÉTRAITEMENT', null, { timeout: 5000 });   // v19 : le premier projet restant
 assert.equal(await fi.locator('#int-projet option:has-text("BOUES")').count(), 0, 'sorti du sélecteur des Interventions');
 assert.equal(await fi.evaluate(() => Affaires_.lire({ code: '24-117' }).projets.find(p => p.nom === 'BOUES').statut), 'archive');
@@ -1724,6 +1794,55 @@ await ft.waitForFunction(() => /\(copie\)$/.test(document.querySelector('#int-f-
 await ft.click('#int-retour');
 await ft.waitForSelector('.int-carte');
 assert.match(ft.url(), /#intervention\/24-117\/prj-[^/]+$/, 'la liste du projet');
+// ⎘ Dupliquer : un double clic ne fait qu'une copie ; ⎘ puis + Intervention coup sur coup : deux n° distincts, jamais
+// un doublon (v19 attribuerNumero_, synchrone)
+const PRJ_T = ft.url().match(/prj-[^/]+$/)[0];
+const numeros = () => ft.evaluate(p => Interventions_.lire({ code: '24-117', projet: p }).fiches.map(f => f.numero), PRJ_T);
+const avantDbl = await numeros();
+await ft.click('.int-carte:has-text("Défaut capteur")');
+await ft.waitForSelector('.int-fiche');
+await ft.dblclick('#int-dupliquer');
+await ft.waitForFunction(() => /\(copie\)$/.test(document.querySelector('#int-f-titre') && document.querySelector('#int-f-titre').value));
+await ft.waitForTimeout(300);
+assert.equal((await numeros()).length, avantDbl.length + 1, 'double clic : une seule copie');
+await ft.evaluate(() => { document.querySelector('#int-dupliquer').click(); document.querySelector('#int-nouvelle').click(); });
+await ft.waitForFunction(([p, n]) => Interventions_.lire({ code: '24-117', projet: p }).fiches.length === n, [PRJ_T, avantDbl.length + 3]);
+const apresDbl = await numeros(), neufs = apresDbl.filter((x, i, l) => avantDbl.indexOf(x) < 0);
+assert.equal(new Set(neufs).size, 3, '⎘, ⎘ puis + : trois n° distincts, jamais repris : ' + neufs);
+assert.equal(await ft.locator('#int-avis-num .int-avis-dbl').count(), 0, 'aucun avis « deux appareils » pour ses propres créations');
+// + Intervention hors ligne (C7) : l'op rangée porte le n° montré et l'heure de création de l'appareil
+await ft.evaluate(() => window.AP2_DEMO.reseau(true));
+await ft.click('#int-nouvelle');
+await ft.waitForFunction(() => document.querySelector('#int-f-titre') && document.querySelector('#int-f-titre').value === '');
+const opCree = await ft.evaluate(() => AP2.magasin.file().find(o => o.x.operation === 'creerFiche').x);
+assert.equal(opCree.numero, await ft.inputValue('#int-f-numero'), 'n° calculé sur l\'appareil, porté par l\'op');
+assert.ok(!isNaN(Date.parse(opCree.creeLe)) && Math.abs(Date.parse(opCree.creeLe) - Date.now()) < 60000, 'heure de création portée par l\'op : ' + opCree.creeLe);
+await ft.evaluate(() => window.AP2_DEMO.reseau(false));
+await ft.waitForFunction(() => !AP2.magasin.file().length);
+const ficheNeuve = () => ft.evaluate(([p, n]) => Interventions_.lire({ code: '24-117', projet: p }).fiches.find(f => f.numero === n), [PRJ_T, opCree.numero]);
+assert.equal((await ficheNeuve()).creeLe, opCree.creeLe);
+// saisie continue (C2), curseur dans le champ : partie seule au bout de 10 s ; onglet masqué ; page fermée (pagehide)
+await ft.click('#int-f-titre');
+await ft.keyboard.type('Relais');
+assert.deepEqual(await ft.evaluate(() => AP2.magasin.file().map(o => o.etat)), ['attente'], 'retenue');
+const t10 = Date.now();
+await ft.waitForTimeout(7000);
+assert.equal((await ficheNeuve()).titre, '', 'rien n\'est parti avant le délai');
+await ft.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 6000 });
+assert.ok(Date.now() - t10 >= 9500, 'au bout de 10 s : ' + (Date.now() - t10));
+assert.equal((await ficheNeuve()).titre, 'Relais');
+assert.equal(await ft.evaluate(() => document.activeElement.id), 'int-f-titre', 'toujours dans le champ');
+await ft.keyboard.type(' K4');
+assert.equal((await ft.evaluate(() => AP2.magasin.file().length)), 1);
+await ft.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+await ft.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 3000 });
+await ft.evaluate(() => { delete document.visibilityState; });
+assert.equal((await ficheNeuve()).titre, 'Relais K4', 'onglet masqué : partie');
+await ft.keyboard.type(' bis');
+assert.equal((await ft.evaluate(() => AP2.magasin.file().length)), 1);
+await ft.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+await ft.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 3000 });
+assert.equal((await ficheNeuve()).titre, 'Relais K4 bis', 'page fermée : partie');
 await ft.close();
 
 // C12 : l'impression attend les polices et le décodage des images de l'iframe (photos d'une fiche ou d'un CR), 3 s au plus

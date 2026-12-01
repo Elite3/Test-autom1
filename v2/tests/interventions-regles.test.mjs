@@ -168,6 +168,18 @@ test('fusion par champ : champs disjoints → fusionnable ; même champ changé 
   assert.equal(I.fusionnable(d, { operation: 'renumeroterFiche', id: f1.id, numero: 'INT-2026-009', avant: { numero: 'INT-2026-005' } }), false);
 });
 
+test('fusion par champ : la valeur vue est comparée telle que les règles la gardent (texte rogné, durée en nombre)', () => {
+  const d = avecFiches(), [f2, f1] = d.fiches;
+  // l'appareil a tapé « Thomas  » puis « 0120 » : le serveur a gardé « Thomas » et 120
+  appliquer(d, { operation: 'modifierFiche', id: f1.id, champs: { intervenant: 'Thomas  ', duree: '0120' }, avant: { intervenant: '', duree: null } });
+  assert.deepEqual([f1.intervenant, f1.duree], ['Thomas', 120]);
+  appliquer(d, { operation: 'modifierFiche', id: f2.id, champs: { titre: 'Vanne V-410 (collègue)' }, avant: { titre: 'Vanne V-410' } });   // un autre appareil écrit
+  assert.equal(I.fusionnable(d, { operation: 'modifierFiche', id: f1.id, champs: { intervenant: 'Thomas  D' }, avant: { intervenant: 'Thomas  ' } }), true, 'texte court : « Thomas  » vu = « Thomas » gardé');
+  assert.equal(I.fusionnable(d, { operation: 'modifierFiche', id: f1.id, champs: { duree: '01205' }, avant: { duree: '0120' } }), true, 'durée : « 0120 » vu = 120 gardé');
+  assert.equal(I.fusionnable(d, { operation: 'modifierFiche', id: f1.id, champs: { intervenant: 'X' }, avant: { intervenant: 'Paul ' } }), false, 'valeur vue vraiment différente : conflit');
+  assert.equal(I.fusionnable(d, { operation: 'modifierFiche', id: f1.id, champs: { date: '2026-11-30' }, avant: { date: '30/11' } }), false, 'valeur vue invalide : comparée telle quelle');
+});
+
 test('fusion par champ : les deux côtés arrivés au même résultat → pas de conflit (v19 apFusion3_ : local égal au serveur)', () => {
   const d = avecFiches(), [f2, f1] = d.fiches;
   // un collègue termine la fiche 1 et supprime la fiche 2

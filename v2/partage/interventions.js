@@ -335,12 +335,16 @@ var INTERVENTIONS_ = (function () {
     var avant = x.avant && typeof x.avant === 'object' ? x.avant : {};
     // chaque champ : inchangé sur le serveur depuis la valeur vue, ou déjà à la valeur voulue (v19 apFusion3_ : local
     // égal au serveur, rien ne diffère)
-    return cles.every(function (k) { return (a(avant, k) && vide_(avant[k]) === vide_(f[k])) || memeValeur(k, champs[k], f[k]); });
+    return cles.every(function (k) { return (a(avant, k) && memeValeur(k, avant[k], f[k], true)) || memeValeur(k, champs[k], f[k]); });
   }
-  /** La valeur voulue, contrôlée comme l'écriture le fera, est déjà celle du serveur (valeur invalide ou absente : non). */
-  function memeValeur(k, v, actuelle) {
+  /**
+   * La valeur, contrôlée comme l'écriture le fera (texte court rogné, durée en nombre), est celle du serveur (valeur
+   * absente : non). Sert à la valeur voulue, et à la valeur vue avant la frappe (vue = vrai) : l'écran envoie ce qui
+   * était tapé (« Thomas », « 0120 »), le serveur a gardé « Thomas », 120 ; une valeur vue invalide est comparée telle quelle.
+   */
+  function memeValeur(k, v, actuelle, vue) {
     if (v === undefined || !a(CHAMPS, k)) return false;
-    try { return vide_(CHAMPS[k](v)) === vide_(actuelle); } catch (e) { return false; }
+    try { return vide_(CHAMPS[k](v)) === vide_(actuelle); } catch (e) { return vue ? vide_(v) === vide_(actuelle) : false; }
   }
 
   var num = function (doc, id) { var f = trouverFiche(doc, id); return f ? (String(f.numero || '').trim() || 'sans n°') : ''; };

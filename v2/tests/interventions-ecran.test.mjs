@@ -1,5 +1,8 @@
-// Interventions, tranche T2 (écran Liste) : déclaration du domaine, sélecteur de projet commun, aide.
-// Le parcours de l'écran lui-même est dans interface.spec.mjs (navigateur).
+// Interventions, tranches T2 et T3 : déclaration du domaine, sélecteur de projet commun, aide.
+// Le comportement des écrans (liste, fiche : n° et heure de création portés par l'op, saisie retenue envoyée à la sortie
+// du champ, en quittant la page, onglet masqué ou fermé et au bout de 10 s) est vérifié en l'exécutant, dans le parcours
+// navigateur interface.spec.mjs (lancé par la CI, ou npm run test:interface) ; la saisie retenue du magasin, dans
+// interventions-magasin.test.mjs. Rien ici ne cherche du texte dans le source pour tenir lieu de comportement.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -89,22 +92,4 @@ test('T2 : aide, chapitre Interventions (le « ? » de l\'onglet y mène) et ong
     '← Retour à la liste', 'Tout s\'enregistre en tapant', 'quittant le champ', '10 s', 'Renuméroter celle-ci en INT-…', '⎘ Dupliquer', '🗑 Supprimer', '✂ Délier', '🗑 Archiver le projet', 'la plus récente'])
     assert.ok(t.includes(mot), 'aide Interventions : ' + mot);
   assert.match(sections.demarrer, /Cockpit · Chantier · Interv\. · Affaires/);
-});
-
-test('T3 (C7) : toute création de fiche par l\'écran porte son n° et son heure de création (calculés sur l\'appareil)', () => {
-  const t = lire('app/domaines/interventions/interventions.js');
-  const creations = [...t.matchAll(/operation: '(creerFiche|dupliquerFiche)'[^}]*\}/g)].map(m => m[0]);
-  assert.equal(creations.length, 2, '+ Intervention et ⎘ Dupliquer');
-  for (const c of creations) { assert.match(c, /numero: n\b/); assert.match(c, /creeLe: cree\b/); }
-  assert.doesNotMatch(t, /data-tranche="T3"|plusTard\('T3'\)/, 'plus aucun geste « Arrive avec la tranche T3 »');
-});
-
-test('T3 : la saisie continue passe par une écriture retenue (envoi au plus toutes les 10 s, à la sortie du champ et en quittant)', () => {
-  const t = lire('app/domaines/interventions/interventions.js');
-  assert.match(t, /var RETENIR_MS = 10000;/);
-  assert.match(t, /\{ retenir: RETENIR_MS \}/);
-  assert.match(t, /M\.envoyer\('interventions', code, projet\)/);
-  assert.match(t, /ctx\.avantDeQuitter\(function \(\) \{ envoyer\(\); return true; \}\)/);
-  assert.match(t, /'visibilitychange'/);
-  assert.match(t, /'pagehide'/);
 });

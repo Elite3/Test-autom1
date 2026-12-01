@@ -54,6 +54,7 @@
   var PASSAGERES = { OCCUPE: 1, ERREUR: 1, DONNEES: 1, PHOTO_ILLISIBLE: 1 };
   var ESSAIS_MAX = 3;                           // erreur passagère qui revient : « refusée » après 3 essais (sauf OCCUPE)
   var etat = { liste: [], docs: {}, file: [], copies: {}, le: null, aOublier: [] };
+  var tour = Promise.resolve();   // le tour de synchronisation en cours (attendu par envoyerProjet)
   var enLigne = true, synchro = false, relancer = false, ping = null, reessai = null, ecouteurs = [], projections = {};
   var pause = {};        // clé → heure avant laquelle on ne retente pas (erreur passagère)
   var suiteRev = {};     // clé → { révision envoyée : révision rendue } par nos propres écritures acceptées
@@ -396,20 +397,35 @@
           }
           if (c === 'refusee') { refuser(op, e); return; }
           op.etat = c;
-          op.message = e.message.replace(/^Modifié entre-temps/, rejouable(op) ? 'Modifié encore sur le serveur pendant le nouvel essai' : 'Modifié sur le serveur pendant que vous étiez hors ligne').replace(/\. Rechargez.*$/, '.') + ' Réappliquer : votre saisie est rejouée sur la version actuelle, le reste de ses changements est conservé.';
+          op.message = e.message.replace(/^Modifié entre-temps/, rejouable(op) ? 'Modifié encore sur le serveur pendant le nouvel essai' : op.horsLigne ? 'Modifié sur le serveur pendant que vous étiez hors ligne' : 'Modifié entre-temps').replace(/\. Rechargez.*$/, '.') + ' Réappliquer : votre saisie est rejouée sur la version actuelle, le reste de ses changements est conservé.';
           // un conflit arrête le document (les saisies suivantes en dépendent) ; un refus n'arrête pas les suivantes
           bloques[op.cle] = true;
         });
       });
     }, Promise.resolve());
-    return suite.then(function () {
+    return (tour = suite.then(function () {
       synchro = false;
       var encore = relancer; relancer = false;
       if (coupure) { passerHorsLigne(); sauver(); signaler(); return; }
       sauver(); signaler();
       if (encore && etat.file.some(pret)) return synchroniser();
       return rafraichir().then(apresSynchro, function () { /* la prochaine connexion rafraîchira */ });
-    });
+    }));
+  }
+
+  /**
+   * Attend que les documents de cles n'aient plus rien en cours d'envoi ni de prêt à partir (tour de synchronisation,
+   * écriture directe) ; ce qui reste dans la file y reste (hors ligne, en pause après une erreur passagère, refusé, en
+   * conflit). Borné, par sécurité.
+   */
+  function finEnvois(cles, n) {
+    var garde = function (o) { return cles[o.cle]; };
+    var suite = function () { return finEnvois(cles, n + 1); };
+    if (n > 600) return Promise.resolve();
+    if (synchro) return tour.then(suite, suite);
+    if (etat.file.some(function (o) { return garde(o) && o.etat === 'envoi'; })) return new Promise(function (r) { setTimeout(r, 50); }).then(suite);
+    if (enLigne && etat.file.some(function (o) { return garde(o) && pret(o); })) return synchroniser().then(suite, suite);
+    return Promise.resolve();
   }
 
   /** Range l'op dans la file (projection locale) ; si elle y est déjà (envoi interrompu), elle garde sa place. */
@@ -417,6 +433,7 @@
     var doc;
     try { doc = projeter(op, copie(etat.docs[op.cle])); } catch (e) { retirerDeFile(op); sauver(); signaler(); return Promise.reject(e); }
     op.etat = 'attente'; delete op.direct;
+    if (!enLigne) op.horsLigne = true;   // pour le message d'un conflit : « pendant que vous étiez hors ligne » seulement si c'est vrai
     if (etat.file.indexOf(op) < 0) etat.file.push(op);
     poser(op.cle, doc); sauver(); signaler();
     if (enLigne) synchroniser();
@@ -743,6 +760,20 @@
     envoyer: function (d, code, projet) {
       if (liberer(cleDoc(d, code, projet))) { sauver(); signaler(); }
       return enLigne ? synchroniser() : Promise.resolve();
+    },
+    /**
+     * Envoie tout de suite ce qui attend pour les documents d'un projet (tous domaines : Suivi chantier, Interventions…),
+     * saisies retenues et nouveaux essais en pause compris, et attend la fin de l'envoi (v19 prjEnvoyerAvantArchive :
+     * « avant tout, ce qui n'est pas encore parti »). Rend les saisies du projet restées dans la file (hors ligne,
+     * refusées, en conflit, serveur occupé) : vide si tout est parti.
+     */
+    envoyerProjet: function (code, projet) {
+      var suffixe = ':' + code + '/' + projet, cles = {};
+      etat.file.forEach(function (o) { var i = o.cle.indexOf(':'); if (i > 0 && o.cle.slice(i) === suffixe) cles[o.cle] = true; });
+      Object.keys(cles).forEach(function (c) { liberer(c); delete pause[c]; });
+      sauver(); signaler();
+      var reste = function () { return copie(etat.file.filter(function (o) { return cles[o.cle]; })); };
+      return finEnvois(cles, 0).then(reste, reste);
     },
     /** Applique une opération du Suivi chantier (x.operation ∈ CHANTIER_.OPERATIONS) ; rev = celle du document affiché. */
     chantierAppliquer: function (code, projet, x) { return appliquerDoc('chantier', code, projet, x); },
