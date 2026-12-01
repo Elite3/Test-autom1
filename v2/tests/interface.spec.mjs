@@ -1250,9 +1250,7 @@ assert.equal(await iv.getAttribute('#int-deposer', 'aria-label'), 'Déposer le r
 assert.equal(await iv.getAttribute('#int-deposer', 'title'), 'Déposer le rapport complet (liste filtrée) dans Interventions/Rapports du projet (Drive)', 'infobulle v19 (T5 livrée)');
 assert.equal(await iv.getAttribute('#int-menu', 'title'), 'Export / sauvegarde');
 assert.equal(await iv.getAttribute('#int-plus', 'title'), 'Autres actions : temps passé');
-assert.deepEqual(await iv.$$eval('[data-tranche]', l => [...new Set(l.filter(x => !x.closest('.int-liste')).map(x => x.textContent.trim() + '=' + x.title))]),
-  ['📊 Temps passé=Arrive avec la tranche T7', '📄 Markdown (texte seul)=Arrive avec la tranche T7', '💡 Fiches REX seules=Arrive avec la tranche T7',
-   '📊 CSV (temps passé)=Arrive avec la tranche T7', '⬇ Télécharger (.json)=Arrive avec la tranche T7', '⬆ Restaurer un .json=Arrive avec la tranche T7'], 'gestes des tranches à venir : présents, désactivés');
+assert.equal(await iv.locator('.vue-interv [data-tranche], .vue-interv [aria-disabled="true"]').count(), 0, 'T7 livrée : plus aucun geste grisé (temps passé, exports texte, sauvegarde)');
 assert.equal(await iv.locator('.int-carte[data-tranche], #int-nouvelle[data-tranche], #int-archiver[data-tranche]').count(), 0, 'T3 livrée : cartes, + Intervention et 🗑 Archiver actifs');
 assert.equal(await iv.getAttribute('#int-archiver', 'title'), 'Archiver le projet actif (non destructif : ses documents restent dans le dossier de l’affaire)');
 // Liste : quatre chiffres, avis (singulier), cartes de la plus récente à la plus ancienne, drapeaux dans l'ordre
@@ -1345,10 +1343,13 @@ await iv.click('.int-chiffres');
 assert.ok(await iv.locator('#int-plus-menu').isHidden(), 'clic ailleurs : fermé');
 assert.equal(await iv.getAttribute('#int-plus', 'aria-expanded'), 'false');
 await iv.click('#int-plus');
-await iv.click('#int-stats', { force: true });
-await iv.waitForSelector('.toast:has-text("Arrive avec la tranche T7")');
+await iv.click('#int-stats');
+await iv.waitForSelector('#int-panneau-stats:not([hidden])');
 assert.ok(await iv.locator('#int-plus-menu').isHidden(), 'clic sur une action du menu : fermé (v19 : tout clic hors de ⋯)');
 assert.equal(await iv.getAttribute('#int-plus', 'aria-expanded'), 'false');
+await iv.click('#int-plus');
+await iv.click('#int-stats');
+assert.ok(await iv.locator('#int-panneau-stats').isHidden(), '📊 recliqué : refermé');
 // Panneau ☰ (Export / sauvegarde) : notes v19 mot pour mot, recliquer referme
 await iv.click('#int-menu');
 assert.ok(await iv.isVisible('#int-panneau-menu'));
@@ -2555,6 +2556,198 @@ const piege = await im.evaluate(async () => {
 assert.equal(piege.pwn, undefined, 'aucun script exécuté : ' + JSON.stringify(piege));
 assert.deepEqual(piege.vus.map(v => v[0]), [0, 0, 0], 'aucun élément ajouté au document imprimé : ' + JSON.stringify(piege));
 await im.close();
+
+// Interventions T7 (v19 renderStats, exportMarkdown, exportRex, exportCsv, exporterSauvegarde_, fusionnerPerProjet_) :
+// ⋯ › 📊 Temps passé (par site, par mois, recalculé à chaque filtre : E3) ; ☰ › 📄 Markdown, 💡 REX, 📊 CSV de la liste
+// filtrée ; ⬇ Télécharger (.json) : tous les projets, photos comprises ; ⬆ Restaurer un .json dans le projet ouvert
+// (question v19, fiches déjà présentes ici ou ailleurs non recopiées, photos manquantes seules reprises, lien gardé) ;
+// sauvegarde v19 refusée ; fichier illisible ; hors ligne : envoi en attente
+{
+  const fs = await import('node:fs');
+  const t7 = await page('terrain', 1280, 'interventions');
+  await t7.waitForSelector('#int-projet');
+  await t7.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await t7.waitForSelector('.int-carte');
+  const PRJ7 = t7.url().match(/prj-[^/]+$/)[0];
+  const JOUR7 = await t7.evaluate(() => AP2.magasin.aujourdhui());
+  const lu = async (tele) => fs.readFileSync(await tele.path(), 'utf8');
+  const modaleTexte = () => t7.textContent('.modale .corps');
+  // 📊 Temps passé : deux tableaux v19 (Site | Interv. | Durée par durée décroissante ; Mois | Interv. | Durée du plus récent)
+  await t7.click('#int-plus');
+  await t7.click('#int-stats');
+  await t7.waitForSelector('#int-panneau-stats:not([hidden])');
+  assert.equal(await t7.getAttribute('#int-stats', 'aria-expanded'), 'true');
+  const tableau = (id) => t7.$$eval('#' + id + ' tr', l => l.map(tr => [...tr.cells].map(c => c.textContent)));
+  assert.deepEqual(await t7.$$eval('#int-panneau-stats h3', l => l.map(h => h.textContent)), ['Temps passé par site', 'Par mois']);
+  assert.deepEqual(await t7.$$eval('#int-panneau-stats thead tr', l => l.map(tr => tr.textContent)), ['SiteInterv.Durée', 'MoisInterv.Durée']);
+  assert.deepEqual(await tableau('int-stats-site'), [['Poste de relevage', '1', '3 h 30'], ['Bassin d\'aération', '2', '3 h 15'], ['Prétraitement', '1', '1 h 30'], ['(sans site)', '1', '—']]);
+  const mois = await t7.evaluate(() => {
+    const l = Interventions_.lire({ code: '24-117', projet: location.hash.match(/prj-[^/]+$/)[0] }).fiches, t = {};
+    l.forEach(f => { const m = f.date.slice(0, 7); t[m] = t[m] || [0, 0]; t[m][0]++; t[m][1] += Number(f.duree) || 0; });
+    return Object.keys(t).sort().reverse().map(m => [m, String(t[m][0]), INTERVENTIONS_.fmtDuree(t[m][1])]);
+  });
+  assert.deepEqual(await tableau('int-stats-mois'), mois, 'par mois, du plus récent au plus ancien');
+  // E3 : recalculé à chaque filtre, panneau ouvert ; « Aucune donnée. » si rien
+  await t7.selectOption('#int-site', 'Bassin d\'aération');
+  await t7.waitForFunction(() => document.querySelectorAll('#int-stats-site tr').length === 1);
+  assert.deepEqual(await tableau('int-stats-site'), [['Bassin d\'aération', '2', '3 h 15']]);
+  await t7.fill('#int-q', 'rien ne correspond à ceci');
+  await t7.waitForFunction(() => /Aucune donnée\./.test(document.querySelector('#int-stats-site').textContent));
+  assert.deepEqual(await tableau('int-stats-mois'), [['Aucune donnée.']]);
+  await t7.fill('#int-q', '');
+  // panneaux exclusifs (v19 bascule) : ☰ ferme 📊, et inversement
+  await t7.click('#int-menu');
+  assert.ok(await t7.locator('#int-panneau-stats').isHidden() && await t7.isVisible('#int-panneau-menu'), '☰ ouvert : 📊 refermé');
+  assert.equal(await t7.getAttribute('#int-stats', 'aria-expanded'), 'false');
+  // ☰ › 📄 Markdown (filtre site : nom avec le site, accents gardés ; en-tête v19 et filtres dits)
+  await t7.evaluate(() => { const t = AP2.ui.telecharger; window.__t7 = []; AP2.ui.telecharger = (n, c, ty) => { window.__t7.push([n, ty]); return t(n, c, ty); }; });
+  await t7.selectOption('#int-statut', 'terminee');
+  const [md] = await Promise.all([t7.waitForEvent('download'), t7.click('#int-md')]);
+  const mdT = await lu(md);
+  assert.match(mdT, /^# Interventions — Bassin d'aération\n\n_1 intervention\(s\) · 45 min cumulées · export du \d\d\/\d\d\/\d{4} · filtres : statut Terminée_\n\n---\n\n## \d\d\/\d\d\/\d{4} — Contrôle échelle LT-101 avec l'exploitant\n\n\*\*Site :\*\* Bassin d'aération · /);
+  await t7.waitForSelector('.toast:has-text("Rapport exporté")');
+  assert.deepEqual(await t7.evaluate(() => window.__t7.pop()), ['interventions-Bassin d\'aération-' + JOUR7 + '.md', 'text/markdown;charset=utf-8']);
+  await t7.selectOption('#int-statut', '');
+  await t7.selectOption('#int-site', '');
+  // 💡 Fiches REX seules : la seule fiche au REX rempli ; puis « Aucun REX renseigné » quand la liste filtrée n'en a pas
+  const [rx] = await Promise.all([t7.waitForEvent('download'), t7.click('#int-rex')]);
+  assert.equal(rx.suggestedFilename(), 'rex-' + JOUR7 + '.md');
+  assert.match(await lu(rx), /^# Retours d'expérience\n\n_1 fiche\(s\) · export du \d\d\/\d\d\/\d{4}_\n\n---\n\n## Défaut capteur de niveau LT-101\n\n_\d\d\/\d\d\/\d{4} · Bassin d'aération_\n\n\*\*Contexte :\*\* [^\n]+\n\nPrévoir un capot pare-soleil[^]*\n\n> ⚠ /);
+  await t7.waitForSelector('.toast:has-text("1 fiche(s) REX exportée(s)")');
+  await t7.selectOption('#int-statut', 'terminee');
+  await t7.click('#int-rex');
+  await t7.waitForSelector('.toast:has-text("Aucun REX renseigné")');
+  // 📊 CSV : BOM, en-tête entre guillemets, « ; », CRLF, 0 sans durée, statut en libellé
+  await t7.selectOption('#int-statut', '');
+  const [cs] = await Promise.all([t7.waitForEvent('download'), t7.click('#int-csv')]);
+  assert.equal(cs.suggestedFilename(), 'temps-interventions-' + JOUR7 + '.csv');
+  const csvL = (await lu(cs)).split('\r\n');
+  assert.equal(csvL[0], '﻿"Date";"Site";"Projet";"Objet";"Duree_min";"Statut";"Alerte";"REX"');
+  assert.equal(csvL.length, 6);
+  assert.match(csvL[1], /^"\d{4}-\d\d-\d\d";"";"[^"]*";"Visite de contrôle armoire AR-01";"0";"En cours";"";""$/);
+  assert.ok(csvL.some(l => /;"150";"À suivre";"oui";"oui"$/.test(l)), 'À suivre, alerte et REX');
+  await t7.waitForSelector('.toast:has-text("CSV exporté")');
+  await t7.fill('#int-q', 'rien ne correspond à ceci');
+  for (const id of ['#int-md', '#int-csv']) { await t7.click(id); await t7.waitForSelector('.toast:has-text("Rien à exporter")'); }
+  await t7.fill('#int-q', '');
+
+  // ⬇ Télécharger (.json) : tous les projets (4), photos comprises, « Sauvegarde téléchargée (1 photo) »
+  const idPompe = await t7.evaluate(() => [...document.querySelectorAll('.int-carte')].find(c => /pompes de relevage/.test(c.textContent)).dataset.id);
+  await t7.evaluate(([prj, id, img]) => AP2.magasin.photo('interventions', '24-117', prj, id, img, 'Armoire'), [PRJ7, idPompe, 'data:image/jpeg;base64,' + Buffer.from('image de test').toString('base64')]);
+  const [sv] = await Promise.all([t7.waitForEvent('download'), t7.click('#int-sauver')]);
+  assert.equal(sv.suggestedFilename(), 'sauvegarde-interventions-' + JOUR7 + '.json', 'pas de site dans le nom (E7)');
+  await t7.waitForSelector('.toast:has-text("Sauvegarde téléchargée (1 photo)")');
+  const sauvegarde = await lu(sv), S7 = JSON.parse(sauvegarde);
+  assert.equal(S7.format, 'autopilot2-interventions');
+  assert.equal(S7._export.complete, true);
+  assert.deepEqual(S7.projets.map(p => p.nom).sort(), ['24-117 · BOUES', '24-117 · PRÉTRAITEMENT', '24-117 · TRAITEMENT EAUX', '25-031 · FILTRATION']);
+  const traitement = S7.projets.find(p => p.projet === PRJ7);
+  assert.equal(traitement.fiches.length, 5);
+  const photoSauvee = traitement.fiches.find(f => f.id === idPompe).photos[0];
+  assert.match(photoSauvee.donnees, /^data:image\/jpeg;base64,/);
+  const lt101 = traitement.fiches.find(f => /Contrôle échelle/.test(f.titre));
+  assert.ok(lt101.actionSuivi && lt101.actionSuivi.id, 'fiche liée à une action du Suivi');
+
+  // la photo et une fiche (liée) disparaissent du projet ; puis on ouvre BOUES et on restaure
+  await t7.evaluate(([prj, id, ph, f]) => AP2.magasin.appliquer('interventions', '24-117', prj, { operation: 'retirerPhoto', id, photo: ph }).then(() => AP2.magasin.appliquer('interventions', '24-117', prj, { operation: 'supprimerFiche', id: f })), [PRJ7, idPompe, photoSauvee.id, lt101.id]);
+  await t7.selectOption('#int-projet', { label: '24-117 · BOUES' });
+  await t7.waitForSelector('.int-vide');
+  const PRJB = t7.url().match(/prj-[^/]+$/)[0];
+  await t7.click('#int-menu');
+  const restaurer = async (nom, contenu) => {
+    const [fc] = await Promise.all([t7.waitForEvent('filechooser'), t7.click('#int-restaurer')]);
+    await fc.setFiles({ name: nom, mimeType: 'application/json', buffer: Buffer.from(contenu) });
+  };
+  await restaurer('sauvegarde.json', sauvegarde);
+  await t7.waitForSelector('.modale header:text-is("Restaurer une sauvegarde")');
+  assert.equal((await modaleTexte()).replace(/\s+/g, ' ').trim(), (
+    '1 fiche va être restaurée dans le projet « 24-117 · BOUES ».' +
+    'Toutes vont dans le projet OUVERT, quelle que soit leur étiquette « Projet / ligne » (elle reste affichée telle quelle : elle ne range rien). Leurs photos vont dans le dossier de « 24-117 · BOUES ».' +
+    '• 4 fiches déjà rangées dans un autre projet (« 24-117 · TRAITEMENT EAUX » : 4) : laissées où elles sont.' +
+    '• 1 photo de fiches déjà présentes, contenue dans la sauvegarde, sera reprise : gardée sur cet appareil puis envoyée dans le dossier du projet de leur fiche (« 24-117 · TRAITEMENT EAUX » : 1) (une photo restée en ⏳ revient). Ces fiches ne sont pas modifiées.' +
+    'Pour ranger ces fiches ailleurs : Annuler, ouvrir le bon projet, puis restaurer de nouveau.').replace(/\s+/g, ' '));
+  // Annuler : rien n'a changé
+  await t7.click('.modale button:text-is("Annuler")');
+  await t7.waitForSelector('.toast:has-text("Restauration annulée : rien n\'a changé")');
+  assert.equal(await t7.evaluate(([p]) => Interventions_.lire({ code: '24-117', projet: p }).fiches.length, [PRJB]), 0);
+  // OK : la fiche dans BOUES (lien d'action gardé), la photo revient sur sa fiche dans TRAITEMENT EAUX (origine gardée)
+  await restaurer('sauvegarde.json', sauvegarde);
+  await t7.waitForSelector('.modale header:text-is("Restaurer une sauvegarde")');
+  await t7.click('.modale button:text-is("OK")');
+  await t7.waitForSelector('.toast:has-text("1 intervention(s) importée(s) — 1 photo(s) de fiches déjà présentes reprise(s)")');
+  await t7.waitForSelector('.int-carte:has-text("Contrôle échelle LT-101")');
+  assert.ok(await t7.locator('#int-panneau-menu').isHidden(), 'v19 : le menu ☰ se referme');
+  const apres = await t7.evaluate(([b, p, id]) => ({ boues: Interventions_.lire({ code: '24-117', projet: b }).fiches, pompe: Interventions_.lire({ code: '24-117', projet: p }).fiches.find(f => f.id === id) }), [PRJB, PRJ7, idPompe]);
+  assert.deepEqual(apres.boues.map(f => [f.id, f.numero, f.actionSuivi && f.actionSuivi.id]), [[lt101.id, lt101.numero, lt101.actionSuivi.id]], 'id, n° et lien gardés');
+  assert.equal(apres.pompe.photos.length, 1);
+  assert.equal(apres.pompe.photos[0].origine, photoSauvee.id);
+  assert.equal(apres.pompe.photos[0].legende, 'Armoire');
+  assert.ok(apres.pompe.photos[0].fichier, 'image redéposée dans Drive');
+  assert.deepEqual(await t7.evaluate(() => AP2.magasin.file()), [], 'tout est parti');
+  // recommencer ne double rien : « Rien à restaurer … Rien n'a changé. »
+  await t7.click('#int-menu');
+  await restaurer('sauvegarde.json', sauvegarde);
+  await t7.waitForSelector('.modale header:text-is("Rien à restaurer")');
+  assert.equal((await modaleTexte()).replace(/\s+/g, ' ').trim(), ('Rien à restaurer dans « 24-117 · BOUES » : les 5 fiches de la sauvegarde sont déjà là (même identifiant), sans photo à reprendre.' +
+    '• 1 fiche déjà présente dans « 24-117 · BOUES » (même identifiant) : non recopiée.• 4 fiches déjà rangées dans un autre projet (« 24-117 · TRAITEMENT EAUX » : 4) : laissées où elles sont.Rien n\'a changé.').replace(/\s+/g, ' '));
+  await t7.click('.modale button:text-is("OK")');
+  // sauvegarde v19 : « Import refusé », aucune migration ; fichier illisible ; autre chose
+  await restaurer('v19.json', JSON.stringify({ interventions: [{ id: 'x', titre: 'v19' }] }));
+  await t7.waitForSelector('.toast:has-text("Import refusé")');
+  assert.equal(await modaleTexte(), 'Sauvegarde d\'AutoPilot v19 : la v2 ne reprend pas les données v19. Rien n\'a été écrit.');
+  await t7.click('.modale button:text-is("OK")');
+  await restaurer('casse.json', '{ pas du json');
+  await t7.waitForSelector('.toast:has-text("Erreur de lecture du fichier")');
+  assert.match(await modaleTexte(), /^Restauration interrompue : .+Fichier illisible, ou projet impossible à lire\. Rien n'a été écrit si la question « … vont être restaurées » n'a pas été acceptée\.$/);
+  await t7.click('.modale button:text-is("OK")');
+  await restaurer('autre.json', JSON.stringify({ quoi: 'autre chose' }));
+  await t7.waitForSelector('.toast:has-text("Fichier invalide")');
+  // hors ligne : une fiche neuve restaurée reste sur l'appareil (« envoi en attente » et l'alerte v19), puis part
+  const neuve = JSON.parse(sauvegarde);
+  neuve.projets = [{ code: '24-117', projet: PRJ7, nom: 'x', fiches: [{ ...traitement.fiches[0], id: 'int-sauvegarde-neuve', titre: 'Fiche d\'une autre sauvegarde', photos: [] }] }];
+  await t7.evaluate(() => window.AP2_DEMO.reseau(true));
+  await restaurer('neuve.json', JSON.stringify(neuve));
+  await t7.waitForSelector('.modale header:text-is("Restaurer une sauvegarde")');
+  assert.match(await modaleTexte(), /^1 fiche va être restaurée dans le projet « 24-117 · BOUES »\./);
+  await t7.click('.modale button:text-is("OK")');
+  await t7.waitForSelector('.toast:has-text("1 intervention(s) importée(s) — envoi en attente")');
+  assert.equal((await modaleTexte()).replace(/\s+/g, ' ').trim(), 'Importé sur cet appareil, mais pas encore envoyé au serveur pour : 24-117 · BOUES.L\'envoi repartira seul au retour du réseau ; ne vide pas les données du navigateur d\'ici là.');
+  await t7.click('.modale button:text-is("OK")');
+  await t7.waitForSelector('.int-carte:has-text("Fiche d\'une autre sauvegarde")');
+  // hors ligne, la sauvegarde est INCOMPLÈTE (projets non vérifiés auprès du serveur) : téléchargée, et c'est dit
+  await t7.click('#int-menu');
+  const [svHL] = await Promise.all([t7.waitForEvent('download'), t7.click('#int-sauver')]);
+  await t7.waitForSelector('.toast:has-text("⚠ Sauvegarde INCOMPLÈTE téléchargée")');
+  assert.match(await modaleTexte(), /^⚠ Le fichier est téléchargé, mais il est INCOMPLET : 4 projets lus sur cet appareil seulement, non vérifiés auprès du serveur \(24-117 · BOUES, .+\)\.\s*Reviens en ligne puis recommence avant de t'en servir comme sauvegarde\.$/);
+  assert.equal(JSON.parse(await lu(svHL))._export.complete, false);
+  await t7.click('.modale button:text-is("OK")');
+  await t7.evaluate(() => window.AP2_DEMO.reseau(false));
+  await t7.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 10000 });
+  assert.equal(await t7.evaluate(([b]) => Interventions_.lire({ code: '24-117', projet: b }).fiches.length, [PRJB]), 2);
+  await shot(t7, '22-interventions-t7');
+  // rôle lecture : ⬇ Télécharger et les exports restent, ⬆ Restaurer masqué
+  await t7.evaluate(() => { AP2.ctx.moi.role = 'lecture'; AP2.ctx.aller(location.hash.slice(1)); });
+  await t7.waitForSelector('.int-carte');
+  assert.equal(await t7.locator('#int-restaurer').count(), 0);
+  for (const id of ['#int-sauver', '#int-md', '#int-rex', '#int-csv', '#int-stats']) assert.equal(await t7.locator(id).count(), 1, id + ' reste en lecture');
+  await t7.evaluate(() => { AP2.ctx.moi.role = 'admin'; });
+  await t7.close();
+  // Téléphone 390 px : panneau 📊 et ☰ sans débordement, boutons de 44 px
+  const t7m = await page('terrain', 390, 'interventions');
+  await t7m.waitForSelector('#int-projet');
+  await t7m.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await t7m.waitForSelector('.int-carte');
+  await t7m.click('#int-plus');
+  await t7m.click('#int-stats');
+  await t7m.waitForSelector('#int-panneau-stats:not([hidden])');
+  assert.equal(await t7m.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '📊 : rien ne déborde');
+  await t7m.click('#int-menu');
+  const petits = await t7m.$$eval('#int-panneau-menu .btn', l => l.filter(x => x.getBoundingClientRect().height < 44).map(x => x.textContent));
+  assert.deepEqual(petits, [], 'boutons du ☰ de 44 px');
+  assert.equal(await t7m.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '☰ : rien ne déborde');
+  await shot(t7m, '23-interventions-t7-telephone');
+  await t7m.close();
+}
 
 await b.close();
 assert.deepEqual(erreurs, []);

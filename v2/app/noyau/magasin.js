@@ -655,6 +655,7 @@
         if (t && t.photo.fichier) { AP2.photos.marquerEnvoyee(enr.id); return; }
         if (t) return;   // déjà dans la vue locale : une op la porte
         var x = { operation: 'ajouterPhoto', code: enr.code, projet: enr.projet, rev: doc ? doc.rev : 0, id: el, legende: enr.legende || '' };
+        if (enr.origine) x.origine = enr.origine;
         ecrireDoc(cle, dom, 'envoyerPhoto', x, regles(dom).decrire(x), 'op-' + enr.id.replace(/^pho-/, '')).catch(rien);
       });
     }).catch(rien);
@@ -693,16 +694,22 @@
   /**
    * Ajoute une photo (data URL déjà réduite) à un élément (action, fiche…). L'image est d'abord rangée sur l'appareil,
    * puis envoyée avec l'op (ou plus tard). Renvoie le document (projeté si l'envoi est différé).
+   * o = { origine (photo reprise d'une sauvegarde : son identifiant d'origine), op + gardee (image déjà rangée sous
+   * idPhoto(op), voir M.nouvelOp) }.
    * L'image n'est effacée que si la photo n'a pas pu être enregistrée du tout ; une photo refusée par le serveur
    * reste dans la file (Réessayer, ou Abandonner avec confirmation).
    */
-  function photoDoc(d, code, projet, idElement, donnees, legende) {
+  function photoDoc(d, code, projet, idElement, donnees, legende, o) {
     if (!registre[d]) return Promise.reject(new Error('Domaine inconnu : ' + d));
-    var cle = cleDoc(d, code, projet), op = idOp(), idPh = idPhoto(op);
+    o = o || {};
+    var cle = cleDoc(d, code, projet), op = o.op || idOp(), idPh = idPhoto(op);
     var x = { operation: 'ajouterPhoto', code: code, projet: projet, id: idElement, legende: legende || '' };
+    if (o.origine) x.origine = o.origine;
     photosEnCours[idPh] = true;
     var fini = function () { delete photosEnCours[idPh]; };
-    return AP2.photos.garder(idPh, code, projet, donnees, false, { domaine: d, element: idElement, legende: x.legende }).then(function () {
+    // o.gardee : l'image est déjà rangée sous idPhoto(o.op) (restauration : toutes les images d'abord, puis les fiches)
+    var garde = o.gardee ? Promise.resolve() : AP2.photos.garder(idPh, code, projet, donnees, false, { domaine: d, element: idElement, legende: x.legende, origine: x.origine });
+    return garde.then(function () {
       var doc = etat.docs[cle]; x.rev = doc ? doc.rev : 0;
       return ecrireDoc(cle, d, 'envoyerPhoto', x, libelle(d, x), op);
     }).then(function (r) { fini(); return r; }, function (e) {
@@ -809,6 +816,8 @@
     /** Ajoute une photo à une action ou une info du Suivi chantier. */
     chantierPhoto: function (code, projet, idAction, donnees, legende) { return photoDoc('chantier', code, projet, idAction, donnees, legende); },
     idPhoto: idPhoto,
+    /** Identifiant d'une nouvelle op : pour ranger une image sous idPhoto(op) avant son envoi (M.photo, o.op et o.gardee). */
+    nouvelOp: idOp,
 
     /**
      * Dépose le document d'un CR émis (réseau requis) ; remplacer : « Réessayer » d'un dépôt fait en HTML. Comme pour

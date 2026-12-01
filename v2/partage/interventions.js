@@ -102,6 +102,9 @@ var INTERVENTIONS_ = (function () {
   }
   function trouverFiche(doc, id) { var l = (doc && doc.fiches) || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
   /** Photo d'une fiche : { el, photo }, ou null. */
+  var ID_PHOTO = /^pho-[A-Za-z0-9_-]{1,120}$/;
+  /** La fiche porte-t-elle cette photo d'une sauvegarde (même identifiant, ou reprise d'elle : origine) ? */
+  function photoPresente(f, id) { return !!(f && id && (f.photos || []).some(function (q) { return q && (q.id === id || q.origine === id); })); }
   function trouverPhoto(doc, id) {
     var l = (doc && doc.fiches) || [];
     for (var i = 0; i < l.length; i++) {
@@ -257,12 +260,18 @@ var INTERVENTIONS_ = (function () {
       f.actionSuivi = null;
       f.modifie = { par: ctx.par, le: ctx.le };
     },
-    /** Seulement avec l'image (route envoyerPhoto) : le serveur seul note le fichier Drive. */
+    /**
+     * Seulement avec l'image (route envoyerPhoto) : le serveur seul note le fichier Drive. origine (restauration d'une
+     * sauvegarde) : l'identifiant de la photo dans la sauvegarde, gardé sur la photo reprise ; une restauration suivante
+     * la reconnaît (photoPresente) et ne la double pas.
+     */
     ajouterPhoto: function (doc, x, ctx) {
       var f = fiche(doc, x.id);
       f.photos = f.photos || [];
       if (f.photos.length >= MAX.photos) throw Refus(MAX.photos + ' photos au plus par fiche.');
-      f.photos.push({ id: ctx.id('pho'), legende: txt(x.legende, 'légende', MAX.legende), fichier: null, par: ctx.par, le: ctx.le });
+      var p = { id: ctx.id('pho'), legende: txt(x.legende, 'légende', MAX.legende), fichier: null, par: ctx.par, le: ctx.le };
+      if (ID_PHOTO.test(String(x.origine || ''))) p.origine = String(x.origine);
+      f.photos.push(p);
       f.modifie = { par: ctx.par, le: ctx.le };
     },
     legenderPhoto: function (doc, x, ctx) {
@@ -542,7 +551,7 @@ var INTERVENTIONS_ = (function () {
     STATUTS: STATUTS, LIBELLES: LIBELLES, ETATS_FINAUX: ETATS_FINAUX, ORDRE_ETATS_FINAUX: ORDRE_ETATS_FINAUX, RUBRIQUES: RUBRIQUES, HEURES: HEURES,
     CHAMPS: LISTE_CHAMPS, OPERATIONS: Object.keys(OPS), MAX: MAX,
     vide: vide, appliquer: appliquer, fusionnable: fusionnable, revenu: revenu, decrire: decrire,
-    lien: lien, trouverFiche: trouverFiche, trouverPhoto: trouverPhoto,
+    lien: lien, trouverFiche: trouverFiche, trouverPhoto: trouverPhoto, photoPresente: photoPresente,
     anneeNumero: anneeNumero, numeroSuivant: numeroSuivant, numeroRenumerotation: numeroRenumerotation, anneeDeFiche: anneeDeFiche,
     numerosEnDouble: numerosEnDouble, doublonDe: doublonDe, nouveauxDoublons: nouveauxDoublons, texteNouveauxDoublons: texteNouveauxDoublons,
     sites: sites, siteUnique: siteUnique, trier: trier, filtrer: filtrer, chiffres: chiffres, tempsParSite: tempsParSite, tempsParMois: tempsParMois,

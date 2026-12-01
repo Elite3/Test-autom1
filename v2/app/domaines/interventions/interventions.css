@@ -23,6 +23,11 @@
 .int-panneau hr{border:0;border-top:1px solid var(--bord);margin:4px 0;width:100%}
 .int-rangee{flex-wrap:wrap;gap:8px}
 .int-note{margin:0;font-size:var(--second);color:var(--discret);line-height:1.5}
+/* 📊 Temps passé (v19 table.rk) : Site / Mois, Interv., Durée */
+.int-tableau{width:100%;border-collapse:collapse;font-size:var(--second)}
+.int-tableau th{text-align:left;font-weight:600;color:var(--discret);border-bottom:1px solid var(--bord);padding:5px 8px}
+.int-tableau td{border-bottom:1px solid var(--bord);padding:6px 8px;overflow-wrap:anywhere}
+.int-tableau td:nth-child(n+2),.int-tableau th:nth-child(n+2){text-align:right;white-space:nowrap;font-family:var(--mono)}
 .int-ecran-liste{display:grid;gap:12px}
 .int-filtres{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .int-filtres input,.int-filtres select{min-height:var(--cible);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:inherit;padding:0 10px}

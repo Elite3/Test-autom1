@@ -161,7 +161,8 @@ var DocProjet_ = {
 
   /**
    * Ajoute une photo à un élément, avec son image : dépôt dans Affaires/<code>/<dossierPhotos>/Photos/ puis note du
-   * fichier dans le document. x = { code, projet, rev, op, id (élément), legende, donnees ('data:image/jpeg;base64,…') }.
+   * fichier dans le document. x = { code, projet, rev, op, id (élément), legende, donnees ('data:image/jpeg;base64,…'),
+   * origine (photo reprise d'une sauvegarde : son identifiant d'origine, Interventions) }.
    * Rejouable : une op déjà appliquée ne crée pas de second fichier.
    * Le décodage et l'envoi Drive de l'image se font HORS verrou (le verrou n'est pas partagé avec l'autre projet
    * Apps Script : moins il dure, moins une écriture concurrente risque de passer). Si l'écriture échoue ensuite,
@@ -174,7 +175,7 @@ var DocProjet_ = {
     var m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+\/=]+)$/.exec(String(x.donnees || ''));
     if (!m) throw erreur_('SAISIE', 'Photo illisible : JPEG, PNG ou WebP attendu.');
     if (m[2].length > DocProjet_.PHOTO_MAX) throw erreur_('SAISIE', 'Photo trop lourde (6 Mo au plus).');
-    var x2 = { operation: 'ajouterPhoto', id: x.id, legende: x.legende }, fusion = DocProjet_.fusion_(d, x2);
+    var x2 = { operation: 'ajouterPhoto', id: x.id, legende: x.legende, origine: x.origine }, fusion = DocProjet_.fusion_(d, x2);
     // ctx.le est reposé sous le verrou (heure de l'écriture) ; celle-ci ne sert qu'aux contrôles de l'étape 1.
     var ctx = { par: u.email, le: new Date().toISOString(), op: op }, nomDoc = d.fichier(c.projet), quoi = '';
     var ajouter = function (doc) {

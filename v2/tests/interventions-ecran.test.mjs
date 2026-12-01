@@ -87,7 +87,7 @@ test('T2 à T5 : aide, chapitre Interventions (le « ? » de l\'onglet y mène) 
   vue(zone, ['interventions'], { fil(f) { fil = f; } });
   assert.deepEqual(JSON.parse(JSON.stringify(fil)), [['Aide'], ['Interventions']], 'le « ? » de l\'onglet Interventions ouvre ce chapitre');
   const t = sections.interventions;
-  for (const mot of ['Suivi d\'intervention · N', '📤', '☰', '+ Intervention', '⋯', '30 derniers jours', 'Temps cumulé', '⚠ N° en double', '💡 REX', '⌨ Prog.', 'en attente de synchronisation', 'lecture', 'Arrive avec la tranche T7',
+  for (const mot of ['Suivi d\'intervention · N', '📤', '☰', '+ Intervention', '⋯', '30 derniers jours', 'Temps cumulé', '⚠ N° en double', '💡 REX', '⌨ Prog.', 'en attente de synchronisation', 'lecture',
     // T3 : la fiche
     '← Retour à la liste', 'Tout s\'enregistre en tapant', 'quittant le champ', '10 s', 'Renuméroter celle-ci en INT-…', '⎘ Dupliquer', '🗑 Supprimer', '✂ Délier', '🗑 Archiver le projet', 'la plus récente',
     // T4 : les photos de la fiche
@@ -95,9 +95,12 @@ test('T2 à T5 : aide, chapitre Interventions (le « ? » de l\'onglet y mène) 
     // T5 : les documents
     '🖨 Imprimer', 'rapport d\'intervention', 'Imprimer quand même ?', 'Interventions/Rapports/', 'déposé tout seul', 'Réessayer', '🖼 Rapport complet (photos)', 'rapport complet', 'Ctrl + P', 'filtres actifs',
     // T6 : la demande du Suivi Chantier
-    'Demande du Suivi Chantier', 'Créer la fiche', 'Lier une fiche existante ▾', 'Ignorer', 'ne servent encore aucune action', '« À valider »'])
+    'Demande du Suivi Chantier', 'Créer la fiche', 'Lier une fiche existante ▾', 'Ignorer', 'ne servent encore aucune action', '« À valider »',
+    // T7 : temps passé, exports texte, sauvegarde
+    '📊 Temps passé', 'par mois', '📄 Markdown (texte seul)', '💡 Fiches REX seules', '📊 CSV (temps passé)', 'Duree_min', '⬇ Télécharger (.json)', 'photos comprises', 'INCOMPLÈTE', '⬆ Restaurer un .json', 'dans le projet ouvert', 'ne double rien', 'v19 est refusée'])
     assert.ok(t.includes(mot), 'aide Interventions : ' + mot);
   assert.doesNotMatch(t, /« Faire en intervention » depuis le Suivi arrive/, 'T6 livrée');
+  assert.doesNotMatch(t, /Arrive avec la tranche|En cours de reprise/, 'T7 livrée : plus de geste grisé');
   for (const mot of ['📋 Faire en intervention', '📋 INT-… · date · statut', 'N action(s) à valider : interventions terminées', 'ne repasse pas « À valider »']) assert.ok(sections.chantier.includes(mot), 'aide Suivi chantier : ' + mot);
   assert.ok(sections.cockpit.includes('Intervention à suivre'), 'aide Cockpit : Intervention à suivre');
   assert.match(sections.demarrer, /Cockpit · Chantier · Interv\. · Affaires/);

@@ -219,3 +219,38 @@ test('refus du serveur : bandeau « pas déposé … : cause » avec Réessayer,
   assert.equal(b[b.length - 1].texte, 'ℹ Pas de dépôt de « interventions-fiche-TRAITEMENT-INT-2026-001-2026-11-30 » : le projet « TRAITEMENT » est archivé : rien n’est déposé dans le Drive.');
   assert.equal(rapports(srv).length, 0);
 });
+
+// ---------- T7 : D4 Markdown, D5 REX, D6 CSV (v19 exportMarkdown, exportRex, exportCsv) ----------
+const AUTRE = { id: 'int-3', numero: '', date: '', site: '', projetLigne: '', titre: '', duree: null, statut: 'en-cours', etat: '', rex: '', alerte: '', photos: [] };
+
+test('D4 Markdown : en-tête v19 (titre, total, jour, filtres dits), « --- » et « ## jj/mm/aaaa — Objet » par fiche, méta v19 puis 2e ligne (V13), rubriques en gras dans l\'ordre', () => {
+  const { D } = docs();
+  assert.equal(D.markdown([], { aujourdhui: '2026-11-30' }), '', 'liste vide : rien');
+  const m = D.markdown([FICHE, AUTRE], { site: 'Bassin d\'aération', filtres: 'filtres : statut À suivre', aujourdhui: '2026-11-30' });
+  assert.equal(m.split('\n---\n')[0], '# Interventions — Bassin d\'aération\n\n_2 intervention(s) · 2 h 30 cumulées · export du 30/11/2026 · filtres : statut À suivre_\n');
+  const [, f1, f2] = m.split('\n---\n');
+  assert.equal(f1, '\n## 28/11/2026 — Défaut <LT-101>\n\n**Site :** Bassin d\'aération · **Projet :** Ligne 2 · **Durée :** 2 h 30 · **Statut :** À suivre\n\n' +
+    '**N° :** INT-2026-004 · **Intervenant :** Damien (AutoPilot) · **Heures :** appel 07:40 · fin 10:15 · **État final :** En service avec une solution provisoire · **Suite :** Remplacer le capteur — pour le 05/12/2026\n' +
+    '\n**État observé**\n\nMesure figée\nà 2,30 m\n\n**Objectif**\n\nRétablir une mesure fiable.\n\n**Programmation**\n\nBloc FB12 modifié\n\n**⚠ Point d\'attention**\n\nCapteur provisoire\n\n**💡 Retour d\'expérience**\n\nToujours vérifier la sonde\n');
+  assert.equal(f2, '\n##  — Sans titre\n\n**Statut :** En cours\n', 'v19 : pas de « Sans date », seul le statut est toujours dit, pas de 2e ligne vide');
+});
+
+test('D5 REX : seulement les fiches au REX rempli ; « ## Objet | Sans titre », « _date · site · projet_ », Contexte, REX, « > ⚠ alerte »', () => {
+  const { D } = docs();
+  assert.deepEqual(j(D.rex([AUTRE], { aujourdhui: '2026-11-30' })), { texte: '', n: 0 }, 'aucun REX renseigné');
+  const sansTitre = { ...AUTRE, id: 'int-4', rex: 'Noter les repères', date: '2026-11-02' };
+  const r = D.rex([FICHE, AUTRE, sansTitre], { aujourdhui: '2026-11-30' });
+  assert.equal(r.n, 2);
+  assert.equal(r.texte, '# Retours d\'expérience\n\n_2 fiche(s) · export du 30/11/2026_\n' +
+    '\n---\n\n## Défaut <LT-101>\n\n_28/11/2026 · Bassin d\'aération · Ligne 2_\n\n**Contexte :** Mesure figée\nà 2,30 m\n\nToujours vérifier la sonde\n\n> ⚠ Capteur provisoire\n' +
+    '\n---\n\n## Sans titre\n\n_02/11/2026_\n\nNoter les repères\n');
+});
+
+test('D6 CSV : BOM, « ; », en-tête et valeurs entre guillemets (guillemet doublé), CRLF, date ISO, 0 sans durée, statut en libellé, « oui » ou vide', () => {
+  const { D } = docs();
+  assert.equal(D.csv([]), '');
+  const c = D.csv([{ ...FICHE, titre: 'Défaut "LT-101"' }, AUTRE]);
+  assert.equal(c, '﻿"Date";"Site";"Projet";"Objet";"Duree_min";"Statut";"Alerte";"REX"\r\n' +
+    '"2026-11-28";"Bassin d\'aération";"Ligne 2";"Défaut ""LT-101""";"150";"À suivre";"oui";"oui"\r\n' +
+    '"";"";"";"";"0";"En cours";"";""');
+});

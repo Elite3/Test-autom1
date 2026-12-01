@@ -1,6 +1,6 @@
 /* Interventions (v19 AT_Interventions, « Suivi d'intervention ») : les fiches d'intervention d'un projet.
-   Tranches T2 (écran Liste), T3 (écran Fiche), T4 (photos de la fiche), T5 (documents) et T6 (« 📋 Faire en
-   intervention »), sur le déroulé de la v19.
+   Tranches T2 (écran Liste), T3 (écran Fiche), T4 (photos de la fiche), T5 (documents), T6 (« 📋 Faire en
+   intervention ») et T7 (temps passé, exports texte, sauvegarde), sur le déroulé de la v19.
    - En-tête : « Suivi d'intervention · N » (N fiches du projet, sans filtre), puis 📤, ☰ (Export / sauvegarde), + Intervention
      et ⋯ (Autres actions : 📊 Temps passé) ; sous lui, la barre projet (sélecteur groupé par affaire, + Projet,
      🗑 Archiver le projet) et le bandeau « Un seul projet dans l'affaire » (affaire choisie sous la barre, comme le Suivi).
@@ -26,8 +26,11 @@
      en bandeau « Demande du Suivi Chantier » sur son projet : Créer la fiche (liée, ouverte), Lier une fiche existante
      (fiches libres), Ignorer. Après un geste sur une fiche (statut, lien, délien, suppression), la règle « toutes les
      fiches liées terminées → À valider » est appliquée (AP2.chantierUI.verifierInterventions).
-   Les gestes des tranches suivantes sont présents mais désactivés (« Arrive avec la tranche Tn ») : le temps passé, les
-   exports texte et la sauvegarde (T7). */
+   - Temps passé, exports et sauvegarde (T7, v19 renderStats, exportMarkdown, exportRex, exportCsv, exporterSauvegarde_,
+     fusionnerPerProjet_) : ⋯ › 📊 Temps passé (par site, par mois, sur la liste filtrée, recalculé à chaque filtre : E3) ;
+     ☰ › 📄 Markdown, 💡 Fiches REX seules, 📊 CSV (liste filtrée) ; ⬇ Télécharger (.json) : tous les projets, photos
+     comprises ; ⬆ Restaurer un .json : fiches absentes ajoutées au projet ouvert, après la question v19
+     (noyau/interventions-sauvegarde.js). */
 (function () {
   var ui = AP2.ui, esc = ui.esc, M = AP2.magasin, CU = AP2.chantierUI, R = INTERVENTIONS_;
   var DERNIER = 'ap2:interventions:dernier';
@@ -60,9 +63,6 @@
 
   function projets() { return CU.projets(); }
   function trouverProjet(cle) { return projets().filter(function (p) { return p.cle === cle; })[0] || null; }
-
-  /** Geste d'une tranche pas encore livrée : présent, désactivé, avec son infobulle (règle du plan, critique C35). */
-  var plusTard = function (t) { return ' aria-disabled="true" data-tranche="' + t + '" title="Arrive avec la tranche ' + t + '"'; };
 
   /** « + Projet » (v19 createProject) : le formulaire commun « affaire et projet », bouton « Créer le projet ». */
   function nouveauProjet(ctx) {
@@ -113,6 +113,8 @@
   var creee = function (doc, numero, cree) { return ((doc && doc.fiches) || []).filter(function (f) { return f.numero === numero && f.creeLe === cree; })[0] || null; };
   /** Paragraphes d'une question v19 (confirm : lignes séparées par \n). */
   var paragraphes = function (t) { return t.split('\n\n').map(function (p) { return '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>'; }).join(''); };
+  /** Message v19 (alert : un seul bouton OK, même texte). */
+  function alerte(titre, texte) { ui.modale({ titre: titre, corps: paragraphes(texte), actions: [{ libelle: 'OK', prim: true }] }); }
   /** Question v19 (confirm : OK / Annuler, même texte) → Promise<booléen> ; Échap ou le voile valent Annuler. */
   function question(titre, texte) {
     return new Promise(function (ok) {
@@ -147,23 +149,28 @@
       '<button class="btn petit" type="button" id="int-menu" title="Export / sauvegarde" aria-label="Export / sauvegarde" aria-expanded="false" aria-controls="int-panneau-menu">☰</button>' +
       (ecr ? '<button class="btn petit prim" type="button" id="int-nouvelle">+ Intervention</button>' : '') +
       '<button class="btn petit" type="button" id="int-plus" aria-haspopup="true" aria-expanded="false" aria-controls="int-plus-menu" aria-label="Autres actions" title="Autres actions : temps passé">⋯</button>' +
-      '<div class="int-plus-menu" id="int-plus-menu" hidden><button class="btn petit" type="button" id="int-stats" aria-label="Temps passé"' + plusTard('T7') + '>📊 Temps passé</button></div>' +
+      '<div class="int-plus-menu" id="int-plus-menu" hidden><button class="btn petit" type="button" id="int-stats" aria-label="Temps passé" title="Temps passé" aria-expanded="false" aria-controls="int-panneau-stats">📊 Temps passé</button></div>' +
       '</div></div><section class="tete-interv">' +
       '<div class="int-barre-projet"><label class="selecteur-chantier"><span class="sr">Projet</span><select id="int-projet"></select></label>' +
       (ecr ? '<button class="btn petit" type="button" id="int-nouveau-projet">+ Projet</button>' +
         '<button class="btn petit danger" type="button" id="int-archiver" title="Archiver le projet actif (non destructif : ses documents restent dans le dossier de l’affaire)">🗑 Archiver le projet</button>' : '') + '</div>' +
       '<div class="int-bandeau-act" id="int-demande" role="region" aria-label="Demande du Suivi Chantier" hidden></div>' +
       '<div class="bandeau-seul" id="int-seul" role="status" hidden></div>' +
+      // v19 panelStats : deux tableaux de la liste filtrée
+      '<section class="carte int-panneau" id="int-panneau-stats" hidden><div class="corps">' +
+      '<h3>Temps passé par site</h3><table class="int-tableau"><thead><tr><th>Site</th><th>Interv.</th><th>Durée</th></tr></thead><tbody id="int-stats-site"></tbody></table>' +
+      '<hr><h3>Par mois</h3><table class="int-tableau"><thead><tr><th>Mois</th><th>Interv.</th><th>Durée</th></tr></thead><tbody id="int-stats-mois"></tbody></table>' +
+      '</div></section>' +
       '<section class="carte int-panneau" id="int-panneau-menu" hidden><div class="corps">' +
       '<h3>Export</h3><div class="rang int-rangee">' +
       '<button class="btn petit" type="button" id="int-rapport">🖼 Rapport complet (photos)</button>' +
-      '<button class="btn petit" type="button"' + plusTard('T7') + '>📄 Markdown (texte seul)</button>' +
-      '<button class="btn petit" type="button"' + plusTard('T7') + '>💡 Fiches REX seules</button>' +
-      '<button class="btn petit" type="button"' + plusTard('T7') + '>📊 CSV (temps passé)</button></div>' +
+      '<button class="btn petit" type="button" id="int-md">📄 Markdown (texte seul)</button>' +
+      '<button class="btn petit" type="button" id="int-rex">💡 Fiches REX seules</button>' +
+      '<button class="btn petit" type="button" id="int-csv">📊 CSV (temps passé)</button></div>' +
       '<p class="int-note">Les exports tiennent compte des filtres actifs — filtre par site ou par période, puis exporte. Le <b>rapport complet</b> est un fichier HTML autoportant : photos incluses, s\'ouvre partout et s\'imprime en PDF (Ctrl+P). Le <b>Markdown</b> reste léger, sans photos, pour un copier-coller dans un CR.</p>' +
       '<hr><h3>Sauvegarde</h3><div class="rang int-rangee">' +
-      '<button class="btn petit" type="button"' + plusTard('T7') + '>⬇ Télécharger (.json)</button>' +
-      (ecr ? '<button class="btn petit" type="button" id="int-restaurer"' + plusTard('T7') + '>⬆ Restaurer un .json</button>' : '') + '</div>' +
+      '<button class="btn petit" type="button" id="int-sauver">⬇ Télécharger (.json)</button>' +
+      (ecr ? '<button class="btn petit" type="button" id="int-restaurer">⬆ Restaurer un .json</button><input type="file" id="int-fichier" accept=".json,application/json" hidden>' : '') + '</div>' +
       '<p class="int-note">La restauration ajoute les fiches absentes <b>dans le projet ouvert</b>, après confirmation, quelle que soit leur étiquette « Projet / ligne » ; une fiche déjà présente (ici ou dans un autre projet) n\'est pas recopiée, mais les photos que la sauvegarde contient pour elle sont reprises (dossier du projet de la fiche). Aucun écrasement.</p>' +
       '</div></section></section>' +
       (idFiche ? '<div class="int-ecran-fiche" id="int-ecran"><div class="chargement" role="status">Chargement…</div></div>' :
@@ -234,24 +241,32 @@
     document.addEventListener('click', horsMenu);
     document.addEventListener('focusin', horsMenu);
 
-    /* ---- Panneaux exclusifs (v19 bascule : ouvrir l'un ferme l'autre, recliquer referme) : ☰ ; 📊 Temps passé en T7 ---- */
-    var bMenu = $('#int-menu'), panneauMenu = $('#int-panneau-menu');
-    bMenu.addEventListener('click', function () {
-      var ouvrir = panneauMenu.hidden;
-      panneauMenu.hidden = !ouvrir; bMenu.setAttribute('aria-expanded', String(ouvrir));
-    });
+    /* ---- Panneaux exclusifs (v19 bascule : ouvrir l'un ferme l'autre, recliquer referme) : 📊 Temps passé et ☰ ---- */
+    var bMenu = $('#int-menu'), panneauMenu = $('#int-panneau-menu'), bStats = $('#int-stats'), panneauStats = $('#int-panneau-stats');
+    function bascule(panneau, bouton) {
+      var ouvrir = panneau.hidden;
+      [[panneauMenu, bMenu], [panneauStats, bStats]].forEach(function (q) { q[0].hidden = true; q[1].setAttribute('aria-expanded', 'false'); });
+      if (!ouvrir) return;
+      panneau.hidden = false; bouton.setAttribute('aria-expanded', 'true');
+      if (panneau === panneauStats) peindreStats();
+    }
+    bMenu.addEventListener('click', function () { bascule(panneauMenu, bMenu); });
+    bStats.addEventListener('click', function () { bascule(panneauStats, bStats); });
+    /**
+     * 📊 Temps passé (v19 renderStats) : par site (durée décroissante) et par mois (du plus récent), sur la liste filtrée.
+     * Recalculé à chaque filtre et à chaque changement du document tant qu'il est ouvert (v19 : seulement à l'ouverture, E3).
+     */
+    function peindreStats() {
+      if (panneauStats.hidden) return;
+      var l = lu ? R.filtrer(fiches(), FILTRES, M.aujourdhui()) : [];
+      var lignes = function (t) {
+        return t.map(function (x) { return '<tr><td>' + esc(x.cle) + '</td><td>' + x.n + '</td><td>' + esc(R.fmtDuree(x.minutes)) + '</td></tr>'; }).join('') ||
+          '<tr><td colspan="3" class="attenue">' + (lu ? 'Aucune donnée.' : 'Interventions non lues.') + '</td></tr>';
+      };
+      $('#int-stats-site').innerHTML = lignes(R.tempsParSite(l));
+      $('#int-stats-mois').innerHTML = lignes(R.tempsParMois(l));
+    }
 
-    /* ---- Gestes d'une tranche à venir : rien n'est fait, on le dit (une infobulle ne se voit pas au doigt) ---- */
-    racine.addEventListener('click', function (e) {
-      var t = e.target.closest('[data-tranche]');
-      if (!t) return;
-      e.preventDefault();
-      ui.toast('Arrive avec la tranche ' + t.dataset.tranche, 'info');
-    });
-    racine.addEventListener('keydown', function (e) {
-      var t = e.target.closest('[role=button][data-tranche]');
-      if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ui.toast('Arrive avec la tranche ' + t.dataset.tranche, 'info'); }
-    });
     var bProjet = $('#int-nouveau-projet');
     if (bProjet) bProjet.addEventListener('click', function () { nouveauProjet(ctx); });
 
@@ -347,6 +362,152 @@
       });
     });
 
+    /* ======================= Exports texte, sauvegarde et restauration (T7) ======================= */
+    /** La liste filtrée, ou null (document pas encore lu : on le dit). */
+    function filtree() {
+      if (!lu) { ui.toast('Interventions non lues : réessaie quand elles seront chargées.', 'nok'); return null; }
+      return R.filtrer(fiches(), FILTRES, M.aujourdhui());
+    }
+    var surClic = function (b, fn) { if (b) b.addEventListener('click', fn); };
+    // ☰ › 📄 Markdown (texte seul) (v19 exportMarkdown) : « Rien à exporter » si la liste filtrée est vide
+    surClic($('#int-md'), function () {
+      var l = filtree(), j = M.aujourdhui(); if (!l) return;
+      if (!l.length) { ui.toast('Rien à exporter', 'info'); return; }
+      ui.telecharger(R.nomExport('interventions', FILTRES.site, j, 'md'), D.markdown(l, { site: FILTRES.site, filtres: R.texteFiltres(FILTRES), aujourdhui: j }), 'text/markdown;charset=utf-8');
+      ui.toast('Rapport exporté', 'ok');
+    });
+    // ☰ › 💡 Fiches REX seules (v19 exportRex) : les fiches filtrées dont le REX est rempli
+    surClic($('#int-rex'), function () {
+      var l = filtree(), j = M.aujourdhui(); if (!l) return;
+      var r = D.rex(l, { aujourdhui: j });
+      if (!r.n) { ui.toast('Aucun REX renseigné', 'info'); return; }
+      ui.telecharger(R.nomExport('rex', FILTRES.site, j, 'md'), r.texte, 'text/markdown;charset=utf-8');
+      ui.toast(r.n + ' fiche(s) REX exportée(s)', 'ok');
+    });
+    // ☰ › 📊 CSV (temps passé) (v19 exportCsv)
+    surClic($('#int-csv'), function () {
+      var l = filtree(), j = M.aujourdhui(); if (!l) return;
+      if (!l.length) { ui.toast('Rien à exporter', 'info'); return; }
+      ui.telecharger(R.nomExport('temps-interventions', FILTRES.site, j, 'csv'), D.csv(l), 'text/csv;charset=utf-8');
+      ui.toast('CSV exporté', 'ok');
+    });
+    var S = AP2.interventionsSauvegarde;
+    // ☰ › ⬇ Télécharger (.json) (v19 exporterSauvegarde_) : tous les projets, sans filtre, photos comprises ; ce qui n'a pas
+    // pu être lu est dit (« INCOMPLÈTE »). Aussi en lecture (un téléchargement n'écrit rien).
+    unSeul($('#int-sauver'), function () {
+      ui.toast('Préparation de la sauvegarde…', 'info');
+      return S.sauvegarder(M.aujourdhui()).then(function (r) {
+        ui.telecharger(r.nom, r.texte, 'application/json');
+        if (r.bilan.complet) { ui.toast('Sauvegarde téléchargée' + (r.photos ? ' (' + r.photos + ' photo' + (r.photos > 1 ? 's' : '') + ')' : ''), 'ok'); return; }
+        ui.toast('⚠ Sauvegarde INCOMPLÈTE téléchargée', 'nok');
+        alerte('Sauvegarde incomplète', '⚠ Le fichier est téléchargé, mais il est INCOMPLET : ' + r.bilan.texte + '.\n\nReviens en ligne puis recommence avant de t\'en servir comme sauvegarde.');
+      });
+    });
+    // ☰ › ⬆ Restaurer un .json (v19 fusionnerPerProjet_) : écriture seulement
+    var bRestaurer = $('#int-restaurer'), choixFichier = $('#int-fichier');
+    if (bRestaurer) {
+      bRestaurer.addEventListener('click', function () { if (!bRestaurer.dataset.occupe) choixFichier.click(); });
+      choixFichier.addEventListener('change', function () {
+        var f = choixFichier.files && choixFichier.files[0];
+        choixFichier.value = '';
+        if (!f) return;
+        bRestaurer.dataset.occupe = '1';
+        restaurer(f).then(function () { delete bRestaurer.dataset.occupe; });
+      });
+    }
+    /** Lecture ou restauration interrompue (v19 : toast et alerte, l'erreur brute dite). */
+    function interrompue(e) {
+      ui.toast('Erreur de lecture du fichier', 'nok');
+      alerte('Restauration interrompue', 'Restauration interrompue : ' + (e && e.message ? e.message : String(e)) + '\n\nFichier illisible, ou projet impossible à lire. Rien n\'a été écrit si la question « … vont être restaurées » n\'a pas été acceptée.');
+    }
+    function lireFichier(f) {
+      return new Promise(function (ok, ko) {
+        var rd = new FileReader();
+        rd.onload = function () { ok(String(rd.result || '')); };
+        rd.onerror = function () { ko(rd.error || new Error('lecture impossible')); };
+        rd.readAsText(f);
+      });
+    }
+    /**
+     * Restauration (v19 fusionnerPerProjet_) : le fichier lu et vérifié (format v2), les autres projets lus pour
+     * reconnaître une fiche déjà rangée ailleurs, la question v19, puis : images gardées sur l'appareil d'abord (refusées :
+     * rien n'est écrit), fiches ajoutées au projet ouvert (restaurerFiches), puis chaque photo envoyée au projet de sa fiche.
+     */
+    function restaurer(f) {
+      return lireFichier(f).then(function (texte) {
+        var o;
+        try { o = JSON.parse(texte); } catch (e) { interrompue(e); return; }
+        var l = S.lire(o), nomCible = S.nomDe(code, projet);
+        if (l.refus === 'invalide') { ui.toast('Fichier invalide', 'nok'); return; }
+        if (l.refus) { ui.toast('Import refusé', 'nok'); alerte('Import refusé', l.message); return; }
+        if (!lu) { ui.toast('Restauration annulée : aucun projet valide ouvert', 'nok'); return; }
+        if (!l.fiches.length) { alerte('Rien à restaurer', 'Rien à restaurer dans « ' + nomCible + ' » : la sauvegarde ne contient aucune fiche.\n\nRien n\'a changé.'); return; }
+        ui.toast('Restauration : lecture des projets…', 'info');
+        return S.autresProjets(cleP).then(function (a) {
+          var an = S.analyser(l.fiches, { cle: cleP, nom: nomCible, doc: M.document('interventions', code, projet) || doc }, a.autres);
+          var reprises = an.photos.filter(function (q) { return q.deja; }).length;
+          if (!an.nouvelles.length && !reprises) { alerte('Rien à restaurer', S.texteRien(nomCible, an.vus, an.dejaIci, an.dejaAilleurs, a.nonLus)); return; }
+          return question('Restaurer une sauvegarde', S.texteRestauration(an.nouvelles.length, nomCible, an.dejaIci, an.dejaAilleurs, a.nonLus, an.photosDeja)).then(function (oui) {
+            if (!oui) { ui.toast('Restauration annulée : rien n\'a changé', 'info'); return; }
+            return ecrireRestauration(an, reprises, nomCible);
+          });
+        });
+      }).catch(interrompue);
+    }
+    function ecrireRestauration(an, reprises, nomCible) {
+      var gardees = [], ARRET = {};
+      // 1. toutes les images d'abord, sur l'appareil (v19 apGarderPhotosLot_ : refusées → « Import annulé », rien d'écrit)
+      return an.photos.reduce(function (suite, q) {
+        return suite.then(function () {
+          var op = M.nouvelOp(), k = q.cle.split('/');
+          return AP2.photos.garder(M.idPhoto(op), k[0], k[1], q.donnees, false, { domaine: 'interventions', element: q.fiche, legende: q.legende, origine: q.id }).then(function () { gardees.push({ q: q, op: op }); });
+        });
+      }, Promise.resolve()).then(null, function () {
+        oublier(gardees);
+        ui.toast('Import annulé : photos non enregistrées', 'nok');
+        throw ARRET;
+      }).then(function () {
+        // 2. les fiches absentes, dans le projet ouvert
+        if (!an.nouvelles.length) return null;
+        return M.appliquer('interventions', code, projet, { operation: 'restaurerFiches', fiches: an.nouvelles }).then(null, function (e) { oublier(gardees); throw e; });
+      }).then(function () {
+        // 3. chaque photo, dans le projet de sa fiche, l'une après l'autre (une refusée n'arrête pas les autres)
+        var refus = [];
+        return gardees.reduce(function (suite, g) {
+          return suite.then(function () {
+            var k = g.q.cle.split('/');
+            return M.photo('interventions', k[0], k[1], g.q.fiche, g.q.donnees, g.q.legende, { op: g.op, gardee: true, origine: g.q.id }).then(null, function (e) { refus.push(e.message); });
+          });
+        }, Promise.resolve()).then(function () { return refus; });
+      }).then(function (refus) {
+        bilanRestauration(an, reprises, nomCible, refus);
+      }, function (e) { if (e !== ARRET) interrompue(e); });
+    }
+    function oublier(gardees) { gardees.forEach(function (g) { AP2.photos.oublier(M.idPhoto(g.op)); }); }
+    /** Ce que la restauration a fait (v19 : importée(s), envoi en attente, import incomplet). */
+    function bilanRestauration(an, reprises, nomCible, refus) {
+      var n = an.nouvelles.length, cles = {};
+      an.photos.forEach(function (q) { cles[q.cle] = true; });
+      if (n) cles[cleP] = true;
+      var noms = function (l) { return l.map(function (c) { var k = c.split('/'); return S.nomDe(k[0], k[1]); }).join(', '); };
+      var enAttente = Object.keys(cles).filter(function (c) { return M.file().some(function (o) { return o.cle === 'interventions:' + c; }); });
+      panneauMenu.hidden = true; bMenu.setAttribute('aria-expanded', 'false');   // v19 : le menu se referme
+      if (M.etat().stockagePlein) {
+        ui.toast('⚠ Import incomplet', 'nok');
+        alerte('Import incomplet', '⚠ Import INCOMPLET : non enregistré sur cet appareil (stockage plein) pour : ' + noms(Object.keys(cles)) + '.\n\nLibère de la place (exporte une sauvegarde, archive un projet) puis recommence : l\'import ne double rien.');
+      } else if (refus.length) {
+        ui.toast('⚠ Import incomplet', 'nok');
+        alerte('Import incomplet', '⚠ Import INCOMPLET : ' + refus.length + ' photo' + (refus.length > 1 ? 's' : '') + ' refusée' + (refus.length > 1 ? 's' : '') + ' (' + refus[0] + ').\n\nElles restent sur cet appareil (fenêtre Synchronisation : Réessayer ou Abandonner) ; recommencer la restauration ne double rien.');
+      } else if (enAttente.length) {
+        ui.toast(n + ' intervention(s) importée(s) — envoi en attente', 'info');
+        alerte('Envoi en attente', 'Importé sur cet appareil, mais pas encore envoyé au serveur pour : ' + noms(enAttente) + '.\n\nL\'envoi repartira seul au retour du réseau ; ne vide pas les données du navigateur d\'ici là.');
+      } else {
+        var d = M.document('interventions', code, projet);
+        ui.toast(n + ' intervention(s) importée(s)' + (reprises ? ' — ' + reprises + ' photo(s) de fiches déjà présentes reprise(s)' : '') +
+          (d && Object.keys(R.numerosEnDouble(d.fiches)).length ? ' — ⚠ n° en double : voir les fiches marquées' : ''), 'ok');
+      }
+    }
+
     /* ======================= « 📋 Faire en intervention » : bandeau « Demande du Suivi Chantier » (T6, v19 IV:802-888) =======================
        Visible en liste comme dans une fiche, seulement sur le projet de la demande (recalculé à chaque repeinture), avec le
        droit d'écriture. Rien n'est écrit avant un des trois choix ; chacun efface la demande d'abord (un double clic
@@ -401,16 +562,16 @@
     });
 
     var peindreEcran = idFiche ? ecranFiche() : ecranListe();
-    var peindreDoc = function () { peindreEcran(); peindreDemande(); };
+    var peindreDoc = function () { peindreEcran(); peindreDemande(); peindreStats(); };
 
     /* ======================= Écran Liste ======================= */
     function ecranListe() {
       /* Filtres (v19 : la recherche filtre à chaque frappe ; le site est une égalité stricte) */
       $('#int-q').value = FILTRES.q; $('#int-statut').value = FILTRES.statut; $('#int-periode').value = FILTRES.periode;
-      $('#int-q').addEventListener('input', function (e) { FILTRES.q = e.target.value; peindreListe(); });
-      $('#int-site').addEventListener('change', function (e) { FILTRES.site = e.target.value; peindreListe(); });
-      $('#int-statut').addEventListener('change', function (e) { FILTRES.statut = e.target.value; peindreListe(); });
-      $('#int-periode').addEventListener('change', function (e) { FILTRES.periode = e.target.value; peindreListe(); });
+      $('#int-q').addEventListener('input', function (e) { FILTRES.q = e.target.value; peindreListe(); peindreStats(); });
+      $('#int-site').addEventListener('change', function (e) { FILTRES.site = e.target.value; peindreListe(); peindreStats(); });
+      $('#int-statut').addEventListener('change', function (e) { FILTRES.statut = e.target.value; peindreListe(); peindreStats(); });
+      $('#int-periode').addEventListener('change', function (e) { FILTRES.periode = e.target.value; peindreListe(); peindreStats(); });
       /* Toucher une carte ouvre la fiche, en haut de page (v19 ouvrir) */
       var liste = $('#int-liste');
       liste.addEventListener('click', function (e) { var c = e.target.closest('.int-carte'); if (c) ouvrirFiche(c.dataset.id); });

@@ -4,6 +4,8 @@
      Le REX n'y est jamais (il reste interne, v19).
    - rapport(fiches, o) : D2 / D3, le rapport complet de la liste filtrée (🖼 téléchargé en .html autoportant, 📤 déposé
      en PDF), une section par fiche, REX compris (choix 3 : fidélité v19).
+   - markdown, rex, csv : D4 (📄 Markdown, texte seul), D5 (💡 Fiches REX seules), D6 (📊 CSV du temps passé), sur la
+     liste filtrée, textes de la v19.
    Sans charte d'entreprise (commune, à venir) : couleurs neutres de la v19 (#1a1a1a, #cfd4da). Les couleurs sont celles
    du papier, pas de l'apparence de l'appli : elles restent ici, hors des domaines.
    Écarts v19 corrigés (sans changer la mise en page) : le rapport complet dit ses filtres (V4), porte une 2e ligne
@@ -166,5 +168,85 @@
       corps + '<div class="pied">' + esc(pied) + '</div></body></html>';
   }
 
-  AP2.interventionsDocs = { fiche: fiche, rapport: rapport, photos: photos, images: images };
+  /* ---------- D4, D5, D6 : fichiers texte de la liste filtrée (v19 exportMarkdown, exportRex, exportCsv) ---------- */
+
+  /** 2e ligne méta (V13) : n°, intervenant, heures, équipement, état final, suite — en texte, pour le Markdown. */
+  function plusTexte(f) {
+    var t = [];
+    if (rempli(f.numero)) t.push('**N° :** ' + rempli(f.numero));
+    if (rempli(f.intervenant)) t.push('**Intervenant :** ' + rempli(f.intervenant));
+    if (heures(f)) t.push('**Heures :** ' + heures(f));
+    if (rempli(f.equipement)) t.push('**Équipement :** ' + rempli(f.equipement));
+    if (f.etatFinal && R.ETATS_FINAUX[f.etatFinal]) t.push('**État final :** ' + R.ETATS_FINAUX[f.etatFinal]);
+    if (rempli(f.suiteQuoi)) t.push('**Suite :** ' + rempli(f.suiteQuoi) + (rempli(f.suiteQui) ? ' — par ' + rempli(f.suiteQui) : '') + (f.suiteQuand ? ' — pour le ' + R.fmtDate(f.suiteQuand) : ''));
+    return t.join(' · ');
+  }
+  /**
+   * D4 — Markdown, texte seul (v19 exportMarkdown, I:3262-3285). fiches : déjà filtrées et triées. o = { site, filtres,
+   * aujourdhui }. Comme le rapport complet : la ligne d'en-tête dit les filtres (V4) et une 2e ligne méta suit la
+   * première (V13). '' si la liste est vide.
+   */
+  function markdown(fiches, o) {
+    o = o || {};
+    var l = fiches || [];
+    if (!l.length) return '';
+    var total = l.reduce(function (s, f) { return s + (Number(f.duree) || 0); }, 0);
+    var m = '# Interventions' + (o.site ? ' — ' + o.site : '') + '\n\n';
+    m += '_' + l.length + ' intervention(s) · ' + R.fmtDuree(total) + ' cumulées · export du ' + R.fmtDate(o.aujourdhui) + (o.filtres ? ' · ' + o.filtres : '') + '_\n';
+    l.forEach(function (f) {
+      m += '\n---\n\n## ' + R.fmtDate(f.date) + ' — ' + (f.titre || 'Sans titre') + '\n\n';
+      var e = [];
+      if (f.site) e.push('**Site :** ' + f.site);
+      if (f.projetLigne) e.push('**Projet :** ' + f.projetLigne);
+      if (Number(f.duree)) e.push('**Durée :** ' + R.fmtDuree(f.duree));
+      e.push('**Statut :** ' + (R.LIBELLES[f.statut] || f.statut));
+      m += e.join(' · ') + '\n';
+      var plus = plusTexte(f);
+      if (plus) m += '\n' + plus + '\n';   // paragraphe à part : une simple fin de ligne la collerait à la première
+      var s = function (t, v) { if (rempli(v)) m += '\n**' + t + '**\n\n' + rempli(v) + '\n'; };
+      s('État observé', f.etat);
+      s('Objectif', f.objectif);
+      s('Cas technique', f.technique);
+      s('Programmation', f.programmation);
+      s('⚠ Point d\'attention', f.alerte);
+      s('💡 Retour d\'expérience', f.rex);
+    });
+    return m;
+  }
+  /**
+   * D5 — Fiches REX seules (v19 exportRex, I:3390-3403) : les fiches de la liste dont le retour d'expérience est rempli.
+   * o = { aujourdhui }. → { texte, n } ; n = 0 (texte '') : aucun REX renseigné.
+   */
+  function rex(fiches, o) {
+    o = o || {};
+    var l = (fiches || []).filter(function (f) { return rempli(f.rex); });
+    if (!l.length) return { texte: '', n: 0 };
+    var m = '# Retours d\'expérience\n\n_' + l.length + ' fiche(s) · export du ' + R.fmtDate(o.aujourdhui) + '_\n';
+    l.forEach(function (f) {
+      m += '\n---\n\n## ' + (f.titre || 'Sans titre') + '\n\n';
+      m += '_' + R.fmtDate(f.date) + (f.site ? ' · ' + f.site : '') + (f.projetLigne ? ' · ' + f.projetLigne : '') + '_\n\n';
+      if (rempli(f.etat)) m += '**Contexte :** ' + rempli(f.etat) + '\n\n';
+      m += rempli(f.rex) + '\n';
+      if (rempli(f.alerte)) m += '\n> ⚠ ' + rempli(f.alerte) + '\n';
+    });
+    return { texte: m, n: l.length };
+  }
+  /**
+   * D6 — CSV du temps passé (v19 exportCsv, I:3405-3416) : marque BOM, « ; », toutes les valeurs et l'en-tête entre
+   * guillemets, fins de ligne CRLF ; date ISO brute, durée en minutes (0 sans durée), statut en libellé, Alerte et REX
+   * « oui » ou vide. '' si la liste est vide.
+   */
+  function csv(fiches) {
+    var l = fiches || [];
+    if (!l.length) return '';
+    var q = function (v) { return '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"'; };
+    var lignes = [['Date', 'Site', 'Projet', 'Objet', 'Duree_min', 'Statut', 'Alerte', 'REX'].map(q).join(';')];
+    l.forEach(function (f) {
+      lignes.push([f.date, f.site, f.projetLigne, f.titre, Number(f.duree) || 0, R.LIBELLES[f.statut] || f.statut,
+        rempli(f.alerte) ? 'oui' : '', rempli(f.rex) ? 'oui' : ''].map(q).join(';'));
+    });
+    return '\ufeff' + lignes.join('\r\n');
+  }
+
+  AP2.interventionsDocs = { fiche: fiche, rapport: rapport, markdown: markdown, rex: rex, csv: csv, photos: photos, images: images };
 })();

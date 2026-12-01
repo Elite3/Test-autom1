@@ -373,3 +373,17 @@ test('T6 : ligne d\'une fiche liée sous l\'action (v19 intCarteHtml_) et fiches
   appliquer(d, { operation: 'modifierFiche', id: f2.id, champs: { statut: 'a-suivre' }, avant: { statut: 'en-cours' } });
   assert.deepEqual(J(I.fichesASuivre(d.fiches).map(f => f.titre)), ['Vanne V-410', 'Pompe P-301'], 'ordre du document (v19 synMesurerInterv_)');
 });
+
+test('T7 : photo reprise d\'une sauvegarde — son identifiant d\'origine est gardé (photoPresente la reconnaît), un identifiant invalide est ignoré', () => {
+  const d = avecFiches(), id = d.fiches[0].id;
+  appliquer(d, { operation: 'ajouterPhoto', id, legende: 'Vue', origine: 'pho-ancienne-01' }, 'op-reprise-01');
+  appliquer(d, { operation: 'ajouterPhoto', id, legende: '', origine: '<pas un id>' }, 'op-reprise-02');
+  const [p1, p2] = d.fiches[0].photos;
+  assert.equal(p1.id, 'pho-reprise-01', 'l\'id de la photo dérive toujours de l\'op');
+  assert.equal(p1.origine, 'pho-ancienne-01');
+  assert.equal('origine' in p2, false);
+  assert.equal(I.photoPresente(d.fiches[0], 'pho-ancienne-01'), true, 'reprise : reconnue par son origine');
+  assert.equal(I.photoPresente(d.fiches[0], 'pho-reprise-01'), true, 'même identifiant');
+  assert.equal(I.photoPresente(d.fiches[0], 'pho-autre'), false);
+  assert.equal(I.photoPresente(d.fiches[1], 'pho-ancienne-01'), false, 'une autre fiche ne la porte pas');
+});

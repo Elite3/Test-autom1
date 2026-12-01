@@ -22,7 +22,7 @@ const plat = chemin => chemin.replace(/^\.\.\//, '').split('/').join('__');
 const VERSION = JSON.parse(lire(path.join(RACINE, 'version.json')));
 
 /** Ordre de chargement du noyau : fixe et explicite. */
-const NOYAU = { css: ['ui/jetons.css', 'ui/couleurs.css', 'ui/skins.css', 'ui/polices.css', 'ui/composants.css', 'ui/coque.css'], js: ['../partage/chantier.js', '../partage/interventions.js', '../partage/affaires.js', 'noyau/rpc.js', 'noyau/ui.js', 'noyau/icones.js', 'noyau/photos.js', 'noyau/magasin.js', 'noyau/chantier-ui.js', 'noyau/depots.js', 'noyau/interventions-docs.js', 'noyau/apparence.js', 'noyau/app.js'] };
+const NOYAU = { css: ['ui/jetons.css', 'ui/couleurs.css', 'ui/skins.css', 'ui/polices.css', 'ui/composants.css', 'ui/coque.css'], js: ['../partage/chantier.js', '../partage/interventions.js', '../partage/affaires.js', 'noyau/rpc.js', 'noyau/ui.js', 'noyau/icones.js', 'noyau/photos.js', 'noyau/magasin.js', 'noyau/chantier-ui.js', 'noyau/depots.js', 'noyau/interventions-docs.js', 'noyau/interventions-sauvegarde.js', 'noyau/apparence.js', 'noyau/app.js'] };
 
 function erreur(m) { console.error('✗ ' + m); process.exit(1); }
 

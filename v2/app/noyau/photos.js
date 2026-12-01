@@ -57,9 +57,9 @@
       });
     });
   }
-  /** Parcourt les enregistrements sans garder les images en mémoire : [{ id, code, projet, envoyee, le, domaine, element, action, legende }]. */
+  /** Parcourt les enregistrements sans garder les images en mémoire : [{ id, code, projet, envoyee, le, domaine, element, action, legende, origine }]. */
   function inventaire() {
-    var resume = function (e) { return { id: e.id, code: e.code, projet: e.projet, envoyee: !!e.envoyee, le: e.le, domaine: e.domaine, element: e.element, action: e.action, legende: e.legende }; };
+    var resume = function (e) { return { id: e.id, code: e.code, projet: e.projet, envoyee: !!e.envoyee, le: e.le, domaine: e.domaine, element: e.element, action: e.action, legende: e.legende, origine: e.origine }; };
     return transaction('readonly', function (s) {
       var liste = [], c = s.openCursor();
       c.onsuccess = function (ev) { var k = ev.target.result; if (!k) return; liste.push(resume(k.value)); k.continue(); };
@@ -109,7 +109,7 @@
       });
     },
     /**
-     * Range une image sur l'appareil. envoyee = false tant que le serveur ne l'a pas. extra = { domaine, element, legende }
+     * Range une image sur l'appareil. envoyee = false tant que le serveur ne l'a pas. extra = { domaine, element, legende, origine }
      * (domaine « chantier », « interventions »… ; element = action, fiche…) : de quoi la renvoyer si son op venait à
      * manquer (ancienne forme : { action }, photo du chantier). Stockage plein : les images déjà envoyées sont libérées,
      * puis un second essai est fait.
@@ -119,6 +119,7 @@
       var el = extra && (extra.element || extra.action);
       if (el) {
         enr.domaine = extra.domaine || 'chantier'; enr.element = el; enr.legende = extra.legende || '';
+        if (extra.origine) enr.origine = extra.origine;
         if (enr.domaine === 'chantier') enr.action = el;   // lue par une version précédente de l'application
       }
       var ranger = function () { return transaction('readwrite', function (s) { return s.put(enr); }, function () { memoire[id] = enr; }); };
