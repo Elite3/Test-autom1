@@ -127,7 +127,7 @@ test('E6 : aide, section « Dossier PDF » (essais-dossier, le « ? » de 📚 y
   assert.ok(h.indexOf('aide-essais-criteres') < h.indexOf('aide-essais-dossier'), 'après les critères');
   const t = h.slice(h.indexOf('aide-essais-dossier')).replace(/<[^>]+>/g, '');
   for (const mot of ['📚 Dossier complet', '📤 Pour diffusion', '(A → B → … → Z → AA)', 'La boîte annonce la lettre qui viendra', '👁 Pour relecture', '« Relecture — non diffusé »', 'Pages intercalaires', 'gardé pour la campagne',
-    'boîte d\'impression', 'Enregistrer en PDF', 'récupère les photos', 'Préparation du dossier… récupération des photos.', '« Photo non disponible »', 'une fois l\'impression partie', 'Impression refusée par le navigateur.',
+    'boîte d\'impression', 'Enregistrer en PDF', 'récupère les photos', 'Préparation du dossier… récupération des photos.', 'Fermer cette boîte pendant la préparation (Échap, ou un appui à côté) annule : rien n\'est imprimé ni modifié', '« Photo non disponible »', 'une fois l\'impression partie', 'Impression refusée par le navigateur.',
     'a été diffusée deux fois', 'Un seul dossier à la fois', '« ⚠ illisible »', '680 px', 'colonne Page', 'aussi remplie dans le PDF déposé', 'Rapport d\'avancement', 'ne pas signer', 'reprend l\'auteur',
     'Chrome ou Edge', 'Récapitulatif du matériel', '0,5 bar', 'charte', 'Affaires/&lt;code&gt;/Essais/Dossier complet/', 'essais-&lt;campagne&gt;-rev&lt;X&gt;-AAAA-MM-JJ.pdf', 'le même jour remplace', 'collègue',
     'Copie de relecture : non déposée dans le Drive', '📤 Archiver', 'sans changer la révision', 'revA', 'Projet archivé', 'lecture'])

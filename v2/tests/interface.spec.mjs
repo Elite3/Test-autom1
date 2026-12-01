@@ -5225,6 +5225,32 @@ await im.close();
   const c0 = await camp();
   assert.deepEqual([c0.intercalaires, c0.revision || '', (c0.revisions || []).length], [false, '', 0], 'la case est retenue (v19 saveState au choix) ; la révision ne bouge pas');
 
+  // boîte fermée par l'utilisateur pendant « Préparation du dossier… » (Échap, le voile ; 📤 Archiver aussi) : annulation comme
+  // la v19 (onglet d'attente fermé, E:6187) — dit après les photos, sans la question ; ni impression, ni reviser, ni dépôt
+  const FERMEE = 'Boîte du dossier fermée pendant la préparation : rien n’a été modifié (la révision n’a pas bougé). Recommence quand tu veux.';
+  const diffuser = async () => { await e.click('#ess-dossier'); await e.click(BOITE + ' [data-dr="diffusion"]'); };
+  for (const [ouvrir, fermer, texte] of [
+    [diffuser, () => e.keyboard.press('Escape'), FERMEE],
+    [diffuser, () => e.mouse.click(5, 5), FERMEE],
+    [async () => { await e.click('#ess-plus'); await e.click('#ess-archiver-dossier'); }, () => e.keyboard.press('Escape'),
+      'Boîte d’archivage fermée pendant la préparation : rien n’a été déposé. Recommence quand tu veux.']]) {
+    await e.evaluate(() => { window.__photos = null; window.__enAttente = []; });
+    await ouvrir();
+    await e.waitForSelector(BOITE + ' .corps[aria-busy="true"] .ess-dr-prep');
+    await fermer();
+    await e.waitForSelector(BOITE, { state: 'detached' });
+    await e.evaluate(() => { window.__photos = true; (window.__enAttente || []).forEach(f => f()); });
+    await e.waitForSelector('.modale .corps:has-text("pendant la préparation")');
+    assert.equal(await e.innerText('.modale .corps'), texte);
+    assert.equal(await e.locator('.modale').count(), 1, 'pas de question des photos après l\'annulation');
+    await e.click('.modale button:text-is("OK")');
+    await e.waitForSelector('.modale', { state: 'detached' });
+  }
+  await e.waitForTimeout(300);
+  assert.deepEqual([await imprimes(), await e.evaluate(() => AP2.magasin.file().length), (await camp()).revision || '', (await dossiers()).length, await e.locator('.depot-bandeau').count()],
+    [0, 0, '', 0, 0], 'boîte fermée pendant la préparation : rien d\'imprimé, écrit ni déposé');
+  assert.equal(await e.evaluate(() => AP2.essais.dossierEnCours()), false, 'un nouveau dossier peut partir');
+
   // 📤 diffusion : question avec « (la révision monte) » ; OK → pages remplies avant print(), sans intercalaires (case), photo
   // présente lue au serveur, l'absente « Photo non disponible — Bornier M-12 » ; reviser écrit APRÈS ; dossier paginé déposé
   await e.click('#ess-dossier');

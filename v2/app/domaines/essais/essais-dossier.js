@@ -8,7 +8,9 @@
      voile et Échap ferment. Rôle lecture : « 👁 Pour relecture » seul, la case vaut pour cette impression.
    - Déroulé (v19 generatePDF, sans fenêtre : impression par le cadre caché de l'appli, Q2 tranché par le banc R7) :
      1. photos du dossier (appareil, puis Drive), « Préparation du dossier… récupération des photos. » dans la boîte
-        (aria-busy) ; campagne disparue pendant l'attente → texte v19, rien n'est modifié ;
+        (aria-busy) ; campagne disparue pendant l'attente → texte v19, rien n'est modifié ; boîte fermée par Échap ou le
+        voile pendant l'attente (la v19 testait win.closed, E:6187) → annulation, rien n'est imprimé, écrit ni déposé, et
+        c'est dit (texte v19 PDF_FENETRE_FERMEE adapté ; archive : ajout X12) ;
      2. photos introuvables → question v19 (« (la révision monte) » seulement si elle monte : écart K5) ; Annuler → rien ;
      3. construction (diffusion : la révision suivante, datée du jour de Paris ; sinon la révision en vigueur) ; échec →
         « Le dossier n’a pas pu être construit : …\nLa révision n’a pas bougé. » ;
@@ -31,6 +33,8 @@
     preparation: 'Préparation du dossier… récupération des photos.',
     disparue: 'La campagne n’existe plus (supprimée ou remplacée pendant la préparation du dossier). Rien n’a été modifié.',
     refus: 'Impression refusée par le navigateur. Rien n’a été modifié (la révision du dossier n’a pas bougé).',
+    fermee: 'Boîte du dossier fermée pendant la préparation : rien n’a été modifié (la révision n’a pas bougé). Recommence quand tu veux.',
+    fermeeArchive: 'Boîte d’archivage fermée pendant la préparation : rien n’a été déposé. Recommence quand tu veux.',
     relecture: 'ℹ Copie de relecture : non déposée dans le Drive (seul un dossier pour diffusion va dans Essais/Dossier complet).'
   };
   /** Un dossier à la fois, toutes vues confondues (v19 _pdfEnCours : un double clic n'en fait pas deux). */
@@ -61,6 +65,16 @@
     var code = V.code, projet = V.projet;
     var campagneDe = function (id) { var d = M.document('essais', code, projet) || V.doc(); return d ? R.trouverCampagne(d, id) : null; };
     var avertir = function (t) { V.avertir('Dossier complet', t); };
+    /**
+     * La boîte du dossier (choix, puis préparation) : le voile et Échap la ferment. → la modale, avec fermeeParGeste() :
+     * vrai si l'utilisateur l'a fermée (pas le code), ce qui annule une préparation en cours (v19 fenetreFermee, E:6187).
+     */
+    function boiteDossier(titre, corps, actions) {
+      var ferme = false;
+      var m = ui.modale({ titre: titre, corps: corps, classe: 'ess-dr-boite', actions: actions, surFermeture: function () { ferme = true; } });
+      m.fermeeParGeste = function () { return ferme; };
+      return m;
+    }
 
     /** 📚 : la boîte de choix (v19 dossierChoisir). */
     function choisir() {
@@ -74,7 +88,7 @@
         (ecr ? '<button type="button" class="ess-dr-choix ess-dr-diff" data-dr="diffusion"><b>📤 Pour diffusion</b><span>Le dossier passe en révision <b>' + esc(R.revSuivante(c.revision)) + '</b>, datée d’aujourd’hui. C’est la version à fournir.</span></button>' : '') +
         '<button type="button" class="ess-dr-choix" data-dr="relecture"><b>👁 Pour relecture</b><span>La révision ' + (c.revision ? '<b>' + esc(c.revision) + '</b> ' : '') + 'ne bouge pas. Le document porte « Relecture — non diffusé » et sa date d’impression.</span></button>' +
         '<label class="ess-dr-opt"><input type="checkbox" id="ess-dr-inter"' + (inter0 ? ' checked' : '') + '> Pages intercalaires (avant la conclusion et le plan d’actions)</label></div>';
-      var m = ui.modale({ titre: '📚 Dossier complet — ' + (c.nom || 'campagne'), corps: corps, classe: 'ess-dr-boite', actions: [{ libelle: 'Annuler' }], surFermeture: function () {} });
+      var m = boiteDossier('📚 Dossier complet — ' + (c.nom || 'campagne'), corps, [{ libelle: 'Annuler' }]);
       var premier = m.racine.querySelector('.ess-dr-choix');
       if (premier) premier.focus();
       m.racine.querySelector('.ess-dr-choix-zone').addEventListener('click', function (e) {
@@ -92,13 +106,14 @@
       var c = V.campagne();
       if (!c) { avertir('Aucune campagne sélectionnée.'); return; }
       if (enCours || !V.ecr) return;
-      var m = ui.modale({ titre: '📤 Archiver — ' + (c.nom || 'campagne'), corps: '', classe: 'ess-dr-boite', actions: [], surFermeture: function () {} });
+      var m = boiteDossier('📤 Archiver — ' + (c.nom || 'campagne'), '', []);
       produire(c.id, 'archive', c.intercalaires !== false, m);
     }
 
     /**
      * Le déroulé commun (v19 generatePDF). mode : 'diffusion' | 'relecture' | 'archive' ; boite : la modale qui montre la
-     * préparation (fermée ensuite). Rend une promesse résolue à la fin (jamais rejetée : tout est dit à l'écran).
+     * préparation (fermée ensuite ; fermée par l'utilisateur pendant l'attente : annulation, rien ne bouge). Rend une
+     * promesse résolue à la fin (jamais rejetée : tout est dit à l'écran).
      */
     function produire(id, mode, inter, boite) {
       enCours = true;
@@ -110,8 +125,10 @@
       var c0 = campagneDe(id) || V.campagne();
       return AP2.essaisDocs.images(code, projet, c0, 680).then(function (ph) {
         var c = campagneDe(id);   // relue APRÈS l'attente : une synchronisation a pu la retirer
+        var annulee = boite.fermeeParGeste();   // v19 : testé après les photos ; ensuite, la boîte est fermée par le code
         boite.fermer();
         if (!c) { avertir(TXT.disparue); return null; }
+        if (annulee) { avertir(mode === 'archive' ? TXT.fermeeArchive : TXT.fermee); return null; }
         if (!ph.introuvables.length) return { c: c, ph: ph, manque: null };
         var n = ph.introuvables.length;
         return V.question('Photos introuvables', texteManque(n, ph.points, mode === 'diffusion')).then(function (oui) {
