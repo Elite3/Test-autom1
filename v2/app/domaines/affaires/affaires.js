@@ -183,7 +183,7 @@
             // la question se ferme d'abord, puis le refus s'affiche (le focus revient ensuite sur la page)
             setTimeout(function () {
               ui.modale({ titre: 'Archivage annulé', corps: '<p>' + esc('Archivage annulé : ' + pluriel(reste.length, 'saisie') + ' de « ' + p.nom + ' » ' + (reste.length > 1 ? 'ne sont' : 'n’est') +
-                ' pas encore parti' + (reste.length > 1 ? 'es' : 'e') + ' vers le serveur. Rien n’a bougé : réessaie quand tout est synchronisé.') + '</p>' });
+                ' pas encore parti' + (reste.length > 1 ? 'es' : 'e') + ' vers le serveur. Rien n’a bougé : réessaie quand le badge affiche « ✓ sauvé ».') + '</p>' });
             }, 0);
             return true;
           }

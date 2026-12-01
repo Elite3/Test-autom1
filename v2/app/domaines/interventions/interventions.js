@@ -352,6 +352,8 @@
       var vus = {};           // champ → valeur vue avant la frappe (fusion par champ : « avant » de l'op)
       var attendue = false;   // repeinture attendue à la sortie du champ (relecture venue d'ailleurs pendant une saisie)
       var enGeste = false;    // un geste (statut, renuméroter, délier…) repeint lui-même la fiche
+      var entree = null;      // { k, v } : champ où l'on est entré et sa valeur enregistrée à l'entrée
+      var signale = {};       // champ → refus déjà annoncé (un seul toast par champ, jusqu'à la sortie)
 
       var dis = ecr ? '' : ' disabled';
       var champ = function (f, k, libelle, attrs, classe) {
@@ -404,7 +406,7 @@
           champ(f, 'date', 'Date', ' type="date"') +
           champ(f, 'site', 'Site / client', ' list="int-sites" maxlength="' + R.MAX.court + '" placeholder="Ex : nom du site"') +
           champ(f, 'projetLigne', 'Projet / ligne', ' maxlength="' + R.MAX.court + '" placeholder="Ex : Ligne 2"') +
-          champ(f, 'duree', 'Durée (min)', ' type="number" min="0" step="15" placeholder="120" inputmode="numeric"') +
+          champ(f, 'duree', 'Durée (min)', ' type="number" min="0" max="' + R.MAX.duree + '" step="15" placeholder="120" inputmode="numeric"') +
           '<div class="int-fld"><label for="int-f-statut">Statut</label><select id="int-f-statut" data-f="statut"' + dis + '>' + options(R.STATUTS, R.LIBELLES, f.statut) + '</select></div>' +
           '</div>' +
           '<div id="int-avis-num">' + avisNumero(f) + '</div>' +
@@ -464,8 +466,8 @@
 
       /* ---- Enregistrement continu ---- */
       function envoyer() { return M.envoyer('interventions', code, projet).catch(function () { /* la file réessaiera */ }); }
-      function saisir(k, valeur, immediat) {
-        if (!modele) return;
+      function saisir(k, valeur, immediat, silencieux) {
+        if (!modele) return Promise.resolve(null);
         var avant = {}; avant[k] = vus[k];
         var champs = {}; champs[k] = valeur;
         var ancien = vus[k];
@@ -474,18 +476,44 @@
           if (d) { doc = d; signature = JSON.stringify(d); }
           return d;
         }, function (e) {
-          vus[k] = ancien; modele[k] = ancien;
-          if (vivante()) ui.toast(e.message, 'nok');
+          if (vus[k] === valeur) { vus[k] = ancien; modele[k] = ancien; }   // une frappe suivante a pu passer entre-temps
+          if (vivante() && !silencieux) ui.toast(e.message, 'nok');
           throw e;
         });
       }
+      /* Frappe refusée par les règles (durée hors bornes…) : la v19 enregistrait tout sans contrôle ; ici rien de la
+         frappe ne reste, ni un début accepté en chemin (200000 → pas 20000) : l'appareil revient à la valeur d'entrée
+         dans le champ. Le champ garde la frappe, signalée (aria-invalid), tant qu'on y est, et y est remis en sortant :
+         jamais une valeur affichée et une autre enregistrée. Un seul toast par champ. */
+      function texteChamp(v) { return v === null || v === undefined ? '' : String(v); }
+      function refuser(el, k, message, depart) {
+        var sorti = document.activeElement !== el;   // déjà sorti du champ quand le refus arrive : remis et envoyé tout de suite
+        el.setAttribute('aria-invalid', 'true');
+        if (!signale[k]) { signale[k] = true; ui.toast(message, 'nok'); }
+        if (depart !== undefined && norme(k, vus[k]) !== norme(k, depart)) saisir(k, depart, sorti, true).catch(function () {});
+        if (sorti) remettre(el, k);
+      }
+      function remettre(el, k) {
+        if (el.getAttribute('aria-invalid') !== 'true') return;
+        el.removeAttribute('aria-invalid');
+        if (modele) el.value = texteChamp(modele[k]);
+      }
+      ecran.addEventListener('focusin', function (e) {
+        var k = e.target.dataset && e.target.dataset.f;
+        if (k && (!entree || entree.k !== k)) entree = { k: k, v: vus[k] };
+      });
       ecran.addEventListener('input', function (e) {
         var el = e.target, k = el.dataset && el.dataset.f;
         if (!k || el.tagName === 'SELECT' || !ecr) return;
         if (el.type === 'number' && el.validity && el.validity.badInput) return;   // nombre pas fini : rien n'est écrit
-        saisir(k, el.value).then(function () {
-          if (k === 'numero' && vivante()) majAvis();   // v19 majAvisNumero_
-        }, function () {});
+        var valeur = el.value, depart = entree && entree.k === k ? entree.v : undefined;
+        saisir(k, valeur, false, true).then(function () {
+          if (!vivante()) return;
+          if (el.value === valeur) el.removeAttribute('aria-invalid');   // corrigée avant de sortir
+          if (k === 'numero') majAvis();   // v19 majAvisNumero_
+        }, function (err) {
+          if (vivante() && el.value === valeur && el.isConnected) refuser(el, k, err.message, depart);
+        });
       });
       ecran.addEventListener('change', function (e) {
         var el = e.target, k = el.dataset && el.dataset.f;
@@ -499,7 +527,11 @@
         }, function () { enGeste = false; if (vivante()) repeindre(); });
       });
       ecran.addEventListener('focusout', function (e) {
-        if (!e.target.dataset || !e.target.dataset.f) return;
+        var k = e.target.dataset && e.target.dataset.f;
+        if (!k) return;
+        remettre(e.target, k);
+        delete signale[k];
+        if (entree && entree.k === k) entree = null;
         envoyer();
         // relecture venue d'ailleurs pendant la saisie : repeinte dès la sortie du champ, même vers un autre champ de la
         // fiche (v19 apExterneInterv : render au blur) ; sinon le champ suivant montrerait l'ancienne valeur, et la frappe

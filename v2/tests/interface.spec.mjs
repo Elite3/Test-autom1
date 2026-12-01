@@ -1502,7 +1502,7 @@ assert.deepEqual(await fi.$$eval('.int-fiche [data-f]', l => l.map(x => x.datase
    'etatFinal=', 'suiteQuoi=Ex : remplacer le relais K4', 'suiteQui=Ex : Élec Ouest', 'suiteQuand=', 'rex=Ce que tu retiens et qui resservira ailleurs. C\'est ce champ qui construit ton corpus.']);
 assert.deepEqual(await fi.$$eval('#int-f-statut option', l => l.map(o => o.textContent)), ['Terminée', 'En cours', 'À suivre']);
 assert.deepEqual(await fi.$$eval('#int-f-etatFinal option', l => l.map(o => o.textContent)), ['— à préciser —', 'Installation remise en service', 'En service avec une solution provisoire', 'En service, fonctionnement dégradé', 'Installation à l’arrêt — intervention à poursuivre']);
-assert.deepEqual(await fi.$eval('#int-f-duree', x => [x.type, x.min, x.step]), ['number', '0', '15']);
+assert.deepEqual(await fi.$eval('#int-f-duree', x => [x.type, x.min, x.max, x.step]), ['number', '0', '100000', '15']);
 assert.deepEqual(await fi.$$eval('#int-sites option', l => l.map(o => o.value)), ['Bassin d\'aération', 'Poste de relevage', 'Prétraitement'], 'suggestions des sites du projet');
 assert.equal(await fi.textContent('.int-depot'), 'Toucher pour choisir une photo, glisser-déposer ici, ou Ctrl+V pour coller une capture');
 // avis du n° en double, fiche la moins récente (C15) : texte complet et « Renuméroter celle-ci »
@@ -1549,6 +1549,49 @@ await fi.waitForFunction(() => /^⚠ Le n° /.test(document.querySelector('#int-
 assert.ok(await marque() && await fi.evaluate(() => document.activeElement.id) === 'int-f-numero', 'curseur gardé dans le n°');
 await fi.click('#int-f-titre');
 await fi.waitForFunction(() => !AP2.magasin.file().length);
+// valeur refusée par les règles (audit après T3, n° 1) : le champ ne montre jamais une chose quand une autre est
+// enregistrée. 200000 min : ni la frappe ni le préfixe accepté (20000) ne restent ; champ signalé pendant la saisie,
+// remis à la valeur enregistrée à la sortie ; un seul toast pour le champ
+const dureeApp = () => fi.evaluate(p => AP2.magasin.document('interventions', '24-117', p).fiches.find(f => /capteur/.test(f.titre)).duree, PRJ);
+const toastsDuree = () => fi.locator('.toast:has-text("Durée invalide")').count();
+assert.equal((await ficheSrv('Défaut capteur de niveau LT-101')).duree, 150);
+await fi.click('#int-f-duree');
+await fi.press('#int-f-duree', 'Control+a');
+await fi.keyboard.type('200000', { delay: 15 });
+await fi.waitForFunction(() => document.querySelector('#int-f-duree').getAttribute('aria-invalid') === 'true');
+assert.equal(await fi.inputValue('#int-f-duree'), '200000', 'la frappe reste visible tant qu\'on est dans le champ (signalée)');
+assert.equal(await dureeApp(), 150, 'pendant la saisie refusée, l\'appareil garde la valeur d\'avant (pas 20000)');
+await fi.keyboard.press('Tab');
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal(await fi.inputValue('#int-f-duree'), '150', 'champ remis à la valeur enregistrée à la sortie');
+assert.equal(await fi.getAttribute('#int-f-duree', 'aria-invalid'), null);
+assert.equal(await dureeApp(), 150);
+assert.equal((await ficheSrv('Défaut capteur de niveau LT-101')).duree, 150, 'rien d\'enregistré sur le serveur');
+assert.equal(await toastsDuree(), 1, 'un seul toast pour le champ');
+// corrigée avant de sortir : la valeur valide est gardée, le signal retiré
+await fi.click('#int-f-duree');
+await fi.press('#int-f-duree', 'Control+a');
+await fi.keyboard.type('1800000', { delay: 15 });
+await fi.waitForFunction(() => document.querySelector('#int-f-duree').getAttribute('aria-invalid') === 'true');
+await fi.keyboard.press('Backspace');
+await fi.keyboard.press('Backspace');
+await fi.keyboard.press('Backspace');
+await fi.waitForFunction(() => !document.querySelector('#int-f-duree').hasAttribute('aria-invalid'));
+await fi.keyboard.press('Tab');
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal(await fi.inputValue('#int-f-duree'), '1800');
+assert.equal((await ficheSrv('Défaut capteur de niveau LT-101')).duree, 1800);
+// négative : rien d'écrit, champ remis
+await fi.fill('#int-f-duree', '-30');
+await fi.waitForFunction(() => document.querySelector('#int-f-duree').getAttribute('aria-invalid') === 'true');
+await fi.click('#int-f-titre');
+await fi.waitForFunction(() => document.querySelector('#int-f-duree').value === '1800');
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal((await ficheSrv('Défaut capteur de niveau LT-101')).duree, 1800);
+await fi.fill('#int-f-duree', '150');
+await fi.click('#int-f-titre');
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal((await ficheSrv('Défaut capteur de niveau LT-101')).duree, 150);
 // ← Retour à la liste (ouverte depuis la liste : par l'historique)
 await fi.click('#int-retour');
 await fi.waitForSelector('.int-carte');
@@ -1732,7 +1775,7 @@ await fi.click('#int-archiver');
 assert.equal(await fi.textContent('.modale .corps p'), 'Archiver le projet "TRAITEMENT EAUX" et ses 5 intervention(s) ? Les données ne sont jamais supprimées : le projet sort des sélecteurs ; ses documents restent dans Affaires/24-117/ sur Drive.');
 await fi.click('.modale button:text-is("🗑 Archiver le projet")');
 await fi.waitForSelector('.modale header:text-is("Archivage annulé")');
-assert.match(await fi.textContent('.modale .corps'), /^Archivage annulé : 1 saisie de « TRAITEMENT EAUX » n’est pas encore partie vers le serveur\. Rien n’a bougé : réessaie quand tout est synchronisé\.$/);
+assert.match(await fi.textContent('.modale .corps'), /^Archivage annulé : 1 saisie de « TRAITEMENT EAUX » n’est pas encore partie vers le serveur\. Rien n’a bougé : réessaie quand le badge affiche « ✓ sauvé »\.$/);
 assert.equal(await fi.locator('.modale').count(), 1, 'la question est fermée');
 await fi.click('.modale button:text-is("Fermer")');
 assert.equal(await fi.evaluate(() => Affaires_.lire({ code: '24-117' }).projets.find(p => p.nom === 'TRAITEMENT EAUX').statut || ''), '', 'rien n\'a bougé');

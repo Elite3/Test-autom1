@@ -85,6 +85,7 @@
 .int-fld label{display:block;font-size:12px;color:var(--discret);text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px;font-weight:600}
 .int-fld input,.int-fld select,.int-sect textarea{width:100%;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:inherit;padding:7px 9px;min-height:var(--cible)}
 .int-fld input:focus,.int-fld select:focus,.int-sect textarea:focus{border-color:var(--texte);outline:none}
+.int-fld input[aria-invalid="true"],.int-fld input[aria-invalid="true"]:focus{border-color:var(--nok);background:var(--nok-f)}
 .int-fld input:disabled,.int-fld select:disabled,.int-sect textarea:disabled,.int-fiche-titre:disabled{opacity:.8;cursor:default}
 .int-sect{display:grid;gap:5px}
 .int-sect-t{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;display:flex;align-items:center;gap:6px}
