@@ -83,6 +83,10 @@ button.statut:hover span{text-decoration:underline}
 .zone-page{padding:32px 36px 72px;width:100%;max-width:1500px;margin:0 auto;display:grid;gap:22px;align-content:start}
 .zone-page:focus{outline:none}
 .entete-page{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+/* v19 AT_Suivi : la puce du bandeau est coupée par « … », la page ne s'élargit jamais (téléphone) */
+.zone-page>*,.entete-page>div{min-width:0;max-width:100%}
+.entete-page .pile{min-width:0;max-width:100%}
+.entete-page .pile .puce{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .surtitre{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.6px;color:var(--discret);margin-bottom:10px}
 .surtitre::before{content:"";width:15px;height:2px;background:var(--prim)}
 :root[data-c=cockpit] .surtitre::before{background:var(--lien)}

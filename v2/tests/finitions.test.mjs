@@ -41,6 +41,13 @@ test('N3 : aide, chapitre Suivi chantier à jour (Générer CR n°N, ↩ / Ctrl+
   assert.match(t, /exporte le projet ouvert \(photos : référence seulement/);
 });
 
+test('A5 : aide, chapitre Suivi chantier : « hors affaire », bandeau Ouvrir / Non, lien d\'office d\'un nouveau projet (v19 AT_Aide 208-214)', () => {
+  const t = chapitres().chantier;
+  assert.match(t, /marqué « hors affaire »/);
+  assert.match(t, /Un seul projet dans l'affaire[^.]*bandeau propose de l'ouvrir \(Ouvrir \/ Non\)/);
+  assert.match(t, /« ＋ Nouveau chantier… » avec une affaire choisie : le projet est créé lié d'office à cette affaire/);
+});
+
 test('N3 : aide, Cockpit : seuls Fait et Reporter gardent le projet du Suivi ; Ouvrir ouvre le Suivi sur ce projet (v19 AT_Aide 414)', () => {
   const t = chapitres().cockpit;
   assert.ok(!t.includes('Rien ne change le projet ouvert'), 'Ouvrir change bien le projet ouvert dans le Suivi');

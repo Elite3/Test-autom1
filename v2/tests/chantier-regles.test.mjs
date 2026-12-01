@@ -264,6 +264,44 @@ test('CR par responsable : noms rapprochés, tous projets, rouge propre à la pe
   assert.throws(() => op(d1, { operation: 'noterCRResponsable', responsable: ' ' }, 'op-x', '2026-11-30T13:00:00.000Z'), /Responsable manquant/);
 });
 
+test('A1 CR par responsable : ce qui a été imprimé pour la personne n\'est plus nouveau, quelle que soit l\'heure serveur (v19 isNewResp)', () => {
+  const d = C.vide('24-117', 'prj-a');
+  const op = (x, o, le) => C.appliquer(d, x, { par: 'tech@x.fr', le, op: o });
+  op({ operation: 'ajouterAction', texte: 'Ancienne', responsable: 'Éric' }, 'op-0', '2026-11-30T08:00:00.000Z');
+  op({ operation: 'ajouterAction', texte: 'Chez Paul', responsable: 'Paul' }, 'op-p', '2026-11-30T08:00:00.000Z');
+  op({ operation: 'noterCRResponsable', responsable: 'Éric', libelle: 'Éric', le: '2026-11-30T08:30:00.000Z' }, 'op-cr0', '2026-11-30T08:30:00.000Z');
+  // Action saisie hors ligne à 10:00 : elle n'arrive au serveur qu'à 17:30 (heure serveur posée à 17:30)
+  op({ operation: 'ajouterAction', texte: 'Saisie hors ligne', responsable: 'Éric' }, 'op-1', '2026-11-30T17:30:00.000Z');
+  const ch = () => [{ code: '24-117', projet: 'prj-a', nom: 'x', doc: d }];
+  // Le CR d'Éric imprimé à 10:05 (copie locale de l'appareil) la contient
+  let c = C.contenuCRResponsable(ch(), 'ERIC', '2026-11-30', '2026-11-30T10:05:00.000Z');
+  const p = c.projets[0];
+  const vus = p.requises.concat(p.terminees).flatMap(l => [l.id].concat(l.notes.map(n => n.id)));
+  assert.ok(vus.includes('act-1'));
+  // L'impression part avec la synchro de 17:30
+  op({ operation: 'noterCRResponsable', responsable: 'Éric', libelle: 'Éric', le: '2026-11-30T10:05:00.000Z', vus }, 'op-cr1', '2026-11-30T17:30:01.000Z');
+  assert.equal(d.crResp.ERIC.ref, '2026-11-30T17:30:01.000Z', 'ref = heure du serveur');
+  assert.equal(d.crResp.ERIC.le, '2026-11-30T10:05:00.000Z', 'heure imprimée gardée pour l\'affichage');
+  c = C.contenuCRResponsable(ch(), 'ERIC', '2026-11-30', '2026-11-30T18:00:00.000Z');
+  assert.deepEqual(J(c.projets[0].requises.map(l => [l.texte, l.nouveau])), [['Ancienne', false], ['Saisie hors ligne', false]], 'imprimée : plus rouge, même arrivée au serveur après l\'impression');
+  assert.equal(c.rouge, false);
+  // Après l'impression : une action attribuée à Éric (créée avant) et une note sont nouvelles
+  op({ operation: 'modifierAction', id: 'act-p', champs: { responsable: 'Éric' } }, 'op-att', '2026-11-30T18:10:00.000Z');
+  op({ operation: 'commenterAction', id: 'act-0', texte: 'Repris' }, 'op-n', '2026-11-30T18:20:00.000Z');
+  c = C.contenuCRResponsable(ch(), 'ERIC', '2026-11-30', '2026-11-30T18:30:00.000Z');
+  const r = c.projets[0].requises;
+  assert.equal(r.find(l => l.texte === 'Chez Paul').nouveau, true, 'attribuée après l\'impression : nouvelle');
+  assert.deepEqual(J(r.find(l => l.texte === 'Ancienne').notes.map(n => n.nouveau)), [true], 'note non imprimée : rouge');
+  assert.equal(c.rouge, true);
+  // Une impression plus ancienne rejouée ne recule pas l'heure et ne retire rien de ce qui a été vu
+  op({ operation: 'noterCRResponsable', responsable: 'Éric', libelle: 'Éric', le: '2026-11-30T09:00:00.000Z', vus: ['act-0'] }, 'op-cr2', '2026-11-30T18:40:00.000Z');
+  assert.equal(d.crResp.ERIC.le, '2026-11-30T10:05:00.000Z');
+  assert.ok(d.crResp.ERIC.vus.includes('act-1'), 'vus réunis');
+  assert.ok(!d.crResp.ERIC.vus.includes('inconnu'));
+  op({ operation: 'noterCRResponsable', responsable: 'Éric', libelle: 'Éric', le: '2026-11-30T09:00:00.000Z', vus: ['inconnu', 42] }, 'op-cr3', '2026-11-30T18:41:00.000Z');
+  assert.ok(!d.crResp.ERIC.vus.includes('inconnu'), 'seuls les ids du projet sont gardés');
+});
+
 test('CR par responsable : une op d\'impression plus ancienne (rejouée après conflit) ne recule pas la date', () => {
   const d = C.vide('24-117', 'prj-a');
   const op = (x, o, le) => C.appliquer(d, x, { par: 'tech@x.fr', le, op: o });

@@ -676,7 +676,6 @@
 
     var jjmm = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear(); };
     var jourHeure = function (iso) { return iso ? jjmm(iso) + ' ' + ui.heure(iso) : ''; };
-    var court = function (q) { return String(q || '').split('@')[0]; };
     function peindreSuivi(z, j) {
       var m = CHANTIER_.depuisCR(doc), ecr = ctx.peut('ecriture');
       var tri = CHANTIER_.trierSuivi(doc.actions, j), ouvertes = tri.ouvertes, terminees = tri.terminees;
@@ -699,7 +698,7 @@
           forc.map(function (f) {
             return '<div class="rangee"><div class="rangee-ligne"><span class="libelle"><b>' + esc(f.adresse + (f.valeur ? ' = ' + f.valeur : '')) + '</b>' +
               '<small>' + esc([CHANTIER_.LIBELLES_FORCAGE[f.type] || f.type, f.zone, f.automate].filter(Boolean).join(' · ')) + '</small>' +
-              '<small>' + esc('Depuis le ' + jourHeure(f.pose.le) + (f.posePar ? ' · par ' + court(f.posePar) : '') + (f.motif ? ' · ' + f.motif : '')) + '</small></span></div></div>';
+              '<small>' + esc('Depuis le ' + jourHeure(f.pose.le) + (f.posePar ? ' · par ' + f.posePar : '') + (f.motif ? ' · ' + f.motif : '')) + '</small></span></div></div>';
           }).join('') + '</section>'));
         if (aTraiter.length) gf.appendChild(ui.el('<section class="groupe"><header><h3>📝 Notes du journal à traiter</h3><span class="compteur">' + aTraiter.length + '</span></header>' +
           aTraiter.slice(-10).reverse().map(function (n) {
@@ -963,7 +962,10 @@
     /** Efface le rouge de la personne dans chaque projet imprimé (référence : la copie imprimée). */
     function effacerRouge(c2, refsRouge) {
       var une = function (pr, encore) {
-        var x = { operation: 'noterCRResponsable', responsable: c2.cle, libelle: c2.responsable, le: refsRouge[pr.code + '/' + pr.projet] };
+        // vus = ce qui a été imprimé pour la personne dans ce projet (lignes et notes) : seul cela perd son rouge.
+        var vus = [];
+        pr.requises.concat(pr.terminees).forEach(function (l) { vus.push(l.id); (l.notes || []).forEach(function (n) { if (n.id) vus.push(n.id); }); });
+        var x = { operation: 'noterCRResponsable', responsable: c2.cle, libelle: c2.responsable, le: refsRouge[pr.code + '/' + pr.projet], vus: vus };
         return M.chantierAppliquer(pr.code, pr.projet, x).catch(function (e) {
           // Révision dépassée (un collègue a écrit depuis) : on relit et on renvoie la MÊME référence, celle de la copie
           // imprimée ; ce qui a été écrit depuis porte une date serveur postérieure et reste donc rouge.

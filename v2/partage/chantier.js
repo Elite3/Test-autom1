@@ -433,8 +433,12 @@ var CHANTIER_ = (function () {
     },
     detacherMail: function (doc, x) { trouver(doc.mails, x.id, 'Mail'); doc.mails = doc.mails.filter(function (r) { return r.id !== x.id; }); },
     /**
-     * CR par responsable généré : ce qui était « nouveau » pour cette personne dans ce projet ne l'est plus.
-     * x.le = heure de l'impression (une op envoyée plus tard ne doit pas effacer ce qui a été noté entre-temps).
+     * CR par responsable généré : ce qui était « nouveau » pour cette personne dans ce projet ne l'est plus
+     * (v19 printCRResponsable : isNewResp remis à zéro sur ce qui a été imprimé pour elle).
+     * x.le = heure de l'impression (affichage) ; x.vus = ids des lignes et des notes imprimées pour cette personne dans ce
+     * projet. Gardés : ref = heure du SERVEUR à la réception, vus = ces ids (réunis à ceux des impressions précédentes,
+     * bornés aux éléments du projet). Le rouge suivant se juge sur vus, jamais sur une heure : une saisie hors ligne
+     * imprimée avant d'arriver au serveur n'est pas « nouvelle ». Sans x.vus (ancien appel), règle d'avant : heure gardée.
      */
     noterCRResponsable: function (doc, x, ctx) {
       var cle = cleResp(x.responsable);
@@ -444,8 +448,23 @@ var CHANTIER_ = (function () {
       doc.crResp = doc.crResp || {};
       // Une impression plus ancienne (op rejouée après un conflit, envoi hors ligne tardif) ne recule jamais la date :
       // sinon ce qui a déjà été remis à la personne redeviendrait « nouveau ».
-      var anc = doc.crResp[cle];
-      if (!anc || !anc.le || le > anc.le) doc.crResp[cle] = { le: le, par: ctx.par, libelle: libelle };
+      var anc = doc.crResp[cle], plusRecente = !anc || !anc.le || le > anc.le;
+      if (!Array.isArray(x.vus)) {
+        if (plusRecente) doc.crResp[cle] = { le: le, par: ctx.par, libelle: libelle };
+        return;
+      }
+      // Ids encore connus du projet (actions, archivées comprises, supprimées gardées pour ↩, et leurs notes).
+      var connus = {};
+      (doc.actions || []).concat(doc.supprimees || []).forEach(function (z) {
+        if (!z) return;
+        connus[z.id] = true;
+        (z.notes || []).forEach(function (n) { if (n && n.id) connus[n.id] = true; });
+      });
+      var vus = [], deja = {};
+      (anc && Array.isArray(anc.vus) ? anc.vus : []).concat(x.vus).forEach(function (id) {
+        if (typeof id === 'string' && connus[id] && !deja[id] && vus.length < 20000) { deja[id] = true; vus.push(id); }
+      });
+      doc.crResp[cle] = { le: plusRecente ? le : anc.le, ref: ctx.le, vus: vus, par: plusRecente ? ctx.par : anc.par, libelle: plusRecente ? libelle : anc.libelle };
     },
     /**
      * Photo sur une action ou une info. L'identifiant de la photo dérive de l'op ('pho-<op>') : le navigateur range
@@ -616,22 +635,35 @@ var CHANTIER_ = (function () {
   /**
    * Contenu du CR d'une personne : par projet où elle a des actions, ses actions à faire et terminées (non archivées),
    * le journal du projet sur 30 jours (infos à elle ou à personne, 8 au plus) et la référence au dernier CR du projet.
-   * « Nouveau » (rouge) = créé, attribué ou noté depuis son dernier CR dans ce projet ; tout l'est la première fois.
+   * « Nouveau » (rouge) = absent de ce qui lui a été imprimé dans ce projet (crResp.vus) : créé, attribué ou noté depuis
+   * son dernier CR, quelle que soit l'heure posée par le serveur ; tout l'est la première fois. Une entrée sans vus
+   * (impression d'un ancien client) se juge comme avant : créé, attribué ou noté après l'heure de l'impression.
    */
   function contenuCRResponsable(chantiers, cle, aujourdhui, maintenant) {
     var ecr = {}, projets = [], rouge = false, premier = true;
     var limite = new Date(new Date(maintenant).getTime() - 30 * 864e5).toISOString();
     chantiers.forEach(function (c) {
-      var doc = c.doc, ref = doc.crResp && doc.crResp[cle] ? doc.crResp[cle].le : '';
+      var doc = c.doc, e = doc.crResp && doc.crResp[cle] ? doc.crResp[cle] : null, ref = e ? String(e.le || '') : '';
+      var vus = null;
+      if (e && Array.isArray(e.vus)) { vus = {}; e.vus.forEach(function (id) { vus[id] = true; }); }
       var miennes = (doc.actions || []).filter(function (z) { return z.type !== 'info' && !z.archive && cleResp(z.responsable) === cle; });
       if (!miennes.length) return;
-      if (ref) premier = false;
-      var nouveau = function (z) { return !ref || String(z.cree && z.cree.le || '') > ref || !!(z.attribue && String(z.attribue.le) > ref); };
+      if (e) premier = false;
+      var nouveau = function (z) {
+        if (!e) return true;
+        if (vus) return !vus[z.id];
+        return String(z.cree && z.cree.le || '') > ref || !!(z.attribue && String(z.attribue.le) > ref);
+      };
+      var noteNouvelle = function (n) {
+        if (!e) return true;
+        if (vus && n.id) return !vus[n.id];
+        return String(n.le) > (vus ? String(e.ref || ref) : ref);
+      };
       var ligne = function (z, marquer) {
         var l = { id: z.id, code: c.code, projet: c.projet, texte: z.texte, echeance: z.echeance || null, statut: z.statut, etat: etat(z, aujourdhui),
           reports: (z.reports || []).filter(function (r) { return r.a > r.de; }).length, echeanceInitiale: z.echeanceInitiale || null, termine: z.termine ? z.termine.le : null,
           nouveau: marquer && nouveau(z), photos: photosDe(z),
-          notes: filNotes(z.notes).map(function (n) { return { texte: n.texte, par: n.par, le: n.le, reponseA: n.reponseA || null, nouveau: !ref || String(n.le) > ref }; }) };
+          notes: filNotes(z.notes).map(function (n) { return { id: n.id, texte: n.texte, par: n.par, le: n.le, reponseA: n.reponseA || null, nouveau: noteNouvelle(n) }; }) };
         if (l.nouveau || l.notes.some(function (n) { return n.nouveau; })) rouge = true;
         return l;
       };

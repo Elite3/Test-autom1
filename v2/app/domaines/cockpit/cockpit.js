@@ -30,7 +30,6 @@
     var n = Math.round((Date.parse(jour + 'T12:00:00Z') - Date.parse(j + 'T12:00:00Z')) / 864e5);
     return 'le ' + jjmm(j) + ' ' + ui.heure(iso) + (n > 0 ? ' (' + n + ' j)' : n === 0 ? ' (aujourd\'hui)' : '');
   }
-  var court = function (qui) { return String(qui || '').split('@')[0]; };
 
   /** Projets des affaires en cours, avec leur document chantier (vide s'il n'existe pas encore). */
   function projetsSuivis() {
@@ -231,7 +230,7 @@
         var x = o.f;
         g.appendChild(ui.el('<div class="rangee"><div class="rangee-ligne"><span class="code">' + esc(x.adresse + (x.valeur ? ' = ' + x.valeur : '')) + '</span>' +
           '<span class="libelle">' + esc([o.p.libelle, x.zone, x.automate, CHANTIER_.LIBELLES_FORCAGE[x.type] || x.type].filter(Boolean).join(' · ')) +
-          '<small>' + esc('Depuis ' + quandDepuis(x.pose.le, jour) + (x.posePar ? ' · par ' + court(x.posePar) : '')) + '</small>' +
+          '<small>' + esc('Depuis ' + quandDepuis(x.pose.le, jour) + (x.posePar ? ' · par ' + x.posePar : '')) + '</small>' +
           (x.motif ? '<small>' + esc('Motif : ' + x.motif) + '</small>' : '') + '</span>' +
           (ecr ? '<span class="valeur"><button class="btn petit danger" type="button" data-ck="lever" data-i="' + i + '">Lever</button></span>' : '') + '</div></div>'));
       });

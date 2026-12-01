@@ -150,7 +150,7 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 - Affaires : « 📇 Mettre à jour l'index IA » (AT-F53, avec l'Administration) ; dans le rapport d'archivage d'une affaire, les publications par application et les retours AutoProcess / PLC IO Lite non repris (avec ces modules) ; usine et zones du « ＋ Nouveau chantier » (avec l'Organisation).
 
 **Choix v2 qui corrigent la v19 (photos et CR par responsable)** :
-- le rouge par personne repose sur des dates (`crResp[CLE].le` = heure d'impression), pas sur un booléen remis à zéro : un changement de casse d'un nom ne rend plus rouge, la légende n'apparaît que s'il y a du rouge, et l'aperçu est relu après « Générer » ;
+- le rouge par personne repose sur ce qui lui a été imprimé (`crResp[CLE].vus`, ids des lignes et notes ; `ref` = heure serveur), pas sur un booléen remis à zéro ni sur une heure (passe 4, A1) : un changement de casse d'un nom ne rend plus rouge, la légende n'apparaît que s'il y a du rouge, et l'aperçu est relu après « Générer » ;
 - une photo n'entre dans le document qu'avec son image (op `envoyerPhoto`) ; le serveur seul écrit l'id du fichier Drive ;
 - une suppression ou une légende hors ligne part dans la file comme toute saisie (en v19, la suppression Drive n'était jamais rejouée) ;
 - la transparence d'une capture PNG devient blanche (noire en v19) ;

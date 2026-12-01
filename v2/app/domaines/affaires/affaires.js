@@ -96,8 +96,9 @@
     opts = opts || {};
     var aff = M.liste().slice().sort(function (a, b) { return a.code < b.code ? -1 : a.code > b.code ? 1 : 0; });
     var nomTouche = false;
-    // affaire choisie sous la barre : le projet lui est lié d'office (v19 prjCreerProjet_(…, lier), L1-AT-74)
-    var choisie = ctx && ctx.affaire ? ctx.affaire() : '';
+    // affaire choisie sous la barre : le projet lui est lié d'office, depuis le Suivi seulement (v19 AT_Chantier
+    // prjCreerProjet_(…, lier), L1-AT-74) ; l'écran Affaires ouvre le formulaire neuf, sur « ＋ Nouvelle affaire » (v19 AT_Affaires)
+    var choisie = opts.ouvrir && ctx && ctx.affaire ? ctx.affaire() : '';
     if (!aff.some(function (a) { return a.code === choisie; })) choisie = '';
     var m = ui.modale({ titre: '＋ Nouveau chantier', corps: '<div class="formulaire">' +
       '<p class="attenue">L’affaire et le projet, déjà liés.</p>' +

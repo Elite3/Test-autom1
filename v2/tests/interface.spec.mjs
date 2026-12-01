@@ -386,10 +386,11 @@ await k.selectOption('[data-ckc="sh-projet"]', { label: '24-117 · TRAITEMENT EA
 await k.fill('[data-ckc="sh-adresse"]', '%M20.1');
 await k.selectOption('[data-ckc="sh-type"]', { label: 'Défaut inhibé' });
 assert.equal(await k.$eval('[data-ckc="sh-auteur"]', s => s.maxLength), 80, 'N7 : « Posé par » 80 caractères (v19)');
-await k.fill('[data-ckc="sh-auteur"]', 'Paul');
+await k.fill('[data-ckc="sh-auteur"]', 'Paul @ API-02');
 await k.click('#forcages button:text-is("Poser")');
 await k.waitForSelector('#forcages:has-text("⚠ Forçages actifs") >> text=%M20.1');
 assert.match(await k.textContent('#forcages'), /Défaut inhibé/);
+assert.match(await k.textContent('#forcages'), /· par Paul @ API-02/, 'A4 : « Posé par » affiché tel quel (v19 f.auteur)');
 // 📝 Journal : formulaire en tête, « — choisir — », titre et détails ; → Action : le titre devient l'action, les détails sa note
 assert.equal(await k.$eval('[data-ckc="jn-projet"]', s => s.value), '');
 await k.fill('[data-ckc="jn-titre"]', 'Vanne V12 fuit');
@@ -732,6 +733,19 @@ assert.match(await g.textContent('#chiffres'), /^\s*1\s*Projets/);
 assert.equal(await g.inputValue('#choix-affaire-liste'), '25-031');
 await g.close();
 
+// A3 (v19 AT_Affaires) : « ＋ Nouveau chantier » de l'écran Affaires s'ouvre neuf, sur « ＋ Nouvelle affaire », même avec
+// une affaire choisie sous la barre (le lien d'office ne vaut que depuis le Suivi chantier)
+const na = await page('bureau', 1280, 'affaires');
+await na.waitForSelector('#nouveau-chantier');
+const affAvant = await na.evaluate(() => { const v = localStorage.getItem('ap2:affaire'); localStorage.setItem('ap2:affaire', '25-031'); return v; });
+await na.click('#nouveau-chantier');
+await na.waitForSelector('.modale header:text-is("＋ Nouveau chantier")');
+assert.equal(await na.inputValue('#ch-affaire'), '', 'écran Affaires : formulaire neuf, sur « ＋ Nouvelle affaire »');
+assert.ok(await na.isVisible('.modale .nouvelle-affaire'));
+await na.click('.modale button:text-is("Fermer")');
+await na.evaluate(v => { if (v === null) localStorage.removeItem('ap2:affaire'); else localStorage.setItem('ap2:affaire', v); }, affAvant);
+await na.close();
+
 // E20 (v19 prjCreerProjet_(…, lier), AT_Aide « lié d'office ») : « ＋ Nouveau chantier… » avec une affaire choisie la propose.
 // N2 (v19 relireProjets_, ckAvantChangement_) : créé puis « Rester » → le sélecteur le montre, « créé, mais non ouvert » ;
 // une question posée est refermée (Rester) par un AUTRE geste ; une repeinture par le code (synchronisation) est gardée.
@@ -931,9 +945,14 @@ const apres = await r.evaluate(s => {
   const c = CHANTIER_.contenuCRResponsable(chantiers, 'THOMAS', AP2.magasin.aujourdhui(), new Date().toISOString());
   const lignes = [].concat(...c.projets.map(p => p.requises));
   const rouge = t => (lignes.find(l => l.texte === t) || {}).nouveau;
-  return { crResp: chantiers.map(x => !!(x.doc.crResp && x.doc.crResp.THOMAS)), imprime: rouge('Action du collègue avant impression'), tardif: rouge('Ajout tardif non imprimé') };
+  // A1 : l'appareil envoie les ids imprimés (vus) ; le serveur garde aussi son heure (ref)
+  const idDe = t => (lignes.find(l => l.texte === t) || {}).id;
+  const e1 = (chantiers[1].doc.crResp || {}).THOMAS || {};
+  const vus = Array.isArray(e1.vus) ? e1.vus : [];
+  return { crResp: chantiers.map(x => !!(x.doc.crResp && x.doc.crResp.THOMAS)), imprime: rouge('Action du collègue avant impression'), tardif: rouge('Ajout tardif non imprimé'),
+    vus: [vus.includes(idDe('Action du collègue avant impression')), vus.includes(idDe('Ajout tardif non imprimé')), !!e1.ref] };
 }, SRV);
-assert.deepEqual(apres, { crResp: [true, true], imprime: false, tardif: true }, 'seul ce qui a été imprimé perd son rouge');
+assert.deepEqual(apres, { crResp: [true, true], imprime: false, tardif: true, vus: [true, false, true] }, 'seul ce qui a été imprimé perd son rouge');
 // Constat 10 : une affaire en cours non préchargée (au-delà de 60) est signalée, puis lue avant l'impression
 await r.evaluate(() => {
   const u = { email: 'collegue@exemple.fr' };
@@ -1113,6 +1132,12 @@ await s.waitForSelector('#ia-message:has-text("1 action(s) importée(s) dans 24-
 assert.deepEqual(await s.evaluate(x => { eval(x); const c = lire().actions.find(z => z.texte === 'Étalonner FT-201'); return [c.statut, c.echeance, c.notes.length]; }, SRV2), ['planifie', '2030-02-01', 1]);
 assert.match(await s.textContent('#liste-projets'), /Libellé CR :/);
 await shot(s, '9c-suivi-v19');
+// A4 (v19 AT_Chantier f.auteur) : « · par » affiche « Posé par » tel quel, sans le couper au « @ »
+await s.evaluate(x => { eval(x); Chantier_.appliquer({ code: '24-117', projet: prj, rev: lire().rev, op: 'op-pose-par-a4', operation: 'poserForcage', adresse: '%M30.1', type: 'shunt', posePar: 'Paul @ API-02' }, { email: 'collegue@exemple.fr' }); }, SRV2);
+await s.click('#btn-forcer');
+await s.click('[data-onglet="suivi"]');
+await s.waitForSelector('.suivi-registre >> text=%M30.1', { timeout: 8000 });
+assert.match(await s.textContent('.suivi-registre'), /· par Paul @ API-02/, 'A4 : « Posé par » tel quel dans le registre du Suivi');
 await s.close();
 
 const t = await page('terrain', 390);
@@ -1138,6 +1163,12 @@ assert.ok(await t.isVisible('#btn-forcer'));
 assert.equal(await t.isVisible('#btn-taille'), false);
 const coins = await t.evaluate(() => [document.querySelector('#barre-synchro').getBoundingClientRect().right, ...[...document.querySelectorAll('#onglets a')].map(a => Math.round(a.getBoundingClientRect().height))]);
 assert.ok(coins[0] <= 390 && coins.slice(1).every(hh => hh >= 54), 'onglets de 54 px au moins, badge dans l\'écran : ' + coins);
+// A2 (v19 AT_Suivi.html : puce du bandeau en max-width:100%, coupée par « … ») : le Cockpit ne déborde pas à 390 px
+await t.click('#onglets >> text=Cockpit');
+await t.waitForSelector('#bandeau .puce:has-text("📅")');
+const largeCk = await t.evaluate(() => [document.documentElement.scrollWidth, document.querySelector('.cockpit').scrollWidth, [...document.querySelectorAll('#bandeau .puce')].map(x => [getComputedStyle(x).textOverflow, Math.round(x.getBoundingClientRect().right)])]);
+assert.deepEqual(largeCk.slice(0, 2), [390, Math.min(largeCk[1], 390)], 'Cockpit : rien ne déborde à 390 px : ' + JSON.stringify(largeCk));
+assert.ok(largeCk[2].every(([o, r]) => o === 'ellipsis' && r <= 390), 'puces du bandeau coupées par « … » : ' + JSON.stringify(largeCk[2]));
 // Suivi chantier sur téléphone : carte avec photo et fil de notes, puis CR ; rien ne déborde à 390 px
 await t.click('#onglets >> text=Chantier');
 await t.waitForSelector('#choix-chantier');
