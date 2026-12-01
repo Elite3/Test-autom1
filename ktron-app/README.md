@@ -126,13 +126,14 @@ KTRON_KCM_III_Parc/
 
 Noms de dossiers machines reconnus : `01`, `1`, `E01`, `T01`, `L01`, `Tube_01`, `Tube 01`, `Ligne 01`… (normalisés en `E01`).
 
-La **Google Sheet de synthèse** contient trois onglets :
+La **Google Sheet de synthèse** contient quatre onglets :
 
 | Écran | Contenu |
 |---|---|
 | `Fichiers` | une ligne par Trace analysée (période, % GRAV, bilan masse, R², arrêts, pics PERT…) |
 | `Machines` | une ligne par machine : santé, score de priorité, constats, CalibCorr, alarmes 53/54, dérive de tare |
 | `Audits` | journal des rapports d'audit (date, utilisateur, lien JSON) |
+| `CatchTests` | CatchTests saisis dans l'écran Métrologie (date, machine, masse étalon, totalisateur, écart, durée, note, utilisateur) |
 
 Ce cache évite de recharger les gros fichiers Trace : seules les machines dont les fichiers ont changé sont réanalysées.
 
@@ -172,6 +173,9 @@ Ce cache évite de recharger les gros fichiers Trace : seules les machines dont 
 | **D2** Bruit & dérive à l'arrêt | fenêtres `DENA=0 & REFIL=0` ≥ 10 s (2 s de stabilisation ignorées) : σ des résidus détendancés ; pente sur fenêtres ≥ 30 s | σ > 5 g ; \|pente\| > 20 g/min |
 | **D3** Justesse SPAN & FeedFactor | alarmes 52, `InitialFeedFact = 0`, AveFF moyen vs dernier IFF, comparaison inter-machines (z-score robuste), CatchTest | écart > 10 % ; \|z\| > 2,5 ; CatchTest > 0,5 % / 1 % |
 | **D4** Tare & sous-charge (§ 6.4.4) | historique `TareWeight` (sauts, dérive kg/30 j), alarmes 54, `NetWeight < 0` | saut ≥ 0,3 kg et ≥ 5 % ; dérive > 0,25 kg/30 j |
+| **D4** Zéro après vidange | chaque vidange du History (`CommandStatus 2048 EMPTY FEEDER`, fin `StoppedBy 8`) est croisée avec la Trace : poids de la première fenêtre d'arrêt stable qui suit (trémie vide) ; écarts entre vidanges et évolution en kg/30 j | poids < -0,05 kg ; résidu > 0,5 kg ; saut ≥ 0,2 kg |
+| **D2** Évolution à l'arrêt | σ et pente de toutes les fenêtres d'arrêt de toutes les traces de la machine : médiane du premier tiers de la période contre le dernier tiers (≥ 7 jours couverts) | hausse × 2 |
+| **D3** CatchTest suivi | chaque CatchTest est enregistré (Google Sheet, onglet `CatchTests`, ou appareil en mode local) ; le dernier verdict alimente les constats et le classement | 0,5 % / 1 % |
 | **D5** Fatigue / surcharges | épisodes `PertValue > 200 %` + alarmes 53 → score de classement préventif | - |
 | **P1-P4** Process | DriveCommand moyen (< 15 % ou > 85 %), micro-arrêts et chute FF/AdaptGain à la reprise, taux GRAV, bilan ∫Massflow vs −ΔNetWeight | GRAV < 94 % / 80 % ; bilan > 1,8 % / 3 % |
 
@@ -207,4 +211,4 @@ NODE_PATH=$(npm root -g) node ktron-app/tests/gas-e2e.js
 NODE_PATH=$(npm root -g) node ktron-app/tests/gas-edge.js
 ```
 
-Autres suites : `api-mock-gas.js` (dépôt idempotent, contrôle d'accès), `ui-local.js`, `ui-gas.js` (scénarios d'interface, courses async), `ui-idcheck.js` (cohérence des identifiants DOM).
+Autres suites : `gas-catchtest.js` (enregistrement des CatchTests), `api-mock-gas.js` (dépôt idempotent, contrôle d'accès), `ui-local.js`, `ui-gas.js` (scénarios d'interface, courses async), `ui-idcheck.js` (cohérence des identifiants DOM).

@@ -117,6 +117,7 @@ const GASBridge = {
         app.erreurDrive = null;
         if (idx._config) { app.config = idx._config; app.snMap = Object.assign({}, app.snMap, idx._config.snMap || {}); }
         app.cache = idx._cache || { files: {}, tubes: {} };
+        if (idx._catchTests) app.catchTests = idx._catchTests;
         for (const id of MACHINE_IDS) {
             const payload = idx[id];
             if (!payload) continue;
@@ -190,7 +191,7 @@ const app = {
     rows: [], meta: null, analysis: null, events: [], segments: [], findings: [],
     cursorIdx: 0, zoomStartPct: 0, zoomEndPct: 100,
     config: null, cache: { files: {}, tubes: {} },
-    snMap: {}, autoUpload: true, pending: [], analyzing: false,
+    snMap: {}, catchTests: {}, extras: null, autoUpload: true, pending: [], analyzing: false,
     derniereLecture: null, erreurDrive: null, viewSeq: 0
 };
 MACHINE_IDS.forEach(id => { app.fleet[id] = createEmptyMachineSlot(id); });
@@ -200,6 +201,8 @@ const curSlot = () => app.fleet[app.activeMachineId];
 /** Signature des fichiers d'une machine (invalide le cache si un fichier est ajouté/modifié). */
 function tubeSignature(slot) {
     const parts = [...slot.traces, ...slot.histories].filter(f => !f.demo).map(f => (f.driveId || ('local:' + f.name)) + ':' + (f.size || 0)).sort();
+    const ct = (app.catchTests[slot.id] || []).length;
+    if (ct) parts.push('catch:' + ct);
     return parts.length ? hashStr(parts.join('|')) : '';
 }
 
@@ -331,7 +334,7 @@ function refreshTubeSummary(slot) {
     const histReady = slot.histories.length === 0 || slot.histories.every(h => h.parsed);
     if (!sums.length && !slot.histAnalysis) return;
     slot.summaryStale = (slot.traces.length && sums.length < slot.traces.length) || !histReady;
-    slot.tubeSummary = KCM.summarizeTube(slot.id, sums, slot.histAnalysis);
+    slot.tubeSummary = KCM.summarizeTube(slot.id, sums, slot.histAnalysis, app.catchTests[slot.id] || []);
 }
 
 /** Analyse du parc : machines dont les fichiers ont changé (ou toutes si force). */
@@ -408,7 +411,9 @@ function refreshActiveDiagnostics() {
     const D = S ? KCM.derive(S) : null;
     app.events = an ? an.events : [];
     app.segments = an ? an.segments : [];
-    app.findings = KCM.buildFindings(S, H, an ? an.refs : {});
+    // Suivi dans le temps : toutes les traces de la machine (chargées ou en cache) + History + CatchTests
+    app.extras = KCM.tubeExtras(slot.traces.map(t => t.summary).filter(Boolean), H, app.catchTests[slot.id] || []);
+    app.findings = KCM.buildFindings(S, H, an ? an.refs : {}, app.extras);
 
     if (S) {
         mesure('kpi-grav-pct', fx(D.gravPct, 1) + unite('%'), 'kpi-grav-sub',
@@ -451,6 +456,7 @@ function refreshActiveDiagnostics() {
     renderDepesageTable();
     renderStopWindows();
     renderCalibAndTares();
+    renderSuivi();
     renderEventsTable();
     drawAllCharts();
 }
@@ -497,11 +503,14 @@ function renderDetectors() {
         ligne('D1', 'Point dur, frottement (§ 6.4.5)', `R² min ${fx(D.r2Min, 4)}`, `R² ≥ ${NB_FR(TH.R2_MIN, 3)} ; CalibCorr ≥ ${TH.CALIB_CORR_MIN} %`,
             `${S ? nb(S.segCount, 'segment pur', 'segments purs') : 'pas de trace'} ; CalibCorr ${H && H.calibCorrLast != null ? fx(H.calibCorrLast, 1, ' %') : 'inconnu'}`),
         ligne('D2', 'Bruit et dérive à l\'arrêt', `σ ${fx(D.noiseMaxG, 1, ' g')} ; ${fx(D.driftMaxGmin, 1, ' g/min')}`, `σ ≤ ${TH.NOISE_G} g ; dérive ≤ ${TH.DRIFT_G_MIN} g/min`,
-            S ? nb(S.stopWinCount, 'fenêtre d\'arrêt analysée', 'fenêtres d\'arrêt analysées', 'aucune fenêtre d\'arrêt ≥ 10 s') : 'pas de trace'),
+            (S ? nb(S.stopWinCount, 'fenêtre d\'arrêt analysée', 'fenêtres d\'arrêt analysées', 'aucune fenêtre d\'arrêt ≥ 10 s') : 'pas de trace') +
+            (app.extras && app.extras.evol.sigma ? ` ; σ ${fx(app.extras.evol.sigma.debut, 1)} puis ${fx(app.extras.evol.sigma.fin, 1)} g sur ${fx(app.extras.evol.spanDays, 0)} j` : '')),
         ligne('D3', 'Justesse SPAN et FeedFactor', `AveFF ${fx(D.ffMean, 1, ' kg/h')}`, `écart à l'IFF ≤ ${TH.FF_DEV_PCT} %`,
-            H ? `IFF ${H.iffLast ? fx(H.iffLast, 1, ' kg/h') : 'inconnu'} ; ${nb(KCM.alarmOcc(H, 52), 'alarme 52', 'alarmes 52', 'aucune alarme 52')} ; ${nb(H.calibs.filter(c => c.iffZero).length, 'IFF nul', 'IFF nuls')}` : 'pas de History'),
+            (H ? `IFF ${H.iffLast ? fx(H.iffLast, 1, ' kg/h') : 'inconnu'} ; ${nb(KCM.alarmOcc(H, 52), 'alarme 52', 'alarmes 52', 'aucune alarme 52')} ; ${nb(H.calibs.filter(c => c.iffZero).length, 'IFF nul', 'IFF nuls')}` : 'pas de History') +
+            (app.extras && app.extras.catches ? ` ; dernier CatchTest ${sgn(app.extras.catches.last.errPct, 2, ' %')}` : ' ; aucun CatchTest')),
         ligne('D4', 'Tare et sous-charge (§ 6.4.4)', `tare ${H && H.tareLast != null ? fx(H.tareLast, 3, ' kg') : '-'}`, `saut < ${NB_FR(TH.TARE_JUMP_KG, 1)} kg ; dérive < ${NB_FR(TH.TARE_DRIFT_KG_30D, 2)} kg/30 j`,
-            `${H ? nb(KCM.alarmOcc(H, 54), 'alarme 54', 'alarmes 54', 'aucune alarme 54') : 'pas de History'} ; ${S ? nb(S.nwNegEpisodes, 'poids négatif', 'poids négatifs', 'aucun poids négatif') : ''}`),
+            `${H ? nb(KCM.alarmOcc(H, 54), 'alarme 54', 'alarmes 54', 'aucune alarme 54') : 'pas de History'} ; ${S ? nb(S.nwNegEpisodes, 'poids négatif', 'poids négatifs', 'aucun poids négatif') : ''}` +
+            (app.extras && app.extras.zero.last ? ` ; après vidange ${fx(app.extras.zero.last.residuKg, 3, ' kg')}` : '')),
         ligne('D5', 'Fatigue, surcharges', `${S ? nb(S.pert200, 'pic', 'pics', 'aucun pic') : '-'} > ${TH.PERT_PEAK} %`, 'classement préventif',
             `${H ? nb(KCM.alarmOcc(H, 53), 'alarme 53', 'alarmes 53', 'aucune alarme 53') : 'pas de History'} ; PertValue max ${S ? fx(S.maxPert, 0, ' %') : '-'}`)
     ].join('');
@@ -596,6 +605,172 @@ function renderCatchTest() {
         <dt>Facteur de correction SPAN</dt><dd>${NB_FR(r.corrFactor, 4)}</dd>
         <dt>Verdict</dt><dd>${st}</dd></dl>
         <p class="attenue">${r.verdict === 'ok' ? 'Écart ≤ 0,5 %.' : r.verdict === 'warn' ? 'Écart entre 0,5 et 1 % : répéter le CatchTest.' : 'Écart > 1 % : contrôle Zéro/Span et recalibration.'}</p>`;
+}
+
+/** Zéro après vidange, évolution à l'arrêt et CatchTests (écran Métrologie). */
+function renderSuivi() {
+    const X = app.extras, slot = curSlot();
+    if (!X || !$('zero-tbody')) return;
+    // Zéro après vidange
+    const Z = X.zero;
+    const nonAnalysees = slot.traces.filter(t => !t.summary).length;
+    $('zero-summary').textContent = !Z.list.length
+        ? 'Aucune vidange (CommandStatus 2048 EMPTY FEEDER) dans les History de la machine.'
+        : `${nb(Z.list.length, 'vidange')}, ${nb(Z.valid.length, 'mesurée', 'mesurées', 'aucune mesurée')} dans une Trace` +
+          (Z.last ? ` ; dernière : ${fx(Z.last.residuKg, 3, ' kg')} trémie vide` : '') +
+          (Z.trendKg30d != null ? ` ; évolution ${sgn(Z.trendKg30d, 3, ' kg par 30 jours')}` : '') +
+          (Z.list.length > Z.valid.length ? '. Les vidanges sans mesure ne sont couvertes par aucune Trace importée.' : '.');
+    const sautTs = new Set(Z.jumps.map(j => j.ts));
+    $('zero-tbody').innerHTML = !Z.list.length ? '<tr><td colspan="5"><p class="vide">Pas de vidange enregistrée.</p></td></tr>'
+        : Z.list.slice().reverse().map(r => {
+            const st = r.residuKg == null ? etat('cours', 'Pas de Trace')
+                : r.residuKg < TH.ZERO_NEGATIF_KG ? etat('nok', 'Zéro négatif')
+                : r.residuKg > TH.ZERO_RESIDU_KG ? etat('res', 'Résidu élevé')
+                : sautTs.has(r.ts) ? etat('res', 'Saut') : etat('ok', 'Conforme');
+            return `<tr>
+                <td data-l="Fin de vidange" class="mono">${KCM.fmtTs(r.ts)}</td>
+                <td data-l="Poids trémie vide" class="num">${r.residuKg == null ? '-' : fx(r.residuKg, 3) + unite('kg')}</td>
+                <td data-l="σ" class="num">${r.sigmaG == null ? '-' : fx(r.sigmaG, 1) + unite('g')}</td>
+                <td data-l="Alarme 56">${r.alarm56 ? 'NETWT &lt; LIMIT' : '-'}</td>
+                <td data-l="État">${st}</td></tr>`;
+        }).join('');
+    // Évolution à l'arrêt
+    const E = X.evol;
+    $('evol-summary').textContent = !E.wins.length
+        ? (nonAnalysees ? `${nb(nonAnalysees, 'trace non analysée', 'traces non analysées')} : lancez « Analyser le parc ».` : 'Aucune fenêtre d\'arrêt dans les traces de la machine.')
+        : `${nb(E.files.length, 'trace')}, ${nb(E.wins.length, 'fenêtre d\'arrêt', 'fenêtres d\'arrêt', 'aucune fenêtre d\'arrêt')} sur ${fx(E.spanDays, 1)} jours` +
+          (E.sigma ? ` ; σ médian ${fx(E.sigma.debut, 1)} g en début de période, ${fx(E.sigma.fin, 1)} g en fin` : (E.spanDays < TH.TENDANCE_JOURS ? ` ; tendance calculée à partir de ${TH.TENDANCE_JOURS} jours de données` : '')) +
+          (E.derive ? ` ; |pente| médiane ${fx(E.derive.debut, 1)} puis ${fx(E.derive.fin, 1)} g/min` : '') +
+          (nonAnalysees ? `. ${nb(nonAnalysees, 'trace non analysée', 'traces non analysées')} : lancez « Analyser le parc ».` : '.');
+    $('evol-tbody').innerHTML = !E.files.length ? '<tr><td colspan="5"><p class="vide">Pas de trace analysée.</p></td></tr>'
+        : E.files.slice().reverse().map(f => `<tr>
+            <td data-l="Trace" class="mono">${KCM.fmtTs(f.t).slice(0, 16)}</td>
+            <td data-l="σ médian" class="num">${f.noiseMedG == null ? '-' : fx(f.noiseMedG, 1) + unite('g')}</td>
+            <td data-l="σ max" class="num">${f.noiseMaxG == null ? '-' : fx(f.noiseMaxG, 1) + unite('g')}</td>
+            <td data-l="Dérive max" class="num">${f.driftMaxGmin == null ? '-' : sgn(f.driftMaxGmin, 1) + unite('g/min')}</td>
+            <td data-l="AveFF moyen" class="num">${f.ffMean == null ? '-' : fx(f.ffMean, 1) + unite('kg/h')}</td></tr>`).join('');
+    renderCatchHistory();
+    drawSuiviCharts();
+}
+
+function renderCatchHistory() {
+    const list = (app.catchTests[app.activeMachineId] || []).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    $('catch-dest').textContent = GASBridge.isGasEnv() ? 'enregistré dans la Google Sheet (onglet CatchTests)' : 'enregistré sur cet appareil';
+    const C = app.extras && app.extras.catches;
+    $('catch-summary').textContent = C ? `${nb(C.n, 'CatchTest enregistré', 'CatchTests enregistrés')} pour ${app.activeMachineId} ; dernier ${sgn(C.last.errPct, 2, ' %')}${C.prev ? `, précédent ${sgn(C.prev.errPct, 2, ' %')}` : ''}.` : `Aucun CatchTest enregistré pour ${app.activeMachineId}.`;
+    const verdict = (e) => Math.abs(e) <= 0.5 ? etat('ok', 'Conforme') : Math.abs(e) <= 1 ? etat('res', 'À surveiller') : etat('nok', 'Non conforme');
+    $('catch-tbody').innerHTML = !list.length ? '<tr><td colspan="7"><p class="vide">Pas encore de CatchTest pour cette machine.</p></td></tr>'
+        : list.map(c => `<tr>
+            <td data-l="Date" class="mono">${esc(c.date || '-')}</td>
+            <td data-l="Étalon" class="num">${fx(c.refKg, 3)}${unite('kg')}</td>
+            <td data-l="KCM" class="num">${fx(c.kcmKg, 3)}${unite('kg')}</td>
+            <td data-l="Écart" class="num">${sgn(c.errPct, 2)}${unite('%')}</td>
+            <td data-l="Durée" class="num">${c.dureeMin ? fx(c.dureeMin, 1) + unite('min') : '-'}</td>
+            <td data-l="Note">${esc(c.note || '')}${c.user ? ` <span class="attenue">${esc(c.user)}</span>` : ''}</td>
+            <td data-l="Verdict">${verdict(c.errPct)}</td></tr>`).join('');
+}
+
+async function saveCatchTest() {
+    const num = (id) => parseFloat(String($(id).value).replace(',', '.'));
+    const ref = num('catch-ref'), kcm = num('catch-kcm'), duree = num('catch-duree');
+    const r = KCM.catchTest(ref, kcm);
+    if (!r) { showToast('Saisir la masse pesée et le totalisateur KCM avant d\'enregistrer.', true); return; }
+    const id = app.activeMachineId;
+    const c = { tube: id, refKg: ref, kcmKg: kcm, dureeMin: Number.isFinite(duree) && duree > 0 ? duree : null, note: $('catch-note').value.trim() };
+    const btn = $('btn-catch-save');
+    btn.disabled = true;
+    try {
+        if (GASBridge.isGasEnv()) {
+            app.catchTests[id] = await GASBridge.call('saveCatchTest', c);
+        } else {
+            const d = new Date(), p2 = (n) => String(n).padStart(2, '0');
+            (app.catchTests[id] = app.catchTests[id] || []).push(Object.assign(c, { ts: d.getTime(), errPct: r.errPct, date: `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}` }));
+            stock.ecrire('ktron:catchtests', JSON.stringify(app.catchTests));
+        }
+        ['catch-ref', 'catch-kcm', 'catch-duree', 'catch-note'].forEach(k => { $(k).value = ''; });
+        renderCatchTest();
+        const slot = curSlot();
+        refreshTubeSummary(slot);
+        refreshActiveDiagnostics();
+        renderFleetUI();
+        if (GASBridge.isGasEnv() && slot.tubeSummary && !slot.summaryStale) {
+            const sig = tubeSignature(slot);
+            GASBridge.call('saveTubeSummary', id, sig, KCM.ANALYSIS_VERSION, slot.tubeSummary).then(() => { app.cache.tubes[id] = { sig, v: KCM.ANALYSIS_VERSION, summary: slot.tubeSummary }; }).catch(() => { });
+        }
+        showToast(`CatchTest enregistré pour ${id} : ${sgn(r.errPct, 2, ' %')}.`);
+    } catch (e) {
+        showToast('CatchTest non enregistré : ' + e.message, true);
+    } finally { btn.disabled = false; }
+}
+
+/**
+ * Courbe temporelle (axe X = date) : séries de points [t, v], deux axes possibles, seuils en tirets.
+ * Couleurs lues dans les jetons du thème.
+ */
+function drawTimeChart(canvasId, series, opts) {
+    const canvas = $(canvasId);
+    if (!canvas || !canvas.parentElement) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    if (rect.width < 20 || rect.height < 20) return;
+    const T = jetons();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.floor(rect.width * dpr); canvas.height = Math.floor(rect.height * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = rect.width, Hh = rect.height, padL = 56, padR = series.some(s => s.axis === 1) ? 56 : 16, padT = 10, padB = 24;
+    ctx.fillStyle = T.fond; ctx.fillRect(0, 0, W, Hh);
+    ctx.font = `${T.second} ${T.mono}`;
+    const pts = series.flatMap(s => s.points);
+    if (!pts.length) { ctx.fillStyle = T.discret; ctx.textAlign = 'left'; ctx.fillText(opts.vide || 'Pas de données', padL, padT + 20); return; }
+    let x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0]));
+    if (x1 - x0 < 3600000) { x0 -= 1800000; x1 += 1800000; }
+    const borne = (axis) => {
+        const v = series.filter(s => (s.axis || 0) === axis).flatMap(s => s.points.map(p => p[1])).concat((opts.seuils || []).filter(z => (z.axis || 0) === axis).map(z => z.v));
+        if (!v.length) return null;
+        let a = Math.min(...v), b = Math.max(...v);
+        if (b - a < 1e-6) { a -= 1; b += 1; }
+        const m = (b - a) * 0.1;
+        return { a: opts.zero ? Math.min(0, a - m) : a - m, b: b + m };
+    };
+    const bL = borne(0) || { a: 0, b: 1 }, bR = borne(1);
+    const X = (t) => padL + ((t - x0) / (x1 - x0)) * (W - padL - padR);
+    const Y = (v, b) => padT + (Hh - padT - padB) - ((v - b.a) / (b.b - b.a)) * (Hh - padT - padB);
+    ctx.strokeStyle = T.grille; ctx.lineWidth = 1;
+    for (let g = 0; g <= 3; g++) { const y = Math.round(padT + g * (Hh - padT - padB) / 3) + 0.5; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke(); }
+    (opts.seuils || []).forEach(z => {
+        const b = (z.axis || 0) === 1 ? bR : bL; if (!b) return;
+        const y = Math.round(Y(z.v, b)) + 0.5;
+        ctx.strokeStyle = T[z.couleur] || T.nok; ctx.lineWidth = 1.2 * T.trait; ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke(); ctx.setLineDash([]);
+    });
+    series.forEach(s => {
+        const b = (s.axis || 0) === 1 ? bR : bL;
+        const c = T[s.couleur] || T.texte;
+        if (s.ligne && s.points.length > 1) {
+            ctx.strokeStyle = c; ctx.lineWidth = 1.5 * T.trait; ctx.beginPath();
+            s.points.forEach((p, k) => { if (k) ctx.lineTo(X(p[0]), Y(p[1], b)); else ctx.moveTo(X(p[0]), Y(p[1], b)); });
+            ctx.stroke();
+        }
+        s.points.forEach(p => { ctx.fillStyle = p[2] ? (T[p[2]] || c) : c; ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1], b), s.rayon || 3, 0, Math.PI * 2); ctx.fill(); });
+    });
+    const f = (v) => NB_FR(v, Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : (opts.decimales != null ? opts.decimales : 2));
+    ctx.fillStyle = T.axe; ctx.textAlign = 'right';
+    ctx.fillText(f(bL.b), padL - 6, padT + 10); ctx.fillText(f(bL.a), padL - 6, Hh - padB);
+    if (bR) { ctx.textAlign = 'left'; ctx.fillText(f(bR.b), W - padR + 6, padT + 10); ctx.fillText(f(bR.a), W - padR + 6, Hh - padB); }
+    ctx.textAlign = 'left'; ctx.fillText(KCM.fmtTs(x0).slice(0, 10), padL, Hh - 6);
+    ctx.textAlign = 'right'; ctx.fillText(KCM.fmtTs(x1).slice(0, 10), W - padR, Hh - 6);
+}
+
+function drawSuiviCharts() {
+    if (app.activeTab !== 'depesage' || !app.extras) return;
+    const Z = app.extras.zero, E = app.extras.evol;
+    const saut = new Set(Z.jumps.map(j => j.ts));
+    drawTimeChart('canvas-zero', [{ points: Z.valid.map(r => [r.ts, r.residuKg, (r.residuKg < TH.ZERO_NEGATIF_KG || r.residuKg > TH.ZERO_RESIDU_KG || saut.has(r.ts)) ? 'nok' : null]), couleur: 'cours', ligne: true, rayon: 3.5 }],
+        { vide: 'Aucune vidange mesurée dans une Trace', seuils: [{ v: 0, couleur: 'discret' }, { v: TH.ZERO_RESIDU_KG }], decimales: 3 });
+    drawTimeChart('canvas-evol', [
+        { points: E.wins.map(w => [w[0], w[3]]), couleur: 'cours', rayon: 2.5 },
+        { points: E.wins.filter(w => w[4] != null).map(w => [w[0], Math.abs(w[4])]), couleur: 'res', axis: 1, rayon: 2.5 }
+    ], { vide: 'Aucune fenêtre d\'arrêt', zero: true, seuils: [{ v: TH.NOISE_G }, { v: TH.DRIFT_G_MIN, axis: 1 }], decimales: 1 });
 }
 
 // =====================================================================
@@ -856,7 +1031,7 @@ function drawMultiSeriesCanvas(canvasId, startIdx, endIdx, seriesList, showBands
 
 function drawAllChartsNow() {
     const n = app.rows.length;
-    if (app.activeTab === 'depesage') drawTareChart();
+    if (app.activeTab === 'depesage') { drawTareChart(); drawSuiviCharts(); }
     if (n < 2) {
         ['canvas-overview', 'osc-1', 'osc-2', 'osc-3', 'osc-4'].forEach(id => drawMultiSeriesCanvas(id, 0, 0, []));
         return;
@@ -1365,7 +1540,7 @@ function renderFleetUI() {
     }
 
     const tbody = $('fleet-compare-tbody');
-    if (tbody) tbody.innerHTML = !loaded.length ? '<tr><td colspan="13"><p class="vide">Aucune machine avec fichiers.</p></td></tr>'
+    if (tbody) tbody.innerHTML = !loaded.length ? '<tr><td colspan="15"><p class="vide">Aucune machine avec fichiers.</p></td></tr>'
         : loaded.map(id => {
             const m = app.fleet[id], s = m.tubeSummary, h = s && s.hist || {};
             const ligne = id === app.activeMachineId ? ' class="choisie"' : '';
@@ -1382,6 +1557,8 @@ function renderFleetUI() {
                 <td data-l="Vis" class="num">${s && s.avgDrv != null ? fx(s.avgDrv, 1) + unite('%') : '-'}</td>
                 <td data-l="PERT / A53 / A54" class="num">${s ? `${s.pert200} / ${h.a53 != null ? h.a53 : '-'} / ${h.a54 != null ? h.a54 : '-'}` : '-'}</td>
                 <td data-l="Arrêts" class="num">${s ? `${s.stops} (${s.microStops} micro)` : '-'}</td>
+                <td data-l="Après vidange" class="num">${s && s.zero && s.zero.last != null ? fx(s.zero.last, 3) + unite('kg') : '-'}</td>
+                <td data-l="CatchTest" class="num">${s && s.catchTest ? sgn(s.catchTest.errPct, 2) + unite('%') : '-'}</td>
                 <td data-l="État">${santeEtat(s ? s.health : 'none')}</td>
             </tr>`;
         }).join('');
@@ -1591,6 +1768,7 @@ function loadDemo() {
 
 window.addEventListener('load', async () => {
     app.snMap = lireJson('ktron:snMap', {});
+    if (!GASBridge.isGasEnv()) app.catchTests = lireJson('ktron:catchtests', {});
     app.autoUpload = stock.lire('ktron:autoUpload') !== '0';
     demarrerApparence();
     GASBridge.initEnvBadge();

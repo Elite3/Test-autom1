@@ -580,6 +580,68 @@ test('robustesse : lignes corrompues ignorées et comptées', () => {
     assert.ok(K.parseTrace('').error); assert.ok(K.parseTrace('a\tb\tc\nd\te\tf\n1\t2\t3\n4\t5\t6').error);
 });
 
+// ---------------------------------------------------------------- suivi dans le temps
+const SUIVI_HEAD = 'Date\tSetpoint[kg/h]\tMassflow[kg/h]\tDriveCommand[%]\tMDU1Load[%]\tMDU1Status\tNetWeight[kg]\tAveFeedFactor[kg/h]\tAdaptGain[%]\tPertValue[%]\tAcfDisplVal[%]\tPressureWeight[kg]\tPERT\tREFIL\tGRAV\tDENA\tSALR\tSW: x\tSN: 1\tDEVICE_ID: 1\tTRACE_VER: 1.1';
+const p2 = (n) => String(n).padStart(2, '0');
+function traceArret(day, startSec, n, nwFn) {
+    const L = [SUIVI_HEAD];
+    for (let s = 0; s < n; s++) {
+        const t = startSec + s, h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), se = t % 60;
+        L.push([`2025-03-${p2(day)} ${p2(h)}:${p2(m)}:${p2(se)}.000`, 0, 0, 0, 0, '0007', nwFn(s).toFixed(4), 300, 100, 10, 0, 0, 0, 0, 0, 0, 0].join('\t'));
+    }
+    return K.analyzeTrace(K.parseTrace(L.join('\n')).rows).summary;
+}
+const histVidanges = (days) => K.analyzeHistory(K.mergeHistories([K.parseHistory(days.map(d =>
+    `2025-03-${p2(d)} 06:32:05\tCommandStatus\t2048\tEMPTY FEEDER\tby HPORT1\n2025-03-${p2(d)} 06:34:40\tStoppedBy\t8\tEmptying\tby System`).join('\n'))]));
+
+test('analyzeHistory : vidanges EMPTY FEEDER (2048) terminées par StoppedBy 8', () => {
+    const H = K.analyzeHistory(K.mergeHistories([K.parseHistory(H1_TXT)]));
+    assert.equal(H.vidanges.length, 1);
+    assert.equal(H.vidanges[0].tEnd - H.vidanges[0].ts, (2 * 60 + 35) * 1000);
+});
+
+test('zéro après vidange : résidu, saut entre vidanges, dérive, constats D4', () => {
+    const res = [[1, 0.12], [5, 0.15], [10, 0.45]];
+    const sums = res.map(([d, r]) => traceArret(d, 6 * 3600 + 34 * 60 + 41, 120, s => r + (s % 2) * 0.001));
+    const H = histVidanges(res.map(x => x[0]));
+    const X = K.tubeExtras(sums, H, []);
+    assert.deepEqual(X.zero.valid.map(v => Math.round(v.residuKg * 100) / 100), [0.12, 0.15, 0.45]);
+    assert.equal(X.zero.jumps.length, 1);
+    assert.ok(X.zero.trendKg30d > K.TH.TARE_DRIFT_KG_30D);
+    const T = K.summarizeTube('E05', sums, H, []);
+    assert.ok(T.findings.some(f => f.det === 'D4' && /instable/.test(f.title)));
+    assert.ok(T.findings.some(f => f.det === 'D4' && /dérive/.test(f.title)));
+    assert.equal(T.zero.nValid, 3);
+    // Poids négatif après vidange : constat critique
+    const Tneg = K.summarizeTube('E05', [traceArret(1, 6 * 3600 + 34 * 60 + 41, 120, () => -0.2)], histVidanges([1]), []);
+    assert.ok(Tneg.findings.some(f => f.det === 'D4' && f.sev === 'crit' && /négatif/.test(f.title)));
+    // Vidange non couverte par une Trace : listée, sans mesure
+    const Xv = K.tubeExtras([], histVidanges([2]), []);
+    assert.equal(Xv.zero.list.length, 1); assert.equal(Xv.zero.valid.length, 0);
+});
+
+test('évolution à l\'arrêt : bruit ×4 entre début et fin de période -> constat D2', () => {
+    const ev = [];
+    for (let d = 1; d <= 21; d++) { const sig = d < 8 ? 0.001 : d > 14 ? 0.004 : 0.002; ev.push(traceArret(d, 3600, 400, s => 10 + (s % 2 ? sig : -sig))); }
+    const E = K.evolution(ev);
+    assert.ok(E.spanDays >= 19);
+    near(E.sigma.debut, 1, 0.1); near(E.sigma.fin, 4, 0.1);
+    assert.ok(K.summarizeTube('E05', ev, null, []).findings.some(f => f.det === 'D2' && /hausse/.test(f.title)));
+    // Moins de 7 jours : pas de conclusion
+    assert.equal(K.evolution(ev.slice(0, 3)).sigma, null);
+});
+
+test('CatchTests : dernier verdict, constat D3 et synthèse machine', () => {
+    const c = [{ ts: 1, date: '10/03', errPct: 0.3 }, { ts: 2, date: '20/03', errPct: 1.4 }];
+    const C = K.catchSummary(c);
+    assert.equal(C.verdict, 'crit'); assert.equal(C.prev.errPct, 0.3);
+    const T = K.summarizeTube('E05', [], null, c);
+    assert.ok(T.findings.some(f => f.det === 'D3' && f.sev === 'crit'));
+    assert.equal(T.catchTest.errPct, 1.4);
+    assert.equal(K.catchSummary([]), null);
+    assert.ok(JSON.stringify(K.summarizeTube('E05', [], null, c)).length < 49000);
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {

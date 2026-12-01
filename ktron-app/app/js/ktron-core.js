@@ -3,7 +3,7 @@
 
     // Version de l'algorithme : toute modification des calculs DOIT l'incrémenter
     // (invalide les synthèses mises en cache dans la Google Sheet).
-    const ANALYSIS_VERSION = 5;
+    const ANALYSIS_VERSION = 6;
 
     // ------------------------------------------------------------------
     // Seuils (spec §4) - centralisés pour réglage terrain
@@ -35,7 +35,14 @@
         MICROSTOP_SEC: 300,       // arrêt < 5 min = micro-arrêt
         RESTART_WIN_SEC: 60,      // fenêtre d'observation après redémarrage
         FF_RESTART_DROP_PCT: 3,   // chute AveFeedFactor au redémarrage
-        CALIB_WINDOW_SEC: 900     // regroupement des lignes d'une calibration FF
+        CALIB_WINDOW_SEC: 900,    // regroupement des lignes d'une calibration FF
+        STOPWINS_MAX: 300,        // fenêtres d'arrêt gardées par trace (suivi dans le temps)
+        ZERO_FENETRE_SEC: 180,    // après une vidange : délai pour trouver une fenêtre d'arrêt stable
+        ZERO_RESIDU_KG: 0.5,      // résidu après vidange au-delà duquel on alerte (produit resté ou zéro décalé)
+        ZERO_NEGATIF_KG: -0.05,   // poids négatif après vidange : zéro décalé
+        ZERO_SAUT_KG: 0.2,        // variation du résidu entre deux vidanges successives
+        TENDANCE_JOURS: 7,        // durée mini couverte pour juger une évolution
+        TENDANCE_RATIO: 2         // évolution signalée si la fin de période vaut 2× le début
     };
 
     // ------------------------------------------------------------------
@@ -431,6 +438,7 @@
             nwNegEpisodes: 0, nwMin: Infinity,
             segCount: 0, lostKg: 0, intKg: 0, r2Min: NaN, r2Bad: 0,
             stopWinCount: 0, noiseMaxG: NaN, noiseMedG: NaN, driftMaxGmin: NaN, driftWinCount: 0,
+            stopWins: [], stopWinsTrunc: false, // [début (ms), durée (s), poids moyen (kg), σ (g), pente (g/min) | null]
             mduCodes: {}, sn: '-', sw: '-', dev: '-', ver: '-'
         };
     }
@@ -505,6 +513,10 @@
             };
             res.stopWindows.push(w);
             noiseList.push(sigmaG);
+            if (S.stopWins.length < TH.STOPWINS_MAX) {
+                S.stopWins.push([rows[a].ts, Math.round(durSec), Math.round(w.nwMean * 10000) / 10000, Math.round(sigmaG * 100) / 100,
+                    Number.isFinite(w.slopeGmin) ? Math.round(w.slopeGmin * 100) / 100 : null]);
+            } else S.stopWinsTrunc = true;
             S.stopWinCount++;
             if (!(S.noiseMaxG >= sigmaG)) { S.noiseMaxG = sigmaG; refs.noiseIdx = a; }
             if (Number.isFinite(w.slopeGmin)) {
@@ -652,6 +664,9 @@
             if (s.sn && s.sn !== '-') { T.sn = s.sn; T.sw = s.sw; T.dev = s.dev; T.ver = s.ver; }
         }
         T.noiseMedG = median(noiseMeds);
+        T.stopWins = [];
+        for (const s of valid) { if (Array.isArray(s.stopWins)) T.stopWins.push(...s.stopWins); if (s.stopWinsTrunc) T.stopWinsTrunc = true; }
+        T.stopWins.sort((a, b) => a[0] - b[0]);
         return T;
     }
 
@@ -684,10 +699,11 @@
             startedBy: {},
             starts: 0, stopsCmd: 0, boots: 0, powerCuts: 0,
             iffLast: null, iffLastTs: NaN, calibCorrLast: null, calibCorrMin: null,
-            setpointRatio: [], refillEna: [], cmdByOrigin: {}
+            setpointRatio: [], refillEna: [], cmdByOrigin: {},
+            vidanges: []         // {ts, tEnd, origin, alarm56} : CommandStatus 2048 EMPTY FEEDER -> StoppedBy 8 Emptying
         };
         if (!entries || !entries.length) return H;
-        let openCalib = null;
+        let openCalib = null, openVid = null;
         let lastBootTs = NaN;
         for (const e of entries) {
             if (!Number.isFinite(e.ts)) continue;
@@ -695,8 +711,10 @@
             if (!(H.tStart <= e.ts)) H.tStart = e.ts;
             if (!(H.tEnd >= e.ts)) H.tEnd = e.ts;
             if (openCalib && (e.ts - openCalib.ts) / 1000 > TH.CALIB_WINDOW_SEC) openCalib = null;
+            if (openVid && (e.ts - openVid.ts) > 3600000) openVid = null; // vidange sans fin enregistrée
 
             if (e.kind === 'boot') { H.boots++; lastBootTs = e.ts; continue; }
+            if (e.kind === 'alarm' && e.code === 56 && openVid && e.state !== 'RESET PENDING ALARM') openVid.alarm56 = true;
             if (e.kind === 'alarm' && e.code != null) {
                 const a = H.alarms[e.code] || (H.alarms[e.code] = { code: e.code, name: e.label || ALARM_NAMES[e.code] || '', occ: 0, timed: 0, reset: 0, first: e.ts, last: e.ts });
                 if (e.state === 'RESET PENDING ALARM') a.reset++;
@@ -716,12 +734,17 @@
                 H.cmdByOrigin[o] = (H.cmdByOrigin[o] || 0) + 1;
                 if (e.code === 16) H.starts++;
                 if (e.code === 8) H.stopsCmd++;
+                if (e.code === 2048) {
+                    openVid = { ts: e.ts, tEnd: null, origin: e.origin, alarm56: false };
+                    H.vidanges.push(openVid);
+                }
                 if (e.code === 1024) {
                     openCalib = { ts: e.ts, origin: e.origin, corr: null, iff: null, matFed: null, ffTol: false, ignored: false, manualIff: null };
                     H.calibs.push(openCalib);
                 }
                 continue;
             }
+            if (e.kind === 'stop' && openVid && (e.code === 8 || /empty/i.test(e.label || ''))) { openVid.tEnd = e.ts; openVid = null; }
             if (e.kind === 'stop') { const k = (e.code != null ? e.code + ' ' : '') + (e.label || ''); H.stoppedBy[k.trim()] = (H.stoppedBy[k.trim()] || 0) + 1; continue; }
             if (e.kind === 'start') { const k = (e.code != null ? e.code + ' ' : '') + (e.label || ''); H.startedBy[k.trim()] = (H.startedBy[k.trim()] || 0) + 1; continue; }
             if (e.kind === 'param') {
@@ -768,9 +791,84 @@
     function alarmOcc(H, code) { const a = H && H.alarms && H.alarms[code]; return a ? Math.max(a.occ, a.timed) : 0; }
 
     // ------------------------------------------------------------------
+    // SUIVI DANS LE TEMPS : zéro après vidange, évolution à l'arrêt, CatchTests
+    // ------------------------------------------------------------------
+    /**
+     * Zéro après vidange : pour chaque vidange du History (EMPTY FEEDER, fin = StoppedBy 8),
+     * poids moyen de la première fenêtre d'arrêt stable de la Trace qui suit (≤ 180 s).
+     * Trémie vide, ce poids devrait être proche de 0 : un résidu qui varie trahit un zéro qui dérive.
+     */
+    function zeroChecks(stopWins, H) {
+        const out = { list: [], valid: [], jumps: [], trendKg30d: null, last: null };
+        if (!H || !H.vidanges || !H.vidanges.length) return out;
+        const wins = (stopWins || []).filter(w => Array.isArray(w) && w[1] >= TH.STOPWIN_MIN_SEC);
+        for (const v of H.vidanges) {
+            const te = Number.isFinite(v.tEnd) ? v.tEnd : v.ts;
+            const w = wins.find(x => x[0] >= te - 5000 && x[0] <= te + TH.ZERO_FENETRE_SEC * 1000);
+            const r = { ts: te, origin: v.origin || '', alarm56: !!v.alarm56, residuKg: w ? w[2] : null, sigmaG: w ? w[3] : null, durSec: w ? w[1] : null };
+            out.list.push(r);
+            if (w) out.valid.push(r);
+        }
+        const val = out.valid;
+        for (let k = 1; k < val.length; k++) {
+            const d = val[k].residuKg - val[k - 1].residuKg;
+            if (Math.abs(d) >= TH.ZERO_SAUT_KG) out.jumps.push({ ts: val[k].ts, from: val[k - 1].residuKg, to: val[k].residuKg, delta: d });
+        }
+        if (val.length >= 3 && (val[val.length - 1].ts - val[0].ts) > 86400000) {
+            out.trendKg30d = linReg(val.map(x => (x.ts - val[0].ts) / (86400000 * 30)), val.map(x => x.residuKg)).slope;
+        }
+        out.last = val.length ? val[val.length - 1] : null;
+        return out;
+    }
+
+    /**
+     * Évolution à l'arrêt : bruit σ et |pente| des fenêtres d'arrêt, premier tiers contre dernier tiers
+     * de la période couverte par les traces (≥ 7 jours et ≥ 6 fenêtres par tiers pour conclure).
+     */
+    function evolution(traceSummaries) {
+        const sums = (traceSummaries || []).filter(s => s && s.pts > 0 && Number.isFinite(s.tStart)).sort((a, b) => a.tStart - b.tStart);
+        const wins = [];
+        sums.forEach(s => (s.stopWins || []).forEach(w => { if (Array.isArray(w)) wins.push(w); }));
+        wins.sort((a, b) => a[0] - b[0]);
+        const files = sums.map(s => { const d = derive(s); return { t: s.tStart, tEnd: s.tEnd, noiseMedG: d.noiseMedG, noiseMaxG: d.noiseMaxG, driftMaxGmin: d.driftMaxGmin, ffMean: d.ffMean, gravPct: d.gravPct }; });
+        const out = { files, wins, spanDays: 0, sigma: null, derive: null };
+        if (wins.length < 2) return out;
+        const t0 = wins[0][0], t1 = wins[wins.length - 1][0];
+        out.spanDays = (t1 - t0) / 86400000;
+        if (out.spanDays < TH.TENDANCE_JOURS) return out;
+        const tiers = (x) => x[0] < t0 + (t1 - t0) / 3 ? 0 : x[0] > t1 - (t1 - t0) / 3 ? 2 : 1;
+        const debut = wins.filter(w => tiers(w) === 0), fin = wins.filter(w => tiers(w) === 2);
+        const cmp = (f) => {
+            const a = debut.map(f).filter(Number.isFinite), b = fin.map(f).filter(Number.isFinite);
+            if (a.length < 6 || b.length < 6) return null;
+            const ma = median(a), mb = median(b);
+            return { debut: ma, fin: mb, ratio: ma > 0 ? mb / ma : (mb > 0 ? Infinity : 1), nDebut: a.length, nFin: b.length };
+        };
+        out.sigma = cmp(w => w[3]);
+        out.derive = cmp(w => (w[4] == null ? NaN : Math.abs(w[4])));
+        return out;
+    }
+
+    /** CatchTests saisis pour une machine (du plus ancien au plus récent) : dernier verdict et évolution. */
+    function catchSummary(catches) {
+        const list = (catches || []).filter(c => c && Number.isFinite(c.errPct)).slice().sort((a, b) => (a.ts || 0) - (b.ts || 0));
+        if (!list.length) return null;
+        const last = list[list.length - 1];
+        const verdict = Math.abs(last.errPct) <= 0.5 ? 'ok' : Math.abs(last.errPct) <= 1.0 ? 'warn' : 'crit';
+        return { n: list.length, last, prev: list.length > 1 ? list[list.length - 2] : null, verdict, list };
+    }
+
+    /** Données de suivi d'une machine : toutes ses traces + History fusionné + CatchTests. */
+    function tubeExtras(traceSummaries, H, catches) {
+        const S = mergeSummaries(traceSummaries);
+        return { zero: zeroChecks(S ? S.stopWins : [], H), evol: evolution(traceSummaries), catches: catchSummary(catches) };
+    }
+
+    // ------------------------------------------------------------------
     // CONSTATS EXPERTS (5 détecteurs balance + diagnostics process)
     // ------------------------------------------------------------------
-    function buildFindings(S, H, refs) {
+    function buildFindings(S, H, refs, extra) {
+        extra = extra || {};
         refs = refs || {};
         const F = [];
         const add = (sev, det, title, desc, action, targetIdx, metro) => F.push({ sev, det, title, desc, action, targetIdx: (targetIdx == null ? null : targetIdx), metro: !!metro });
@@ -900,6 +998,51 @@
             if (hi + lo >= 3) add('warn', 'H43', `Alarmes débit : ${hi}× MASSFLOW HIGH, ${lo}× MASSFLOW LOW`, 'Écarts de débit répétés vs consigne.', 'Vérifier l\'écoulement produit et le dimensionnement.', null, false);
         }
 
+        // ---- D4 : zéro après vidange (trémie vide)
+        const Z = extra.zero;
+        if (Z && Z.last) {
+            const r = Z.last.residuKg;
+            if (r < TH.ZERO_NEGATIF_KG) {
+                add('crit', 'D4', `Poids négatif après vidange : ${f(r, 3)} kg`,
+                    `Trémie vidée (EMPTY FEEDER), la balance lit ${f(r, 3)} kg : le zéro est décalé vers le bas.`,
+                    'Vérifier la tare trémie vide (§ 6.4.4), l\'absence d\'effort qui soulève la trémie, puis refaire la tare.', null, true);
+            } else if (r > TH.ZERO_RESIDU_KG) {
+                add('warn', 'D4', `Résidu après vidange : ${f(r, 3)} kg`,
+                    `Après la dernière vidange, la balance lit encore ${f(r, 3)} kg (seuil ${f(TH.ZERO_RESIDU_KG, 1)} kg) : produit resté dans la trémie ou la vis, ou zéro décalé.`,
+                    'Contrôler visuellement la trémie vide ; si elle est vide, refaire la tare et surveiller la dérive.', null, true);
+            }
+            if (Z.jumps.length) {
+                const j = Z.jumps[Z.jumps.length - 1];
+                add('warn', 'D4', `Résidu après vidange instable (${nb(Z.jumps.length, 'écart')} ≥ ${f(TH.ZERO_SAUT_KG, 1)} kg)`,
+                    `Entre deux vidanges successives, le poids trémie vide passe de ${f(j.from, 3)} à ${f(j.to, 3)} kg : dérive du zéro ou vidange incomplète.`,
+                    'Comparer avec un contrôle trémie vide ; si l\'écart se confirme, contrôler le capteur K-SFT.', null, true);
+            }
+            if (Z.trendKg30d != null && Math.abs(Z.trendKg30d) > TH.TARE_DRIFT_KG_30D) {
+                add('warn', 'D4', `Zéro après vidange qui dérive : ${Z.trendKg30d >= 0 ? '+' : ''}${f(Z.trendKg30d, 3)} kg / 30 j`,
+                    `Sur ${nb(Z.valid.length, 'vidange')}, le poids trémie vide évolue régulièrement : encrassement progressif ou dérive du capteur.`,
+                    'Nettoyer la trémie, refaire la tare, puis suivre les prochaines vidanges.', null, true);
+            }
+        }
+        // ---- D2 : évolution du bruit et de la dérive à l'arrêt dans le temps
+        const E = extra.evol;
+        if (E && E.sigma && E.sigma.ratio >= TH.TENDANCE_RATIO && E.sigma.fin > TH.NOISE_G / 2) {
+            add('warn', 'D2', `Bruit à l'arrêt en hausse : ${f(E.sigma.debut, 1)} g puis ${f(E.sigma.fin, 1)} g`,
+                `Médiane du σ des fenêtres d'arrêt, début contre fin de période (${f(E.spanDays, 0)} jours couverts).`,
+                'Rechercher ce qui a changé (machine voisine, fixation, silent-blocs, câble capteur).', null, true);
+        }
+        if (E && E.derive && E.derive.ratio >= TH.TENDANCE_RATIO && E.derive.fin > TH.DRIFT_G_MIN / 2) {
+            add('warn', 'D2', `Dérive à l'arrêt en hausse : ${f(E.derive.debut, 1)} puis ${f(E.derive.fin, 1)} g/min`,
+                `Médiane de la pente des fenêtres d'arrêt, début contre fin de période (${f(E.spanDays, 0)} jours couverts).`,
+                'Contrôler l\'étanchéité trémie et vis, la température du capteur et les liaisons souples.', null, true);
+        }
+        // ---- D3 : justesse mesurée par CatchTest
+        const C = extra.catches;
+        if (C && C.verdict !== 'ok') {
+            add(C.verdict, 'D3', `Dernier CatchTest : ${C.last.errPct >= 0 ? '+' : ''}${f(C.last.errPct, 2)} % (${C.last.date || 'date inconnue'})`,
+                `Écart entre le totalisateur KCM et la balance étalon${C.prev ? ` ; CatchTest précédent ${C.prev.errPct >= 0 ? '+' : ''}${f(C.prev.errPct, 2)} %` : ''}.`,
+                C.verdict === 'crit' ? 'Contrôle Zéro/Span avec poids étalons, puis recalibration.' : 'Répéter le CatchTest pour confirmer.', null, true);
+        }
+
         if (!F.some(x => x.sev !== 'ok')) {
             add('ok', 'OK', hasTrace ? `Aucune anomalie détectée${D.depErrPct != null ? ` (bilan ${D.depErrPct >= 0 ? '+' : ''}${f(D.depErrPct, 2)} %, R² ${f(D.r2Min, 4)})` : ''}` : 'Aucune anomalie dans les journaux History',
                 hasTrace ? `${nb(S.segCount, 'segment gravimétrique pur', 'segments gravimétriques purs')}, ${nb(S.stopWinCount, 'fenêtre d\'arrêt analysée', 'fenêtres d\'arrêt analysées', 'aucune fenêtre d\'arrêt analysée')}.` : `${nb(H ? H.n : 0, 'événement analysé', 'événements analysés')}.`,
@@ -948,10 +1091,11 @@
         return { kept, dropped, overlapSec };
     }
 
-    function summarizeTube(tubeId, traceSummaries, H) {
+    function summarizeTube(tubeId, traceSummaries, H, catches) {
         const dd = dedupeTraceSummaries(traceSummaries);
         const S = mergeSummaries(dd.kept);
-        const findings = buildFindings(S, H, {});
+        const X = tubeExtras(dd.kept, H, catches);
+        const findings = buildFindings(S, H, {}, X);
         if (dd.dropped || dd.overlapSec > 10) {
             findings.push({ sev: 'warn', det: 'DATA', metro: false, targetIdx: null,
                 title: dd.overlapSec > 10 ? `Traces qui se chevauchent (${fmtDuration(dd.overlapSec)}) : compteurs possiblement surestimés` : `${nb(dd.dropped, 'trace en double ignorée', 'traces en double ignorées')}`,
@@ -980,6 +1124,12 @@
                 tareJumps: (H.tareJumps || []).length, boots: H.boots,
                 lastCalibTs: lastCalib ? lastCalib.ts : null
             } : null,
+            zero: X.zero.list.length ? { n: X.zero.list.length, nValid: X.zero.valid.length, last: X.zero.last ? X.zero.last.residuKg : null,
+                lastTs: X.zero.last ? X.zero.last.ts : null, jumps: X.zero.jumps.length, trendKg30d: X.zero.trendKg30d } : null,
+            evol: { spanDays: X.evol.spanDays, files: X.evol.files.length,
+                sigmaDebut: X.evol.sigma ? X.evol.sigma.debut : null, sigmaFin: X.evol.sigma ? X.evol.sigma.fin : null,
+                deriveDebut: X.evol.derive ? X.evol.derive.debut : null, deriveFin: X.evol.derive ? X.evol.derive.fin : null },
+            catchTest: X.catches ? { n: X.catches.n, errPct: X.catches.last.errPct, date: X.catches.last.date || '', verdict: X.catches.verdict } : null,
             findings: findings.map(x => ({ sev: x.sev, det: x.det, title: x.title, metro: x.metro }))
         };
     }
@@ -1024,7 +1174,7 @@
         isValidTubeNum, zoneOf, extractMachineIdFromPath, decodeBytes, parseTs, fmtTs, fmtDuration, normMdu,
         classifyText, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
         analyzeHistory, alarmOcc, buildFindings, priorityScore, healthOf, summarizeTube,
-        fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, fileDateKey, sortFilesNewestFirst
+        fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, zeroChecks, evolution, catchSummary, tubeExtras, fileDateKey, sortFilesNewestFirst
     };
     root.KCM = KCM;
     if (typeof module !== 'undefined' && module.exports) module.exports = KCM;

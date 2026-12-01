@@ -24,7 +24,7 @@
  *    getFleetIndexFromDrive, getDriveFileText, getDriveFilePayload,
  *    getDriveImageDataUrl, uploadFileToTube, setSnMapping,
  *    saveFileSummaries, saveTubeSummary, saveAuditReportToDrive,
- *    lireApparence, enregistrerApparence
+ *    lireApparence, enregistrerApparence, saveCatchTest
  * =====================================================================
  */
 
@@ -287,6 +287,7 @@ function getFleetIndexFromDrive() {
   });
   out._config = getAppConfig();
   out._cache = readCache_(known);
+  out._catchTests = readCatchTests_();
   return out;
 }
 
@@ -491,7 +492,8 @@ function setSnMapping(sn, tubeId) {
 var SHEETS = {
   FILES: { name: 'Fichiers', textCols: [1, 2, 3], head: ['FileId', 'Machine', 'Nom', 'Type', 'Version', 'MAJ', 'Début', 'Fin', 'Points', '% GRAV', 'Bilan masse %', 'R² min', 'Vis moy. %', 'Arrêts', 'Pics PERT>200', 'JSON'] },
   TUBES: { name: 'Machines', textCols: [1, 2, 7], head: ['Machine', 'Signature', 'Version', 'MAJ', 'Santé', 'Score priorité', 'SN', '% GRAV', 'Bilan masse %', 'R² min', 'CalibCorr %', 'Alarmes 53', 'Alarmes 54', 'Dérive tare kg/30j', 'Constats', 'JSON'] },
-  AUDITS: { name: 'Audits', head: ['Date', 'Utilisateur', 'Machine active', 'Machines analysées', 'Fichier JSON'] }
+  AUDITS: { name: 'Audits', head: ['Date', 'Utilisateur', 'Machine active', 'Machines analysées', 'Fichier JSON'] },
+  CATCH: { name: 'CatchTests', textCols: [2], head: ['Date', 'Machine', 'Masse étalon (kg)', 'Totalisateur KCM (kg)', 'Écart (%)', 'Durée (min)', 'Note', 'Utilisateur', 'Horodatage (ms)'] }
 };
 
 function getSheet_() {
@@ -683,4 +685,51 @@ function enregistrerApparence(x) {
   var r = nettoyerApparence_(x, lireApparence() || APPARENCE_DEFAUT_);
   PropertiesService.getUserProperties().setProperty(CLE_APPARENCE_, JSON.stringify(r));
   return r;
+}
+
+// ---------------------------------------------------------------------
+// CatchTests (justesse : masse pesée sur balance étalon contre totalisateur KCM)
+// ---------------------------------------------------------------------
+/** { E05: [{ts, date, refKg, kcmKg, errPct, dureeMin, note, user}, …] } du plus ancien au plus récent. */
+function readCatchTests_() {
+  var out = {};
+  var id = props_().getProperty(APP.PROP_SHEET);
+  if (!id) return out;
+  var sh;
+  try { sh = SpreadsheetApp.openById(id).getSheetByName(SHEETS.CATCH.name); } catch (e) { return out; }
+  if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, SHEETS.CATCH.head.length).getValues().forEach(function (r) {
+    var tube = normalizeTubeName_(r[1]);
+    var err = Number(r[4]);
+    if (!tube || !isFinite(err)) return;
+    (out[tube] = out[tube] || []).push({
+      ts: Number(r[8]) || 0, date: String(r[0]), refKg: Number(r[2]), kcmKg: Number(r[3]), errPct: err,
+      dureeMin: r[5] === '' ? null : Number(r[5]), note: String(r[6] || ''), user: String(r[7] || '')
+    });
+  });
+  Object.keys(out).forEach(function (k) { out[k].sort(function (a, b) { return a.ts - b.ts; }); });
+  return out;
+}
+
+/** Enregistre un CatchTest et renvoie la liste à jour de la machine. */
+function saveCatchTest(c) {
+  c = c || {};
+  var tube = assertTube_(c.tube);
+  var ref = Number(c.refKg), kcm = Number(c.kcmKg);
+  if (!(ref > 0) || !(kcm >= 0) || ref > 100000 || kcm > 100000) throw new Error('Masses du CatchTest invalides.');
+  var err = (kcm - ref) / ref * 100;
+  var duree = Number(c.dureeMin);
+  var now = new Date();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    getSheet_().getSheetByName(SHEETS.CATCH.name).appendRow([
+      Utilities.formatDate(now, Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm'), tube, ref, kcm,
+      Math.round(err * 1000) / 1000, isFinite(duree) && duree > 0 ? duree : '', clip_(String(c.note || '').slice(0, 500)),
+      currentUser_(), now.getTime()
+    ]);
+  } finally {
+    lock.releaseLock();
+  }
+  return readCatchTests_()[tube] || [];
 }
