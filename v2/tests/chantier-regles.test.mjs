@@ -128,6 +128,19 @@ test('Cockpit : après-demain toujours « Cette semaine », semaine prochaine, p
   assert.equal(C.dormant(e, maintenant), null, 'sans action ouverte, rien ne dort');
 });
 
+test('Ma journée C6 : dormant compte aussi la dernière activité des autres modules (v19 synDerniereActivite_ : tous modules)', () => {
+  const d = C.vide('24-117', 'prj-a'), maintenant = Date.parse('2026-11-30T08:00:00Z');
+  C.appliquer(d, { operation: 'ajouterAction', texte: 'A' }, { par: 'x', le: '2026-10-20T08:00:00.000Z', op: 'op-c6-1' });
+  assert.equal(C.dormant(d, maintenant, '2026-11-25T08:00:00.000Z'), null, 'une fiche d\'intervention récente réveille le projet');
+  assert.deepEqual(J(C.dormant(d, maintenant, '2026-10-01T08:00:00.000Z')), { ouvertes: 1, jours: 41 }, 'une activité plus ancienne ne compte pas');
+  assert.deepEqual(J(C.dormant(d, maintenant, '')), { ouvertes: 1, jours: 41 }, 'sans autre module : le chantier seul');
+  assert.deepEqual(J(C.dormant(d, maintenant, 'n\'importe quoi')), { ouvertes: 1, jours: 41 }, 'date illisible ignorée');
+  const v = C.vide('24-117', 'prj-b');
+  v.actions.push({ id: 'a1', type: 'action', texte: 'Sans trace', statut: 'a-faire' });
+  assert.equal(C.dormant(v, maintenant), null, 'aucune date connue : rien ne dort');
+  assert.deepEqual(J(C.dormant(v, maintenant, '2026-10-01T08:00:00.000Z')), { ouvertes: 1, jours: 60 }, 'l\'autre module seul donne la date');
+});
+
 test('C2 : les notes du journal du Cockpit, promues ou non, n\'entrent jamais dans le CR', () => {
   const d = C.vide('24-117', 'prj-a');
   appliquer(d, { operation: 'noter', texte: 'Vanne V12 fuit', details: 'à remplacer' });

@@ -786,10 +786,15 @@ var CHANTIER_ = (function () {
     ((doc.cr && doc.cr.emis) || []).forEach(function (e) { voir(e.le); });
     return max;
   }
-  /** Projet qui dort (v19 apDormant_) : des actions ouvertes, et rien écrit depuis plus de 30 jours → { ouvertes, jours } ou null. */
-  function dormant(doc, maintenantMs) {
+  /**
+   * Projet qui dort (v19 apDormant_) : des actions ouvertes, et rien écrit depuis plus de 30 jours → { ouvertes, jours } ou null.
+   * La dernière activité est la plus récente du chantier et de `autreActivite` (ISO, facultatif : dernière écriture des
+   * autres modules du projet, par exemple INTERVENTIONS_.derniereActivite), comme la v19 (« tous modules », Suivi:552).
+   */
+  function dormant(doc, maintenantMs, autreActivite) {
     var ouvertes = (doc.actions || []).filter(function (z) { return z.type !== 'info' && !z.archive && z.statut !== 'termine'; }).length;
-    var t = Date.parse(derniereActivite(doc));
+    var t = Date.parse(derniereActivite(doc)), t2 = Date.parse(autreActivite || '');
+    if (!isNaN(t2) && (isNaN(t) || t2 > t)) t = t2;
     if (!ouvertes || isNaN(t)) return null;
     var jours = Math.floor((maintenantMs - t) / 864e5);
     return jours > JOURS_DORMANT ? { ouvertes: ouvertes, jours: jours } : null;

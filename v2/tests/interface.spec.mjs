@@ -363,6 +363,68 @@ await k.click('.saisie-rapide >> text=Ajouter');
 await k.waitForSelector('#rub-aujourdhui:has-text("Contrôler les borniers X12")');
 // Filtre « Lignes » : « @X (n) et sans responsable »
 assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/);
+// Ma journée J1 (v19 mjResponsables_, ckQui_, apDormant_ ; critique C4, A4, A5, C6) : la liste « Lignes » et ses (n) sont ceux de la
+// feuille de route (retard, proche, à valider, aperçu) ; mémoire commune ap2:journee:qui ; « 💤 » compte aussi les Interventions
+{
+  const j = await page('bureau', 1400, '');
+  await j.waitForSelector('#rub-retard .rangee');
+  await j.evaluate(() => {
+    const u = { email: 'demo@exemple.fr' }, a = Affaires_.lire({ code: '24-117' }), prj = a.projets[0].id, jour = n => CHANTIER_.plusJours(AP2.magasin.aujourdhui(), n);
+    let rev = Chantier_.lire({ code: '24-117', projet: prj }).rev;
+    const aj = (x, op) => { rev = Chantier_.appliquer(Object.assign({ code: '24-117', projet: prj, rev, op, operation: 'ajouterAction' }, x), u).rev; };
+    aj({ texte: 'Ranger le local technique', responsable: 'Sylvie' }, 'op-j1-sans-date');                 // sans échéance : jamais sur la feuille
+    aj({ texte: 'Relire le plan de masse', responsable: 'Sylvie', echeance: jour(40) }, 'op-j1-lointaine');  // au-delà de la semaine prochaine
+    aj({ texte: 'Étiqueter les borniers X14', responsable: 'Paul', echeance: jour(0) }, 'op-j1-paul-jour');
+    aj({ texte: 'Serrer les borniers X15', responsable: 'Paul', echeance: jour(1) }, 'op-j1-paul-demain');
+    // « Paul␣ » : un nom gardé avec une espace finale (document écrit hors de l'appli)
+    const dossier = Affaires_.dossierDe_('24-117'), nom = Chantier_.fichier(prj), lu = Stockage_.lireJson(dossier, nom);
+    lu.doc.actions.find(x => x.texte === 'Serrer les borniers X15').responsable = 'Paul ';
+    lu.doc.rev++;
+    Stockage_.ecrireJson(dossier, nom, lu.doc, lu.fichier);
+    return AP2.magasin.rafraichir();
+  });
+  await j.waitForSelector('#ch-f-qui option:has-text("@Paul (2)")', { state: 'attached' });
+  const options = await j.$$eval('#ch-f-qui option', l => l.map(x => x.textContent));
+  assert.deepEqual(options, ['Tout le monde', '@Damien (3) et sans responsable', '@Thomas (3) et sans responsable', '@Paul (2) et sans responsable', '@Électricien (1) et sans responsable'],
+    'Sylvie (actions sans échéance ou lointaines) n\'est pas proposée ; « Paul␣ » compté avec Paul');
+  const attendu = await j.evaluate(() => JOURNEE_.responsables(AP2.journee.projets(AP2.ctx), AP2.magasin.aujourdhui()).map(r => '@' + r.qui + ' (' + r.n + ') et sans responsable'));
+  assert.deepEqual(options.slice(1), attendu, 'mêmes noms et mêmes (n) que la feuille de route');
+  await j.selectOption('#ch-f-qui', 'Paul');
+  await j.waitForSelector('#chiffres:has-text("En retard @Paul")');
+  assert.equal(await j.evaluate(() => localStorage.getItem('ap2:journee:qui')), 'Paul', 'mémoire commune avec Ma journée');
+  assert.equal(await j.evaluate(() => localStorage.getItem('ap2:cockpit:filtres')), null, 'l\'ancienne clé du Cockpit n\'est plus écrite');
+  assert.match(await j.textContent('#rub-demain'), /Serrer les borniers X15/, 'le responsable « Paul␣ » est gardé par le filtre « Paul » (espaces ignorés, v19)');
+  assert.doesNotMatch(await j.textContent('#rubriques'), /Reprendre le câblage/, 'les lignes de Thomas sont masquées');
+  // nom périmé (plus aucune ligne) : « Tout le monde », la mémoire n'est pas réécrite (v19 ckQui_)
+  await j.evaluate(() => { localStorage.setItem('ap2:journee:qui', 'Sylvie'); location.hash = 'affaires'; });
+  await j.waitForSelector('#liste .rangee-ligne');
+  await j.evaluate(() => { location.hash = 'cockpit'; });
+  await j.waitForSelector('#ch-f-qui');
+  assert.equal(await j.inputValue('#ch-f-qui'), '');
+  assert.equal(await j.$eval('#ch-f-qui', s => s.selectedOptions[0].textContent), 'Tout le monde');
+  assert.match(await j.textContent('#rubriques'), /Reprendre le câblage/);
+  assert.equal(await j.evaluate(() => localStorage.getItem('ap2:journee:qui')), 'Sylvie', 'clé intacte');
+  // « 💤 Projets qui dorment » : un chantier sans écriture depuis 60 jours dort… tant qu'aucune fiche d'intervention récente ne bouge
+  await j.evaluate(() => {
+    const a = Affaires_.lire({ code: '24-117' }), prj = a.projets[2].id, dossier = Affaires_.dossierDe_('24-117'), nom = Chantier_.fichier(prj), lu = Stockage_.lireJson(dossier, nom);
+    const vieux = new Date(Date.now() - 60 * 864e5).toISOString();
+    lu.doc.actions.forEach(x => { x.cree = { par: 'demo@exemple.fr', le: vieux }; if (x.modifie) x.modifie.le = vieux; });
+    lu.doc.modifie = { par: 'demo@exemple.fr', le: vieux };
+    lu.doc.rev++;
+    Stockage_.ecrireJson(dossier, nom, lu.doc, lu.fichier);
+    return AP2.magasin.rafraichir();
+  });
+  await j.waitForSelector('#rub-surveiller .rangee:has-text("24-117 · BOUES")');
+  assert.match(await j.textContent('#rub-surveiller .rangee:has-text("24-117 · BOUES")'), /1 action ouverte · rien depuis 60 j/);
+  await j.evaluate(() => {
+    const a = Affaires_.lire({ code: '24-117' }), prj = a.projets[2].id, d = AP2.magasin.aujourdhui();
+    Interventions_.appliquer({ code: '24-117', projet: prj, rev: Interventions_.lire({ code: '24-117', projet: prj }).rev, op: 'op-j1-fiche', operation: 'creerFiche', date: d, numero: 'INT-' + d.slice(0, 4) + '-900', creeLe: new Date().toISOString(), titre: 'Agitateur M-502 : contrôle' }, { email: 'demo@exemple.fr' });
+    return AP2.magasin.rafraichir();
+  });
+  await j.waitForFunction(() => !/24-117 · BOUES/.test((document.querySelector('#surveiller') || {}).textContent || ''), null, { timeout: 5000 });
+  assert.equal(erreurs.length, 0, erreurs.join('\n'));
+  await j.close();
+}
 // Rendez-vous : rattaché en un clic au projet cité par le titre (« ＋ projet ? »)
 await k.click('#agenda .ag-ev:has-text("Essais boucle") button:has-text("TRAITEMENT EAUX ?")');
 await k.waitForSelector('#agenda .ag-ev:has-text("Essais boucle") >> text=📌 Déjà rattaché à 24-117 · TRAITEMENT EAUX');

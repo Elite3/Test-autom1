@@ -21,10 +21,15 @@ for (const cible of ['bureau', 'terrain']) {
     for (const d of m.domaines) for (const n of [...d.fichiers.js, ...d.fichiers.css]) assert.ok(m.fichiers[n], n);
     assert.ok(readdirSync(r.dossierServeur).includes('Cible.gs'));
     // règles partagées : le même fichier côté serveur (Partage_*.gs) et dans le noyau du navigateur
-    for (const p of ['chantier', 'interventions']) {
+    for (const p of ['chantier', 'interventions', 'journee']) {
       assert.ok(readdirSync(r.dossierServeur).includes('Partage_' + p + '.gs'), 'Partage_' + p + '.gs');
       assert.ok(m.noyau.js.some(n => n.includes(p + '.js')), p + '.js dans le noyau');
     }
+    // Ma journée : JOURNEE_ après les règles qu'elle lit (CHANTIER_, INTERVENTIONS_), noyau/journee.js juste avant app.js
+    const js = m.noyau.js, ou = n => js.findIndex(x => x.endsWith(n));
+    assert.ok(ou('partage__journee.js') === ou('partage__interventions.js') + 1 && ou('partage__interventions.js') > ou('partage__chantier.js'), 'partage/journee.js juste après interventions.js');
+    assert.equal(ou('noyau__journee.js'), ou('noyau__app.js') - 1, 'noyau/journee.js juste avant app.js');
+    assert.match(readFileSync(path.join(r.dossierServeur, 'Partage_journee.gs'), 'utf8'), /^\/\*[\s\S]*?\*\/\nvar JOURNEE_ = \(function \(\) \{/, 'Partage_journee.gs : une déclaration, rien d\'exécuté au chargement');
     for (const g of ['DocProjet.gs', 'Interventions.gs']) assert.ok(readdirSync(r.dossierServeur).includes(g), g);
     assert.match(readFileSync(path.join(r.dossierServeur, 'Cible.gs'), 'utf8'), new RegExp(`id: '${cible}'`));
   });

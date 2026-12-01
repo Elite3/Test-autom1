@@ -13,14 +13,10 @@
     ['demain', 'Demain', 'agenda'], ['semaine', 'Cette semaine', 'agenda'], ['encours', 'En cours', 'chantier']
   ];
   var SURV_MAX = 5;   // « À surveiller » : au-delà, la liste est repliée (v19 CK_SURV_MAX)
-  var FILTRES = 'ap2:cockpit:filtres';
-  var lireFiltres = function () { try { return JSON.parse(localStorage.getItem(FILTRES) || '{}'); } catch (e) { return {}; } };
-  var garderFiltres = function (f) { try { localStorage.setItem(FILTRES, JSON.stringify(f)); } catch (e) { /* facultatif */ } };
+  // Filtre « Lignes » : mémoire commune avec « 🖨 Ma journée » (AP2.journee.qui, clé ap2:journee:qui ; v19 MJ_CLE_QUI)
 
-  var JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
-  var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   /** « lundi 30 novembre 2026 » (v19 apJourLong_). */
-  function jourLong(j) { var d = new Date(j + 'T12:00:00'); return JOURS[d.getDay()] + ' ' + d.getDate() + ' ' + MOIS[d.getMonth()] + ' ' + d.getFullYear(); }
+  var jourLong = function (j) { return JOURNEE_.jourLong(j); };
   var jjmm = function (j) { return j ? String(j).slice(8, 10) + '/' + String(j).slice(5, 7) : ''; };
   /** Jour local 'AAAA-MM-JJ' d'une date ISO. */
   function jourDe(iso) { var d = new Date(iso); return isNaN(d) ? '' : d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
@@ -47,7 +43,7 @@
   function vue(zone, params, ctx) {
     ctx.fil([['Cockpit']]);
     ctx.contexte(null);
-    var f = lireFiltres(), jour = M.aujourdhui(), ecr = ctx.peut('ecriture');
+    var jour = M.aujourdhui(), ecr = ctx.peut('ecriture');
     var saisie = {}, etats = {};                // formulaires : texte tapé (gardé d'une repeinture à l'autre), messages
     var formShunt = false, origine = null, rdvOuvert = '', survDeplie = false;
     var reporter = { cle: '' };                  // panneau « Reporter » ouvert, gardé d'une repeinture à l'autre (v19 _ckReport)
@@ -84,18 +80,11 @@
     var affaire = ctx.affaire();   // « 🗂 Affaire » sous la barre (v19 PRJ_AFFAIRE) : '' = toutes
     function filtrer(p) { return !affaire || p.code === affaire; }
 
-    /** Responsables des lignes ouvertes, les plus chargés d'abord (v19 mjResponsables_). */
-    function responsables() {
-      var n = {};
-      vus.forEach(function (p) { p.chantier.actions.forEach(function (a) { var q = String(a.responsable || '').trim(); if (q && a.type !== 'info' && !a.archive && a.statut !== 'termine') n[q] = (n[q] || 0) + 1; }); });
-      return Object.keys(n).sort(function (a, b) { return (n[b] - n[a]) || a.localeCompare(b, 'fr', { sensitivity: 'base' }); }).map(function (q) { return { qui: q, n: n[q] }; });
-    }
-
     function peindreFiltres(resp, qui) {
       $('#filtres').innerHTML =
         (resp.length ? ui.champ('f-qui', 'Lignes', qui, { choix: [['', 'Tout le monde']].concat(resp.map(function (r) { return [r.qui, '@' + r.qui + ' (' + r.n + ') et sans responsable']; })) }) : '');
       var q = $('#ch-f-qui');
-      if (q) q.addEventListener('change', function (e) { f.qui = e.target.value; garderFiltres(f); peindre(); });
+      if (q) q.addEventListener('change', function (e) { AP2.journee.retenirQui(e.target.value); peindre(); });   // v19 Suivi:2330
     }
 
     /** Une rubrique : un intertitre par projet, puis ses lignes (v19 ckRubriqueHtml_). */
@@ -132,8 +121,11 @@
       projets = projetsSuivis();
       affaire = ctx.affaire();   // relue : une affaire archivée entre-temps vaut « Toutes »
       vus = projets.filter(filtrer);
-      var resp = responsables(), qui = f.qui && resp.some(function (r) { return r.qui === f.qui; }) ? f.qui : '';   // v19 ckQui_
-      var garde = function (a) { return !qui || !a.responsable || a.responsable.toLowerCase() === qui.toLowerCase(); };
+      // « Lignes » : les responsables et les (n) de la feuille de route (v19 mjResponsables_ : retard, proche, à valider,
+      // aperçu ; les actions sans échéance ou lointaines ne comptent pas), le nom retenu par Ma journée s'il a encore des
+      // lignes (v19 ckQui_ : sinon tout le monde, sans réécrire la mémoire) ; filtre sans casse ni espaces autour
+      var resp = JOURNEE_.responsables(vus, jour), qui = JOURNEE_.quiRetenu(AP2.journee.qui(), resp);
+      var gardeQui = JOURNEE_.garde(qui), garde = function (a) { return gardeQui(a.responsable); };
       peindreFiltres(resp, qui);
 
       // Saisie rapide (ajout v2) : les projets les plus chargés d'abord
@@ -199,7 +191,8 @@
     function peindreSurveiller(prochaine) {
       var zs = $('#surveiller'); zs.innerHTML = '';
       var maintenant = Date.now(), D = [];
-      vus.forEach(function (p) { var d = CHANTIER_.dormant(p.chantier, maintenant); if (d) D.push({ p: p, ouvertes: d.ouvertes, jours: d.jours }); });
+      // dernière activité : chantier et Interventions du projet (v19 synDerniereActivite_ : tous modules ; L1-AT-65)
+      vus.forEach(function (p) { var d = CHANTIER_.dormant(p.chantier, maintenant, INTERVENTIONS_.derniereActivite(p.interventions)); if (d) D.push({ p: p, ouvertes: d.ouvertes, jours: d.jours }); });
       D.sort(function (a, b) { return (b.jours - a.jours) || a.p.libelle.localeCompare(b.p.libelle, 'fr', { sensitivity: 'base' }); });
       var N = prochaine.slice().sort(function (a, b) { return String(a.action.echeance).localeCompare(String(b.action.echeance)) || a.nomProjet.localeCompare(b.nomProjet, 'fr', { sensitivity: 'base' }); });
       if (!D.length && !N.length) return;

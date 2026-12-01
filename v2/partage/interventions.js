@@ -516,6 +516,18 @@ var INTERVENTIONS_ = (function () {
     return '📋 ' + (String(f.numero || '') || 'sans n°') + (j ? ' · ' + j : '') + ' · ' + (LIBELLES[f.statut] || String(f.statut || ''));
   }
   /** Fiches « À suivre » d'un projet, dans l'ordre du document (v19 synMesurerInterv_ : lignes « Intervention à suivre » du Cockpit). */
+  /** Dernière écriture connue dans le document (ISO), ou '' (null : '') — pour « 💤 Projets qui dorment » (v19 : tous modules). */
+  function derniereActivite(doc) {
+    if (!doc) return '';
+    var max = doc.modifie && doc.modifie.le ? String(doc.modifie.le) : '';
+    var voir = function (v) { v = String(v || ''); if (v > max) max = v; };
+    (doc.fiches || []).forEach(function (f) {
+      if (!f) return;
+      voir(f.cree && f.cree.le); voir(f.modifie && f.modifie.le);
+      (f.photos || []).forEach(function (p) { voir(p && p.le); });
+    });
+    return max;
+  }
   function fichesASuivre(fiches) { return (fiches || []).filter(function (f) { return f && f.statut === 'a-suivre'; }); }
   /**
    * Règle « toutes terminées → À valider » (v19 intAppliquer_) : actions ouvertes (non archivées, non terminées) dont
@@ -581,7 +593,7 @@ var INTERVENTIONS_ = (function () {
     numerosEnDouble: numerosEnDouble, doublonDe: doublonDe, nouveauxDoublons: nouveauxDoublons, texteNouveauxDoublons: texteNouveauxDoublons,
     sites: sites, siteUnique: siteUnique, trier: trier, filtrer: filtrer, chiffres: chiffres, tempsParSite: tempsParSite, tempsParMois: tempsParMois,
     fmtDuree: fmtDuree, fmtDate: fmtDate, extrait: extrait, ficheManques: ficheManques,
-    fichesLibres: fichesLibres, fichesDeAction: fichesDeAction, aValider: aValider, ligneSuivi: ligneSuivi, fichesASuivre: fichesASuivre,
+    fichesLibres: fichesLibres, fichesDeAction: fichesDeAction, aValider: aValider, ligneSuivi: ligneSuivi, fichesASuivre: fichesASuivre, derniereActivite: derniereActivite,
     nomPourFichier: nomPourFichier, nomDepot: nomDepot, nomExport: nomExport, texteFiltres: texteFiltres, plusJours: plusJours
   };
 })();

@@ -411,3 +411,21 @@ test('T7 : une photo reprise dont la fiche porte déjà l\'origine (ou l\'id d\'
   appliquer(d, { operation: 'ajouterPhoto', id: d.fiches[1].id, legende: '', origine: 'pho-ancienne-01' }, 'op-reprise-b3');
   assert.equal(d.fiches[1].photos.length, 1, 'une autre fiche la reçoit');
 });
+
+test('Ma journée C6 : derniereActivite — document, fiches (création, modification), photos ; \'\' pour null ou un document vide', () => {
+  assert.equal(I.derniereActivite(null), '');
+  assert.equal(I.derniereActivite(nouveau()), '');
+  const d = nouveau();
+  d.modifie = { par: 'x', le: '2026-11-01T08:00:00.000Z' };
+  d.fiches = [
+    { id: 'int-1', cree: { par: 'x', le: '2026-11-02T08:00:00.000Z' }, modifie: { par: 'x', le: '2026-11-03T08:00:00.000Z' }, photos: [] },
+    { id: 'int-2', cree: { par: 'x', le: '2026-10-02T08:00:00.000Z' }, modifie: { par: 'x', le: '2026-10-03T08:00:00.000Z' }, photos: [{ id: 'p', le: '2026-11-05T08:00:00.000Z' }] }
+  ];
+  assert.equal(I.derniereActivite(d), '2026-11-05T08:00:00.000Z', 'photo la plus récente');
+  d.fiches[1].photos = [];
+  assert.equal(I.derniereActivite(d), '2026-11-03T08:00:00.000Z', 'modification de fiche');
+  d.modifie.le = '2026-11-20T08:00:00.000Z';
+  assert.equal(I.derniereActivite(d), '2026-11-20T08:00:00.000Z', 'écriture du document (suppression d\'une fiche…)');
+  const e = avecFiches();
+  assert.equal(I.derniereActivite(e), LE, 'écrite par appliquer : l\'heure de l\'écriture');
+});
