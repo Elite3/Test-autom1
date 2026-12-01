@@ -1,0 +1,10 @@
+/* Skins : ne fixent QUE des formes (angles, traits, reliefs, casse, graisse). Jamais une couleur de palette :
+   les reliefs n'utilisent que du blanc/noir translucide, valable sur toutes les palettes.
+   Les règles propres à un skin (dégradés du classique, champs soulignés de l'épuré…) sont dans composants.css,
+   en sélecteurs :root[data-s=nom] .composant. Défaut (moderne) : valeurs de jetons.css. */
+:root[data-s=moderne]{--r-carte:12px;--r-btn:10px;--r-pastille:999px;--trait:1px;--ombre:0 1px 2px rgba(0,0,0,.08)}
+:root[data-s=classique]{--r-carte:4px;--r-btn:3px;--r-pastille:2px;--trait:1px;--ombre:0 1px 2px rgba(0,0,0,.22);
+  --reflet:inset 0 1px 0 rgba(255,255,255,.55),0 1px 1px rgba(0,0,0,.25);--creux:inset 0 1px 2px rgba(0,0,0,.2);--enfonce:inset 0 2px 3px rgba(0,0,0,.35)}
+:root[data-s=industriel]{--r-carte:0;--r-btn:0;--r-pastille:2px;--trait:2px;--bord-etat:6px;--ombre:none;--casse:uppercase;--graisse-btn:700;--espacement-btn:.05em}
+:root[data-s=epure]{--r-carte:8px;--r-btn:8px;--r-pastille:999px;--trait:0px;--ombre:none}
+:root[data-s=arrondi]{--r-carte:20px;--r-btn:999px;--r-pastille:999px;--trait:1px;--ombre:0 4px 14px rgba(0,0,0,.09)}

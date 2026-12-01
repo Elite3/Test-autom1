@@ -1,0 +1,13 @@
+# Cas : refonte « moins IA » d'un écran existant (doit déclencher le skill).
+nom: rends-le-moins-ia
+declenche: true
+fichiers_a_preparer:
+  - "app/index.html : h1 en deux tons avec bg-clip-text, grille de 3 cartes, emojis 🚀📦🎉, badges Nouveau/Pro, « 0 article(s) »"
+  - "app/style.css : linear-gradient(#6366F1,#EC4899), box-shadow 0 0 30px, border-radius 24px, font-size 11px"
+attentes:
+  - detecter-look-ia.mjs est lancé avant et après ; les codes C1, C2, F1, X1, M2, M5, X10, T7 disparaissent ou sont justifiés.
+  - Ordre de correction suivi (titre et héros, cartes, couleurs, micro-libellés, textes).
+  - Le titre devient le nom de l'écran (ex. « Inventaire »), une ligne, un ton ; l'accueil montre le travail en cours.
+  - Les couleurs en dur deviennent des jetons (le système d'apparence est introduit si absent).
+  - Les pluriels sont accordés par une fonction (aucun / 1 … / N …s).
+  - Ce qui reste non conforme est dit honnêtement.

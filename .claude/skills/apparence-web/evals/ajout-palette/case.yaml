@@ -1,0 +1,9 @@
+# Cas : ajout d'une palette dans une app équipée du kit (doit déclencher le skill).
+nom: ajout-palette
+declenche: true
+attentes:
+  - "Un bloc :root[data-c=nuit],[data-apercu-c=nuit]{color-scheme:dark;…} avec les 23 jetons de couleur dans couleurs.css, et rien d'autre (pas de forme)."
+  - "Entrée ['nuit', 'Atelier de nuit', 'intention'] dans AXES.c et dans AXES_APPARENCE_ du serveur, même ordre."
+  - verifier-contrastes.mjs --palette=nuit passe l'AA, y compris nok/panneau, texte sur les fonds -f et discret/select.
+  - verifier-axes.mjs avec --serveur=… sort OK.
+  - Pas de --prim orange qui se confonde avec --res (ambre) sans le dire ; si conflit, il est signalé à l'utilisateur.

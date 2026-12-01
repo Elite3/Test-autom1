@@ -1,0 +1,25 @@
+/* Jetons de base : LE CONTRAT. Tout composant n'utilise que ces variables (jamais de couleur, rayon, ombre,
+   police ou taille en dur). Les valeurs ci-dessous sont les défauts « hors couleurs » (skin moderne, densité
+   confort) ; couleurs.css, skins.css et polices.css les surchargent selon les attributs posés sur <html> :
+   data-c (couleurs) · data-s (skin) · data-p (police) · data-d (densité) · data-n (disposition). */
+:root{
+  /* Typographie et densité */
+  /* Repli = police par défaut du système de référence (Inter, puis police du système si elle n'est pas chargée).
+     Mono : JetBrains Mono d'abord (sinon, chargée par la page, elle ne servirait jamais sur macOS et iOS). */
+  --police:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --police-titre:var(--police);
+  --mono:'JetBrains Mono',ui-monospace,Consolas,Menlo,monospace;
+  --corps:15px;--second:13px;--titre:19px;
+  --cible:40px;--esp:12px;
+  /* Formes (fixées par le skin) */
+  --r-carte:12px;--r-btn:10px;--r-pastille:999px;
+  --trait:1px;--trait-min:1px;--bord-etat:4px;
+  --ombre:0 1px 2px rgba(0,0,0,.08);
+  --ombre-flottant:0 8px 30px rgba(0,0,0,.2);
+  --reflet:none;--creux:none;--enfonce:none;
+  --casse:none;--graisse-btn:600;--espacement-btn:0;
+  /* Constantes de mélange pour color-mix() (éclaircir, assombrir, voiles) */
+  --mix-clair:#FFF;--mix-sombre:#000;
+  /* Mouvement : retour d'état seulement */
+  --duree:.15s;
+  font-family:var(--police);font-size:var(--corps);line-height:1.4;color:var(--texte);background:var(--fond)}

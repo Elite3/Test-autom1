@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="fr" data-c="atelier" data-s="moderne" data-p="inter" data-d="confort" data-n="cote" data-sombre="cockpit">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planche d'essais : apparence</title>
+<!-- Anti-flash : copie de anti-flash.html (seule la clé change). -->
+<script>
+(function (h, cle) {
+  var A = ['c', 's', 'p', 'd', 'n'], d = {};
+  A.forEach(function (k) { d[k] = h.dataset[k]; });
+  window.APPARENCE_HTML = d;
+  function lire(k) { try { return localStorage.getItem(k); } catch (e) { return null; } } // stockage refusé : défauts du HTML
+  var mq = function (q) { return !!window.matchMedia && window.matchMedia(q).matches; };
+  var brut = lire(cle), a = {};
+  try { a = JSON.parse(brut || '{}') || {}; } catch (e) { a = {}; }
+  A.forEach(function (k) { if (/^[a-z]{2,20}$/.test(a[k] || '')) h.dataset[k] = a[k]; });
+  // Aucun choix mémorisé : la préférence sombre du système présélectionne la palette sombre (défaut seulement).
+  if (brut === null && /^[a-z]{2,20}$/.test(h.dataset.sombre || '') && mq('(prefers-color-scheme: dark)')) h.dataset.c = h.dataset.sombre;
+  if (lire(cle + ':soleil') === '1') h.dataset.c = 'soleil';
+  // Taille Aa (mêmes valeurs et même calcul « auto » que apparence.js) : évite un saut de zoom sur une page lente.
+  var t = lire(cle + ':taille') || 'auto', w = window.innerWidth || 0, e = 1;
+  if (t === 'auto') { if (mq('(pointer:fine)') && w >= 1500) e = Math.min(1.5, Math.floor(w / 1500 * 20) / 20); }
+  else if (/^(0\.9|1|1\.15|1\.3|1\.5)$/.test(t)) e = +t;
+  if (e !== 1) { h.classList.add('ech'); h.style.setProperty('--ech', String(e)); }
+})(document.documentElement, 'demo:apparence');
+</script>
+<!-- Polices : seulement les 8 polices de AXES.p, Manrope (titres de dmsans) et les 2 mono (JetBrains par défaut, Plex Mono
+     pour plex), en graisses 400, 600 et 700. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Barlow:wght@400;600;700&family=DM+Sans:wght@400;600;700&family=Hanken+Grotesk:wght@400;600;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600;700&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600&family=Manrope:wght@700&family=Source+Sans+3:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="jetons.css">
+<link rel="stylesheet" href="couleurs.css">
+<link rel="stylesheet" href="skins.css">
+<link rel="stylesheet" href="polices.css">
+<link rel="stylesheet" href="composants.css">
+</head>
+<body>
+<a class="evitement" href="#contenu">Aller au contenu</a>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-liste" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-outil" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"/></symbol>
+  <symbol id="i-jauge" viewBox="0 0 24 24"><path d="M12 14l4-4M3.5 18a9 9 0 1 1 17 0z"/></symbol>
+  <symbol id="i-boite" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.5-.8 1.5-1.5 0-1.2-1-1.5-1-2.5 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.1-4-7.5-9-7.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01"/></symbol>
+</svg>
+
+<div class="app">
+  <nav class="lateral" id="lateral" aria-label="Menu principal">
+    <a class="marque" href="#"><b>Maintenance</b><span>site de Lyon</span></a>
+    <p class="etiquette">Votre espace</p>
+    <div class="nav">
+      <a href="#" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-liste"/></svg>Ordres de travail<span class="compte">12</span></a>
+      <a href="#"><svg class="ico" aria-hidden="true"><use href="#i-outil"/></svg>Équipements</a>
+      <a href="#"><svg class="ico" aria-hidden="true"><use href="#i-jauge"/></svg>Relevés</a>
+      <a href="#"><svg class="ico" aria-hidden="true"><use href="#i-boite"/></svg>Pièces</a>
+      <a href="#"><svg class="ico" aria-hidden="true"><use href="#i-doc"/></svg>Rapports</a>
+    </div>
+    <div class="contexte"><small>Équipement en cours</small><b>Pompe de relevage P-104</b></div>
+    <div class="pied-lateral"><p class="etat-systeme attente">2 relevés en attente d'envoi</p></div>
+  </nav>
+
+  <div class="corps-app">
+    <header class="haut">
+      <div class="fil">
+        <button class="btn icone menu-mobile" type="button" id="btn-menu" aria-label="Ouvrir le menu" aria-controls="lateral" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
+        <a href="#">Maintenance</a><span aria-hidden="true">/</span><b>Ordres de travail</b>
+      </div>
+      <div class="actions-haut">
+        <button class="btn icone petit" type="button" data-apparence="taille" aria-label="Taille d'affichage">Aa</button>
+        <button class="btn icone petit" type="button" data-apparence="soleil" aria-label="Plein soleil" aria-pressed="false">☀</button>
+        <button class="btn petit" type="button" data-apparence="panneau" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg><span class="txt">Apparence</span></button>
+        <span class="avatar" role="img" aria-label="Compte : L. Martin">LM</span>
+      </div>
+    </header>
+
+    <main class="page" id="contenu" tabindex="-1">
+      <div class="entete-page">
+        <div>
+          <h1>Ordres de travail</h1>
+          <p class="resume">12 ouverts, dont 3 en retard · données du 01/12 à 07:40</p>
+        </div>
+        <button class="btn prim" type="button">Nouvel ordre</button>
+      </div>
+
+      <p class="bandeau res" role="status">Hors ligne : 2 relevés enregistrés sur l'appareil, envoi au retour du réseau.</p>
+
+      <div class="onglets" role="tablist" aria-label="Filtrer les ordres">
+        <button role="tab" aria-selected="true" type="button">À faire</button>
+        <button role="tab" aria-selected="false" type="button">En cours</button>
+        <button role="tab" aria-selected="false" type="button">Terminés</button>
+      </div>
+
+      <div class="travail">
+        <section class="groupe" aria-labelledby="g-retard">
+          <!-- Rangées cliquables (liste + fiche) : <a class="rangee">, aria-current="true" sur l'ordre affiché dans la fiche. -->
+          <header><h2 id="g-retard">Échéance dépassée ou cette semaine</h2><span class="compteur">5 ordres</span></header>
+          <a class="rangee rub nok" href="#"><span class="code">OT-2611-014</span><span class="libelle">Remplacer la garniture mécanique<small>Pompe de relevage P-104 · échéance 28/11</small></span><span class="valeur">4 h</span><span class="etat e-nok">En retard</span></a>
+          <a class="rangee rub bloq" href="#"><span class="code">OT-2611-021</span><span class="libelle">Contrôle annuel du palan 2 t<small>Atelier B · attente du rapport de l'organisme</small></span><span class="valeur">1 h</span><span class="etat e-bloq">Bloqué</span></a>
+          <a class="rangee rub cours" href="#" aria-current="true"><span class="code">OT-2612-002</span><span class="libelle">Graissage des paliers du convoyeur C3<small>Ligne 1 · échéance 03/12</small></span><span class="valeur">0,5 h</span><span class="etat e-cours">En cours</span></a>
+          <a class="rangee rub res" href="#"><span class="code">OT-2612-005</span><span class="libelle">Vérifier le serrage des borniers TGBT<small>Local électrique · réserve sur la caméra thermique</small></span><span class="valeur">2 h</span><span class="etat e-res">Réserve</span></a>
+          <a class="rangee rub ok" href="#"><span class="code">OT-2612-007</span><span class="libelle">Changer les filtres de la CTA 2<small>Toiture · fait le 30/11 par S. Roux</small></span><span class="valeur">1,5 h</span><span class="etat e-ok">Fait</span></a>
+        </section>
+
+        <section class="carte" aria-labelledby="t-mesures">
+          <header><h2 id="t-mesures">Derniers relevés P-104</h2><span class="attenue">30/11 à 15:12</span></header>
+          <table class="tableau empilable">
+            <thead><tr><th>Grandeur</th><th class="num">Valeur</th><th class="num">Seuil</th><th>État</th></tr></thead>
+            <tbody>
+              <tr><td data-l="Grandeur">Pression refoulement</td><td data-l="Valeur" class="num">4,2<span class="unite">bar</span></td><td data-l="Seuil" class="num">≥ 3,5</td><td data-l="État"><span class="etat e-ok">OK</span></td></tr>
+              <tr><td data-l="Grandeur">Température palier</td><td data-l="Valeur" class="num">61<span class="unite">°C</span></td><td data-l="Seuil" class="num">≤ 60</td><td data-l="État"><span class="etat e-res">Réserve</span></td></tr>
+              <tr><td data-l="Grandeur">Vibrations</td><td data-l="Valeur" class="num">7,1<span class="unite">mm/s</span></td><td data-l="Seuil" class="num">≤ 4,5</td><td data-l="État"><span class="etat e-nok">NOK</span></td></tr>
+            </tbody>
+          </table>
+          <div class="corps">
+            <form class="formulaire" onsubmit="event.preventDefault();Apparence.toast('Relevé enregistré sur l\'appareil')">
+              <label class="champ">Grandeur<select><option>Vibrations</option><option>Température palier</option></select></label>
+              <label class="champ">Valeur (mm/s)<input inputmode="decimal" value="6,8"></label>
+              <button class="btn prim" type="submit">Enregistrer le relevé</button>
+            </form>
+            <p class="vide">Aucune pièce réservée pour cet ordre. <a href="#">Réserver une pièce</a></p>
+          </div>
+        </section>
+      </div>
+
+      <section class="carte" aria-labelledby="t-palettes">
+        <header><h2 id="t-palettes">Les 7 palettes avec les mêmes composants</h2>
+          <span class="rang"><button class="btn petit" type="button" id="btn-combi">Combinaison suivante</button> <span class="attenue" id="combi" aria-live="polite"></span></span>
+        </header>
+        <div class="corps"><div class="formulaire" id="palettes"></div></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script src="apparence.js"></script>
+<script src="menu.js"></script>
+<script>
+  Apparence.demarrer({ cle: 'demo:apparence', echantillon: 'Aa Il1 0O OT-2612' });
+
+  // Planche des palettes : générée depuis AXES, chaque bloc porte data-apercu-c (aucune valeur dupliquée).
+  (function () {
+    var boite = document.getElementById('palettes');
+    Apparence.AXES.c.v.forEach(function (p) {
+      var d = document.createElement('div');
+      d.className = 'apercu-palette'; d.setAttribute('data-apercu-c', p[0]);
+      d.innerHTML = '<b></b><span class="attenue"></span>' +
+        '<span class="rang"><span class="etat e-ok">OK</span> <span class="etat e-nok">NOK</span> <span class="etat e-res">Réserve</span> <span class="etat e-cours">En cours</span> <span class="etat e-bloq">Bloqué</span></span>' +
+        '<span class="rang"><button class="btn prim petit" type="button">Enregistrer</button> <button class="btn petit" type="button">Annuler</button> <a href="#">Lien</a></span>';
+      d.querySelector('b').textContent = p[1];
+      d.querySelector('.attenue').textContent = p[2];
+      boite.appendChild(d);
+    });
+    // Parcours des 35 combinaisons couleurs × skin sur l'écran réel.
+    var i = -1, C = Apparence.AXES.c.v, S = Apparence.AXES.s.v;
+    document.getElementById('btn-combi').addEventListener('click', function () {
+      i = (i + 1) % (C.length * S.length);
+      var c = C[Math.floor(i / S.length)], s = S[i % S.length];
+      Apparence.appliquer({ c: c[0], s: s[0] }, { retirerSoleil: true, enregistrer: false, source: 'planche' });
+      document.getElementById('combi').textContent = (i + 1) + '/' + (C.length * S.length) + ' : ' + c[1] + ' × ' + s[1];
+    });
+  })();
+</script>
+</body>
+</html>
