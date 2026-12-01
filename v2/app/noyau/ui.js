@@ -51,7 +51,8 @@
   };
 
   /**
-   * Modale. opts = { titre, corps (HTML), actions: [{ libelle, prim, danger, fn }], garder }.
+   * Modale. opts = { titre, corps (HTML), actions: [{ libelle, prim, danger, fn }], garder, classe (ajoutée à .modale),
+   * surFermeture (le voile et Échap ferment sans protéger la saisie, puis l'appellent) }.
    * fn(modale) peut renvoyer une Promise : la modale reste ouverte et affiche l'erreur si elle échoue,
    * et se ferme si elle réussit (sauf si fn renvoie false).
    * Saisie protégée (v19 AT-F19, « Modification non enregistrée ») : si un champ a été modifié, le clic sur le voile,
@@ -59,7 +60,7 @@
    */
   ui.modale = function (opts) {
     var avant = document.activeElement;
-    var v = ui.el('<div class="voile"><div class="modale" role="dialog" aria-modal="true" aria-labelledby="modale-titre">' +
+    var v = ui.el('<div class="voile"><div class="modale' + (opts.classe ? ' ' + esc(opts.classe) : '') + '" role="dialog" aria-modal="true" aria-labelledby="modale-titre">' +
       '<header id="modale-titre">' + esc(opts.titre) + '</header><div class="corps">' + (opts.corps || '') + '<div class="message-erreur" hidden></div></div>' +
       '<footer></footer></div></div>');
     var pied = v.querySelector('footer'), msg = v.querySelector('.message-erreur');

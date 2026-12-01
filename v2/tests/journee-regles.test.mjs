@@ -220,6 +220,12 @@ test('texteQuand : les quatre formes et les accords', () => {
   assert.match(J.texteQuand({ jour: '01/12/2026', heure: '07:42', lu: '07:41', aResoudre: 3 }), /— ⚠ 3 saisies à résoudre \(conflit ou refus\) : voir Synchronisation$/);
 });
 
+test('texteQuand (J2) : envoi parti mais pas fini au bout de l\'attente → « en cours d’envoi n’y figure(nt) pas » (v19), entre les rangées et les à résoudre', () => {
+  assert.equal(J.texteQuand({ jour: '01/12/2026', heure: '07:42', lu: '07:41', enVol: 1 }), 'Imprimée le 01/12/2026 à 07:42 — données lues à 07:41 — ⚠ 1 saisie en cours d’envoi n’y figure pas');
+  assert.equal(J.texteQuand({ jour: '01/12/2026', heure: '07:42', lu: '07:41', nonEnvoyees: 1, enVol: 2, aResoudre: 1 }),
+    'Imprimée le 01/12/2026 à 07:42 — données lues à 07:41 — ⚠ 1 saisie de cet appareil pas encore envoyée : elle figure ici, pas encore chez les autres — ⚠ 2 saisies en cours d’envoi n’y figurent pas — ⚠ 1 saisie à résoudre (conflit ou refus) : voir Synchronisation');
+});
+
 const texte = h => h.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
 
 test('page A4 (v19 apJourneeHtml) : ordre des sections, compteurs, « — », blocs, illisibles, aperçu, qui dorment, notes et pied', () => {

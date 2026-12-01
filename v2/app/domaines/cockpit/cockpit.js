@@ -1,5 +1,5 @@
 /* Cockpit : l'écran « quoi faire maintenant » (Bureau et Terrain), déroulé de la v19 (AT_Suivi ckPoser_) :
-   bandeau (date, retards, prochain rendez-vous), forçages actifs et « ＋ Poser un shunt », 7 indicateurs, puis deux
+   « 🖨 Ma journée » (feuille de route du jour, noyau/journee.js), bandeau (date, retards, prochain rendez-vous), forçages actifs et « ＋ Poser un shunt », 7 indicateurs, puis deux
    colonnes : filtre « Lignes », rubriques par échéance regroupées par projet, « ⚠ À surveiller » ; Journal, Agenda.
    L'affaire choisie sous la barre (« 🗂 Affaire », commune avec le Suivi chantier : ctx.affaire) ne garde que ses projets,
    comme en v19 (synVus_). Ajouts v2 (ARCHITECTURE § 11) : saisie rapide, rubrique « En cours » (actions en cours non datées,
@@ -49,7 +49,7 @@
     var reporter = { cle: '' };                  // panneau « Reporter » ouvert, gardé d'une repeinture à l'autre (v19 _ckReport)
     var agenda = null, agendaErreur = '', mails = null, mailsErreur = '';
     var projets = [], vus = [], parEtat = {}, gestesRdv = [];
-    zone.innerHTML = '<div class="cockpit">' + ui.entete({ surtitre: jourLong(jour), titre: 'Cockpit', accent: '— quoi faire maintenant', actions: '<span class="pile" id="bandeau"></span>' }) +
+    zone.innerHTML = '<div class="cockpit">' + ui.entete({ surtitre: jourLong(jour), titre: 'Cockpit', accent: '— quoi faire maintenant', actions: '<button class="btn" type="button" data-journee title="La feuille de route du jour, à imprimer">🖨 Ma journée</button><span class="pile" id="bandeau"></span>' }) +
       '<div id="forcages"></div><div class="pile chiffres" id="chiffres" role="group" aria-label="Indicateurs des projets"></div>' +
       '<div class="cockpit-grille"><div class="cockpit-col" id="gauche"><div class="barre-outils" id="filtres"></div><div id="saisie"></div><div id="rubriques"></div><div id="surveiller"></div></div>' +
       '<div class="cockpit-col" id="cote"><div id="journal"></div><div id="agenda"></div><div id="mails"></div></div></div></div>';
@@ -471,6 +471,8 @@
       if (e.key === 'Enter' && e.target.getAttribute && e.target.getAttribute('data-ckc') === 'jn-titre') { e.preventDefault(); noter(); }
     });
     racine.addEventListener('click', function (e) {
+      // « 🖨 Ma journée » (v19 #btnJournee de la Synthèse) : la boîte de la feuille de route ; le Cockpit se repeint si « Lignes » y a changé (F4)
+      if (e.target.closest('[data-journee]')) { AP2.journee.ouvrir(ctx, { apres: peindre }); return; }
       var oi = e.target.closest('[data-ouvrir-interv]');
       if (oi) { CU.annoncerOuverture(oi.dataset.ouvrirInterv); return; }   // le lien ouvre la fiche ; « Projet X ouvert » (v19)
       var a = e.target.closest('[data-aller]');

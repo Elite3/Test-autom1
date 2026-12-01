@@ -1,4 +1,5 @@
-// Banc d'essai du noyau navigateur : vrai serveur (faux Apps Script) + vrais magasin.js et photos.js dans un
+// Banc d'essai du noyau navigateur : vrai serveur (faux Apps Script) + vrais magasin.js et photos.js (et, à la demande,
+// d'autres fichiers du noyau : noyau/journee.js…) dans un
 // contexte vm, avec un faux IndexedDB (connexion qui peut être perdue, stockage qui peut être plein) et un faux
 // réseau réglable (coupure, délai, réponse perdue, délai dépassé).
 import { readFileSync } from 'node:fs';
@@ -8,6 +9,8 @@ import { environnement, fichiersServeur } from './faux-gas.mjs';
 const APP = new URL('../app/', import.meta.url);
 const PARTAGE = new URL('../partage/chantier.js', import.meta.url);
 const PARTAGE_INTERV = new URL('../partage/interventions.js', import.meta.url);
+const PARTAGE_AFFAIRES = new URL('../partage/affaires.js', import.meta.url);
+const PARTAGE_JOURNEE = new URL('../partage/journee.js', import.meta.url);
 
 export const attendre = (ms = 0) => new Promise(r => setTimeout(r, ms));
 /** Laisse s'écouler les promesses et minuteries courtes en attente. */
@@ -116,6 +119,11 @@ export function onglet(srv, { ls = new Map(), stock = new Map(), idb = {}, resea
   ctx.CHANTIER_ = fenetre.CHANTIER_;
   vm.runInContext(readFileSync(PARTAGE_INTERV, 'utf8') + '\nwindow.INTERVENTIONS_ = INTERVENTIONS_;', ctx, { filename: 'interventions.js' });
   ctx.INTERVENTIONS_ = fenetre.INTERVENTIONS_;
+  // règles des affaires et de la feuille de route (Ma journée : noyau/journee.js)
+  vm.runInContext(readFileSync(PARTAGE_AFFAIRES, 'utf8') + '\nwindow.AFFAIRES_ = AFFAIRES_;', ctx, { filename: 'affaires.js' });
+  ctx.AFFAIRES_ = fenetre.AFFAIRES_;
+  vm.runInContext(readFileSync(PARTAGE_JOURNEE, 'utf8') + '\nwindow.JOURNEE_ = JOURNEE_;', ctx, { filename: 'journee.js' });
+  ctx.JOURNEE_ = fenetre.JOURNEE_;
   vm.runInContext('var AP2 = window.AP2 = {};', ctx);
   fenetre.AP2.rpcBrut = (d, a, x, delai) => new Promise((ok, ko) => {
     const erreur = (code, m, extra) => Object.assign(new Error(m), { code }, extra || {});

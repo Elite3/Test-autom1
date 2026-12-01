@@ -18,4 +18,6 @@
 .tableau-aide th{background:var(--panneau)}
 .encadre-aide{border-radius:8px;padding:10px 14px;margin:12px 0;border:1px solid var(--res);background:var(--res-f);color:var(--res)}
 .encadre-aide b{display:block;margin-bottom:2px}
+.encadre-aide.astuce{border-color:var(--cours);background:var(--cours-f);color:var(--texte)}
+.encadre-aide.astuce b{color:var(--cours)}
 @media(max-width:860px){.aide-page{grid-template-columns:minmax(0,1fr)}.aide-sommaire{position:static}}

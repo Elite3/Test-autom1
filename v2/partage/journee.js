@@ -167,13 +167,15 @@ var JOURNEE_ = (function () {
   /**
    * La ligne « quand » de l'en-tête. Sur le papier, une heure — jamais « à jour » : la feuille vieillit dès qu'elle sort.
    * o = { auto, heure ('HH:MM'), jour ('JJ/MM/AAAA'), lu ('HH:MM' ou ''), luLe ('JJ/MM' si ce n'est pas le jour même),
-   *       horsLigne, relecture: { impossible: message } | null, nonEnvoyees, aResoudre }
+   *       horsLigne, relecture: { impossible: message } | null, nonEnvoyees, enVol, aResoudre }
    *   « Préparée automatiquement à HH:MM » (PDF du matin)
    *   « Imprimée le JJ/MM/AAAA à HH:MM — données lues à HH:MM » (relue au serveur, v19)
    *   « … — données de cet appareil, lues [le JJ/MM ]à HH:MM — relecture impossible : <message> »
    *   « … — données de cet appareil, lues [le JJ/MM ]à HH:MM — hors ligne »
-   * puis « — ⚠ N saisie(s) de cet appareil pas encore envoyée(s) : elle(s) figure(nt) ici, pas encore chez les autres » et
-   * « — ⚠ N saisie(s) à résoudre (conflit ou refus) : voir Synchronisation ».
+   * puis « — ⚠ N saisie(s) de cet appareil pas encore envoyée(s) : elle(s) figure(nt) ici, pas encore chez les autres »
+   * (rangées dans la file, donc sur la copie de l'appareil), « — ⚠ N saisie(s) en cours d’envoi n’y figure(nt) pas » (envoi
+   * parti mais pas fini au bout de l'attente : ni sur la copie relue, ni encore sur le serveur ; v19 « … pas encore
+   * envoyée(s) n’y figure(nt) pas ») et « — ⚠ N saisie(s) à résoudre (conflit ou refus) : voir Synchronisation ».
    */
   function texteQuand(o) {
     o = o || {};
@@ -183,9 +185,10 @@ var JOURNEE_ = (function () {
     if (o.horsLigne) t += ' — données de cet appareil' + lu + ' — hors ligne';
     else if (o.relecture && o.relecture.impossible) t += ' — données de cet appareil' + lu + ' — relecture impossible : ' + o.relecture.impossible;
     else t += ' — données lues à ' + (o.lu || o.heure || '?');
-    var n = Number(o.nonEnvoyees) || 0, r = Number(o.aResoudre) || 0;
+    var n = Number(o.nonEnvoyees) || 0, v = Number(o.enVol) || 0, r = Number(o.aResoudre) || 0;
     if (n > 0) t += ' — ⚠ ' + n + ' ' + pluriel(n, 'saisie', 'saisies') + ' de cet appareil pas encore ' + pluriel(n, 'envoyée', 'envoyées') + ' : ' +
       pluriel(n, 'elle figure', 'elles figurent') + ' ici, pas encore chez les autres';
+    if (v > 0) t += ' — ⚠ ' + v + ' ' + pluriel(v, 'saisie', 'saisies') + ' en cours d’envoi n’y ' + pluriel(v, 'figure', 'figurent') + ' pas';
     if (r > 0) t += ' — ⚠ ' + r + ' ' + pluriel(r, 'saisie', 'saisies') + ' à résoudre (conflit ou refus) : voir Synchronisation';
     return t;
   }

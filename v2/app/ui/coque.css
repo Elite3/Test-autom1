@@ -369,3 +369,21 @@ details.archives summary{cursor:pointer;color:var(--discret);font-weight:600;pad
 .depot-bandeau .btn{min-height:max(44px,var(--cible))}
 .depot-fermer{appearance:none;border:0;background:none;color:inherit;font:inherit;font-size:1.1em;cursor:pointer;min-width:max(44px,var(--cible));min-height:max(44px,var(--cible))}
 @media print{.depots{display:none!important}}
+/* « 🖨 Ma journée » (v19 MJ_CSS) : bouton de l'en-tête du Cockpit, boîte de 500 px au plus (92 % de la hauteur, défilante),
+   deux grands choix pleine largeur (titre gras + sous-texte atténué, « Imprimer » bordé plus fort), état atténué, alerte
+   en --nok ; cibles d'au moins 44 px. Jetons seulement. */
+.cockpit .entete-page [data-journee]{min-height:max(44px,var(--cible))}
+.modale.mj-boite{width:min(500px,100%);max-height:92vh;overflow:auto}
+.mj-boite .mj-jour{margin:0 0 10px;font-size:var(--second);color:var(--discret)}
+.mj-boite .mj-qui{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;font-size:var(--second)}
+.mj-boite .mj-qui select{font:inherit;min-height:max(44px,var(--cible));max-width:100%;min-width:0;padding:0 10px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),10px);background:var(--carte);color:var(--texte)}
+.mj-boite .mj-choix{display:block;width:100%;min-height:max(44px,var(--cible));box-sizing:border-box;text-align:left;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);background:var(--carte);color:var(--texte);border-radius:var(--r-carte);padding:12px 14px;margin:0 0 10px;cursor:pointer;font:inherit;text-decoration:none;overflow-wrap:anywhere}
+.mj-boite .mj-choix:hover{border-color:var(--discret)}
+.mj-boite .mj-choix:disabled{cursor:default;opacity:.6}
+.mj-boite .mj-choix b{display:block;font-size:1rem;margin-bottom:3px}
+.mj-boite .mj-choix span{display:block;font-size:var(--second);color:var(--discret);line-height:1.4}
+.mj-boite .mj-imp{border-width:2px;border-color:var(--texte)}
+.mj-boite .mj-etat{font-size:var(--second);color:var(--discret);margin:2px 0 12px;line-height:1.45;overflow-wrap:anywhere}
+.mj-boite .mj-etat:empty{display:none}
+.mj-boite .mj-etat.mj-alerte{color:var(--nok)}
+.mj-boite footer .btn{min-height:max(44px,var(--cible))}
