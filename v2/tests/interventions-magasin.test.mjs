@@ -167,6 +167,45 @@ test('même champ changé des deux côtés : conflit « Réappliquer », documen
   assert.equal(srv.interv().fiches[0].titre, 'Terrain');
 });
 
+test('même champ changé des deux côtés, en ligne : même conflit « Réappliquer » qu\'hors ligne, la saisie n\'est pas perdue', async () => {
+  const srv = serveur();
+  const f = ficheServeur(srv, 'op-int-cfl101', { titre: 'Départ' }).fiches[0].id;
+  const o = await ouvert(srv);
+  // un collègue change le titre après l'ouverture de l'onglet
+  srv.appel(D, 'appliquer', { code: '24-117', projet: srv.prj, rev: srv.interv().rev, op: 'op-collegue-c1', operation: 'modifierFiche', id: f, champs: { titre: 'Bureau' }, avant: { titre: 'Départ' } });
+  const r = await modifier(o, srv, f, { titre: 'Terrain' }, { titre: 'Départ' });
+  await vider();
+  assert.equal(r.fiches[0].titre, 'Terrain', 'pas d\'erreur : la saisie reste affichée');
+  assert.deepEqual(etatsFile(o), [['modifierFiche', 'conflit']], 'gardée dans la file, en conflit');
+  const op = o.M.file()[0];
+  assert.match(op.message, /^Modifié entre-temps par .*Réappliquer : votre saisie est rejouée sur la version actuelle/);
+  assert.doesNotMatch(op.message, /Rechargez|pas été enregistrés/);
+  assert.equal(o.M.rev(D, '24-117', srv.prj), srv.interv().rev, 'document relu (révision du serveur)');
+  assert.equal(srv.interv().fiches[0].titre, 'Bureau', 'rien n\'est écrasé en silence');
+  // la frappe suivante attend derrière le conflit, sans nouveau refus
+  const r2 = await modifier(o, srv, f, { titre: 'Terrain 2' }, { titre: 'Terrain' });
+  await vider();
+  assert.equal(r2.fiches[0].titre, 'Terrain 2');
+  assert.deepEqual(etatsFile(o), [['modifierFiche', 'conflit'], ['modifierFiche', 'attente']]);
+  // Réappliquer : la saisie est rejouée sur la version actuelle
+  await o.M.resoudre(op.id, 'reappliquer'); await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(srv.interv().fiches[0].titre, 'Terrain 2');
+});
+
+test('même champ changé des deux côtés, en ligne : Abandonner rend la valeur du collègue', async () => {
+  const srv = serveur();
+  const f = ficheServeur(srv, 'op-int-cfl201', { titre: 'Départ' }).fiches[0].id;
+  const o = await ouvert(srv);
+  srv.appel(D, 'appliquer', { code: '24-117', projet: srv.prj, rev: srv.interv().rev, op: 'op-collegue-c2', operation: 'modifierFiche', id: f, champs: { titre: 'Bureau' }, avant: { titre: 'Départ' } });
+  await modifier(o, srv, f, { titre: 'Terrain' }, { titre: 'Départ' });
+  await vider();
+  await o.M.resoudre(o.M.file()[0].id, 'abandonner'); await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(o.M.document(D, '24-117', srv.prj).fiches[0].titre, 'Bureau');
+  assert.equal(srv.interv().fiches[0].titre, 'Bureau');
+});
+
 test('op automatique (validerParInterventions) en conflit, en ligne puis hors ligne : abandonnée sans fenêtre, document relu', async () => {
   const srv = serveur();
   const o = await ouvert(srv);

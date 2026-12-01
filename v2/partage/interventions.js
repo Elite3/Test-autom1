@@ -216,7 +216,8 @@ var INTERVENTIONS_ = (function () {
       if (!cles.length) throw Refus('Rien à modifier.');
       cles.forEach(function (k) { if (!a(CHAMPS, k)) throw Refus('Champ non modifiable : ' + k + '.'); });
       cles.forEach(function (k) { f[k] = CHAMPS[k](c[k]); });
-      if (a(c, 'numero')) graver(doc, f.numero);
+      // un n° saisi à la main ne grave pas le compteur (v19 maj) : seule l'attribution le fait (création, copie,
+      // renumérotation) ; tant qu'une fiche le porte, numeroSuivant le compte
       f.modifie = { par: ctx.par, le: ctx.le };
     },
     /** x = { id, date, numero, creeLe } : copie datée du jour, nouveau n°, sans photos ni lien (v19 dupliquer). */
@@ -231,8 +232,8 @@ var INTERVENTIONS_ = (function () {
       graver(doc, c.numero);
       doc.fiches.unshift(c);
     },
+    /** Fiche déjà supprimée (par un autre appareil) : rien à faire, sans refus (v19 : absente des deux côtés, elle disparaît). */
     supprimerFiche: function (doc, x) {
-      fiche(doc, x.id);
       doc.fiches = doc.fiches.filter(function (f) { return f.id !== x.id; });
     },
     /** x = { id, numero } : le n° vient de l'appareil (celui qu'il a montré) ; à défaut, le suivant de l'année. */
@@ -325,12 +326,21 @@ var INTERVENTIONS_ = (function () {
     var op = x.operation;
     if (op === 'creerFiche' || op === 'dupliquerFiche' || op === 'restaurerFiches') return true;
     var f = trouverFiche(doc, x.id);
+    if (op === 'supprimerFiche') return true;   // supprimée des deux côtés : elle disparaît simplement
     if (!f) return false;
-    if (['ajouterPhoto', 'legenderPhoto', 'retirerPhoto', 'lierAction', 'delierAction', 'supprimerFiche'].indexOf(op) >= 0) return true;
-    var champs = op === 'modifierFiche' ? Object.keys(x.champs || {}) : op === 'renumeroterFiche' ? ['numero'] : null;
-    if (!champs || !champs.length) return false;
+    if (['ajouterPhoto', 'legenderPhoto', 'retirerPhoto', 'lierAction', 'delierAction'].indexOf(op) >= 0) return true;
+    var champs = op === 'modifierFiche' ? (x.champs && typeof x.champs === 'object' ? x.champs : {}) : op === 'renumeroterFiche' ? { numero: x.numero } : null;
+    var cles = champs ? Object.keys(champs) : [];
+    if (!cles.length) return false;
     var avant = x.avant && typeof x.avant === 'object' ? x.avant : {};
-    return champs.every(function (k) { return a(avant, k) && vide_(avant[k]) === vide_(f[k]); });
+    // chaque champ : inchangé sur le serveur depuis la valeur vue, ou déjà à la valeur voulue (v19 apFusion3_ : local
+    // égal au serveur, rien ne diffère)
+    return cles.every(function (k) { return (a(avant, k) && vide_(avant[k]) === vide_(f[k])) || memeValeur(k, champs[k], f[k]); });
+  }
+  /** La valeur voulue, contrôlée comme l'écriture le fera, est déjà celle du serveur (valeur invalide ou absente : non). */
+  function memeValeur(k, v, actuelle) {
+    if (v === undefined || !a(CHAMPS, k)) return false;
+    try { return vide_(CHAMPS[k](v)) === vide_(actuelle); } catch (e) { return false; }
   }
 
   var num = function (doc, id) { var f = trouverFiche(doc, id); return f ? (String(f.numero || '').trim() || 'sans n°') : ''; };
@@ -338,7 +348,7 @@ var INTERVENTIONS_ = (function () {
     creerFiche: function (x) { return 'Fiche ' + (String(x.numero || '').trim() || 'sans n°') + ' créée' + (x.titre ? ' : ' + String(x.titre).slice(0, 80) : ''); },
     modifierFiche: function (x, doc) { return 'Fiche ' + (num(doc, x.id) || '?') + ' : ' + Object.keys(x.champs || {}).join(', '); },
     dupliquerFiche: function (x, doc) { return 'Fiche ' + (num(doc, x.id) || '?') + ' dupliquée en ' + (String(x.numero || '').trim() || 'sans n°'); },
-    supprimerFiche: function (x, doc) { return 'Fiche ' + (num(doc, x.id) || '?') + ' supprimée'; },
+    supprimerFiche: function (x, doc) { var n = num(doc, x.id); return doc && !n ? 'Fiche déjà supprimée' : 'Fiche ' + (n || '?') + ' supprimée'; },
     renumeroterFiche: function (x, doc) { return 'Fiche ' + (num(doc, x.id) || '?') + ' renumérotée ' + (String(x.numero || '').trim() || '(n° suivant)'); },
     lierAction: function (x, doc) { return 'Fiche ' + (num(doc, x.id) || '?') + ' liée à l’action « ' + String((x.action || {}).description || '').slice(0, 80) + ' »'; },
     delierAction: function (x, doc) { return 'Fiche ' + (num(doc, x.id) || '?') + ' déliée de l’action du Suivi chantier'; },

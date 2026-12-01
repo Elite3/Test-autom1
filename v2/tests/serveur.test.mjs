@@ -575,6 +575,24 @@ test('interventions, fusion par champ (v19) : deux appareils sur deux fiches →
   assert.equal(t.code, 'CONFLIT', 'relecture juste avant l\'écriture gardée');
 });
 
+test('interventions, fusion : les deux appareils arrivés au même résultat (même valeur, fiche supprimée des deux côtés) → pas de CONFLIT', () => {
+  const env = installe('terrain');
+  avecProjet(env);
+  let d = creerFiche(env, 0, 'op-me-fiche01').r;
+  d = creerFiche(env, d.rev, 'op-me-fiche02', { numero: 'INT-2026-002' }).r;
+  const vu = d.rev;
+  assert.equal(int(env, 'appliquer', { rev: vu, op: 'op-me-appA001', operation: 'modifierFiche', id: 'int-me-fiche01', champs: { statut: 'terminee' }, avant: { statut: 'en-cours' } }).ok, true);
+  assert.equal(int(env, 'appliquer', { rev: vu, op: 'op-me-appA002', operation: 'supprimerFiche', id: 'int-me-fiche02' }).ok, true);
+  const b = int(env, 'appliquer', { rev: vu, op: 'op-me-appB001', operation: 'modifierFiche', id: 'int-me-fiche01', champs: { statut: 'terminee' }, avant: { statut: 'en-cours' } });
+  assert.equal(b.ok, true, 'déjà terminée par l\'autre appareil : rien ne diffère (' + b.message + ')');
+  const s = int(env, 'appliquer', { rev: vu, op: 'op-me-appB002', operation: 'supprimerFiche', id: 'int-me-fiche02' });
+  assert.equal(s.ok, true, 'déjà supprimée : acceptée sans « Fiche introuvable » (' + s.message + ')');
+  assert.deepEqual(s.r.fiches.map(f => [f.id, f.statut]), [['int-me-fiche01', 'terminee']]);
+  assert.equal(appel(env, 'affaires', 'journal', { code: '24-117' }).r[0].quoi, 'Interventions prj-projet-traitement · Fiche déjà supprimée');
+  const k = int(env, 'appliquer', { rev: vu, op: 'op-me-appB003', operation: 'modifierFiche', id: 'int-me-fiche01', champs: { statut: 'a-suivre' }, avant: { statut: 'en-cours' } });
+  assert.equal(k.code, 'CONFLIT', 'valeur différente : toujours un conflit');
+});
+
 test('préchargement : interventions de chaque projet en cours (vide sans fichier), un seul listage Drive par affaire, plafond', () => {
   const env = installe();
   avecProjet(env);

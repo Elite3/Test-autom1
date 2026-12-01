@@ -37,7 +37,7 @@ test('id int-<op> identique dans deux contextes (navigateur, serveur) ; fiche cr
   assert.deepEqual(J(d.fiches.map(x => x.titre)), ['Vanne V-410', 'Pompe P-301'], 'nouvelles en tête');
 });
 
-test('numérotation : compteur au maximum, jamais redonné, année de la date, n° manuel gravé, n° de l\'op gardé même en double', () => {
+test('numérotation : compteur au maximum, jamais redonné, année de la date, n° manuel compté sans graver, n° de l\'op gardé même en double', () => {
   const d = avecFiches();
   assert.deepEqual(J(d.fiches.map(f => f.numero)), ['INT-2026-002', 'INT-2026-001']);
   assert.deepEqual(J(d.compteurs), { 2026: 2 });
@@ -47,14 +47,20 @@ test('numérotation : compteur au maximum, jamais redonné, année de la date, n
   // année prise sur la date de la fiche ; date absente → année d'aujourd'hui
   assert.equal(I.numeroSuivant(d, '2025-06-01', '2026-12-01'), 'INT-2025-001');
   assert.equal(I.numeroSuivant(d, '', '2027-01-02'), 'INT-2027-001');
-  // n° saisi à la main : il grave le compteur (v19 : le plus grand des deux repères)
+  // n° saisi à la main (v19 maj) : porté par la fiche, il compte tant qu'elle le porte, mais ne touche pas au compteur
   appliquer(d, { operation: 'modifierFiche', id: d.fiches[0].id, champs: { numero: 'INT-2026-040' }, avant: { numero: 'INT-2026-001' } });
-  assert.equal(d.compteurs['2026'], 40);
-  assert.equal(I.numeroSuivant(d, '2026-12-01', '2026-12-01'), 'INT-2026-041');
-  // n° libre (autre forme) : gardé, sans effet sur le compteur
+  assert.equal(d.compteurs['2026'], 2, 'seule l\'attribution (création, copie, renumérotation) grave le compteur');
+  assert.equal(I.numeroSuivant(d, '2026-12-01', '2026-12-01'), 'INT-2026-041', 'le plus grand des deux repères');
+  // faute de frappe corrigée (n° libre ici) : les n° sautés ne sont pas perdus
   appliquer(d, { operation: 'modifierFiche', id: d.fiches[0].id, champs: { numero: 'Bon 12' }, avant: { numero: 'INT-2026-040' } });
   assert.equal(d.fiches[0].numero, 'Bon 12');
-  assert.equal(I.numeroSuivant(d, '2026-12-01', '2026-12-01'), 'INT-2026-041', 'le compteur ne redescend jamais');
+  assert.equal(I.numeroSuivant(d, '2026-12-01', '2026-12-01'), 'INT-2026-003', 'le compteur gravé (2) reste : jamais redescendu, jamais gonflé par une saisie');
+  const t = nouveau();
+  appliquer(t, { operation: 'creerFiche', date: '2026-11-30', numero: 'INT-2026-001', creeLe: LE }, 'op-typo-1');
+  appliquer(t, { operation: 'modifierFiche', id: t.fiches[0].id, champs: { numero: 'INT-2026-0100' }, avant: { numero: 'INT-2026-001' } });
+  appliquer(t, { operation: 'modifierFiche', id: t.fiches[0].id, champs: { numero: 'INT-2026-001' }, avant: { numero: 'INT-2026-0100' } });
+  assert.deepEqual(J(t.compteurs), { 2026: 1 });
+  assert.equal(I.numeroSuivant(t, '2026-12-01', '2026-12-01'), 'INT-2026-002');
   // deux appareils hors ligne ont donné le même n° : le serveur garde celui de l'op, sans refus
   const e = nouveau();
   appliquer(e, { operation: 'creerFiche', date: '2026-11-30', numero: 'INT-2026-001', creeLe: '2026-11-30T09:00:00.000Z' }, 'op-app-a');
@@ -156,10 +162,28 @@ test('fusion par champ : champs disjoints → fusionnable ; même champ changé 
   for (const operation of ['creerFiche', 'dupliquerFiche', 'restaurerFiches']) assert.equal(I.fusionnable(d, { operation, id: f1.id }), true, operation);
   for (const operation of ['legenderPhoto', 'retirerPhoto', 'lierAction', 'delierAction', 'supprimerFiche', 'ajouterPhoto']) {
     assert.equal(I.fusionnable(d, { operation, id: f1.id }), true, operation);
-    assert.equal(I.fusionnable(d, { operation, id: 'int-absente' }), false, operation + ' sur une fiche disparue');
+    if (operation !== 'supprimerFiche') assert.equal(I.fusionnable(d, { operation, id: 'int-absente' }), false, operation + ' sur une fiche disparue');
   }
   assert.equal(I.fusionnable(d, { operation: 'renumeroterFiche', id: f1.id, numero: 'INT-2026-009', avant: { numero: f1.numero } }), true);
   assert.equal(I.fusionnable(d, { operation: 'renumeroterFiche', id: f1.id, numero: 'INT-2026-009', avant: { numero: 'INT-2026-005' } }), false);
+});
+
+test('fusion par champ : les deux côtés arrivés au même résultat → pas de conflit (v19 apFusion3_ : local égal au serveur)', () => {
+  const d = avecFiches(), [f2, f1] = d.fiches;
+  // un collègue termine la fiche 1 et supprime la fiche 2
+  appliquer(d, { operation: 'modifierFiche', id: f1.id, champs: { statut: 'terminee', objectif: 'Remettre en service' }, avant: { statut: 'en-cours', objectif: '' } });
+  appliquer(d, { operation: 'supprimerFiche', id: f2.id });
+  // cet appareil, parti de la version d'avant, fait la même chose
+  assert.equal(I.fusionnable(d, { operation: 'modifierFiche', id: f1.id, champs: { statut: 'terminee' }, avant: { statut: 'en-cours' } }), true, 'même valeur des deux côtés');
+  assert.equal(I.fusionnable(d, { operation: 'modifierFiche', id: f1.id, champs: { objectif: 'Remettre en service', technique: 'Câble repris' }, avant: { objectif: '', technique: '' } }), true, 'même valeur + champ libre');
+  assert.equal(I.fusionnable(d, { operation: 'modifierFiche', id: f1.id, champs: { objectif: 'Remettre en service', statut: 'a-suivre' }, avant: { objectif: '', statut: 'en-cours' } }), false, 'un champ vraiment contredit suffit');
+  assert.equal(I.fusionnable(d, { operation: 'modifierFiche', id: f1.id, champs: { duree: 'abc' }, avant: { duree: 5 } }), false, 'valeur invalide : pas de fusion (le serveur refusera)');
+  assert.equal(I.fusionnable(d, { operation: 'renumeroterFiche', id: f1.id, numero: f1.numero, avant: { numero: 'INT-2026-005' } }), true, 'renuméroté au même n°');
+  // fiche supprimée des deux côtés : elle disparaît simplement, sans conflit ni « Fiche introuvable »
+  assert.equal(I.fusionnable(d, { operation: 'supprimerFiche', id: f2.id }), true);
+  const avant = J(d.fiches);
+  appliquer(d, { operation: 'supprimerFiche', id: f2.id });
+  assert.deepEqual(J(d.fiches), avant, 'déjà supprimée : rien ne change');
 });
 
 test('dupliquer (v19 I:915-940), lier, délier', () => {

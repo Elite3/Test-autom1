@@ -466,6 +466,21 @@
     }, function () { return null; });
   }
 
+  /**
+   * Op d'un document par projet en conflit pendant une écriture directe (Interventions : même champ changé des deux
+   * côtés) : comme à la synchronisation, elle reste dans la file « conflit » (Réappliquer ou Abandonner), le document
+   * est relu et la saisie reste projetée dessus. Rien n'est perdu ni écrasé en silence. Rend le document projeté.
+   */
+  function garderEnConflit(op, e, via) {
+    op.etat = 'conflit'; delete op.direct;
+    op.message = e.message.replace(/\. Rechargez.*$/, '.') + ' Réappliquer : votre saisie est rejouée sur la version actuelle, le reste de ses changements est conservé.';
+    sauver(); signaler();
+    return via(op.d, 'lire', { code: op.x.code, projet: op.x.projet }).then(function (lu) { poser(op.cle, lu); }, rien).then(function () {
+      reprojeter([op.cle]); sauver(); signaler();
+      return copie(etat.docs[op.cle]);
+    });
+  }
+
   /** Une écriture, à son tour dans la série de son document. */
   function ecrireMaintenant(op) {
     var cle = op.cle;
@@ -505,6 +520,7 @@
         return appel(op.d, 'lire', { code: op.x.code, projet: op.x.projet }).then(function (doc) { poser(cle, doc); op.x.rev = doc.rev; reprojeter([cle]); }, rien)
           .then(function () { return enFile(op); });
       }
+      if (registre[op.d] && c === 'conflit') return garderEnConflit(op, e, appel);
       if (op.a === 'envoyerPhoto') {
         // refus définitif : la photo reste sur l'appareil, rangée « refusée » (Réessayer ou Abandonner)
         refuser(op, e); sauver(); signaler(); relancerCle(cle);   // les gestes rangés derrière elle partent
