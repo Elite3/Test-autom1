@@ -1,0 +1,590 @@
+#!/usr/bin/env node
+/*
+ * Tests du moteur métier <script id="ktron-core"> (src/index.html) contre la spécification
+ * K-Tron KCM-III (v1 + v2). Sans dépendance : `node tests/core-tests.js`.
+ *
+ * Les tests marqués [DEFECT] vérifient le comportement attendu par la spec et ÉCHOUENT
+ * tant que le défaut correspondant n'est pas corrigé (code de sortie 1).
+ */
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..');
+const SAMPLES = path.join(ROOT, 'samples');
+
+// ---------------------------------------------------------------- chargement du moteur
+function loadCore() {
+    const html = fs.readFileSync(path.join(ROOT, 'src', 'index.html'), 'utf8');
+    const open = '<script id="ktron-core">';
+    const a = html.indexOf(open);
+    if (a < 0) throw new Error('<script id="ktron-core"> introuvable');
+    const b = html.indexOf('</script>', a);
+    const src = html.slice(a + open.length, b);
+    const mod = { exports: {} };
+    new Function('module', 'exports', src)(mod, mod.exports);
+    return mod.exports;
+}
+const K = loadCore();
+
+// ---------------------------------------------------------------- mini-harnais
+const results = [];
+function test(name, fn) {
+    try { fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, err: e }); }
+}
+const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg || ''} attendu ≈${b} ±${eps}, obtenu ${a}`);
+const readSample = (n) => fs.readFileSync(path.join(SAMPLES, n), 'utf8');
+
+// ---------------------------------------------------------------- générateur de traces
+const HDR17 = ['Date', 'Setpoint[kg/h]', 'Massflow[kg/h]', 'DriveCommand[%]', 'MDU1Load[%]', 'MDU1Status', 'NetWeight[kg]',
+    'AveFeedFactor[kg/h]', 'AdaptGain[%]', 'PertValue[%]', 'AcfDisplVal[%]', 'PressureWeight[kg]', 'PERT', 'REFIL', 'GRAV', 'DENA', 'SALR'];
+const HDR = HDR17.concat(['SW: V9.9 Test', 'SN: 123456', 'DEVICE_ID: 7', 'TRACE_VER: 1.1']).join('\t');
+const T0 = Date.UTC(2026, 0, 5, 8, 0, 0, 120);
+function fmt(ms) {
+    const d = new Date(ms); const p = (n, l = 2) => String(n).padStart(l, '0');
+    return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}.${p(d.getUTCMilliseconds(), 3)}`;
+}
+function row(t, o) {
+    o = Object.assign({ sp: 36, mf: 36, drv: 50, load: 20, mdu: '0207', nw: 10, ff: 300, gain: 100, pv: 10, PERT: 0, REFIL: 0, GRAV: 1, DENA: 1, SALR: 0 }, o);
+    return [fmt(t), o.sp, o.mf, o.drv, o.load, o.mdu, o.nw.toFixed(6), o.ff, o.gain, o.pv, 0, 0, o.PERT, o.REFIL, o.GRAV, o.DENA, o.SALR].join('\t');
+}
+const STOP = { DENA: 0, GRAV: 0, mf: 0, drv: 0, mdu: '0006' };
+const analyze = (lines, eol) => { const p = K.parseTrace(lines.join(eol || '\r\n'), 't'); return { p, a: K.analyzeTrace(p.rows, p.meta) }; };
+let seed = 42;
+const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+const gauss = () => (rnd() + rnd() + rnd() + rnd() - 2) * Math.sqrt(3); // σ≈1
+
+// =====================================================================
+// 1. parseTrace
+// =====================================================================
+const TRACE_TXT = readSample('Trace_20250314T091500_LWF.txt');
+
+test('parseTrace : métadonnées SW/SN/DEVICE_ID/TRACE_VER en colonnes 18–21 de la ligne 1', () => {
+    const p = K.parseTrace(TRACE_TXT, 'Trace_20250314T091500_LWF.txt');
+    assert.equal(p.error, null);
+    assert.deepEqual([p.meta.sw, p.meta.sn, p.meta.dev, p.meta.ver], ['V1.1 Sim01', '99887766554', '12', '1.1']);
+    assert.equal(p.rows.length, 30);
+    assert.equal(p.stats.bad, 0);
+});
+
+test('parseTrace : 17 colonnes mappées, MDU1Status 4 hex sans 0x, bits', () => {
+    const p = K.parseTrace(TRACE_TXT);
+    const r0 = p.rows[0];
+    assert.equal(r0.dateStr, '2025-03-14 09:15:00.120');
+    assert.equal(r0.ts, Date.UTC(2025, 2, 14, 9, 15, 0, 120));
+    assert.equal(r0.sp, 32.450001); assert.equal(r0.mf, 32.450005); assert.equal(r0.drv, 10.22);
+    assert.equal(r0.load, 18); assert.equal(r0.mduHex, '0207'); assert.equal(r0.nw, 11.42511);
+    assert.equal(r0.ff, 317.5142); assert.equal(r0.gain, 100); assert.equal(r0.pertVal, 13.4125);
+    assert.deepEqual([r0.PERT, r0.REFIL, r0.GRAV, r0.DENA, r0.SALR], [0, 0, 1, 1, 0]);
+    assert.deepEqual([...new Set(p.rows.map(r => r.mduHex))].sort(), ['0006', '0007', '0207', '0247']);
+    assert.equal(K.normMdu('0x0247'), '0247');
+    assert.equal(K.normMdu('207'), '0207');
+    assert.equal(K.MDU_STATUS['0046'], 'Stop Refill');
+});
+
+test('parseTrace : LF, ligne vide finale, tabulations finales donnent le même résultat que CRLF', () => {
+    const ref = K.parseTrace(TRACE_TXT).rows;
+    const lf = K.parseTrace(TRACE_TXT.replace(/\r\n/g, '\n') + '\n\n').rows;
+    const tabs = K.parseTrace(TRACE_TXT.split('\r\n').map(l => l + '\t\t').join('\r\n') + '\r\n').rows;
+    for (const v of [lf, tabs]) {
+        assert.equal(v.length, ref.length);
+        assert.deepEqual(v.map(r => [r.ts, r.nw, r.DENA, r.GRAV, r.mduHex]), ref.map(r => [r.ts, r.nw, r.DENA, r.GRAV, r.mduHex]));
+    }
+    const pt = K.parseTrace(TRACE_TXT.split('\r\n').map(l => l + '\t\t').join('\r\n'));
+    assert.equal(pt.meta.ver, '1.1');
+});
+
+test('parseTrace : fichier non trié -> trié, compteur unsorted, analyse identique', () => {
+    const lines = TRACE_TXT.split('\r\n');
+    const body = lines.slice(1).filter(Boolean);
+    const shuffled = [lines[0]].concat(body.slice(15), body.slice(0, 15));
+    const p = K.parseTrace(shuffled.join('\r\n'));
+    assert.ok(p.stats.unsorted > 0);
+    assert.deepEqual(p.rows.map(r => r.ts), K.parseTrace(TRACE_TXT).rows.map(r => r.ts));
+    assert.deepEqual(p.rows.map(r => r.idx), p.rows.map((_, i) => i));
+    const s1 = K.analyzeTrace(p.rows).summary, s0 = K.analyzeTrace(K.parseTrace(TRACE_TXT).rows).summary;
+    assert.equal(s1.stops, s0.stops); near(s1.runSec, s0.runSec, 1e-9);
+});
+
+test('parseTrace : gap détecté (~198 s) entre 09:15:27.120 et 09:18:45.610', () => {
+    const a = K.analyzeTrace(K.parseTrace(TRACE_TXT).rows);
+    assert.equal(a.gaps.length, 1);
+    near(a.gaps[0].durSec, 198.49, 1e-6);
+    assert.equal(a.summary.gapCount, 1);
+});
+
+test('decodeBytes : UTF-8 (+BOM), UTF-16LE/BE (BOM), Windows-1252', () => {
+    const s = 'HW:  SIM\tSN: 1 µ°é';
+    assert.equal(K.decodeBytes(new Uint8Array(Buffer.from(s, 'utf8'))), s);
+    assert.equal(K.decodeBytes(new Uint8Array(Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), Buffer.from(s, 'utf8')]))), s);
+    assert.equal(K.decodeBytes(new Uint8Array(Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(s, 'utf16le')]))), s);
+    const be = Buffer.from(s, 'utf16le'); be.swap16();
+    assert.equal(K.decodeBytes(new Uint8Array(Buffer.concat([Buffer.from([0xFE, 0xFF]), be]))), s);
+    assert.equal(K.decodeBytes(new Uint8Array(Buffer.from(s, 'latin1'))), s); // octets 0xB5 0xB0 0xE9 = cp1252
+    // Trace complète encodée UTF-16LE avec BOM
+    const p = K.parseTrace(K.decodeBytes(new Uint8Array(Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(TRACE_TXT, 'utf16le')]))));
+    assert.equal(p.rows.length, 30); assert.equal(p.meta.sn, '99887766554');
+});
+
+test('[DEFECT] decodeBytes : BOM UTF-8 + octet cp1252 -> le BOM ne doit pas rester dans le texte', () => {
+    const bytes = Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), Buffer.from('HW:  SIM-KCM3-001\tSN: 99887766554\r\n2025-03-10 06:14:25\tTareWeight\t6.412890\tkg\tby System \xb0\r\n', 'latin1')]);
+    const txt = K.decodeBytes(new Uint8Array(bytes));
+    assert.ok(!txt.startsWith('ï»¿'), 'le BOM est décodé en "ï»¿" par le repli windows-1252');
+    const h = K.parseHistory(txt);
+    assert.equal(h.meta.hw, 'SIM-KCM3-001');
+});
+
+// =====================================================================
+// 2. parseHistory
+// =====================================================================
+const H1_TXT = readSample('History_20250310T061200.txt');      // échantillon v1 (fragment ":20:10")
+const H2_TXT = readSample('History_20250310T061204_v2.txt');   // échantillon v2 (HW/SN)
+
+test('parseHistory v2 : ligne HW/SN en métadonnées (pas un événement), SW du boot', () => {
+    const h = K.parseHistory(H2_TXT);
+    assert.equal(h.meta.hw, 'SIM-KCM3-001');
+    assert.equal(h.meta.sn, '99887766554');
+    assert.equal(h.meta.sw, 'V1.1 Sim01');
+    assert.equal(h.entries.length, 25);
+    assert.ok(!h.entries.some(e => /HW\s*:/.test(e.raw)));
+    assert.equal(h.stats.unknown, 0);
+});
+
+test('parseHistory : routage 2 / 4 / 5 colonnes', () => {
+    const h = K.parseHistory(H2_TXT);
+    const boot = h.entries[0];
+    assert.equal(boot.kind, 'boot'); assert.equal(boot.sw, 'V1.1 Sim01');
+    const al = h.entries[1];
+    assert.deepEqual([al.kind, al.state, al.code, al.label, al.origin], ['alarm', 'NEW ALARM', 49, 'RESETWHILERUNNING', '']);
+    const tare = h.entries.find(e => e.cat === 'TareWeight');
+    assert.deepEqual([tare.kind, tare.value, tare.label, tare.origin], ['param', 6.41289, 'kg', 'System']);
+    const cmd = h.entries.find(e => e.kind === 'cmd' && e.code === 1024);
+    assert.deepEqual([cmd.label, cmd.origin], ['CALIB FF', 'Local']);
+    const st = h.entries.filter(e => e.kind === 'stop').map(e => [e.code, e.label]);
+    assert.deepEqual(st, [[5, 'Stop Input'], [7, 'Zero SP'], [20, 'MDU Alarm']]);
+});
+
+test('parseHistory v1 : colonne 4 vide (MCSin2), fragment tronqué ":20:10", origines DIO/HPORT1/System/Local', () => {
+    const h = K.parseHistory(H1_TXT);
+    const frag = h.entries[0];
+    assert.equal(frag.partial, true); assert.ok(Number.isNaN(frag.ts));
+    assert.equal(frag.kind, 'alarm'); assert.equal(frag.code, 61);
+    assert.equal(h.stats.partial, 1);
+    const mc = h.entries.find(e => e.cat === 'MCSin2');
+    assert.deepEqual([mc.kind, mc.value, mc.label, mc.origin], ['param', 0, '', 'System']);
+    const amp = h.entries.find(e => e.cat === 'MCAmpl'); assert.equal(amp.value, 0.5);
+    const origins = new Set(h.entries.map(e => e.origin).filter(Boolean));
+    for (const o of ['DIO', 'HPORT1', 'System', 'Local']) assert.ok(origins.has(o), o);
+    assert.equal(h.stats.unknown, 0);
+});
+
+test('parseHistory : toutes les alarmes de la spec (16,42,43,44,49,52,53,54,56,57,61) et 4 états', () => {
+    const h = K.parseHistory(H1_TXT + '\r\n' + H2_TXT);
+    const codes = new Set(h.entries.filter(e => e.kind === 'alarm').map(e => e.code));
+    for (const c of [16, 42, 43, 44, 49, 52, 53, 54, 56, 57, 61]) {
+        assert.ok(codes.has(c), 'code ' + c);
+        const e = h.entries.find(x => x.kind === 'alarm' && x.code === c);
+        assert.equal(e.label, K.ALARM_NAMES[c]);
+    }
+    const states = new Set(h.entries.filter(e => e.kind === 'alarm').map(e => e.state));
+    for (const s of ['PENDING ALARM', 'NEW ALARM', 'NEW ALARM (TIMED)', 'RESET PENDING ALARM']) assert.ok(states.has(s), s);
+});
+
+test('parseHistory : LF / tabulations finales / ligne vide finale', () => {
+    const ref = K.parseHistory(H2_TXT).entries.map(e => [e.ts, e.kind, e.code, e.label, e.origin]);
+    const v = K.parseHistory(H2_TXT.replace(/\r\n/g, '\n').split('\n').map(l => l + '\t').join('\n') + '\n\n').entries.map(e => [e.ts, e.kind, e.code, e.label, e.origin]);
+    assert.deepEqual(v, ref);
+});
+
+test('classifyText : Trace / History (v1 avec fragment, v2 avec HW:)', () => {
+    assert.equal(K.classifyText('x.txt', TRACE_TXT), 'trace');
+    assert.equal(K.classifyText('x.txt', H1_TXT), 'history');
+    assert.equal(K.classifyText('x.txt', H2_TXT), 'history');
+});
+
+// =====================================================================
+// 3. mergeHistories
+// =====================================================================
+test('mergeHistories : exports qui se chevauchent -> pas de double comptage', () => {
+    const lines = H1_TXT.split('\r\n');
+    const A = lines.slice(0, 40).join('\r\n');
+    const B = lines.slice(20).join('\r\n');
+    const full = K.analyzeHistory(K.mergeHistories([K.parseHistory(H1_TXT)]));
+    const merged = K.mergeHistories([K.parseHistory(A), K.parseHistory(B)]);
+    const H = K.analyzeHistory(merged);
+    assert.equal(merged.length, 59); // 60 lignes moins le fragment sans horodatage
+    assert.equal(H.n, full.n);
+    assert.deepEqual(H.alarms, full.alarms);
+    assert.equal(H.calibs.length, 2);
+    assert.equal(H.powerCuts, 1);
+    // même fichier déposé deux fois
+    const twice = K.analyzeHistory(K.mergeHistories([K.parseHistory(H2_TXT), K.parseHistory(H2_TXT)]));
+    assert.equal(twice.n, 25); assert.equal(K.alarmOcc(twice, 53), 1);
+    // ordre chronologique
+    for (let i = 1; i < merged.length; i++) assert.ok(merged[i].ts >= merged[i - 1].ts);
+});
+
+test('mergeHistories : ligne répétée k fois dans un fichier conservée max(k, j) fois', () => {
+    const l = '2025-03-10 07:00:00\tPENDING ALARM\t53\tSCALE OVERRANGE';
+    const a = K.parseHistory([l, l].join('\n')), b = K.parseHistory(l);
+    assert.equal(K.mergeHistories([a, b]).length, 2);
+});
+
+// =====================================================================
+// 4. analyzeTrace sur l'échantillon (calculs refaits à la main)
+// =====================================================================
+test('analyzeTrace échantillon : temps de marche, taux GRAV, arrêt/redémarrage, PERT, REFIL, pics', () => {
+    const p = K.parseTrace(TRACE_TXT);
+    const { summary: S, restarts, segments, stopWindows } = K.analyzeTrace(p.rows, p.meta);
+    // Intervalles attribués à l'état du point précédent, hors gap :
+    // run = 0→6 (6.004 s) + 9→27 (18 s) + 28→29 (1 s) = 25.004 s ; GRAV : 6.004 + 9 + 4 + 1 = 20.004 s
+    near(S.runSec, 25.004, 1e-6, 'runSec');
+    near(S.gravSec, 20.004, 1e-6, 'gravSec');
+    near(S.stopSec, 2.996, 1e-6, 'stopSec');
+    near(K.derive(S).gravPct, 80.0032, 1e-3, 'gravPct');
+    assert.equal(S.stops, 1); assert.equal(S.restarts, 1); assert.equal(S.microStops, 1);
+    near(restarts[0].stopDurSec, 2.996, 1e-6);
+    assert.equal(S.pertEdges, 1);
+    assert.equal(S.refils, 1);
+    near(S.refilKgSum, 16.4521 - 10.89214, 1e-9, 'masse rechargée');
+    assert.equal(S.pert200, 1, 'pics >200 % contigus (17→23) = 1 épisode');
+    near(S.maxPert, 289.4105, 1e-9);
+    assert.equal(segments.length, 0, 'aucun segment pur ≥ 45 s');
+    assert.equal(stopWindows.length, 0, 'arrêt de 3 s < fenêtre mini');
+    assert.equal(S.nwNegEpisodes, 0);
+    near(K.derive(S).avgDrv, 290.88 / 27, 1e-9);
+    assert.equal(S.sn, '99887766554');
+});
+
+test('[DEFECT] analyzeTrace échantillon : AdaptGain min au redémarrage = 72.9 % (la chute à 15 % vient du REFIL)', () => {
+    const { summary: S, restarts } = K.analyzeTrace(K.parseTrace(TRACE_TXT).rows);
+    near(restarts[0].gainMin, 72.900002, 1e-6, 'gainMin du redémarrage 09:15:09');
+    near(S.gainMinAfterRestart, 72.900002, 1e-6);
+});
+
+test('[DEFECT] analyzeTrace : un REFIL < 60 s après un redémarrage ne doit pas être compté comme chute FF de redémarrage', () => {
+    let t = T0; const L = [HDR];
+    for (let i = 0; i < 10; i++) L.push(row(t += 1000, { ff: 300 }));
+    for (let i = 0; i < 5; i++) L.push(row(t += 1000, STOP));
+    for (let i = 0; i < 10; i++) L.push(row(t += 1000, { ff: 300, gain: 90 }));             // reprise : FF inchangé
+    for (let i = 0; i < 5; i++) L.push(row(t += 1000, { ff: 285, REFIL: 1, GRAV: 0, mdu: '0247' })); // refill
+    for (let i = 0; i < 25; i++) L.push(row(t += 1000, { ff: 290 }));
+    const { a } = analyze(L);
+    assert.equal(a.restarts.length, 1);
+    near(a.restarts[0].ffDropPct, 0, 1e-9, 'chute FF imputée au redémarrage');
+    assert.equal(a.summary.ffDropCount, 0);
+    assert.ok(!K.buildFindings(a.summary, null, a.refs).some(f => f.det === 'P2'), 'constat P2 "micro-arrêts" faux positif');
+});
+
+// =====================================================================
+// 5. Détecteurs sur traces synthétiques
+// =====================================================================
+test('D1 : segment pur 120 s linéaire -> R² ≈ 1, aucun constat D1', () => {
+    const L = [HDR]; let nw = 10;
+    for (let i = 0; i < 120; i++) { L.push(row(T0 + i * 1000, { nw })); nw -= 0.01; }
+    const { a } = analyze(L);
+    assert.equal(a.segments.length, 1);
+    assert.ok(a.segments[0].r2 > 0.9999);
+    assert.ok(!K.buildFindings(a.summary, null, a.refs).some(f => f.det === 'D1'));
+});
+
+test('D1 : point dur (NetWeight bloqué 30 s) -> R² < 0.990 sur segment ≥ 45 s -> constat crit', () => {
+    const L = [HDR]; let nw = 10;
+    for (let i = 0; i < 120; i++) { L.push(row(T0 + i * 1000, { nw })); if (!(i >= 40 && i < 70)) nw -= 0.02; }
+    const { a } = analyze(L);
+    assert.equal(a.segments.length, 1);
+    assert.ok(a.segments[0].durSec >= 45);
+    assert.ok(a.segments[0].r2 < 0.990, 'r2=' + a.segments[0].r2);
+    assert.equal(a.summary.r2Bad, 1);
+    const f = K.buildFindings(a.summary, null, a.refs).find(x => x.det === 'D1');
+    assert.ok(f && f.sev === 'crit');
+});
+
+test('D1 : segment non linéaire de 40 s (< 45 s) ignoré ; segment coupé par PERT/REFIL/gap', () => {
+    let L = [HDR]; let nw = 10;
+    for (let i = 0; i < 41; i++) { L.push(row(T0 + i * 1000, { nw })); if (i < 10 || i > 30) nw -= 0.05; }
+    assert.equal(analyze(L).a.segments.length, 0);
+    // 2 × 50 s séparés par un PERT=1
+    L = [HDR]; nw = 10;
+    for (let i = 0; i < 101; i++) { L.push(row(T0 + i * 1000, { nw, PERT: i === 50 ? 1 : 0 })); nw -= 0.01; }
+    const segs = analyze(L).a.segments;
+    assert.equal(segs.length, 2, '0..49 = 49 s ≥ 45 ; 51..100 = 49 s');
+    assert.ok(segs.every(s => s.iEnd < 50 || s.iStart > 50), 'la ligne PERT=1 est exclue');
+    // gap de 60 s au milieu -> deux segments de 49 s, aucun ne franchit le gap
+    L = [HDR]; nw = 10;
+    for (let i = 0; i < 100; i++) { L.push(row(T0 + i * 1000 + (i >= 50 ? 60000 : 0), { nw })); nw -= 0.01; }
+    const { a } = analyze(L);
+    assert.equal(a.segments.length, 2);
+    assert.ok(a.segments.every(s => s.durSec < 60));
+});
+
+test('D2 : arrêt 120 s, bruit σ≈8 g + dérive 30 g/min -> constats bruit et dérive', () => {
+    seed = 7; const L = [HDR];
+    for (let i = 0; i < 10; i++) L.push(row(T0 + i * 1000, { nw: 10 - i * 0.01 }));
+    for (let i = 10; i < 130; i++) L.push(row(T0 + i * 1000, Object.assign({}, STOP, { nw: 9.9 + gauss() * 0.008 + (i - 10) * (0.030 / 60) })));
+    const { a } = analyze(L);
+    assert.equal(a.stopWindows.length, 1);
+    const w = a.stopWindows[0];
+    assert.ok(w.sigmaG > 5 && w.sigmaG < 12, 'σ=' + w.sigmaG);
+    near(w.slopeGmin, 30, 8, 'dérive g/min');
+    const F = K.buildFindings(a.summary, null, a.refs).filter(f => f.det === 'D2');
+    assert.equal(F.length, 2);
+});
+
+test('D2 : arrêt stable (σ 1 g, pas de dérive) -> aucun constat ; fenêtre DENA=0 & REFIL=1 exclue', () => {
+    seed = 3; let L = [HDR];
+    for (let i = 0; i < 10; i++) L.push(row(T0 + i * 1000, { nw: 10 }));
+    for (let i = 10; i < 130; i++) L.push(row(T0 + i * 1000, Object.assign({}, STOP, { nw: 9.9 + gauss() * 0.001 })));
+    let { a } = analyze(L);
+    assert.ok(a.summary.noiseMaxG < 5); assert.ok(Math.abs(a.summary.driftMaxGmin) < 20);
+    assert.ok(!K.buildFindings(a.summary, null, a.refs).some(f => f.det === 'D2'));
+    L = [HDR];
+    for (let i = 0; i < 10; i++) L.push(row(T0 + i * 1000, { nw: 10 }));
+    for (let i = 10; i < 130; i++) L.push(row(T0 + i * 1000, Object.assign({}, STOP, { REFIL: 1, mdu: '0046', nw: 9.9 + i * 0.05 })));
+    ({ a } = analyze(L));
+    assert.equal(a.stopWindows.length, 0);
+});
+
+test('D4 : NetWeight < 0 compté par épisode', () => {
+    const L = [HDR];
+    for (let i = 0; i < 30; i++) L.push(row(T0 + i * 1000, { nw: (i >= 5 && i < 10) || (i >= 20 && i < 22) ? -0.2 : 0.5 }));
+    const { a } = analyze(L);
+    assert.equal(a.summary.nwNegEpisodes, 2);
+    near(a.summary.nwMin, -0.2, 1e-9);
+    assert.ok(K.buildFindings(a.summary, null, a.refs).some(f => f.det === 'D4' && /NetWeight négatif/.test(f.title)));
+});
+
+test('Bilan masse : ∫Massflow dt (trapèzes) vs −ΔNetWeight sur segment pur', () => {
+    const L = [HDR]; let nw = 10;
+    for (let i = 0; i <= 100; i++) { L.push(row(T0 + i * 1000, { nw })); nw -= 0.0098; } // 36 kg/h = 10 g/s ; peson 9.8 g/s
+    const { a } = analyze(L, '\n');
+    const s = a.segments[0];
+    near(s.intMfKg, 1.0, 1e-9); near(s.lostRealKg, 0.98, 1e-9);
+    near(s.errPct, (1 - 0.98) / 0.98 * 100, 1e-9);
+    near(K.derive(a.summary).depErrPct, 2.0408, 1e-3);
+    const f = K.buildFindings(a.summary, null, a.refs).find(x => x.det === 'P4');
+    assert.ok(f && f.sev === 'warn');
+});
+
+test('D5 : pics PertValue > 200 % comptés par épisode (pas par échantillon)', () => {
+    const L = [HDR];
+    for (let i = 0; i < 40; i++) L.push(row(T0 + i * 1000, { pv: (i >= 5 && i < 9) || i === 20 || (i >= 30 && i < 32) ? 250 : 20 }));
+    assert.equal(analyze(L).a.summary.pert200, 3);
+});
+
+// =====================================================================
+// 6. analyzeHistory
+// =====================================================================
+test('analyzeHistory v1 : calibrations (CalibCorrLimit, IFF=0 puis IFF forcé HPORT1, ALARM 52, 42)', () => {
+    const H = K.analyzeHistory(K.mergeHistories([K.parseHistory(H1_TXT)]));
+    assert.equal(H.calibs.length, 2);
+    const [c1, c2] = H.calibs;
+    assert.deepEqual([c1.origin, c1.corr, c1.iff, c1.matFed, c1.ok], ['HPORT1', 88.4215, 312.64012, 0.24185, true]);
+    assert.deepEqual([c2.corr, c2.iff, c2.iffZero, c2.manualIff, c2.ffTol, c2.ignored, c2.ok], [74.152, 0, true, 315, true, true, false]);
+    assert.equal(H.iffLast, 315);
+    assert.equal(H.calibCorrLast, 74.152); assert.equal(H.calibCorrMin, 74.152);
+    assert.equal(K.alarmOcc(H, 52), 1, 'PENDING + TIMED = 1 occurrence');
+    assert.equal(K.alarmOcc(H, 54), 1);
+    assert.equal(H.tares.length, 1); assert.equal(H.tares[0].value, 6.41289);
+    assert.equal(H.boots, 1); assert.equal(H.powerCuts, 1);
+    assert.deepEqual(H.cmdByOrigin, { DIO: 6, HPORT1: 7, System: 1, Local: 2 });
+    const F = K.buildFindings(null, H);
+    assert.ok(F.some(f => f.det === 'D1' && f.sev === 'crit'), 'CalibCorrLimit 74 % < 85 %');
+    assert.ok(F.some(f => f.det === 'D3' && /InitialFeedFact = 0/.test(f.title) && /forcée/.test(f.desc)));
+    assert.ok(F.some(f => f.det === 'D3' && /52/.test(f.title)));
+    assert.ok(F.some(f => f.det === 'H16' && f.sev === 'crit'));
+});
+
+test('analyzeHistory v2 : tares, StoppedBy 5/7/20, ALARM 49/53/54/61/16/52', () => {
+    const H = K.analyzeHistory(K.mergeHistories([K.parseHistory(H2_TXT)]));
+    assert.deepEqual(H.stoppedBy, { '5 Stop Input': 1, '7 Zero SP': 1, '20 MDU Alarm': 1 });
+    assert.deepEqual(H.startedBy, { '5 Start Input': 1 });
+    assert.equal(H.tares.length, 1);
+    for (const [c, n] of [[49, 1], [53, 1], [54, 1], [61, 1], [16, 1], [52, 1]]) assert.equal(K.alarmOcc(H, c), n, 'alarme ' + c);
+    assert.equal(H.alarms[53].reset, 1);
+    assert.equal(H.calibs.length, 1);
+    assert.deepEqual([H.calibs[0].corr, H.calibs[0].iff, H.calibs[0].matFed, H.calibs[0].ok], [94.2, 315.4, 1.842, true]);
+    const dets = K.buildFindings(null, H).map(f => f.det + ':' + f.sev);
+    for (const d of ['H16:crit', 'D3:warn', 'D4:warn', 'D5:warn', 'P2:warn', 'H49:warn', 'H61:warn']) assert.ok(dets.includes(d), d + ' dans ' + dets);
+    assert.ok(!dets.some(d => d.startsWith('D1')), 'CalibCorrLimit 94.2 % OK');
+});
+
+test('analyzeHistory : tares — saut brutal et dérive lente', () => {
+    const day = 86400000; const base = Date.UTC(2026, 0, 1);
+    const mk = (ts, v) => ({ ts, kind: 'param', cat: 'TareWeight', value: v, origin: 'System' });
+    let H = K.analyzeHistory([mk(base, 6.4), mk(base + day, 7.0)]);
+    assert.equal(H.tareJumps.length, 1);
+    H = K.analyzeHistory([0, 10, 20, 30].map(d => mk(base + d * day, 6.0 + d * 0.012)));
+    near(H.tareDriftKg30d, 0.36, 1e-9);
+    assert.ok(K.buildFindings(null, H).some(f => /Dérive lente de la tare/.test(f.title)));
+});
+
+// =====================================================================
+// 7. buildFindings / summarizeTube / mergeSummaries / priorityScore / flotte
+// =====================================================================
+test('buildFindings : trace + History v2 — constats attendus', () => {
+    const p = K.parseTrace(TRACE_TXT); const a = K.analyzeTrace(p.rows, p.meta);
+    const H = K.analyzeHistory(K.mergeHistories([K.parseHistory(H2_TXT)]));
+    const F = K.buildFindings(a.summary, H, a.refs);
+    const sev = F.map(f => f.sev);
+    assert.deepEqual(sev, sev.slice().sort((x, y) => ({ crit: 0, warn: 1, ok: 3 })[x] - ({ crit: 0, warn: 1, ok: 3 })[y]), 'tri crit > warn');
+    assert.ok(F.some(f => f.det === 'P1' && /surdimensionnée/.test(f.title)), 'DriveCommand moyen 10.8 % < 15 %');
+    assert.ok(F.some(f => f.det === 'D5' && /1 pic/.test(f.title) && /1 alarme/.test(f.title)));
+    assert.ok(!F.some(f => f.det === 'P3'), 'runSec 25 s < 120 s : taux GRAV non jugé');
+    assert.ok(!F.some(f => f.sev === 'ok'));
+});
+
+test('buildFindings : aucune donnée -> un constat OK unique ; summarizeTube "none"', () => {
+    assert.deepEqual(K.buildFindings(null, null).map(f => f.sev), ['ok']);
+    assert.equal(K.summarizeTube('E01', [], null).health, 'none');
+});
+
+test('mergeSummaries / summarizeTube : robustes au JSON round-trip (NaN/Infinity -> null) du cache Sheet', () => {
+    const p = K.parseTrace(TRACE_TXT); const S = K.analyzeTrace(p.rows, p.meta).summary;
+    const rt = JSON.parse(JSON.stringify(S));
+    assert.equal(rt.r2Min, null); assert.equal(rt.drvMin, 9.81);
+    assert.deepEqual(K.derive(K.mergeSummaries([rt])), K.derive(K.mergeSummaries([S])));
+    const H = K.analyzeHistory(K.mergeHistories([K.parseHistory(H2_TXT)]));
+    const a = K.summarizeTube('E01', [S], H), b = K.summarizeTube('E01', [rt], JSON.parse(JSON.stringify(H)));
+    assert.deepEqual(JSON.parse(JSON.stringify(b)), JSON.parse(JSON.stringify(a)));
+    // synthèse sans redémarrage : gainMinAfterRestart Infinity -> null : pas de "null" ni "Infinity" dans les textes
+    const L = [HDR]; for (let i = 0; i < 20; i++) L.push(row(T0 + i * 1000, { drv: 5 }));
+    const s2 = JSON.parse(JSON.stringify(analyze(L).a.summary));
+    const txt = K.buildFindings(K.mergeSummaries([s2]), null).map(f => f.title + f.desc).join(' ');
+    assert.ok(!/null|Infinity|NaN/.test(txt), txt);
+});
+
+test('mergeSummaries : deux fichiers disjoints s\'additionnent', () => {
+    const lines = TRACE_TXT.split('\r\n');
+    const A = [lines[0]].concat(lines.slice(1, 13)), B = [lines[0]].concat(lines.slice(13));
+    const sa = K.analyzeTrace(K.parseTrace(A.join('\r\n')).rows).summary, sb = K.analyzeTrace(K.parseTrace(B.join('\r\n')).rows).summary;
+    const m = K.mergeSummaries([sb, sa]);
+    assert.equal(m.files, 2); assert.equal(m.pts, 30);
+    assert.equal(m.stops, 1); assert.equal(m.pert200, 1);
+    assert.equal(m.tStart, Date.UTC(2025, 2, 14, 9, 15, 0, 120));
+});
+
+test('summarizeTube : trace en double ou incluse ignorée ; chevauchement partiel signalé', () => {
+    const lines = TRACE_TXT.split('\r\n');
+    const sumOf = (ls) => K.analyzeTrace(K.parseTrace(ls.join('\r\n')).rows).summary;
+    const full = sumOf(lines);
+    // Même fichier déposé deux fois + extrait entièrement inclus : comptes identiques au fichier unique
+    const inner = sumOf([lines[0]].concat(lines.slice(5, 20)));
+    const t = K.summarizeTube('E01', [full, full, inner], null);
+    assert.equal(t.stops, full.stops); assert.equal(t.pert200, full.pert200); assert.equal(t.dupTraces, 2);
+    // Chevauchement partiel (09:15:04 → 09:15:21) : conservé mais signalé (constat DATA)
+    const A = sumOf([lines[0]].concat(lines.slice(1, 23))), B = sumOf([lines[0]].concat(lines.slice(5)));
+    const t2 = K.summarizeTube('E01', [A, B], null);
+    assert.ok(t2.overlapSec > 0);
+    assert.ok(t2.findings.some(f => f.det === 'DATA'), 'constat DATA attendu');
+});
+
+test('priorityScore : décomposition conforme à la formule', () => {
+    const p = K.parseTrace(TRACE_TXT); const a = K.analyzeTrace(p.rows, p.meta);
+    const H = K.analyzeHistory(K.mergeHistories([K.parseHistory(H1_TXT)]));
+    const F = K.buildFindings(a.summary, H, a.refs);
+    const r = K.priorityScore(a.summary, H, F);
+    assert.equal(r.breakdown.pert200, 0.5);
+    assert.equal(r.breakdown.overrange, 2); assert.equal(r.breakdown.underrange, 1.5); assert.equal(r.breakdown.ffTol, 2);
+    const constats = F.reduce((s, x) => s + (x.metro ? (x.sev === 'crit' ? 10 : x.sev === 'warn' ? 3 : 0) : (x.sev === 'crit' ? 4 : x.sev === 'warn' ? 1 : 0)), 0);
+    assert.equal(r.breakdown.constats, constats);
+    assert.equal(r.score, Math.round((constats + 6) * 10) / 10);
+    assert.equal(K.priorityScore(null, null, []).score, 0);
+});
+
+test('fleetFeedFactorOutliers : z-score robuste, < 4 machines -> pas de classement', () => {
+    const mk = (n, ff) => ({ tube: 'E' + String(n).padStart(2, '0'), ffMean: ff, hist: { iffLast: 300 } });
+    const r = K.fleetFeedFactorOutliers([mk(1, 300), mk(2, 303), mk(3, 297), mk(4, 301.5), mk(5, 298.5), mk(6, 360)]);
+    assert.deepEqual(r.outliers.map(o => o.tube), ['E06']);
+    assert.equal(K.fleetFeedFactorOutliers([mk(1, 300), mk(2, 330), mk(3, 301)]).outliers.length, 0);
+    assert.equal(K.fleetFeedFactorOutliers([mk(1, 300), { tube: 'E02', ffMean: 300, hist: null }]).devs.length, 1);
+});
+
+test('[DEFECT] fleetFeedFactorOutliers : MAD = 0 -> un écart de 0,1 % ne doit pas être signalé aberrant', () => {
+    const mk = (n, ff) => ({ tube: 'E0' + n, ffMean: ff, hist: { iffLast: 100 } });
+    const r = K.fleetFeedFactorOutliers([mk(1, 100), mk(2, 100), mk(3, 100), mk(4, 100.1), mk(5, 104)]);
+    assert.ok(!r.outliers.some(o => o.tube === 'E04'), 'z(E04)=' + r.devs[3].z);
+});
+
+// =====================================================================
+// 8. extractMachineIdFromPath / sortFilesNewestFirst / liste machines
+// =====================================================================
+test('extractMachineIdFromPath : variantes de nommage spec -> E01', () => {
+    for (const d of ['01', '1', 'E01', 'T01', 'L01', 'Tube_01', 'Tube 01', 'e01', 'TUBE-01'])
+        assert.equal(K.extractMachineIdFromPath(`${d}/Trace_20250314T091500_LWF.txt`), 'E01', d);
+    assert.equal(K.extractMachineIdFromPath('Parc_KTron_Racine/02/Traces/Trace_20250314T080000_LWF.txt'), 'E02');
+    assert.equal(K.extractMachineIdFromPath('Parc_KTron_Racine/E28/Histories/History_20250314T080000.txt'), 'E28');
+    assert.equal(K.extractMachineIdFromPath('21/Screens/Capture_01.jpg'), 'E21');
+    assert.equal(K.extractMachineIdFromPath('16/x.txt'), 'E16');
+});
+
+test('extractMachineIdFromPath : 17–20 et 0 rejetés ; nom de fichier seul non pris pour une machine', () => {
+    for (const d of ['17', '18', '19', '20', 'E17', 'Tube_20', '0', '00'])
+        assert.equal(K.extractMachineIdFromPath(`${d}/a.txt`, null), null, d);
+    assert.equal(K.extractMachineIdFromPath('Trace_20250314T091500_LWF.txt', null), null);
+    assert.equal(K.extractMachineIdFromPath('History_20250310T061200.txt', null), null);
+    assert.equal(K.extractMachineIdFromPath('Racine/Trace_20250314T091500_LWF.txt', 'E05'), 'E05');
+});
+
+test('parc = 28 machines : zone 1 = 01–16, zone 2 = 21–32 ; 17–20 et 33 rejetés', () => {
+    assert.deepEqual(K.TUBE_NUMBERS, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]);
+    assert.equal(K.MACHINE_IDS.length, 28);
+    for (const d of ['29', 'E30', 'Tube_32']) assert.notEqual(K.extractMachineIdFromPath(`${d}/a.txt`, null), null, d);
+    for (const d of ['17', 'E20', '33']) assert.equal(K.extractMachineIdFromPath(`${d}/a.txt`, null), null, d);
+    assert.equal(K.zoneOf('E16'), 1); assert.equal(K.zoneOf('E21'), 2); assert.equal(K.zoneOf('E32'), 2);
+});
+
+test('[DEFECT] extractMachineIdFromPath : dossiers de date (2026/03/E05) ne doivent pas donner E03', () => {
+    assert.equal(K.extractMachineIdFromPath('Archives/2026/03/E05/Trace_20260314T091500_LWF.txt', null), 'E05');
+});
+
+test('sortFilesNewestFirst : du plus récent au plus ancien, non datés en dernier', () => {
+    const l = [{ name: 'History_20250310T061200.txt' }, { name: 'Trace_20250310T060000_LWF.txt' }, { name: 'notes.txt' },
+    { name: 'History_20250310T061204_v2.txt' }, { name: 'Trace_20250314T091500_LWF.txt' }, { name: 'Trace_20260102_LWF.txt' }];
+    assert.deepEqual(K.sortFilesNewestFirst(l).map(x => x.name), ['Trace_20260102_LWF.txt', 'Trace_20250314T091500_LWF.txt',
+        'History_20250310T061204_v2.txt', 'History_20250310T061200.txt', 'Trace_20250310T060000_LWF.txt', 'notes.txt']);
+});
+
+test('catchTest : erreur % et verdict', () => {
+    const c = K.catchTest(10, 10.08);
+    near(c.errPct, 0.8, 1e-9); assert.equal(c.verdict, 'warn');
+    assert.equal(K.catchTest(0, 1), null);
+});
+
+// =====================================================================
+// 9. Robustesse / performance
+// =====================================================================
+test('perf : trace synthétique 100 000 lignes parse + analyse < 3 s', () => {
+    const L = [HDR17.join('\t')]; let nw = 20;
+    for (let i = 0; i < 100000; i++) {
+        const ph = i % 900; let REFIL = 0, DENA = 1, GRAV = 1;
+        if (ph >= 800 && ph < 820) { REFIL = 1; GRAV = 0; nw += 0.5; } else if (ph >= 850 && ph < 880) { DENA = 0; GRAV = 0; } else nw -= 0.01;
+        L.push(row(T0 + i * 1000, { nw, REFIL, DENA, GRAV, mf: DENA ? 36 : 0, drv: DENA ? 50 : 0, mdu: REFIL ? '0247' : (DENA ? '0207' : '0006'), pv: ph === 810 ? 250 : 10 }));
+    }
+    const txt = L.join('\r\n');
+    const t0 = Date.now();
+    const p = K.parseTrace(txt); const a = K.analyzeTrace(p.rows, p.meta);
+    const ms = Date.now() - t0;
+    assert.equal(p.rows.length, 100000);
+    assert.equal(a.summary.stops, Math.ceil((100000 - 850) / 900)); assert.equal(a.summary.pert200, Math.ceil((100000 - 810) / 900)); assert.equal(a.summary.refils, Math.ceil((100000 - 800) / 900));
+    assert.ok(ms < 3000, `${ms} ms`);
+});
+
+test('robustesse : lignes corrompues ignorées et comptées', () => {
+    const lines = TRACE_TXT.split('\r\n');
+    lines.splice(3, 0, 'garbage', '2025-99-99 00:00:00.000\t1\t2\t3\t4\t0207\t5');
+    const p = K.parseTrace(lines.join('\r\n'));
+    assert.equal(p.rows.length, 30); assert.equal(p.stats.bad, 2);
+    assert.ok(K.parseTrace('').error); assert.ok(K.parseTrace('a\tb\tc\nd\te\tf\n1\t2\t3\n4\t5\t6').error);
+});
+
+// ---------------------------------------------------------------- rapport
+let fail = 0;
+for (const r of results) {
+    if (r.ok) console.log('  ok   ' + r.name);
+    else { fail++; console.log('  FAIL ' + r.name + '\n       ' + String(r.err && r.err.message).split('\n')[0]); }
+}
+console.log(`\n${results.length - fail}/${results.length} tests OK, ${fail} échec(s)` + (fail ? ' (voir [DEFECT])' : ''));
+process.exitCode = fail ? 1 : 0;

@@ -47,10 +47,11 @@
     <!-- ===================================================================== -->
     <!-- INPUTS LOCAUX CACHÉS (Fallback hors Google Apps Script)               -->
     <!-- ===================================================================== -->
-    <input type="file" id="input-folder" webkitdirectory directory multiple class="hidden" onchange="handleFileList(this.files, 'folder')">
-    <input type="file" id="input-single-tube-folder" webkitdirectory directory multiple class="hidden" onchange="handleFileList(this.files, 'forced-tube')">
-    <input type="file" id="input-files" multiple accept=".txt,.csv,.tsv,.log,.png,.jpg,.jpeg,.webp,.bmp,.zip" class="hidden" onchange="handleFileList(this.files, 'files')">
-    <input type="file" id="input-zip-icons" accept=".zip,image/*" multiple class="hidden" onchange="handleFileList(this.files, 'icons')">
+    <input type="file" id="input-folder" webkitdirectory directory multiple class="hidden" onchange="const f = Array.from(this.files); this.value = ''; handleFileList(f, 'folder')">
+    <input type="file" id="input-single-tube-folder" webkitdirectory directory multiple class="hidden" onchange="const f = Array.from(this.files); this.value = ''; handleFileList(f, 'forced-tube')">
+    <input type="file" id="input-files" multiple accept=".txt,.csv,.tsv,.log,.png,.jpg,.jpeg,.webp,.bmp,.zip" class="hidden" onchange="const f = Array.from(this.files); this.value = ''; handleFileList(f, 'files')">
+    <input type="file" id="input-files-forced" multiple accept=".txt,.csv,.tsv,.log,.png,.jpg,.jpeg,.webp,.bmp,.zip" class="hidden" onchange="const f = Array.from(this.files); this.value = ''; handleFileList(f, 'forced-tube')">
+    <input type="file" id="input-zip-icons" accept=".zip,image/*" multiple class="hidden" onchange="const f = Array.from(this.files); this.value = ''; handleFileList(f, 'icons')">
 
     <!-- ===================================================================== -->
     <!-- BARRE SUPÉRIEURE : IDENTITÉ GÉNÉRIQUE, SÉLECTEUR TUBE & MODE GAS      -->
@@ -245,7 +246,7 @@
                 </p>
                 <div class="flex items-center justify-between gap-2 text-xs">
                     <label for="input-recipe-pct" class="text-slate-300">Taux dosage cible (%) :</label>
-                    <input id="input-recipe-pct" type="number" step="0.1" min="0.1" value="5.0" onchange="recomputeDiagnostics()" class="w-20 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-right mono font-bold text-sky-400 focus:outline-none focus:border-sky-500">
+                    <input id="input-recipe-pct" type="number" step="0.1" min="0.1" value="5.0" oninput="refreshActiveDiagnostics()" class="w-20 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-right mono font-bold text-sky-400 focus:outline-none focus:border-sky-500">
                 </div>
                 <div class="bg-slate-950/80 p-2.5 rounded-xl border border-slate-800 text-xs space-y-1">
                     <div class="flex justify-between">
@@ -761,7 +762,7 @@
             <div class="px-4 py-2 text-[11px] text-slate-400 border-b border-slate-800 flex flex-wrap items-center gap-3">
                 <span>Machine détectée par le nom de dossier (E01, 01, Tube_01, L01…) ou le n° de série KCM déjà connu. <b class="text-amber-300">Bordure orange = à vérifier.</b></span>
                 <span class="ml-auto flex items-center gap-1">Tout affecter à :
-                    <select onchange="setAllPendingTube(this.value)" class="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 mono text-xs">
+                    <select id="upload-all-tube" onchange="setAllPendingTube(this.value)" class="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 mono text-xs">
                         <option value="">—</option>
                         <option>E01</option><option>E02</option><option>E03</option><option>E04</option><option>E05</option><option>E06</option><option>E07</option><option>E08</option>
                         <option>E09</option><option>E10</option><option>E11</option><option>E12</option><option>E13</option><option>E14</option><option>E15</option><option>E16</option>
@@ -841,7 +842,7 @@
 
         // Version de l'algorithme : toute modification des calculs DOIT l'incrémenter
         // (invalide les synthèses mises en cache dans la Google Sheet).
-        const ANALYSIS_VERSION = 3;
+        const ANALYSIS_VERSION = 4;
 
         // ------------------------------------------------------------------
         // Seuils (spec §4) — centralisés pour réglage terrain
@@ -889,17 +890,27 @@
         function extractMachineIdFromPath(relPath, fallbackId) {
             if (fallbackId === undefined) fallbackId = null;
             if (!relPath) return fallbackId;
-            const parts = String(relPath).split(/[\\/]/);
-            // Le dernier segment est le nom de fichier : on ne l'utilise pas pour le motif strict
-            for (let p = 0; p < parts.length - 1 || (parts.length === 1 && p === 0); p++) {
-                const clean = parts[p].trim();
-                const m = clean.match(/^(?:E|T|L|TUBE|LIGNE|M)?[-_\s]?0*(\d{1,2})$/i);
-                if (m && isValidTubeNum(parseInt(m[1], 10))) return 'E' + String(parseInt(m[1], 10)).padStart(2, '0');
-                if (parts.length === 1) break;
+            const parts = String(relPath).split(/[\\/]/).map(x => x.trim()).filter(Boolean);
+            // Dossiers seulement (le dernier segment est le nom de fichier), du plus proche du fichier
+            // vers la racine, en ignorant les sous-dossiers de rangement. Un chemin d'un seul segment
+            // est traité comme un nom de dossier (ex. "E15", "21").
+            const dirs = (parts.length > 1 ? parts.slice(0, -1) : parts).filter(x => !/^(traces?|histor(y|ies|ique|iques)|screens?|captures?)$/i.test(x)).reverse();
+            const toId = (n) => (isValidTubeNum(n) ? 'E' + String(n).padStart(2, '0') : null);
+            // 1) Préfixe explicite (E05, T05, L05, Tube_05, Tube 05, Ligne 05) — prioritaire sur un nombre nu
+            for (const d of dirs) {
+                const m = d.match(/^(?:E|T|L|M|TUBE|LIGNE|MACHINE)[-_\s]?0*(\d{1,2})$/i);
+                if (m && toId(+m[1])) return toId(+m[1]);
             }
-            const dirPart = parts.length > 1 ? parts.slice(0, -1).join('/') : String(relPath);
-            const loose = dirPart.match(/(?:^|[^A-Za-z0-9])(?:E|T|L|TUBE|LIGNE)[-_\s]?0*(\d{1,2})(?:[^0-9]|$)/i);
-            if (loose && isValidTubeNum(parseInt(loose[1], 10))) return 'E' + String(parseInt(loose[1], 10)).padStart(2, '0');
+            // 2) Nombre nu (01, 1, 21)
+            for (const d of dirs) {
+                const m = d.match(/^0*(\d{1,2})$/);
+                if (m && toId(+m[1])) return toId(+m[1]);
+            }
+            // 3) Préfixe inclus dans un nom plus long ("Parc E05 export")
+            for (const d of dirs) {
+                const m = d.match(/(?:^|[^A-Za-z0-9])(?:E|T|L|TUBE|LIGNE)[-_\s]?0*(\d{1,2})(?:[^0-9]|$)/i);
+                if (m && toId(+m[1])) return toId(+m[1]);
+            }
             return fallbackId;
         }
 
@@ -914,7 +925,7 @@
             try {
                 return new TextDecoder('utf-8', { fatal: true }).decode(u8.subarray(start));
             } catch (e) {
-                return new TextDecoder('windows-1252').decode(u8);
+                return new TextDecoder('windows-1252').decode(u8.subarray(start));
             }
         }
 
@@ -1418,7 +1429,9 @@
                         const ffBefore = rows[lastRunIdx].ff;
                         let ffMinAfter = Infinity, gMin = Infinity;
                         for (let k = i; k < rows.length && (rows[k].ts - r.ts) / 1000 <= TH.RESTART_WIN_SEC; k++) {
-                            if (rows[k].DENA !== 1) break;
+                            // Fenêtre limitée à la reprise elle-même : un REFIL/PERT ou un saut temporel la termine
+                            if (rows[k].DENA !== 1 || rows[k].REFIL || rows[k].PERT) break;
+                            if (k > i && rows[k].ts - rows[k - 1].ts > gapMs) break;
                             if (rows[k].ff > 0.5 && rows[k].ff < ffMinAfter) ffMinAfter = rows[k].ff;
                             if (rows[k].gain < gMin) gMin = rows[k].gain;
                         }
@@ -1753,9 +1766,36 @@
         }
 
         /** Synthèse tube : traces agrégées + History fusionné. */
+        /**
+         * Écarte les synthèses de traces doublonnées ou entièrement incluses dans une autre
+         * (même export déposé deux fois, export cumulatif) et mesure les chevauchements partiels.
+         */
+        function dedupeTraceSummaries(list) {
+            const v = (list || []).filter(s => s && s.pts > 0 && Number.isFinite(s.tStart) && Number.isFinite(s.tEnd))
+                .sort((a, b) => (b.tEnd - b.tStart) - (a.tEnd - a.tStart) || b.pts - a.pts);
+            const kept = [];
+            let dropped = 0, overlapSec = 0;
+            for (const s of v) {
+                if (kept.some(k => s.tStart >= k.tStart && s.tEnd <= k.tEnd)) { dropped++; continue; }
+                kept.forEach(k => { const o = Math.min(k.tEnd, s.tEnd) - Math.max(k.tStart, s.tStart); if (o > 0) overlapSec += o / 1000; });
+                kept.push(s);
+            }
+            // Synthèses sans horodatage exploitable : conservées telles quelles
+            (list || []).forEach(s => { if (s && s.pts > 0 && !(Number.isFinite(s.tStart) && Number.isFinite(s.tEnd))) kept.push(s); });
+            return { kept, dropped, overlapSec };
+        }
+
         function summarizeTube(tubeId, traceSummaries, H) {
-            const S = mergeSummaries(traceSummaries);
+            const dd = dedupeTraceSummaries(traceSummaries);
+            const S = mergeSummaries(dd.kept);
             const findings = buildFindings(S, H, {});
+            if (dd.dropped || dd.overlapSec > 10) {
+                findings.push({ sev: 'warn', det: 'DATA', metro: false, targetIdx: null,
+                    title: dd.overlapSec > 10 ? `Traces qui se chevauchent (${fmtDuration(dd.overlapSec)}) : compteurs possiblement surestimés` : `${dd.dropped} trace(s) en double ignorée(s)`,
+                    desc: `${dd.dropped} fichier(s) entièrement inclus dans un autre ont été écartés ; chevauchement partiel restant : ${fmtDuration(dd.overlapSec)}.`,
+                    action: 'Supprimer les exports redondants du dossier Drive de la machine.' });
+                if (findings.length > 1 && findings[0].sev === 'ok') findings.shift();
+            }
             const D = derive(S) || {};
             const pr = priorityScore(S, H, findings);
             const lastCalib = H && H.calibs.length ? H.calibs[H.calibs.length - 1] : null;
@@ -1763,7 +1803,7 @@
                 v: ANALYSIS_VERSION, tube: tubeId, health: (S || (H && H.n)) ? healthOf(findings) : 'none',
                 score: pr.score, scoreBreakdown: pr.breakdown,
                 sn: S ? S.sn : '—', sw: S ? S.sw : (H && H.boots ? '' : '—'), dev: S ? S.dev : '—',
-                traceFiles: S ? S.files : 0, pts: S ? S.pts : 0,
+                traceFiles: S ? S.files : 0, pts: S ? S.pts : 0, dupTraces: dd.dropped, overlapSec: dd.overlapSec,
                 tStart: S ? S.tStart : (H ? H.tStart : NaN), tEnd: S ? S.tEnd : (H ? H.tEnd : NaN),
                 runH: S ? S.runSec / 3600 : 0,
                 gravPct: D.gravPct, depErrPct: D.depErrPct, r2Min: D.r2Min, avgDrv: D.avgDrv, ffMean: D.ffMean,
@@ -1789,7 +1829,8 @@
             }
             if (devs.length < 4) return { devs, outliers: [], median: NaN, mad: NaN };
             const med = median(devs.map(d => d.dev));
-            const mad = median(devs.map(d => Math.abs(d.dev - med))) * 1.4826 || 1e-9;
+            // Plancher de 1 % : évite qu'un écart infime soit « atypique » quand la moitié du parc est identique
+            const mad = Math.max(1.0, median(devs.map(d => Math.abs(d.dev - med))) * 1.4826);
             devs.forEach(d => { d.z = (d.dev - med) / mad; });
             return { devs, outliers: devs.filter(d => Math.abs(d.z) > TH.FLEET_FF_Z), median: med, mad };
         }
@@ -1820,7 +1861,7 @@
             isValidTubeNum, zoneOf, extractMachineIdFromPath, decodeBytes, parseTs, fmtTs, fmtDuration, normMdu,
             classifyText, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
             analyzeHistory, alarmOcc, buildFindings, priorityScore, healthOf, summarizeTube,
-            fleetFeedFactorOutliers, catchTest, linReg, median, fileDateKey, sortFilesNewestFirst
+            fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, fileDateKey, sortFilesNewestFirst
         };
         root.KCM = KCM;
         if (typeof module !== 'undefined' && module.exports) module.exports = KCM;
@@ -2710,8 +2751,8 @@
                     { get: r => r.nw, color: '#34d399', width: 1.6, axis: 1 }
                 ]);
             } else if (app.activeTab === 'oscillo') {
-                const i0 = Math.floor((app.zoomStartPct / 100) * (n - 1));
-                const i1 = Math.max(i0 + 2, Math.floor((app.zoomEndPct / 100) * (n - 1)));
+                const i1 = Math.min(n - 1, Math.max(Math.floor((app.zoomStartPct / 100) * (n - 1)) + 2, Math.floor((app.zoomEndPct / 100) * (n - 1))));
+                const i0 = Math.max(0, Math.min(Math.floor((app.zoomStartPct / 100) * (n - 1)), i1 - 2));
                 drawMultiSeriesCanvas('osc-1', i0, i1, [
                     { get: r => r.sp, color: '#f1f5f9', width: 1.3, dashed: true, axis: 0 },
                     { get: r => r.mf, color: '#38bdf8', width: 1.7, axis: 0 },
@@ -2809,9 +2850,19 @@
         // =====================================================================
         // 9. SÉLECTION MACHINE / TRACE
         // =====================================================================
+        /** Jeton de vue : toute opération async dépassée par une sélection plus récente abandonne. */
+        app.viewSeq = 0;
+        function clearActiveTrace(label) {
+            app.rows = []; app.analysis = null; app.meta = null;
+            $('meta-sn').textContent = '—'; $('meta-sw').textContent = '—'; $('meta-dev').textContent = '—'; $('meta-pts').textContent = '0';
+            $('meta-badge-source').textContent = label;
+            $('trace-period-label').textContent = `${app.activeMachineId} • aucune trace affichée`;
+        }
+
         async function selectMachine(machineId) {
             if (!app.fleet[machineId]) return;
             app.activeMachineId = machineId;
+            const tok = ++app.viewSeq;
             const slot = curSlot();
             const sel = $('header-machine-select');
             if (sel) sel.value = machineId;
@@ -2819,20 +2870,18 @@
             const link = $('tube-drive-link');
             if (link) { link.classList.toggle('hidden', !slot.folderUrl); if (slot.folderUrl) link.href = slot.folderUrl; }
 
+            clearActiveTrace(slotHasFiles(slot) ? (slot.traces.length ? 'Chargement…' : `${machineId} • History seul`) : `${machineId} vide`);
             if (slot.traces.length) {
-                await loadActiveTrace(Math.min(slot.activeTraceIdx || 0, slot.traces.length - 1), true);
-            } else {
-                app.rows = []; app.analysis = null; app.meta = null;
-                $('meta-sn').textContent = '—'; $('meta-sw').textContent = '—'; $('meta-dev').textContent = '—'; $('meta-pts').textContent = '0';
-                $('meta-badge-source').textContent = slotHasFiles(slot) ? `${machineId} • History seul` : `${machineId} vide`;
-                $('trace-period-label').textContent = `${machineId} • aucune trace`;
+                const ok = await loadActiveTrace(Math.min(slot.activeTraceIdx || 0, slot.traces.length - 1), true, tok);
+                if (tok !== app.viewSeq) return;
+                if (!ok) clearActiveTrace('Lecture Drive impossible');
             }
             // History : chargement + fusion (petits fichiers) puis diagnostic croisé
             if (slot.histories.length && (!slot.histMerged || slot.histories.some(h => !h.parsed))) {
                 busy.start(`${machineId} : chargement des History…`);
                 try { await loadTubeHistories(slot); } finally { busy.end(); }
             } else if (!slot.histories.length) { slot.histMerged = null; slot.histAnalysis = null; }
-            if (machineId !== app.activeMachineId) return; // l'utilisateur a changé de machine entre-temps
+            if (tok !== app.viewSeq) return; // l'utilisateur a changé de machine entre-temps
             if (!app.meta && slot.histories.length) {
                 const h = slot.histories.find(x => x.parsed);
                 if (h) { $('meta-sn').textContent = h.parsed.meta.sn; $('meta-sw').textContent = h.parsed.meta.sw; }
@@ -2845,22 +2894,25 @@
             renderFleetUI();
         }
 
+        /** Import ciblé sur une machine : champ dédié, l'affectation forcée ne s'applique qu'à lui. */
         function promptImportForMachine(machineId) {
             app.forcedTargetMachineId = machineId;
-            $('input-files').click();
+            $('input-files-forced').click();
         }
 
-        async function loadActiveTrace(idx, skipDiag) {
+        async function loadActiveTrace(idx, skipDiag, tok) {
+            if (tok == null) tok = ++app.viewSeq;
             const slot = curSlot();
             const item = slot.traces[idx];
-            if (!item) return;
+            if (!item) return false;
             if (!item.rows || !item.rows.length) {
-                if (!item.driveId) return;
+                if (!item.driveId) return false;
                 busy.start(`Chargement ${item.name}…`);
                 try { await ensureTraceLoaded(item); }
-                catch (e) { showToast(e.message, true); return; }
+                catch (e) { showToast(e.message, true); return false; }
                 finally { busy.end(); }
             }
+            if (tok !== app.viewSeq || slot !== curSlot()) return false; // sélection dépassée pendant le chargement
             // Libère la trace précédente si elle venait de Drive
             const prev = slot.traces[slot.activeTraceIdx];
             if (prev && prev !== item && prev.driveId) releaseRows(prev);
@@ -2879,6 +2931,7 @@
             app.cursorIdx = Math.min(20, app.rows.length - 1);
             if (!skipDiag) { refreshTubeSummary(slot); refreshActiveDiagnostics(); renderVirtualTree(); renderFleetUI(); }
             inspectPoint(app.cursorIdx);
+            return true;
         }
 
         // =====================================================================
@@ -2887,14 +2940,17 @@
         /** Lit les fichiers (et archives ZIP) -> candidats {name, relPath, bytes, kind, text?, parsed?, sn, tube} */
         async function collectCandidates(fileList, sourceType) {
             const out = [];
-            const forcedId = (sourceType === 'forced-tube' || sourceType === 'files') && app.forcedTargetMachineId ? app.forcedTargetMachineId : null;
-            app.forcedTargetMachineId = null;
-            const push = async (name, relPath, bytes, isIconSrc) => {
+            const forcedId = sourceType === 'forced-tube' && app.forcedTargetMachineId ? app.forcedTargetMachineId : null;
+            if (sourceType === 'forced-tube') app.forcedTargetMachineId = null;
+            const push = async (name, relPath, bytes, isIconSrc, zipPath) => {
                 const lower = name.toLowerCase();
                 if (!name || name.startsWith('.')) return;
                 if (/\.(png|jpg|jpeg|webp|bmp|gif|svg|ico)$/.test(lower)) {
-                    const isIcon = isIconSrc || /icon/i.test(relPath) || bytes.length < 30000 || /\.(svg|ico)$/.test(lower);
-                    out.push({ name, relPath, bytes, kind: isIcon ? 'icon' : 'screen', tube: forcedId || KCM.extractMachineIdFromPath(relPath, null) });
+                    // Icône uniquement si chargée via « Icônes », rangée dans un dossier « icon… » ou au format svg/ico ;
+                    // toute autre image est une capture d'écran rattachée à la machine
+                    const isIcon = isIconSrc || /icon/i.test(relPath) || /\.(svg|ico)$/.test(lower);
+                    const tubeImg = forcedId || KCM.extractMachineIdFromPath(relPath, null) || (zipPath ? KCM.extractMachineIdFromPath(zipPath, null) : null);
+                    out.push({ name, relPath, bytes, kind: isIcon ? 'icon' : 'screen', tube: tubeImg, tubeFrom: forcedId ? 'choix' : (tubeImg ? 'dossier' : null) });
                     return;
                 }
                 if (!/\.(txt|tsv|csv|log)$/.test(lower)) return;
@@ -2911,8 +2967,10 @@
                     if (!c.parsed.entries.length) { c.error = 'Aucun événement reconnu'; }
                 }
                 const bySn = c.sn && c.sn !== '—' ? app.snMap[c.sn] : null;
-                c.tubeFrom = forcedId ? 'choix' : (KCM.extractMachineIdFromPath(relPath, null) ? 'dossier' : (bySn ? 'n° série' : null));
-                c.tube = forcedId || KCM.extractMachineIdFromPath(relPath, null) || bySn || null;
+                // Archive ZIP : le chemin de l'archive elle-même (ex. E09/export.zip) sert de repli
+                const byPath = KCM.extractMachineIdFromPath(relPath, null) || (zipPath ? KCM.extractMachineIdFromPath(zipPath, null) : null);
+                c.tubeFrom = forcedId ? 'choix' : (byPath ? 'dossier' : (bySn ? 'n° série' : null));
+                c.tube = forcedId || byPath || bySn || null;
                 out.push(c);
             };
             for (const file of Array.from(fileList)) {
@@ -2923,7 +2981,7 @@
                         for (const entry of Object.values(zip.files)) {
                             if (entry.dir) continue;
                             const ename = entry.name.split('/').pop();
-                            await push(ename, entry.name, await entry.async('uint8array'), sourceType === 'icons');
+                            await push(ename, entry.name, await entry.async('uint8array'), sourceType === 'icons', relPath);
                         }
                     } catch (err) { showToast('Archive ZIP illisible : ' + err.message, true); }
                 } else {
@@ -2944,6 +3002,13 @@
             if (icons.length) { refreshStaticIcons(); renderScreenshotsAndIconsTab(); }
             const files = cands.filter(c => c.kind !== 'icon');
             if (!files.length) { if (icons.length) showToast(`${icons.length} icône(s) chargée(s).`); else showToast('Aucun fichier Trace / History / capture reconnu.', true); return; }
+            const usable = files.filter(c => c.kind !== 'other');
+            const rejected = files.filter(c => c.kind === 'other');
+            if (!usable.length) {
+                showToast('Aucun fichier exploitable : ' + rejected.map(c => c.name + (c.error ? ` (${c.error})` : ' (format non reconnu)')).join(', '), true);
+                return;
+            }
+            if (rejected.length) showToast(`${rejected.length} fichier(s) ignoré(s) : ` + rejected.map(c => c.name + (c.error ? ` (${c.error})` : '')).join(', '), true);
             const gas = GASBridge.isGasEnv();
             const needAssign = files.some(c => !c.tube && c.kind !== 'other');
             if (needAssign || (gas && app.autoUpload)) openUploadModal(files);
@@ -2951,7 +3016,7 @@
         }
 
         function openUploadModal(files) {
-            app.pending = files.map(c => Object.assign(c, { tube: c.tube || app.activeMachineId, upload: c.kind !== 'other' }));
+            app.pending = files.map(c => Object.assign(c, { tube: c.tube || app.activeMachineId, upload: c.kind === 'other' ? false : (c.upload !== undefined ? c.upload : true) }));
             const gas = GASBridge.isGasEnv();
             $('upload-modal-title').textContent = gas ? `Ranger ${files.length} fichier(s) dans Google Drive` : `Affecter ${files.length} fichier(s) aux machines`;
             $('upload-drive-opts').classList.toggle('hidden', !gas);
@@ -2971,6 +3036,8 @@
                         <span class="text-[10px] ${c.tubeFrom ? 'text-slate-500' : 'text-amber-400'}">${c.tubeFrom ? 'auto : ' + c.tubeFrom : 'à vérifier'}</span></td>
                 </tr>`;
             }).join('');
+            const all = $('upload-all-tube');
+            if (all) all.value = '';
             const m = $('upload-modal'); m.classList.remove('hidden'); m.classList.add('flex');
         }
         function closeUploadModal() { const m = $('upload-modal'); m.classList.add('hidden'); m.classList.remove('flex'); app.pending = []; }
@@ -3000,6 +3067,7 @@
                     let item = null;
                     if (c.kind === 'trace') {
                         const old = slot.traces.findIndex(t => t.name === c.name);
+                        c.replaced = old >= 0 ? slot.traces[old] : null;
                         item = { name: c.name, path: c.relPath, driveId: old >= 0 ? slot.traces[old].driveId : null, size: c.bytes.length, lazy: false, rows: c.parsed.rows, meta: c.parsed.meta, summary: null };
                         computeTraceSummary(item);
                         if (old >= 0) slot.traces[old] = item; else slot.traces.push(item);
@@ -3008,6 +3076,7 @@
                         nT++;
                     } else if (c.kind === 'history') {
                         const old = slot.histories.findIndex(h => h.name === c.name);
+                        c.replaced = old >= 0 ? slot.histories[old] : null;
                         item = { name: c.name, path: c.relPath, driveId: old >= 0 ? slot.histories[old].driveId : null, size: c.bytes.length, lazy: false, parsed: c.parsed };
                         if (old >= 0) slot.histories[old] = item; else slot.histories.push(item);
                         KCM.sortFilesNewestFirst(slot.histories);
@@ -3026,6 +3095,12 @@
                         try {
                             const res = await uploadItemToDrive(slot, item, useSub);
                             if (res.status === 'duplicate') dup++; else up++;
+                            // Même nom, contenu différent : Drive garde les deux versions -> la précédente reste listée
+                            if (res.status === 'renamed' && c.replaced && c.replaced.driveId && c.replaced.driveId !== res.id) {
+                                const list = c.kind === 'trace' ? slot.traces : slot.histories;
+                                if (!list.includes(c.replaced)) { list.push(c.replaced); KCM.sortFilesNewestFirst(list); }
+                                if (c.kind === 'trace') slot.activeTraceIdx = slot.traces.indexOf(item);
+                            }
                         } catch (e) { upErr++; showToast(`Échec envoi ${c.name} : ${e.message}`, true); }
                     }
                 }

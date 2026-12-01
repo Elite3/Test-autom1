@@ -56,6 +56,14 @@ clasp push
 clasp deploy --description "v1"
 ```
 
+### Service avancé Drive
+
+`appsscript.json` active le **service avancé Drive (v3)**. Il permet d'indexer chaque dossier en un seul appel, ce qui reste rapide même avec des milliers d'exports. Avec la méthode copier-coller, il est activé par le manifeste ; sinon : **Services → + → Drive API → v3**. S'il est absent, l'app se rabat automatiquement sur `DriveApp`, plus lent.
+
+### Sécurité
+
+Les fonctions de lecture (`getDriveFilePayload`, `getDriveFileText`, `getDriveImageDataUrl`) refusent tout fichier situé hors du dossier racine du parc.
+
 ### Accès « Exécuter en tant que : Moi »
 
 Tous les fichiers sont écrits dans le Drive **du compte qui déploie**, ce qui donne une base de données de parc unique et partagée. Les utilisateurs n'ont pas besoin d'accès direct au dossier Drive.
@@ -101,7 +109,8 @@ Ce cache évite de recharger les gros fichiers Trace : seules les machines dont 
    - sinon d'après le **n° de série KCM** (`SN:` dans l'en-tête de la Trace ou la ligne `HW:/SN:` du History), appris au premier dépôt ;
    - sinon la machine active (**bordure orange = à vérifier**).
 4. **☁️ Envoyer vers Drive & analyser** : les fichiers sont compressés (gzip), envoyés, rangés, et leur analyse est mise en cache.
-   Un fichier déjà présent (même nom et même taille) n'est pas dupliqué ; s'il a le même nom mais un contenu différent, il est enregistré sous `nom__2.txt`.
+   Un fichier déjà présent (contenu identique, comparé par **empreinte MD5**) n'est pas dupliqué ; s'il a le même nom mais un contenu différent, il est enregistré sous `nom__2.txt`.
+   Un fichier reconnu par son contenu mais mal nommé (ex. `KCM07_20260105.txt`) est rangé dans `Traces/` ou `Histories/` pour rester bien classé.
 5. Onglet **🏭 Parc** → **🔬 Analyser le parc** : met à jour les machines modifiées et établit le **classement préventif** (Top priorités métrologie).
 
 Fonctions clés par onglet :
@@ -145,6 +154,20 @@ Les horodatages KCM sont conservés tels quels (aucune conversion de fuseau hora
 
 ## 6. Tests
 
+Moteur métier (Node, sans dépendance) :
+
 ```bash
 node ktron-app/tests/core-tests.js
 ```
+
+Simulation Apps Script complète (faux Drive / Sheets / Utilities en mémoire, `index.html` dans Chromium via Playwright) :
+
+```bash
+NODE_PATH=$(npm root -g) node ktron-app/tests/gas-e2e.js
+```
+
+```bash
+NODE_PATH=$(npm root -g) node ktron-app/tests/gas-edge.js
+```
+
+Autres suites : `api-mock-gas.js` (dépôt idempotent, contrôle d'accès), `ui-local.js`, `ui-gas.js` (scénarios d'interface, courses async), `ui-idcheck.js` (cohérence des identifiants DOM).

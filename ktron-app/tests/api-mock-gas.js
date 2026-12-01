@@ -20,11 +20,13 @@ function mkFile(blob, parent) {
 function api(f) {
   return { getId: () => f.id, getName: () => f.name, getSize: () => f.blob.b.length, getLastUpdated: () => new Date(f.t),
     getMimeType: () => f.blob.ct, getBlob: () => new Blob(f.blob.b, f.blob.ct, f.name), isTrashed: () => f.trashed,
-    getUrl: () => 'https://drive/' + f.id, moveTo: (d) => { f.parent = d.getId(); } };
+    getUrl: () => 'https://drive/' + f.id, moveTo: (d) => { f.parent = d.getId(); },
+    getParents: () => iter(f.parent && folders[f.parent] ? [fapi(folders[f.parent])] : []) };
 }
 function mkFolder(name, parent) { const d = { id: nid('D'), name, parent, trashed: false }; folders[d.id] = d; return fapi(d); }
 function fapi(d) {
   return { getId: () => d.id, getName: () => d.name, getUrl: () => 'https://drive/' + d.id, isTrashed: () => d.trashed,
+    getParents: () => iter(d.parent && folders[d.parent] ? [fapi(folders[d.parent])] : []),
     getFolders: () => iter(Object.values(folders).filter(x => x.parent === d.id).map(fapi)),
     getFoldersByName: (n) => iter(Object.values(folders).filter(x => x.parent === d.id && x.name === n).map(fapi)),
     getFiles: () => iter(Object.values(files).filter(x => x.parent === d.id).map(api)),
@@ -45,10 +47,12 @@ const ctx = {
     gzip: (bl) => new Blob(zlib.gzipSync(bl.b), 'application/x-gzip'),
     ungzip: (bl) => new Blob(zlib.gunzipSync(bl.b)),
     formatDate: (d) => d.toISOString(),
+    DigestAlgorithm: { MD5: 'md5' },
+    computeDigest: (alg, bytes) => Array.from(require('crypto').createHash(alg).update(toBuf(bytes)).digest()).map(x => x > 127 ? x - 256 : x),
   },
   LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
   PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
-  Session: { getActiveUser: () => ({ getEmail: () => 'owner@example.com' }), getScriptTimeZone: () => 'Europe/Paris' },
+  Session: { getActiveUser: () => ({ getEmail: () => 'owner@example.com' }), getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }), getScriptTimeZone: () => 'Europe/Paris' },
 };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/Code.gs'), 'utf8'), ctx);
@@ -73,8 +77,9 @@ check('same name+size but different content is not discarded', () => assert.notS
 
 // 3. Lecture d'un fichier hors arborescence racine (getDriveFilePayload sans contrôle)
 const secret = mkFile(new Blob(Buffer.from('confidentiel'), 'text/plain', 'paie.txt'), myDrive.getId());
-const p = ctx.getDriveFilePayload(secret.getId(), { gzip: false });
-check('getDriveFilePayload refuses a file outside the fleet root', () => assert.ok(!p || p.data !== Buffer.from('confidentiel').toString('base64')));
+let p = null, refused = false;
+try { p = ctx.getDriveFilePayload(secret.getId(), { gzip: false }); } catch (e) { refused = /Accès refusé/.test(e.message); }
+check('getDriveFilePayload refuses a file outside the fleet root', () => assert.ok(refused && !p));
 
 // 4. Aller-retour gzip-b64 serveur -> client
 const pl = ctx.getDriveFilePayload(r1.id, {});

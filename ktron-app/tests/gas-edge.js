@@ -1,0 +1,126 @@
+/**
+ * tests/gas-edge.js — Edge cases of the Apps Script integration (front + Code.gs via gas-mock).
+ *   NODE_PATH=$(npm root -g) node tests/gas-edge.js
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+const { createGasEnv } = require('./gas-mock');
+const { openSession, waitIdle, importFiles, SAMPLES, TMP } = require('./gas-e2e');
+
+const results = [];
+function check(name, cond, detail) {
+  results.push({ name, ok: !!cond, detail });
+  console.log((cond ? '  PASS ' : '  FAIL ') + name + (!cond && detail !== undefined ? '  -> ' + JSON.stringify(detail) : ''));
+}
+
+(async () => {
+  fs.mkdirSync(TMP, { recursive: true });
+  const browser = await chromium.launch();
+  try {
+    // --------------------------------------------------------------
+    console.log('\n[A] Trace whose file name contains neither "trace" nor "_lwf"');
+    {
+      const env = createGasEnv();
+      const S1 = await openSession(browser, env, 'A1');
+      const f = path.join(TMP, 'KCM07_20260105.txt');
+      fs.copyFileSync(SAMPLES[0], f);
+      const imp = await importFiles(S1.page, [f], 'E07');
+      check('Front classifies it as a trace (content-based)', imp.pending[0].kind === 'trace', imp.pending[0]);
+      const e07 = env.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'E07']);
+      // Fichier reconnu par son contenu mais pas par son nom : rangé dans E07/Traces/ pour être classé à la réindexation
+      const e07all = [...env.drive.listChildren(e07.id), ...env.drive.listChildren(e07.id).filter(r => r.type === 'folder').flatMap(d => env.drive.listChildren(d.id))];
+      check('Uploaded to E07', e07all.some(r => r.name === 'KCM07_20260105.txt'));
+      const inS1 = await S1.page.evaluate(() => app.fleet.E07.traces.length);
+      const S2 = await openSession(browser, env, 'A2');
+      const idx = env.call('getFleetIndexFromDrive');
+      const inS2 = await S2.page.evaluate(() => ({ traces: app.fleet.E07.traces.length, files: app.fleet.E07.traces.length + app.fleet.E07.histories.length }));
+      console.log('    index E07:', JSON.stringify({ traces: idx.E07.traces.map(x => x.name), others: idx.E07.others.map(x => x.name) }), 'S1 traces', inS1, 'S2', inS2);
+      check('After reload the uploaded trace is still visible in E07', inS2.traces === 1, { session1: inS1, afterReload: inS2, serverBucket: idx.E07.others.length ? 'others' : 'traces' });
+      await S1.context.close(); await S2.context.close();
+    }
+
+    // --------------------------------------------------------------
+    console.log('\n[B] Re-import of a MODIFIED file with the same name (server answers "renamed")');
+    {
+      const env = createGasEnv();
+      const S1 = await openSession(browser, env, 'B1');
+      await importFiles(S1.page, [SAMPLES[0]], 'E07');
+      const dir = path.join(TMP, 'b'); fs.mkdirSync(dir, { recursive: true });
+      const mod = path.join(dir, path.basename(SAMPLES[0]));
+      const txt = fs.readFileSync(SAMPLES[0], 'latin1');
+      fs.writeFileSync(mod, txt.replace(/\r\n$/, '') + '\r\n' + txt.split('\r\n').filter(Boolean).slice(-1)[0].replace('2025-03-14 ', '2025-03-14 ').replace(/:(\d\d)\.120/, (m, s) => ':' + String((+s + 1) % 60).padStart(2, '0') + '.120') + '\r\n', 'latin1');
+      await importFiles(S1.page, [mod], 'E07');
+      const ups = S1.logs.serverCalls.filter(c => c.fn === 'uploadFileToTube').map(c => c.status);
+      const e07 = env.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'E07']);
+      const driveNames = env.drive.listChildren(e07.id).map(r => r.name).sort();
+      const uiNames = await S1.page.evaluate(() => app.fleet.E07.traces.map(t => t.name).sort());
+      console.log('    statuses', ups, 'drive', driveNames, 'ui', uiNames);
+      check('Server kept both versions (created, renamed)', ups.join() === 'created,renamed' && driveNames.length === 2, { ups, driveNames });
+      check('UI shows both Drive files of E07 in the same session', uiNames.length === 2, { uiNames, driveNames });
+      await S1.page.waitForTimeout(300);
+      const book = env.sheets.books.get(env.props.SHEET_ID);
+      const sigSaved = String(book.getSheetByName('Machines').getRange(2, 2).getValue());
+      const S2 = await openSession(browser, env, 'B2');
+      const st = await S2.page.evaluate(() => ({ stale: app.fleet.E07.summaryStale, sig: tubeSignature(app.fleet.E07) }));
+      check('Tube summary saved after the rename is still valid after reload', !st.stale, { sigSaved, sigAfterReload: st.sig });
+      await S1.context.close(); await S2.context.close();
+    }
+
+    // --------------------------------------------------------------
+    console.log('\n[C] Sheets cache: signature written as text is read back unchanged');
+    {
+      const env = createGasEnv();
+      env.call('initFleetFolders');
+      const samples = ['pgrdjo', '1e5', '12e3', '7e10'];
+      const out = samples.map(sig => { env.call('saveTubeSummary', ['E07', sig, 3, { health: 'ok', findings: [] }]); return env.call('getFleetIndexFromDrive')._cache.tubes.E07.sig; });
+      console.log('    written -> read:', samples.map((s, i) => s + ' -> ' + out[i]).join(', '));
+      check('Signature round-trips through the Machines sheet', out.every((o, i) => o === samples[i]), samples.map((s, i) => [s, out[i]]));
+      // Same for SN column / FileId column: what a numeric-looking SN becomes
+      const book = env.sheets.books.get(env.props.SHEET_ID);
+      env.call('saveTubeSummary', ['E07', 'x', 3, { health: 'ok', findings: [], sn: '00123456' }]);
+      console.log('    SN "00123456" stored as:', JSON.stringify(book.getSheetByName('Machines').getRange(2, 7).getValue()));
+    }
+
+    // --------------------------------------------------------------
+    console.log('\n[D] Sub-folder option (Traces/ Histories/)');
+    {
+      const env = createGasEnv();
+      const S1 = await openSession(browser, env, 'D1');
+      await S1.page.setInputFiles('#input-files', SAMPLES);
+      await S1.page.waitForSelector('#upload-modal:not(.hidden)');
+      await S1.page.check('#upload-subfolder-chk');
+      await S1.page.selectOption('#upload-modal select', 'E07');
+      await S1.page.click('#upload-confirm-btn');
+      await waitIdle(S1.page);
+      const idx = env.call('getFleetIndexFromDrive');
+      check('Files stored in Traces/ and Histories/ and indexed with path', idx.E07.traces[0] && idx.E07.traces[0].path === 'Traces/Trace_20250314T091500_LWF.txt' && idx.E07.histories.length === 2, { t: idx.E07.traces.map(x => x.path), h: idx.E07.histories.map(x => x.path) });
+      const S2 = await openSession(browser, env, 'D2');
+      const st = await S2.page.evaluate(() => ({ stale: app.fleet.E07.summaryStale, n: app.fleet.E07.traces.length + app.fleet.E07.histories.length }));
+      check('Cache valid after reload with sub-folders', st.n === 3 && !st.stale, st);
+      await S1.context.close(); await S2.context.close();
+    }
+
+    // --------------------------------------------------------------
+    console.log('\n[E] KCM screenshot (320x240 PNG) named like the spec example');
+    {
+      const env = createGasEnv();
+      const S1 = await openSession(browser, env, 'E1');
+      const png = path.join(TMP, 'Screen_KCM_01.png');
+      await S1.page.screenshot({ path: png, clip: { x: 0, y: 0, width: 320, height: 240 } });
+      const size = fs.statSync(png).size;
+      await S1.page.setInputFiles('#input-files', [png]);
+      await S1.page.waitForTimeout(1500);
+      const st = await S1.page.evaluate(() => ({ modal: !document.getElementById('upload-modal').classList.contains('hidden'), toast: document.getElementById('toast-box').textContent }));
+      console.log('    png bytes', size, JSON.stringify(st));
+      check('Screenshot is offered for upload to the machine folder (not swallowed as an icon)', st.modal, { size, toast: st.toast });
+      await S1.context.close();
+    }
+  } catch (e) {
+    console.error('FATAL', e); results.push({ name: 'fatal', ok: false, detail: String(e.stack) });
+  } finally { await browser.close(); }
+  const failed = results.filter(r => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+  process.exitCode = failed.length ? 1 : 0;
+})();

@@ -118,6 +118,7 @@ function createDrive(clock) {
     setTrashed(t) { this._r.trashed = !!t; return this; }
     getLastUpdated() { return new Date(this._r.updated); }
     getFolders() { return iter(children(this._r.id, 'folder').map(wrap)); }
+    getParents() { return iter([...this._r.parents].filter(id => items.has(id)).map(id => wrap(items.get(id)))); }
     getFiles() { return iter(children(this._r.id, 'file').map(wrap)); }
     getFoldersByName(n) { return iter(children(this._r.id, 'folder').filter(r => r.name === n).map(wrap)); }
     getFilesByName(n) { return iter(children(this._r.id, 'file').filter(r => r.name === n).map(wrap)); }
@@ -303,6 +304,7 @@ function createSheets(drive, clock, tzOf) {
       return this;
     }
     setFrozenRows(n) { this._frozen = n; return this; }
+    getMaxRows() { return Math.max(1000, this._cells.length); }
     getFrozenRows() { return this._frozen; }
     clear() { this._cells = []; return this; }
   }
@@ -368,6 +370,8 @@ function createUtilities() {
       if (typeof data === 'string') return Buffer.from(data, 'utf8').toString('base64');
       return fromBytesLike(data).toString('base64');
     },
+    DigestAlgorithm: { MD5: 'md5', SHA_1: 'sha1', SHA_256: 'sha256' },
+    computeDigest(alg, data) { return toSigned(require('crypto').createHash(alg).update(typeof data === 'string' ? Buffer.from(data, 'utf8') : fromBytesLike(data)).digest()); },
     base64EncodeWebSafe(data) { return this.base64Encode(data).replace(/\+/g, '-').replace(/\//g, '_'); },
     base64Decode(s) {
       if (typeof s !== 'string') throw new Error('Mock: base64Decode(string) expected');
