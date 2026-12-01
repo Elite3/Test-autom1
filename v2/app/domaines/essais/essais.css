@@ -353,4 +353,18 @@ button.ess-aide{background:none;padding:0;font-family:inherit;line-height:1}
 .ess-dr-opt{display:flex;gap:8px;align-items:center;min-height:max(44px,var(--cible));font-size:var(--second);margin:2px 0 0;color:var(--discret);cursor:pointer}
 .ess-dr-opt input{width:20px;height:20px;flex:0 0 auto}
 .ess-dr-prep{margin:0}
+/* 🤖 Préparer une campagne avec une IA (E7, v19 #ia-boite) : boîte de 760 px, étapes numérotées dans un rond, aperçu, erreur */
+.modale.ess-ia-boite{width:min(760px,100%);max-height:92vh}
+.modale.ess-ia-boite>header{display:flex;align-items:center;gap:8px}
+.ess-ia-etape{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px;line-height:1.5}
+.ess-ia-n{flex:0 0 26px;width:26px;height:26px;border-radius:50%;background:var(--texte);color:var(--carte);display:flex;align-items:center;justify-content:center;font-size:var(--second)}
+.ess-ia-c{flex:1;min-width:0}
+.ess-ia-boutons{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+.ess-ia-boutons .btn,.ess-ia-boite footer .btn{min-height:max(44px,var(--cible))}
+.ess-ia-ta{display:block;width:100%;box-sizing:border-box;font-family:var(--mono);font-size:max(16px,var(--second));padding:8px;border:1px solid var(--bord);border-radius:min(var(--r-btn),8px);margin-top:8px;background:var(--fond);color:var(--texte)}
+.ess-ia-ta[hidden]{display:none}
+.ess-ia-apercu{border:1px solid var(--bord);border-radius:min(var(--r-btn),8px);padding:8px 12px;margin-top:8px;font-size:var(--second)}
+.ess-ia-apercu ul{margin:4px 0 0;padding-left:18px}
+.ess-ia-ambre{color:var(--res)}
+.ess-ia-err{color:var(--nok);font-weight:600;margin-top:8px}
 @media print{.ess-zone,.ess-poignee,.ess-depot,.ess-cam,.ess-vdel{display:none!important}}

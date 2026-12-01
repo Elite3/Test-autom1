@@ -149,20 +149,21 @@
     return code + ' · ' + (p ? (p.lot ? p.lot + ' ' : '') + p.nom : projet);
   }
   /**
-   * Tous les projets Interventions connus : ceux des affaires en cours (affaire au-delà du préchargement lue en ligne)
-   * et tout document gardé sur l'appareil. → Promise<{ projets: [{ cle, code, projet, nom }], manquants: [noms] }>.
+   * Tous les projets Interventions connus (domaine : 'interventions' par défaut, 'essais' pour la sauvegarde des Essais) :
+   * ceux des affaires en cours (affaire au-delà du préchargement lue en ligne) et tout document gardé sur l'appareil.
+   * → Promise<{ projets: [{ cle, code, projet, nom, enCours }], manquants: [noms] }> (enCours : projet actif d'une affaire en cours).
    */
-  function projets() {
+  function projets(domaine) {
     var vus = {}, l = [], manquants = [];
-    var ajouter = function (code, projet) { var cle = code + '/' + projet; if (vus[cle]) return; vus[cle] = true; l.push({ cle: cle, code: code, projet: projet, nom: nomDe(code, projet) }); };
+    var ajouter = function (code, projet, enCours) { var cle = code + '/' + projet; if (vus[cle]) return; vus[cle] = true; l.push({ cle: cle, code: code, projet: projet, nom: nomDe(code, projet), enCours: !!enCours }); };
     var lectures = M().liste().filter(function (a) { return a.statut === 'en-cours'; }).map(function (a) {
       var doc = M().affaire(a.code);
-      if (doc) { AFFAIRES_.projetsActifs(doc).forEach(function (p) { ajouter(a.code, p.id); }); return null; }
-      return M().lireAffaire(a.code).then(function (d) { AFFAIRES_.projetsActifs(d).forEach(function (p) { ajouter(a.code, p.id); }); },
+      if (doc) { AFFAIRES_.projetsActifs(doc).forEach(function (p) { ajouter(a.code, p.id, true); }); return null; }
+      return M().lireAffaire(a.code).then(function (d) { AFFAIRES_.projetsActifs(d).forEach(function (p) { ajouter(a.code, p.id, true); }); },
         function () { manquants.push('affaire ' + a.code); });
     }).filter(Boolean);
     return Promise.all(lectures).then(function () {
-      M().documents('interventions').forEach(function (d) { ajouter(d.code, d.projet); });
+      M().documents(domaine || 'interventions').forEach(function (d) { ajouter(d.code, d.projet); });
       return { projets: l, manquants: manquants };
     });
   }
@@ -176,13 +177,13 @@
    * c'est celui qu'on a sous les yeux), sa copie n'est jamais dite « non vérifiée », hors ligne compris.
    * → Promise<{ docs: [{ cle, code, projet, nom, doc }], manquants, nonVerifies }> (noms).
    */
-  function documents(liste, ouvert) {
-    var docs = [], manquants = [], nonVerifies = [];
+  function documents(liste, ouvert, domaine) {
+    var docs = [], manquants = [], nonVerifies = [], dom = domaine || 'interventions';
     var lire = function (p) {
-      var avant = M().relectures('interventions', p.code, p.projet);
-      return M().lireDocument('interventions', p.code, p.projet, true).then(function (doc) {
-        return { doc: doc, lu: M().relectures('interventions', p.code, p.projet) > avant };
-      }, function () { return { doc: M().document('interventions', p.code, p.projet), lu: false }; });
+      var avant = M().relectures(dom, p.code, p.projet);
+      return M().lireDocument(dom, p.code, p.projet, true).then(function (doc) {
+        return { doc: doc, lu: M().relectures(dom, p.code, p.projet) > avant };
+      }, function () { return { doc: M().document(dom, p.code, p.projet), lu: false }; });
     };
     return Promise.all(liste.map(function (p) {
       var range = function (r) {
@@ -191,7 +192,7 @@
         docs.push({ cle: p.cle, code: p.code, projet: p.projet, nom: p.nom, doc: r.doc });
       };
       if (!M().etat().enLigne) {
-        var copie = M().document('interventions', p.code, p.projet);
+        var copie = M().document(dom, p.code, p.projet);
         return copie ? range({ doc: copie, lu: false }) : lire(p).then(range);   // sans copie : lecture stricte (rejette hors ligne)
       }
       return lire(p).then(function (r) {
@@ -204,10 +205,13 @@
       return { docs: docs, manquants: manquants.sort(), nonVerifies: nonVerifies.sort() };
     });
   }
-  /** Tous les documents Interventions (projets d'abord, puis leurs documents) ; ouvert : voir documents. */
-  function tous(ouvert) {
-    return projets().then(function (p) {
-      return documents(p.projets, ouvert).then(function (r) { r.manquants = p.manquants.concat(r.manquants); return r; });
+  /**
+   * Tous les documents Interventions (projets d'abord, puis leurs documents) ; ouvert : voir documents. domaine : voir
+   * projets. r.projets : la liste des projets connus (la restauration des Essais y cherche le projet d'un bloc).
+   */
+  function tous(ouvert, domaine) {
+    return projets(domaine).then(function (p) {
+      return documents(p.projets, ouvert, domaine).then(function (r) { r.manquants = p.manquants.concat(r.manquants); r.projets = p.projets; return r; });
     });
   }
   /**
@@ -243,6 +247,8 @@
   AP2.interventionsSauvegarde = {
     FORMAT: FORMAT,
     texteRestauration: texteRestauration, texteRien: texteRien, lire: lire, analyser: analyser, bilan: bilan, contenu: contenu,
-    sauvegarder: sauvegarder, autresProjets: autresProjets, nomDe: nomDe
+    sauvegarder: sauvegarder, autresProjets: autresProjets, nomDe: nomDe,
+    /** Communs à la sauvegarde des Essais (noyau/essais-sauvegarde.js) : tous(ouvert, domaine), projets(domaine). */
+    tous: tous, projets: projets
   };
 })();

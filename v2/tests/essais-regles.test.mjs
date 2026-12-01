@@ -46,7 +46,7 @@ test('ids dérivés de l\'op, identiques dans deux contextes (navigateur, serveu
   assert.deepEqual(J(a.campagnes.map(x => x.nom)), ['FAT', 'Nouvelle campagne'], 'vide → « Nouvelle campagne », en fin (ordre de création, A15)');
   assert.equal(a.campagnes[1].creeLe, LE, 'sans creeLe : heure de l\'écriture');
   assert.equal(a.format, 'autopilot2-essais');
-  refus(() => appliquer(a, { operation: 'importerCampagnes', campagnes: [] }), /Opération inconnue/);
+  refus(() => appliquer(a, { operation: 'importerBoucles', cible: {} }), /Opération inconnue/);
   refus(() => E.appliquer(a, { operation: 'creerCampagne' }, { par: 'p', le: LE, op: '' }), /Identifiant/);
 });
 
@@ -642,4 +642,232 @@ test('coalescence (magasin) : une mesure puis le Type d\'un critère restent deu
   assert.equal(E.separees(x('cri-k1', { type: 'binaire' }), x('cri-k1', { mesure: 'ok' })), false, 'type puis OK : même sens qu\'à part');
   assert.equal(E.separees(x('cri-k1', { mesure: '1' }), x('cri-k1', { mesure: '12' })), false, 'frappe continue');
   assert.equal(E.separees(x('cri-k1', { cible: '5' }), x('cri-k1', { type: 'binaire' })), false);
+});
+
+/* ---------- E7 : campagne préparée avec une IA, restauration d'une sauvegarde ---------- */
+
+const REPONSE_IA = {
+  campaign: {
+    name: '  FAT armoire  ', client: 'SEPIA', author: 'D. M.', introduction: 'Recette usine', references: 'CCTP\nIEC 60204',
+    points: [
+      { title: 'Arrêt d\'urgence', category: 'Sécurité', context: 'AU coup de poing',
+        preliminary: { objective: 'Coupure < 500 ms', protocol: '1. Appuyer', equipment: 'Chronomètre', hypothesis: 'Coupure franche' },
+        validations: [{ name: 'Essai 1', objective: 'Délai', conditions: 'Machine en marche', criteria: [
+          { type: 'measurable', description: 'Tension', target: '24,0', tolerance: '0,5', toleranceMode: 'rel', unit: 'V' },
+          { type: 'measurable', description: 'Délai', target: '500', unit: 'ms', sens: '<=' },
+          { type: 'measurable', description: 'Débit', target: '40', sens: '≥' },
+          { type: 'measurable', description: 'Pression', target: '2', target2: '4,5', sens: 'Entre' },
+          { type: 'measurable', description: 'Bruit', target: '70', sens: 'environ' },
+          { type: 'binary', description: 'Voyant rouge', target: '1', tolerance: '2', unit: 'x', sens: '≤' },
+          null
+        ] }, { conditions: 'sans critère' }] },
+      // noms français tolérés, champs de l'étude au niveau du point (A16), sans essai
+      { titre: 'Communication', categorie: 'Réseau', contexte: 'Profinet', objective: 'Bus OK', protocol: 'Débrancher', equipment: 'PC', hypothesis: 'Alarme' },
+      'pas un point',
+      { title: '   ', validations: [{ name: '', criteria: [{ type: 'binary', description: 'Lu' }] }] }
+    ]
+  }
+};
+
+test('E7 lireIA : balises ```json, tableau, campaign, campaigns (tableau ou objet), objet avec points ; erreurs v19 mot pour mot', () => {
+  const t = JSON.stringify(REPONSE_IA);
+  assert.equal(E.lireIA('```json\n' + t + '\n```')[0].nom, 'FAT armoire');
+  assert.equal(E.lireIA('```\n' + t + '```')[0].nom, 'FAT armoire');
+  assert.deepEqual(J(E.lireIA(JSON.stringify([{ name: 'A' }, { nom: 'B' }])).map(c => c.nom)), ['A', 'B']);
+  assert.deepEqual(J(E.lireIA(JSON.stringify({ campaigns: [{ name: 'A' }, { name: 'B' }] })).map(c => c.nom)), ['A', 'B']);
+  assert.deepEqual(J(E.lireIA(JSON.stringify({ campaigns: { x: { name: 'X' }, y: { name: 'Y' } } })).map(c => c.nom)), ['X', 'Y']);
+  assert.deepEqual(J(E.lireIA(JSON.stringify({ name: 'Seule', points: [] })).map(c => c.nom)), ['Seule']);
+  assert.throws(() => E.lireIA('   '), { message: 'Rien à importer : colle la réponse de l’IA.' });
+  assert.throws(() => E.lireIA('Voici : {'), e => /^JSON invalide : .+\. Colle la réponse telle quelle, sans texte autour\.$/.test(e.message));
+  assert.throws(() => E.lireIA('{"nom":"x"}'), { message: 'Format non reconnu : il faut { "campaign": {...} } ou { "campaigns": [...] }.' });
+  assert.throws(() => E.lireIA('[]'), { message: 'Aucune campagne dans ce JSON.' });
+  assert.throws(() => E.lireIA('{"campaigns":[]}'), { message: 'Aucune campagne dans ce JSON.' });
+  assert.throws(() => E.lireIA('[3]'), { message: 'Campagne illisible.' });
+});
+
+test('E7 normaliserIA : noms FR, étude au niveau du point (A16), défauts, réf. P00N, virgule → point, modeTolerance, IA_SENS, sens inconnu compté et non énumérable', () => {
+  const c = E.lireIA(JSON.stringify(REPONSE_IA))[0];
+  assert.equal(c.sensInconnus, 1);
+  assert.ok(!Object.keys(c).includes('sensInconnus'), 'non énumérable : n\'entre pas dans l\'op');
+  assert.ok(!JSON.stringify(c).includes('sensInconnus'));
+  assert.deepEqual(J(c.points.map(p => [p.ref, p.titre, p.categorie, p.contexte])), [
+    ['P001', 'Arrêt d\'urgence', 'Sécurité', 'AU coup de poing'], ['P002', 'Communication', 'Réseau', 'Profinet'], ['P003', 'Point 4', '', '']]);
+  assert.deepEqual(J(c.points[0].etude), { objectif: 'Coupure < 500 ms', protocole: '1. Appuyer', materiel: 'Chronomètre', hypotheses: 'Coupure franche' });
+  assert.deepEqual(J(c.points[1].etude), { objectif: 'Bus OK', protocole: 'Débrancher', materiel: 'PC', hypotheses: 'Alarme' }, 'A16');
+  assert.equal(c.auteur, 'D. M.');
+  const cr = c.points[0].essais[0].criteres;
+  assert.deepEqual(J(cr.map(x => [x.type, x.forme, x.cible, x.cible2 || '', x.tolerance, x.modeTolerance, x.unite])), [
+    ['mesurable', 'egal', '24.0', '', '0.5', 'rel', 'V'], ['mesurable', 'max', '500', '', '', 'abs', 'ms'], ['mesurable', 'min', '40', '', '', 'abs', ''],
+    ['mesurable', 'plage', '2', '4.5', '', 'abs', ''], ['mesurable', 'egal', '70', '', '', 'abs', ''], ['binaire', 'egal', '', '', '', 'abs', '']]);
+  assert.deepEqual(J(c.points[0].essais.map(v => v.nom)), ['Essai 1', 'Essai 2'], 'défaut « Essai N »');
+  assert.equal(c.points[2].essais[0].nom, 'Essai 1');
+  assert.equal(E.normaliserIA({}).nom, 'Campagne préparée');
+  assert.equal(E.normaliserIA({ nom: 'Mise en service' }).nom, 'Mise en service');
+  assert.equal(E.normaliserIA({ name: 'x'.repeat(300) }).nom.length, 200, 'borné à la longueur de la règle');
+  for (const [s, f] of [['=', 'egal'], ['≤', 'max'], ['<=', 'max'], ['≥', 'min'], ['>=', 'min'], ['entre', 'plage'], ['', 'egal']]) {
+    assert.equal(E.normaliserIA({ points: [{ validations: [{ criteria: [{ type: 'measurable', sens: s }] }] }] }).points[0].essais[0].criteres[0].forme, f, s);
+  }
+});
+
+test('E7 apercuIA : par campagne points, essais, critères ; « sans critère » compte un point sans essai ET un point dont UN essai n\'a pas de critère (A16)', () => {
+  const ap = J(E.apercuIA(E.lireIA(JSON.stringify(REPONSE_IA))));
+  assert.deepEqual(J(ap), [{ nom: 'FAT armoire', points: 3, essais: 3, criteres: 7, sans: 2, sensInconnus: 1 }]);
+});
+
+test('E7 importerCampagnes : une op, ids dérivés de l\'op et du rang, réf. P001…, statut auto, mesures vides, ajoutées en fin ; 20 campagnes / 500 points', () => {
+  const d = avecPoints();
+  const l = J(E.lireIA(JSON.stringify({ campaigns: [REPONSE_IA.campaign, { name: 'SAT' }] })));
+  appliquer(d, { operation: 'importerCampagnes', campagnes: l, creeLe: '2026-12-01T07:00:00.000Z' }, 'op-ia1');
+  assert.deepEqual(J(d.campagnes.map(c => c.id)), ['cmp-c1', 'cmp-ia1', 'cmp-ia1-15']);
+  const c = d.campagnes[1];
+  assert.equal(c.nom, 'FAT armoire');
+  assert.equal(c.creeLe, '2026-12-01T07:00:00.000Z');
+  assert.deepEqual(J(c.points.map(p => [p.id, p.ref, p.statut])), [['pt-ia1-2', 'P001', 'auto'], ['pt-ia1-11', 'P002', 'auto'], ['pt-ia1-12', 'P003', 'auto']]);
+  const e = c.points[0].essais[0];
+  assert.equal(e.criteres.length, 6);
+  assert.ok(e.criteres.every(x => x.mesure === '' && x.statutManuel === 'auto'));
+  assert.equal(e.operateur, '');
+  assert.equal(e.criteres[3].cible2, '4.5');
+  assert.equal(c.points[0].etude.photos.length, 0);
+  // revalidées par la règle : un texte trop long est refusé (l'écran borne avant)
+  refus(() => appliquer(nouveau(), { operation: 'importerCampagnes', campagnes: [{ nom: 'x'.repeat(201) }] }), /dépasse 200/);
+  refus(() => appliquer(nouveau(), { operation: 'importerCampagnes', campagnes: [] }), /Aucune campagne/);
+  refus(() => appliquer(nouveau(), { operation: 'importerCampagnes', campagnes: Array.from({ length: 21 }, () => ({ nom: 'c' })) }), /20 campagnes au plus/);
+  refus(() => appliquer(nouveau(), { operation: 'importerCampagnes', campagnes: [{ points: Array.from({ length: 501 }, () => ({})) }] }), /500 points au plus/);
+  assert.equal(E.fusionnable(nouveau(), { operation: 'importerCampagnes', campagnes: l }), true);
+  assert.match(E.decrire({ operation: 'importerCampagnes', campagnes: [{ nom: 'FAT' }] }), /Campagne préparée avec une IA importée : « FAT »/);
+});
+
+/** Document « appareil » : campagne FAT, point P001 (essai e1 avec une photo), P002. */
+function appareil() {
+  const d = nouveau();
+  appliquer(d, { operation: 'creerCampagne', nom: 'FAT' }, 'op-c1', 'a@x.fr', '2026-11-01T08:00:00.000Z');
+  appliquer(d, { operation: 'creerPoint', campagne: 'cmp-c1', titre: 'Arrêt' }, 'op-p1', 'a@x.fr', '2026-11-01T08:00:00.000Z');
+  appliquer(d, { operation: 'creerPoint', campagne: 'cmp-c1', titre: 'Bus' }, 'op-p2', 'a@x.fr', '2026-11-01T08:00:00.000Z');
+  appliquer(d, { operation: 'creerEssai', point: 'pt-p1' }, 'op-e1', 'a@x.fr', '2026-11-02T08:00:00.000Z');
+  appliquer(d, { operation: 'creerCritere', essai: 'ess-e1' }, 'op-k1', 'a@x.fr', '2026-11-02T08:00:00.000Z');
+  appliquer(d, { operation: 'modifier', id: 'cri-k1', champs: { cible: '50', mesure: '49' }, avant: {} }, 'op-m1', 'a@x.fr', '2026-11-10T08:00:00.000Z');
+  camp(d).points[0].essais[0].photos.push({ id: 'pho-ici', legende: 'appareil', fichier: 'f1', par: 'a', le: '2026-11-10T08:00:00.000Z' });
+  return d;
+}
+
+test('E7 fusionner : campagne inconnue ajoutée, nouveaux points en fin, statut le plus avancé, deux terminaux → appareil, contexte complété, essais par id (plus récent remplace et garde les photos de l\'appareil ; même date, plus ancien : non repris)', () => {
+  const d = appareil(), s = J(d);
+  // la sauvegarde : P001 rejeté avec un essai e1 plus récent (mesure 52, critère neuf), un essai e2 neuf ; P002 validé ; P009 neuf ; campagne SAT inconnue
+  const cs = J(s.campagnes);
+  const p1 = cs[0].points[0], p2 = cs[0].points[1];
+  p1.statut = 'nok'; p1.contexte = 'Contexte de la sauvegarde';
+  p1.essais[0].criteres[0].mesure = '52';
+  p1.essais[0].modifie = { par: 'b@x.fr', le: '2026-11-20T08:00:00.000Z' };
+  p1.essais[0].photos = [{ id: 'pho-fichier', legende: 'sauvegarde' }];
+  p1.essais.push({ id: 'ess-e2', nom: 'Essai 2', criteres: [{ id: 'cri-k2', type: 'binaire', mesure: 'ok' }], modifie: { par: 'b', le: '2026-11-21T08:00:00.000Z' } });
+  p2.statut = 'ok';
+  cs[0].points.push({ id: 'pt-p9', ref: 'P009', titre: 'Neuf', essais: [{ id: 'ess-e9', nom: 'Essai 1', criteres: [] }] });
+  cs[0].nom = 'Autre nom';   // en-tête de l'appareil gardé
+  cs.push({ id: 'cmp-sat', nom: 'SAT', revision: 'B', revisionDate: '2026-11-15', actions: [{ id: 'act-a1', description: 'Reprendre', statut: 'fait', notes: [{ id: 'nte-n1', texte: 'vu' }] }], points: [{ id: 'pt-s1', ref: 'P001', titre: 'S1', essais: [] }] });
+  const r = E.fusionner(d, cs, null);
+  const c = camp(d);
+  assert.equal(c.nom, 'FAT');
+  assert.deepEqual(J(c.points.map(p => p.id)), ['pt-p1', 'pt-p2', 'pt-p9'], 'nouveau point en fin');
+  assert.equal(c.points[0].statut, 'nok', 'auto → nok : plus avancé');
+  assert.equal(c.points[0].contexte, 'Contexte de la sauvegarde', 'vide sur l\'appareil : complété');
+  assert.equal(c.points[1].statut, 'ok');
+  assert.equal(c.points[2].ref, 'P009');
+  const e1 = c.points[0].essais[0];
+  assert.equal(e1.criteres[0].mesure, '52', 'plus récent : remplacé');
+  assert.equal(e1.modifie.le, '2026-11-20T08:00:00.000Z');
+  assert.deepEqual(J(e1.photos.map(q => q.id)), ['pho-ici'], 'photos de l\'appareil gardées (celles du fichier partent ensuite)');
+  assert.deepEqual(J(c.points[0].essais.map(v => v.id)), ['ess-e1', 'ess-e2']);
+  assert.deepEqual(J(r.remplacees), [{ ou: 'FAT › P001 Arrêt', essai: 'Essai 1', photosGardees: 1, criteresRemplaces: true }]);
+  assert.deepEqual(J(r.nonReprises), []);
+  assert.deepEqual(J(r.repris).sort(), ['ess-e1', 'ess-e2', 'ess-e9', 'pt-p9', 'pt-s1'].sort());
+  const sat = d.campagnes[1];
+  assert.deepEqual(J([sat.id, sat.revision, sat.revisionDate, sat.actions[0].statut, sat.actions[0].notes[0].texte, sat.points[0].id]), ['cmp-sat', 'B', '2026-11-15', 'fait', 'vu', 'pt-s1']);
+  assert.ok(sat.actions[0].termineLe);
+  // rejouer la même sauvegarde : rien ne change, rien n'est doublé ; op sans effet (servie sans écrire)
+  const avant = JSON.stringify(d);
+  const r2 = E.fusionner(d, J(cs), null);
+  assert.equal(JSON.stringify(d), avant);
+  assert.deepEqual(J(r2.remplacees), []);
+  assert.equal(E.sansEffet(d, { operation: 'restaurer', campagnes: J(cs) }), true);
+  assert.equal(E.sansEffet(J(s), { operation: 'restaurer', campagnes: J(cs) }), false);
+  // deux terminaux : celui de l'appareil reste ; contexte de l'appareil jamais écrasé
+  const d2 = appareil();
+  camp(d2).points[0].statut = 'ok'; camp(d2).points[0].contexte = 'ici';
+  E.fusionner(d2, [{ id: 'cmp-c1', points: [{ id: 'pt-p1', statut: 'nok', contexte: 'là' }] }], null);
+  assert.equal(camp(d2).points[0].statut, 'ok');
+  assert.equal(camp(d2).points[0].contexte, 'ici');
+  // statut moins avancé : gardé ; todo → wip impossible, mais draft (0) → todo (1)
+  const d3 = appareil();
+  camp(d3).points[0].statut = 'draft';
+  E.fusionner(d3, [{ id: 'cmp-c1', points: [{ id: 'pt-p1', statut: 'todo' }, { id: 'pt-p2', statut: 'draft' }] }], null);
+  assert.deepEqual(J(camp(d3).points.map(p => p.statut)), ['todo', 'auto']);
+});
+
+test('E7 fusionner : essai de même date, plus ancien ou sans date : NON repris ; identique (traces et photos exclues) : rien ; un id répété dans le fichier pris une fois ; élément pris ailleurs laissé', () => {
+  for (const le of ['2026-11-10T08:00:00.000Z', '2026-11-05T08:00:00.000Z', null]) {
+    const d = appareil(), cs = J(d.campagnes);
+    const e = cs[0].points[0].essais[0];
+    e.criteres[0].mesure = '60';
+    if (le) e.modifie = { par: 'b', le }; else { delete e.modifie; delete e.cree; }
+    const r = E.fusionner(d, cs, null);
+    assert.equal(camp(d).points[0].essais[0].criteres[0].mesure, '49', String(le));
+    assert.deepEqual(J(r.nonReprises), [{ ou: 'FAT › P001 Arrêt', essai: 'Essai 1' }]);
+  }
+  const d = appareil(), cs = J(d.campagnes);
+  cs[0].points[0].essais[0].modifie = { par: 'z', le: '2030-01-01T00:00:00.000Z' };
+  cs[0].points[0].essais[0].photos = [];
+  const r = E.fusionner(d, cs, null);
+  assert.deepEqual(J([r.remplacees.length, r.nonReprises.length]), [0, 0], 'identique au contenu près : rien');
+  // un id répété dans le fichier : pris une fois ; point d'une autre campagne : laissé
+  const d2 = appareil();
+  const r2 = E.fusionner(d2, [{ id: 'cmp-x', nom: 'X', points: [{ id: 'pt-n', titre: 'N1' }, { id: 'pt-n', titre: 'N2' }, { id: 'pt-p1', titre: 'Pris ailleurs' }] }], null);
+  assert.deepEqual(J(d2.campagnes[1].points.map(p => p.titre)), ['N1']);
+  assert.deepEqual(J(r2.repris), ['pt-n']);
+  // refus : identifiants invalides
+  refus(() => E.fusionner(appareil(), [{ id: 'x', points: [] }], null), /Campagne invalide/);
+  refus(() => E.fusionner(appareil(), [{ id: 'cmp-c1', points: [{ id: 'nope' }] }], null), /Point invalide/);
+  refus(() => E.fusionner(appareil(), [{ id: 'cmp-n', points: [{ id: 'pt-n', statut: 'peut-être' }] }], null), /Statut du point invalide/);
+});
+
+test('E7 op restaurer et lots : 500 points et 20 campagnes par envoi, grosse campagne coupée en morceaux de même id, appliqués à la suite = une seule fusion', () => {
+  const grosse = { id: 'cmp-g', nom: 'G', points: Array.from({ length: 1201 }, (_, i) => ({ id: 'pt-g' + i, titre: 'P' + i })) };
+  const petites = Array.from({ length: 25 }, (_, i) => ({ id: 'cmp-s' + i, nom: 'S' + i, points: [] }));
+  const l = E.lots([grosse, ...petites]);
+  assert.deepEqual(J(l.map(x => [x.length, x.reduce((n, c) => n + c.points.length, 0)])), [[1, 500], [1, 500], [20, 201], [6, 0]]);
+  assert.ok(l.slice(0, 3).every(x => x[0].id === 'cmp-g'));
+  const d = nouveau();
+  l.forEach((lot, i) => appliquer(d, { operation: 'restaurer', campagnes: J(lot) }, 'op-r' + i));
+  assert.equal(d.campagnes.length, 26);
+  assert.equal(d.campagnes[0].points.length, 1201);
+  assert.deepEqual(J(d.campagnes[0].points.slice(498, 502).map(p => p.id)), ['pt-g498', 'pt-g499', 'pt-g500', 'pt-g501']);
+  refus(() => appliquer(nouveau(), { operation: 'restaurer', campagnes: [grosse] }), /500 points au plus/);
+  refus(() => appliquer(nouveau(), { operation: 'restaurer', campagnes: [] }), /Aucune campagne/);
+  assert.equal(E.fusionnable(nouveau(), { operation: 'restaurer', campagnes: [] }), true);
+  assert.equal(E.decrire({ operation: 'restaurer', campagnes: [{ points: [{}, {}] }, { points: [] }] }), 'Sauvegarde restaurée : 2 campagnes, 2 points');
+});
+
+test('E7 textes v19 : question avant l\'import (E:2361, phrase par projet, projet introuvable Q18), compte rendu texteValidations (25 lignes par liste)', () => {
+  assert.equal(E.texteRestauration(1, 1, 0, [], 'X'),
+    'Importer cette sauvegarde ?\n\n• 1 campagne\n• 1 point d\'essai\n• 0 image intégrée\n\nL\'import fusionne avec les données actuelles (le statut le plus avancé gagne, jamais d\'écrasement d\'un point déjà validé/rejeté). Un essai de validation déjà présent garde sa version la plus récente (ses photos prises ici sont gardées dans tous les cas) ; ceux remplacés et ceux de la sauvegarde non repris seront listés.' +
+    '\n\nChaque campagne, et ses photos, retourne dans le projet de la campagne (pas forcément le projet ouvert).');
+  assert.match(E.texteRestauration(3, 12, 4, [], 'X'), /^Importer cette sauvegarde \?\n\n• 3 campagnes\n• 12 points d'essai\n• 4 images intégrées\n\n/);
+  assert.match(E.texteRestauration(2, 2, 2, ['24-001 · VIEUX'], '24-117 · TRAITEMENT'), /\n\nProjet introuvable ici \(archivé, ou affaire close\) : « 24-001 · VIEUX »\. Ses campagnes vont dans le projet ouvert, « 24-117 · TRAITEMENT »\.$/);
+  assert.match(E.texteRestauration(2, 2, 2, ['A', 'B'], 'O'), /Projets introuvables ici \(archivés, ou affaire close\) : « A », « B »\. Leurs campagnes vont dans le projet ouvert, « O »\.$/);
+  assert.equal(E.texteValidations({ remplacees: [], nonReprises: [] }), '');
+  assert.equal(E.texteValidations({
+    remplacees: [{ ou: 'FAT › P001 Arrêt', essai: 'Essai 1', photosGardees: 2, criteresRemplaces: true }, { ou: '', essai: 'Essai 3', photosGardees: 0, criteresRemplaces: false }],
+    nonReprises: [{ ou: 'FAT › P002', essai: 'Essai 2' }]
+  }), 'Restauration — essais de validation déjà présents, comparés un par un :\n\n' +
+    '2 essais de validation remplacés par la version PLUS RÉCENTE de la sauvegarde (aucune photo perdue) :\n' +
+    '  – FAT › P001 Arrêt › Essai 1 — gardé de cet appareil : 2 photos absentes de la sauvegarde, ajoutées à la suite ; ses critères et mesures propres sont REMPLACÉS par ceux de la sauvegarde (ses autres champs aussi)\n' +
+    '  – Essai 3 — aucune photo propre à cet appareil ; critères identiques, ses autres champs remplacés par ceux de la sauvegarde\n\n' +
+    '1 essai de validation de la sauvegarde NON repris — la version de cet appareil est plus récente, de même date ou sans date : elle est gardée :\n' +
+    '  – FAT › P002 › Essai 2\n\n' +
+    'Le fichier de sauvegarde n\'est pas modifié : les versions non reprises s\'y relisent.');
+  const t = E.texteValidations({ nonReprises: Array.from({ length: 27 }, (_, i) => ({ ou: '', essai: 'E' + i })) });
+  assert.match(t, /  – E24\n  … et 2 autres\n\n/);
+  assert.ok(!t.includes('E25'));
+  assert.ok(!t.includes('Historique'), 'phrase 🕓 non dite tant que l\'historique est reporté');
+  assert.match(E.texteValidations({ nonReprises: Array.from({ length: 26 }, (_, i) => ({ essai: 'E' + i })) }), /… et 1 autre\n/);
 });

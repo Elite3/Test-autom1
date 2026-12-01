@@ -10,7 +10,10 @@
    Les identifiants créés dérivent de l'identifiant de la modification (op) : un point créé hors ligne garde son id.
    Le type d'un élément se lit au préfixe de son id : cmp- (campagne), pt- (point), ess- (essai), cri- (critère),
    act- (action du plan). Jours : « jour local » de l'appareil pour un essai (v19 jourLocalISO_), jour de Paris pour
-   la révision et les noms de fichiers (v19 SUITE.jourLocal, R13). Ce qui reste à lever (E5) : modèle de la punch list et export du plan d’actions au format v19. Pas ici : IA, sauvegarde, boucles, dossier complet (E6-E8). */
+   la révision et les noms de fichiers (v19 SUITE.jourLocal, R13). Ce qui reste à lever (E5) : modèle de la punch list et export du plan d’actions au format v19.
+   E7 : campagne préparée avec une IA (lireIA, normaliserIA, apercuIA, op importerCampagnes) et restauration d'une sauvegarde
+   (fusion v19 mergeEssaisState dans l'op restaurer, appliquée sur le document à jour du serveur, par lots ; textes v19).
+   Pas ici : boucles (E8). */
 var ESSAIS_ = (function () {
   /** Codes de statut v19 (statusLabel E:1417). */
   var STATUTS = ['auto', 'draft', 'todo', 'wip', 'ok', 'nok', 'reserve', 'observation', 'pending'];
@@ -340,6 +343,232 @@ var ESSAIS_ = (function () {
   /** La photo est-elle déjà sur cet élément (même id, ou reprise / copie d'elle : origine) ? */
   function photoPresente(el, id) { return !!(el && id && (el.photos || []).some(function (q) { return q && (q.id === id || q.origine === id); })); }
 
+  /* ---------- Reprise d'éléments venus d'un fichier : campagne préparée avec une IA, sauvegarde (E7) ---------- */
+
+  /** Bornes d'une op d'import ou de restauration (taille d'un appel au serveur) ; l'écran découpe une plus grosse sauvegarde (lots). */
+  var LOT = { campagnes: 20, points: 500 };
+  var reId = function (prefixe) { return new RegExp('^' + prefixe + '-[A-Za-z0-9_-]{1,160}$'); };
+  var RE_ID = { cmp: reId('cmp'), pt: reId('pt'), ess: reId('ess'), cri: reId('cri'), act: reId('act'), nte: reId('nte') };
+  /** Une op d'import ou de restauration : 20 campagnes et 500 points au plus (sinon refus, l'écran découpe en lots). */
+  function controlerLot(l) {
+    if (l.length > LOT.campagnes) throw Refus(LOT.campagnes + ' campagnes au plus par envoi.');
+    var n = 0;
+    l.forEach(function (c) { n += objet(c) && Array.isArray(c.points) ? c.points.length : 0; });
+    if (n > LOT.points) throw Refus(LOT.points + ' points au plus par envoi.');
+  }
+  /**
+   * Campagnes d'une sauvegarde → envois (lots) d'au plus LOT.campagnes campagnes et LOT.points points : une grosse campagne est
+   * coupée en morceaux de même id (le premier l'ajoute, les suivants ajoutent leurs points à la suite : la fusion le permet).
+   */
+  function lots(campagnes) {
+    var res = [], cur = [], n = 0;
+    var fermer = function () { if (cur.length) res.push(cur); cur = []; n = 0; };
+    (campagnes || []).forEach(function (c) {
+      var ps = objet(c) && Array.isArray(c.points) ? c.points : [], i = 0;
+      do {
+        if (cur.length >= LOT.campagnes || n >= LOT.points) fermer();
+        var part = ps.slice(i, i + LOT.points - n), m = {};
+        Object.keys(objet(c) ? c : {}).forEach(function (k) { m[k] = c[k]; });
+        m.points = part;
+        cur.push(m); n += part.length; i += part.length;
+      } while (i < ps.length);
+    });
+    fermer();
+    return res;
+  }
+  /** Trace { par, le } reprise d'un fichier ; illisible : celle de l'écriture. */
+  function traceReprise(o, ctx) {
+    return objet(o) && HORO.test(vide_(o.le)) ? { par: vide_(o.par).slice(0, MAX.court), le: String(o.le) } : marque(ctx);
+  }
+  /** Champs modifiables d'un élément, repris d'un objet du fichier : chacun passe par son contrôle (ici : où, pour le message). */
+  function reprendreChamps(type, o, el, ici) {
+    Object.keys(CHAMPS[type]).forEach(function (k) {
+      var v = lire(o, k);
+      if (v === undefined) return;
+      try { ecrire(el, k, CHAMPS[type][k](v)); } catch (e) { throw Refus(ici + ' : ' + e.message); }
+    });
+  }
+  /**
+   * Identifiants des éléments repris : ceux du fichier quand ils sont valides et libres (sauvegarde), sinon neufs, dérivés
+   * de l'op. ids(prefixe, voulu, permis) ; ids.pris(id) : déjà dans le document (ou déjà repris par cette op).
+   */
+  function fabrique(doc, ctx, garder) {
+    var pris = {};
+    var noter = function (o) { if (objet(o) && o.id) pris[o.id] = true; };
+    ((doc && doc.campagnes) || []).forEach(function (c) {
+      noter(c);
+      ((c && c.actions) || []).forEach(function (x) { noter(x); ((x && x.notes) || []).forEach(noter); });
+      ((c && c.points) || []).forEach(function (p) {
+        noter(p);
+        ((p && p.essais) || []).forEach(function (v) { noter(v); ((v && v.criteres) || []).forEach(noter); });
+      });
+    });
+    var ids = function (prefixe, voulu, permis) {
+      var v = vide_(voulu);
+      if (garder && RE_ID[prefixe].test(v) && (!pris[v] || (permis && permis[v]))) { pris[v] = true; return v; }
+      var n;
+      do { n = ctx.id(prefixe); } while (pris[n]);
+      pris[n] = true;
+      return n;
+    };
+    ids.pris = function (id) { return !!pris[id]; };
+    return ids;
+  }
+  function critereRepris(o, id, ici) {
+    var cr = nouveauCritere(id);
+    reprendreChamps('critere', o, cr, ici);
+    if (cr.type === 'binaire' && ['', 'ok', 'nok'].indexOf(cr.mesure) < 0) throw Refus(ici + ' : critère OK/NOK : mesure « ok », « nok » ou vide.');
+    if (['ok', 'nok', 'pending'].indexOf(vide_(o.statutManuel)) >= 0) cr.statutManuel = o.statutManuel;
+    return cr;
+  }
+  /** Un essai du fichier (photos jamais reprises ici : elles partent ensuite, avec leur image). permis : ids de critères réutilisables. */
+  function essaiRepris(o, id, ctx, ids, ici, permis) {
+    var v = nouvelEssai(id, 'Essai', ctx);
+    reprendreChamps('essai', o, v, ici);
+    v.criteres = (Array.isArray(o.criteres) ? o.criteres : []).filter(objet).map(function (c, k) {
+      return critereRepris(c, ids('cri', c.id, permis), ici + ', critère ' + (k + 1));
+    });
+    v.cree = traceReprise(o.cree, ctx); v.modifie = traceReprise(o.modifie, ctx);
+    return v;
+  }
+  /** Un point du fichier, avec ses essais (essais déjà dans le document ailleurs : laissés). */
+  function pointRepris(o, id, ref, ctx, ids, ici, repris) {
+    var p = nouveauPoint(id, ref, ctx);
+    reprendreChamps('point', o, p, ici);
+    p.etude.photos = [];
+    p.essais = [];
+    (Array.isArray(o.essais) ? o.essais : []).filter(objet).forEach(function (v, k) {
+      if (ids.pris(vide_(v.id))) return;
+      var e = essaiRepris(v, ids('ess', v.id), ctx, ids, ici + ', essai ' + (k + 1));
+      p.essais.push(e);
+      if (repris) repris.push(e.id);
+    });
+    p.creeLe = creeLe(o.creeLe, ctx);
+    p.cree = traceReprise(o.cree, ctx); p.modifie = traceReprise(o.modifie, ctx);
+    if (objet(o.ebRef)) p.ebRef = copie(o.ebRef);
+    if (repris) repris.push(p.id);
+    return p;
+  }
+  /** En-tête d'une campagne du fichier (points ajoutés par l'appelant) ; toutes : révisions, plan d'actions, imports (sauvegarde). */
+  function campagneReprise(o, id, ctx, ids, toutes) {
+    var c = nouvelleCampagne(id, ctx), ici = 'Campagne ' + cite(o.nom || 'sans nom');
+    reprendreChamps('campagne', o, c, ici);
+    c.creeLe = creeLe(o.creeLe, ctx);
+    if (!toutes) return c;
+    try { c.revision = revision(o.revision, '', true); } catch (e) { c.revision = ''; }
+    try { c.revisionDate = jour(o.revisionDate, 'révision'); } catch (e) { c.revisionDate = ''; }
+    c.revisions = (Array.isArray(o.revisions) ? o.revisions : []).filter(objet).map(function (r) {
+      var t = { de: vide_(r.de).slice(0, 3), a: vide_(r.a).slice(0, 3), date: vide_(r.date).slice(0, 10), par: vide_(r.par).slice(0, MAX.court), le: vide_(r.le).slice(0, 40), op: vide_(r.op).slice(0, 200) };
+      if (r.doublon === true) t.doublon = true;
+      return t;
+    });
+    c.actions = (Array.isArray(o.actions) ? o.actions : []).filter(objet).map(function (x, k) {
+      var act = { id: ids('act', x.id), description: '', responsable: '', echeance: '', statut: 'a-faire', notes: [], creeLe: creeLe(x.creeLe, ctx), termineLe: null };
+      reprendreChamps('action', x, act, ici + ', action ' + (k + 1));
+      act.notes = (Array.isArray(x.notes) ? x.notes : []).filter(function (n) { return objet(n) && vide_(n.texte).trim(); }).map(function (n) {
+        return { id: ids('nte', n.id), texte: txt(n.texte, 'note', MAX.note), creeLe: creeLe(n.creeLe, ctx) };
+      });
+      if (act.statut === 'fait') act.termineLe = HORO.test(vide_(x.termineLe)) ? String(x.termineLe) : ctx.le;
+      if (objet(x.ebRef)) act.ebRef = copie(x.ebRef);
+      return act;
+    });
+    if (objet(o.imports)) c.imports = copie(o.imports);
+    c.cree = traceReprise(o.cree, ctx); c.modifie = traceReprise(o.modifie, ctx);
+    return c;
+  }
+
+  /* Fusion d'une sauvegarde (v19 mergeEssaisState E:2246-2306, avec `modifie.le` au lieu de `_ap`, R14) */
+
+  /** Rang d'un statut (v19 POINT_STATUS_RANK) : le plus avancé gagne, sauf entre deux terminaux (3). */
+  var RANG = { auto: 0, draft: 0, todo: 1, wip: 2, ok: 3, nok: 3, reserve: 3, observation: 3 };
+  /** Forme canonique (clés triées, sans traces d'écriture ni photos : v19 apCanon_ sans _ap) : l'égalité de contenu. */
+  function canon(v) {
+    if (v === null || typeof v !== 'object') return v === undefined ? 'u' : JSON.stringify(v);
+    if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+    return '{' + Object.keys(v).filter(function (k) { return k !== 'modifie' && k !== 'cree' && k !== 'photos' && k !== '_local'; }).sort()
+      .map(function (k) { return JSON.stringify(k) + ':' + canon(v[k]); }).join(',') + '}';
+  }
+  /** Dernière écriture connue d'un essai (modifie, posé par toute op qui touche l'essai ou ses critères ; sinon cree) ; 0 si inconnue. */
+  function dateEcriture(o) {
+    var t = Date.parse(vide_(o && o.modifie && o.modifie.le));
+    if (!isFinite(t)) t = Date.parse(vide_(o && o.cree && o.cree.le));
+    return isFinite(t) ? t : 0;
+  }
+  /** « Campagne › P001 Titre du point » : où se trouve un essai (v19 lieuPointImport_). */
+  function lieuPoint(c, p) { return vide_(c.nom || c.id || 'campagne') + ' › ' + [p.ref, p.titre].filter(Boolean).join(' '); }
+  /** Un point déjà là (v19 mergeEssaisPoint) : statut le plus avancé, essais comparés par id, contexte et conclusion complétés. */
+  function fusionnerPoint(cur, imp, rapport, ou, ids, ctx) {
+    var cr = a(RANG, cur.statut) ? RANG[cur.statut] : 0, ir = a(RANG, imp.statut) ? RANG[imp.statut] : 0;
+    if (!(cr === 3 && ir === 3) && ir > cr) { try { cur.statut = CHAMPS.point.statut(imp.statut); } catch (e) { /* statut inconnu : gardé */ } }
+    ['contexte', 'conclusion'].forEach(function (k) {
+      if (vide_(cur[k]) || !vide_(imp[k])) return;
+      try { cur[k] = CHAMPS.point[k](imp[k]); } catch (e) { /* trop long : gardé vide */ }
+    });
+    var importes = {}, ordre = [];
+    (Array.isArray(imp.essais) ? imp.essais : []).forEach(function (v) {
+      if (objet(v) && v.id && !a(importes, v.id)) { importes[v.id] = v; ordre.push(v.id); }   // un id répété n'est pris qu'une fois
+    });
+    var ici = 'Point ' + nomPoint(cur);
+    cur.essais = (cur.essais || []).map(function (v) {
+      var iv = v && a(importes, v.id) ? importes[v.id] : null;
+      if (!iv) return v;
+      var permis = {};
+      (v.criteres || []).forEach(function (c) { permis[c.id] = true; });
+      var r = essaiRepris(iv, v.id, ctx, ids, ici + ', ' + vide_(v.nom || 'essai'), permis);
+      if (canon(r) === canon(v)) return v;
+      var essai = vide_(iv.nom || v.nom || 'essai sans nom');
+      if (dateEcriture(iv) > dateEcriture(v)) {   // la date du fichier telle quelle : sans date, jamais plus récent
+        var dansFichier = {};
+        (Array.isArray(iv.photos) ? iv.photos : []).forEach(function (q) { if (objet(q)) { if (q.id) dansFichier[q.id] = true; if (q.origine) dansFichier[q.origine] = true; } });
+        var propres = (v.photos || []).filter(function (q) { return q && q.id && !dansFichier[q.id] && !(q.origine && dansFichier[q.origine]); });
+        rapport.remplacees.push({ ou: ou, essai: essai, photosGardees: propres.length, criteresRemplaces: canon(v.criteres || []) !== canon(r.criteres) });
+        r.photos = v.photos || [];   // aucune photo perdue : celles de l'appareil restent, celles du fichier partent ensuite
+        rapport.repris.push(v.id);
+        return r;
+      }
+      rapport.nonReprises.push({ ou: ou, essai: essai });
+      return v;
+    });
+    ordre.forEach(function (id) {
+      if (ids.pris(id)) return;   // déjà là (ici, ou sur un autre point : laissé)
+      var e = essaiRepris(importes[id], ids('ess', id), ctx, ids, ici + ', ' + vide_(importes[id].nom || 'essai'));
+      cur.essais.push(e);
+      rapport.repris.push(e.id);
+    });
+  }
+  /**
+   * Fusion d'une sauvegarde dans le document (v19 mergeEssaisState) : jamais de remplacement total. Campagne inconnue :
+   * ajoutée ; campagne connue : son en-tête et son plan d'actions gardés, ses points comparés par id (nouveaux à la fin,
+   * déjà là : fusionnerPoint). Photos jamais ici : leurs images partent ensuite (ajouterPhoto, origine), vers les éléments
+   * repris du fichier (rapport.repris : points neufs pour leur étude, essais neufs ou remplacés). Élément dont l'id est
+   * déjà pris ailleurs dans le document : laissé (rejouer la même sauvegarde ne double rien).
+   * → rapport { remplacees: [{ ou, essai, photosGardees, criteresRemplaces }], nonReprises: [{ ou, essai }], repris: [ids] }.
+   * ctx facultatif (aperçu de l'appareil) : { par, le, id(prefixe) }.
+   */
+  function fusionner(doc, campagnes, rapport, ctx) {
+    var n = 0;
+    ctx = ctx || { par: '', le: new Date().toISOString(), id: function (p) { n++; return p + '-apercu-' + n; } };
+    rapport = rapport || {};
+    ['remplacees', 'nonReprises', 'repris'].forEach(function (k) { if (!Array.isArray(rapport[k])) rapport[k] = []; });
+    if (!Array.isArray(doc.campagnes)) doc.campagnes = [];
+    var ids = fabrique(doc, ctx, true);
+    (campagnes || []).forEach(function (o) {
+      if (!objet(o) || !RE_ID.cmp.test(vide_(o.id))) throw Refus('Campagne invalide dans la sauvegarde (identifiant).');
+      var cur = trouverCampagne(doc, o.id), neuve = !cur;
+      if (neuve) { cur = campagneReprise(o, ids('cmp', o.id), ctx, ids, true); cur.points = []; }
+      (Array.isArray(o.points) ? o.points : []).forEach(function (sp) {
+        if (!objet(sp) || !RE_ID.pt.test(vide_(sp.id))) throw Refus('Point invalide dans la sauvegarde (identifiant), campagne ' + cite(o.nom) + '.');
+        var p = (cur.points || []).filter(function (x) { return x && x.id === sp.id; })[0];
+        if (p) { fusionnerPoint(p, sp, rapport, lieuPoint(cur, p), ids, ctx); return; }
+        if (ids.pris(sp.id)) return;   // point d'une autre campagne : laissé
+        var ref = /^P\d{1,6}$/.test(vide_(sp.ref)) ? String(sp.ref) : refSuivante(cur);
+        cur.points.push(pointRepris(sp, ids('pt', sp.id), ref, ctx, ids, 'Point ' + (sp.ref || sp.titre || ''), rapport.repris));
+      });
+      if (neuve) doc.campagnes.push(cur);
+    });
+    return rapport;
+  }
+
   var OPS = {
     /** x = { nom?, creeLe } : défauts v19, ajoutée à la fin (ordre de création, A15). Nom vide : « Nouvelle campagne ». */
     creerCampagne: function (doc, x, ctx) {
@@ -545,6 +774,40 @@ var ESSAIS_ = (function () {
       if (comparerRev(vers, c.revision) >= 0) { c.revision = vers; c.revisionDate = j; }
       c.revisions.push(trace);
       c.modifie = marque(ctx);
+    },
+    /**
+     * x = { campagnes: [normaliserIA(…)…], creeLe } (v19 iaImporter_) : chaque campagne ajoutée à la fin, avec ses points (réf.
+     * P001…, statut auto), essais et critères revalidés ; identifiants dérivés de l'op et du rang ; mesures, statuts et photos
+     * restent à faire sur le terrain. 20 campagnes et 500 points au plus.
+     */
+    importerCampagnes: function (doc, x, ctx) {
+      var l = Array.isArray(x.campagnes) ? x.campagnes : [];
+      if (!l.length) throw Refus('Aucune campagne dans ce JSON.');
+      controlerLot(l);
+      var ids = fabrique(doc, ctx, false), quand = creeLe(x.creeLe, ctx);
+      l.forEach(function (o) {
+        if (!objet(o)) throw Refus('Campagne illisible.');
+        var c = campagneReprise(o, ids('cmp'), ctx, ids, false);
+        c.creeLe = quand;
+        (Array.isArray(o.points) ? o.points : []).filter(objet).forEach(function (sp, k) {
+          var p = pointRepris({ titre: sp.titre, categorie: sp.categorie, contexte: sp.contexte, etude: sp.etude, essais: (Array.isArray(sp.essais) ? sp.essais : []).map(function (v) {
+            return objet(v) ? { nom: v.nom, objectif: v.objectif, conditions: v.conditions, criteres: v.criteres } : v;
+          }) }, ids('pt'), refSuivante(c), ctx, ids, 'Campagne ' + cite(c.nom) + ', point ' + (k + 1));
+          p.creeLe = quand;
+          c.points.push(p);
+        });
+        doc.campagnes.push(c);
+      });
+    },
+    /**
+     * x = { campagnes: [campagnes d'une sauvegarde, sans images] } : fusion v19 (fusionner) sur le document à jour du
+     * serveur ; une grosse sauvegarde part en plusieurs envois (lots), chacun de 20 campagnes et 500 points au plus.
+     */
+    restaurer: function (doc, x, ctx) {
+      var l = Array.isArray(x.campagnes) ? x.campagnes : [];
+      if (!l.length) throw Refus('Aucune campagne à restaurer.');
+      controlerLot(l);
+      fusionner(doc, l, null, ctx);
     }
   };
 
@@ -581,7 +844,7 @@ var ESSAIS_ = (function () {
   function fusionnable(doc, x) {
     if (!x) return false;
     var op = x.operation;
-    if (op === 'creerCampagne') return true;
+    if (op === 'creerCampagne' || op === 'importerCampagnes' || op === 'restaurer') return true;   // rien d'écrasé : ajouts, fusion v19
     if (a(SUPPRESSIONS, op) || op === 'supprimerNote') return true;   // supprimé des deux côtés : il disparaît simplement
     if (a(PARENTS, op)) return est(doc, PARENTS[op][0], x[PARENTS[op][1]]);
     if (op === 'deplacerPoint') return est(doc, 'point', x.id);
@@ -625,6 +888,16 @@ var ESSAIS_ = (function () {
     var op = x && x.operation;
     if (a(SUPPRESSIONS, op)) return !est(doc, SUPPRESSIONS[op], x.id);
     if (op === 'supprimerNote') { var act = trouverAction(doc, x.action); return !(act && (act.notes || []).some(function (n) { return n.id === x.note; })); }
+    if (op === 'restaurer') {
+      // rien de neuf (sauvegarde déjà restaurée, rejouée) : la fusion sur une copie ne change rien
+      try {
+        var avant = JSON.stringify(doc.campagnes || []), d = { campagnes: copie(doc.campagnes || []) };
+        if (!Array.isArray(x.campagnes) || !x.campagnes.length) return false;
+        controlerLot(x.campagnes);
+        fusionner(d, x.campagnes, null, { par: '', le: '2000-01-01T00:00:00Z', id: function (p) { return p + '-sans-effet'; } });
+        return JSON.stringify(d.campagnes) === avant;
+      } catch (e) { return false; }
+    }
     if (op === 'deplacerPoint') {
       var t = est(doc, 'point', x.id) ? localiser(doc, x.id) : null;
       if (!t || x.id === x.avant) return true;
@@ -671,6 +944,15 @@ var ESSAIS_ = (function () {
     },
     legenderPhoto: function (x) { return 'Légende de photo : ' + vide_(x.legende).slice(0, 80); },
     retirerPhoto: function (x, doc) { var n = doc ? nommer(doc, x.id) : ''; return 'Photo supprimée' + (n ? ' (' + n + ')' : ''); },
+    importerCampagnes: function (x) {
+      var l = Array.isArray(x.campagnes) ? x.campagnes : [], n = l.length;
+      return n === 1 ? 'Campagne préparée avec une IA importée : ' + cite(objet(l[0]) ? l[0].nom : '') : n + ' campagnes préparées avec une IA importées';
+    },
+    restaurer: function (x) {
+      var l = Array.isArray(x.campagnes) ? x.campagnes : [], n = l.length, p = 0;
+      l.forEach(function (c) { p += objet(c) && Array.isArray(c.points) ? c.points.length : 0; });
+      return 'Sauvegarde restaurée : ' + n + ' campagne' + (n > 1 ? 's' : '') + ', ' + p + ' point' + (p > 1 ? 's' : '');
+    },
     reviser: function (x, doc) {
       var c = doc ? trouverCampagne(doc, x.campagne) : null, dbl = c && (c.revisions || []).some(function (r) { return r && r.a === vide_(x.a).toUpperCase(); });
       return 'Dossier diffusé en révision ' + vide_(x.a) + (x.de ? ' (après ' + vide_(x.de) + ')' : '') + (c ? ' : ' + cite(c.nom) : '') + (dbl ? ' — révision déjà diffusée' : '');
@@ -1115,6 +1397,123 @@ var ESSAIS_ = (function () {
     return 'plan-actions-' + String((c && c.nom) || '').replace(/[^a-zA-Z0-9]/g, '-') + '-' + (jour || jourParis()) + '.json';
   }
 
+  /* ---------- Campagne préparée avec une IA (v19 iaLireCampagnes_ E:2536, iaNormaliserCampagne_ E:2491, iaApercu_ E:2578) ---------- */
+
+  /** « sens » facultatif d'un critère mesurable (v19 IA_SENS) → forme de critère ; « <= » et « >= » lus comme « ≤ » et « ≥ ». */
+  var IA_SENS = { '=': 'egal', '≤': 'max', '<=': 'max', '≥': 'min', '>=': 'min', 'entre': 'plage' };
+  var iaTexte = function (v) { return v === undefined || v === null ? '' : String(v); };
+  var iaNombre = function (v) { return iaTexte(v).replace(',', '.').trim(); };
+  /** Texte de l'IA borné à la longueur que la règle accepte (la v19 n'avait pas de borne : rien n'est refusé, le surplus est coupé). */
+  var borne = function (v, max) { var t = iaTexte(v); return t.length > max ? t.slice(0, max) : t; };
+  /**
+   * Une campagne telle que l'IA l'écrit (noms anglais du prompt ; nom, titre, categorie, contexte, auteur tolérés ; champs de
+   * l'étude aussi au niveau du point, A16) → une campagne telle que le module la crée (champs v2, sans identifiants : l'op
+   * importerCampagnes les dérive). Défauts v19 : « Campagne préparée », « Point N », « Essai N » ; réf. P00N ; cible et
+   * tolérance « 0,5 » → « 0.5 » ; sens inconnu lu « = » et compté (sensInconnus, non énumérable : il n'entre pas dans l'op).
+   */
+  function normaliserIA(src) {
+    if (!objet(src)) throw new Error('Campagne illisible.');
+    var c = { nom: borne(iaTexte(src.name || src.nom).trim(), MAX.nom) || 'Campagne préparée', client: borne(src.client, MAX.court),
+      machine: borne(src.machine, MAX.court), site: borne(src.site, MAX.court), auteur: borne(src.author || src.auteur, MAX.court),
+      introduction: borne(src.introduction, MAX.texte), references: borne(src.references, MAX.texte), points: [] };
+    var sensInconnus = 0;
+    (Array.isArray(src.points) ? src.points : []).forEach(function (sp, i) {
+      if (!objet(sp)) return;
+      var pre = objet(sp.preliminary) ? sp.preliminary : {}, n = String(c.points.length + 1);
+      while (n.length < 3) n = '0' + n;
+      var p = { ref: 'P' + n, titre: borne(iaTexte(sp.title || sp.titre).trim(), MAX.nom) || ('Point ' + (i + 1)),
+        categorie: borne(sp.category || sp.categorie, MAX.court), contexte: borne(sp.context || sp.contexte, MAX.contexte),
+        etude: { objectif: borne(pre.objective || sp.objective, MAX.texte), protocole: borne(pre.protocol || sp.protocol, MAX.texte),
+          materiel: borne(pre.equipment || sp.equipment, MAX.texte), hypotheses: borne(pre.hypothesis || sp.hypothesis, MAX.texte) },
+        essais: [] };
+      (Array.isArray(sp.validations) ? sp.validations : []).forEach(function (sv, j) {
+        if (!objet(sv)) return;
+        var v = { nom: borne(iaTexte(sv.name || sv.nom).trim(), MAX.nom) || ('Essai ' + (j + 1)), objectif: borne(sv.objective, MAX.texte),
+          conditions: borne(sv.conditions, MAX.texte), criteres: [] };
+        (Array.isArray(sv.criteria) ? sv.criteria : []).forEach(function (sc) {
+          if (!objet(sc)) return;
+          var bin = sc.type === 'binary';
+          var cr = { type: bin ? 'binaire' : 'mesurable', description: borne(sc.description, MAX.critere), forme: 'egal',
+            cible: bin ? '' : borne(iaNombre(sc.target), MAX.valeur), tolerance: bin ? '' : borne(iaNombre(sc.tolerance), MAX.valeur),
+            modeTolerance: sc.toleranceMode === 'rel' ? 'rel' : 'abs', unite: bin ? '' : borne(sc.unit, MAX.unite) };
+          var sens = bin ? '' : iaTexte(sc.sens).trim().toLowerCase();
+          var kind = !sens ? 'egal' : (a(IA_SENS, sens) ? IA_SENS[sens] : null);
+          if (kind === null) sensInconnus++;
+          else if (kind !== 'egal') { cr.forme = kind; if (kind === 'plage') cr.cible2 = borne(iaNombre(sc.target2), MAX.valeur); }
+          v.criteres.push(cr);
+        });
+        p.essais.push(v);
+      });
+      c.points.push(p);
+    });
+    Object.defineProperty(c, 'sensInconnus', { value: sensInconnus });
+    return c;
+  }
+  /** Le texte collé → les campagnes qu'il contient (balises ```json tolérées), textes d'erreur v19 mot pour mot. */
+  function lireIA(texte) {
+    var t = String(texte || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+    if (!t) throw new Error('Rien à importer : colle la réponse de l’IA.');
+    var d;
+    try { d = JSON.parse(t); } catch (e) { throw new Error('JSON invalide : ' + (e && e.message ? e.message : e) + '. Colle la réponse telle quelle, sans texte autour.'); }
+    var liste = [];
+    if (Array.isArray(d)) liste = d;
+    else if (d && d.campaign) liste = [d.campaign];
+    else if (d && d.campaigns) liste = Array.isArray(d.campaigns) ? d.campaigns : Object.keys(d.campaigns).map(function (k) { return d.campaigns[k]; });
+    else if (d && Array.isArray(d.points)) liste = [d];
+    else throw new Error('Format non reconnu : il faut { "campaign": {...} } ou { "campaigns": [...] }.');
+    if (!liste.length) throw new Error('Aucune campagne dans ce JSON.');
+    return liste.map(normaliserIA);
+  }
+  /**
+   * Aperçu (v19 iaApercu_) : par campagne { nom, points, essais, criteres, sans (points sans essai, ou dont UN essai n'a pas
+   * de critère : A16), sensInconnus }.
+   */
+  function apercuIA(liste) {
+    return (liste || []).map(function (c) {
+      var ps = c.points || [];
+      return { nom: c.nom, points: ps.length,
+        essais: ps.reduce(function (n, p) { return n + p.essais.length; }, 0),
+        criteres: ps.reduce(function (n, p) { return n + p.essais.reduce(function (m, v) { return m + v.criteres.length; }, 0); }, 0),
+        sans: ps.filter(function (p) { return !p.essais.length || p.essais.some(function (v) { return !v.criteres.length; }); }).length,
+        sensInconnus: c.sensInconnus || 0 };
+    });
+  }
+
+  /* ---------- Textes de la restauration (v19 E:2361, texteValidations_ E:2309) ---------- */
+
+  var s_ = function (n) { return n > 1 ? 's' : ''; };
+  /**
+   * La question posée avant d'importer une sauvegarde (v19 E:2361 mot pour mot, avec la phrase « par projet ») ; absents :
+   * noms des projets de la sauvegarde introuvables ici (archivés, affaire close), dont les campagnes vont dans le projet
+   * ouvert (Q18 : la v19 les rangeait dans « _NON-CLASSE ») ; ouvert : nom du projet ouvert.
+   */
+  function texteRestauration(nCampagnes, nPoints, nImages, absents, ouvert) {
+    var t = 'Importer cette sauvegarde ?\n\n• ' + nCampagnes + ' campagne' + s_(nCampagnes) + '\n• ' + nPoints + ' point' + s_(nPoints) + ' d\'essai\n• ' +
+      nImages + ' image' + s_(nImages) + ' intégrée' + s_(nImages) + '\n\nL\'import fusionne avec les données actuelles (le statut le plus avancé gagne, jamais d\'écrasement d\'un point déjà validé/rejeté). Un essai de validation déjà présent garde sa version la plus récente (ses photos prises ici sont gardées dans tous les cas) ; ceux remplacés et ceux de la sauvegarde non repris seront listés.' +
+      '\n\nChaque campagne, et ses photos, retourne dans le projet de la campagne (pas forcément le projet ouvert).';
+    var n = (absents || []).length;
+    if (n) t += '\n\n' + (n > 1 ? 'Projets introuvables' : 'Projet introuvable') + ' ici (archivé' + s_(n) + ', ou affaire close) : ' + absents.map(function (p) { return '« ' + p + ' »'; }).join(', ') +
+      '. ' + (n > 1 ? 'Leurs' : 'Ses') + ' campagnes vont dans le projet ouvert, « ' + ouvert + ' ».';
+    return t;
+  }
+  /**
+   * Ce que la fusion a fait des essais déjà présents (v19 texteValidations_ mot pour mot, 25 lignes au plus par liste) ; '' s'il
+   * n'y a rien à dire. La phrase v19 sur « 🕓 Historique des versions » n'est pas dite tant que ce geste est reporté (elle dirait faux).
+   */
+  function texteValidations(r) {
+    var MAXL = 25;
+    var lister = function (l) { return l.slice(0, MAXL).map(function (x) { return '  – ' + (x.ou ? x.ou + ' › ' : '') + x.essai; }).join('\n') + (l.length > MAXL ? '\n  … et ' + (l.length - MAXL) + ' autre' + s_(l.length - MAXL) : ''); };
+    var rem = (r && r.remplacees) || [], non = (r && r.nonReprises) || [], t = '';
+    var garde = function (x) {
+      return (x.photosGardees ? ' — gardé de cet appareil : ' + x.photosGardees + ' photo' + s_(x.photosGardees) + ' absente' + s_(x.photosGardees) + ' de la sauvegarde, ajoutée' + s_(x.photosGardees) + ' à la suite'
+        : ' — aucune photo propre à cet appareil') + ' ; ' + (x.criteresRemplaces ? 'ses critères et mesures propres sont REMPLACÉS par ceux de la sauvegarde (ses autres champs aussi)' : 'critères identiques, ses autres champs remplacés par ceux de la sauvegarde');
+    };
+    var listerRem = function (l) { return l.slice(0, MAXL).map(function (x) { return '  – ' + (x.ou ? x.ou + ' › ' : '') + x.essai + garde(x); }).join('\n') + (l.length > MAXL ? '\n  … et ' + (l.length - MAXL) + ' autre' + s_(l.length - MAXL) : ''); };
+    if (rem.length) t += rem.length + ' essai' + s_(rem.length) + ' de validation remplacé' + s_(rem.length) + ' par la version PLUS RÉCENTE de la sauvegarde (aucune photo perdue) :\n' + listerRem(rem) + '\n\n';
+    if (non.length) t += non.length + ' essai' + s_(non.length) + ' de validation de la sauvegarde NON repris — la version de cet appareil est plus récente, de même date ou sans date : elle est gardée :\n' + lister(non) + '\n\n';
+    return t ? 'Restauration — essais de validation déjà présents, comparés un par un :\n\n' + t + 'Le fichier de sauvegarde n\'est pas modifié : les versions non reprises s\'y relisent.' : '';
+  }
+
   return {
     STATUTS: STATUTS, LIBELLES: LIBELLES, OPTIONS_STATUT: OPTIONS_STATUT, FILTRES: FILTRES, MAX: MAX,
     CHAMPS: (function () { var r = {}; Object.keys(CHAMPS).forEach(function (t) { r[t] = Object.keys(CHAMPS[t]); }); return r; })(),
@@ -1130,6 +1529,8 @@ var ESSAIS_ = (function () {
     attenduTexte: attenduTexte, dateEssai: dateEssai, statutPoint: statutPoint, statutEffectif: statutEffectif, noteVerdict: noteVerdict,
     progression: progression, compteFiltres: compteFiltres, filtrer: filtrer, categories: categories,
     mesurer: mesurer, lignesJournee: lignesJournee, derniereActivite: derniereActivite,
-    punchDetails: punchDetails, punchModele: punchModele, projetExport: projetExport, exportPlan: exportPlan
+    punchDetails: punchDetails, punchModele: punchModele, projetExport: projetExport, exportPlan: exportPlan,
+    LOT: LOT, IA_SENS: IA_SENS, lireIA: lireIA, normaliserIA: normaliserIA, apercuIA: apercuIA, controlerLot: controlerLot, lots: lots,
+    fusionner: fusionner, texteRestauration: texteRestauration, texteValidations: texteValidations
   };
 })();

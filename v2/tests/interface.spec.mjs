@@ -3562,11 +3562,12 @@ await im.close();
   assert.equal(await e.getAttribute('#ess-plus', 'aria-label'), 'Autres actions');
   await e.click('#ess-plus');
   assert.equal(await e.getAttribute('#ess-plus', 'aria-expanded'), 'true');
-  assert.deepEqual(await e.$$eval('#ess-plus-menu .btn', l => l.map(x => [x.textContent, x.dataset.tranche, x.getAttribute('aria-label')])), [
-    ['↓ Importer', 'E7', 'Importer une sauvegarde'], ['↑ Exporter', 'E7', 'Exporter une sauvegarde JSON'],
-    ['🤖 IA', 'E7', 'Préparer une campagne avec une IA : copier le prompt, coller sa réponse, importer'],
-    ['⚠ Punch list', undefined, null],
-    ['📤 Archiver', undefined, null]]);
+  // ↓ ↑ 🤖 actifs depuis E7, avec l'infobulle v19 (title)
+  assert.deepEqual(await e.$$eval('#ess-plus-menu .btn', l => l.map(x => [x.textContent, x.dataset.tranche, x.getAttribute('aria-disabled'), x.title])), [
+    ['↓ Importer', undefined, null, 'Importer une sauvegarde'], ['↑ Exporter', undefined, null, 'Exporter une sauvegarde JSON'],
+    ['🤖 IA', undefined, null, 'Préparer une campagne avec une IA : copier le prompt, coller sa réponse, importer'],
+    ['⚠ Punch list', undefined, null, 'Ce qui reste à lever : points rejetés ou sous réserve, observations, actions ouvertes — sur une ou deux pages'],
+    ['📤 Archiver', undefined, null, 'Déposer ce dossier dans le Drive du projet']]);
   assert.equal(await e.getAttribute('#ess-archiver-dossier', 'title'), 'Déposer ce dossier dans le Drive du projet', '📤 actif depuis E6 (title v19)');
   assert.equal(await e.evaluate(() => document.activeElement.textContent), '↓ Importer', 'focus sur la 1re action');
   await e.keyboard.press('Escape');
@@ -4877,7 +4878,9 @@ await im.close();
   const nActs = () => e.locator(PLAN + ' .ess-act').count();
   // volet replié au départ : ⬇ ne l'ouvre pas (v19 preventDefault) et télécharge le plan au format v19
   assert.equal(await e.getAttribute(PLAN, 'open'), null);
-  const jour = await e.evaluate(() => Affaires_.jourParis_(new Date()));
+  // le jour que l'écran calcule (ESSAIS_.jourParis) : entre minuit et 1 h (heure de Paris), le faux Utilities.formatDate de la
+  // démo, sans fuseau, donnait encore la veille
+  const jour = await e.evaluate(() => ESSAIS_.jourParis());
   let [tele] = await Promise.all([e.waitForEvent('download'), e.click('#ess-export')]);
   assert.equal(tele.suggestedFilename(), 'plan-actions-FAT-armoire-TE-01-' + jour + '.json');
   const exporte = JSON.parse((await import('node:fs')).readFileSync(await tele.path(), 'utf8'));
@@ -5406,6 +5409,225 @@ await im.close();
   });
   assert.ok(resume[0] <= 11, 'chevron du résumé sur une ligne existante : ' + JSON.stringify(resume));
   await shot(m, '31-essais-e5-telephone');
+  await m.close();
+}
+
+// Essais E7 (v19 iaOuvrir E:2607, iaCopier_ E:2567, iaApercu_ E:2578, iaImporter_ E:2597 ; exportBackup E:2170, restauration
+// E:2324-2419 ; plan § 3.9.1 et § 4.5) : 🤖 (prompt v19, copier « Copié ✓ » et secours, voir / masquer, aperçu à la frappe,
+// Importer grisé tant que l'aperçu n'est pas bon, voile sans rien écrire, import = une op, la DERNIÈRE campagne s'ouvre sans
+// point) ; ↑ Exporter (tous les projets, photos, nom v19, état du bouton) puis ↓ Importer dans un autre état (sauvegarde v19 et
+// JSON illisible refusés, question v19, Annuler, OK, recommencer sans doublon)
+{
+  const e = await page('bureau', 1280, 'essais');
+  await e.waitForSelector('#ess-projet');
+  await e.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await e.waitForSelector('.ess-carte');
+  const [, CODE, PRJ] = /#essais\/([^/]+)\/([^/]+)$/.exec(e.url());
+  const doc = () => e.evaluate(([c, p]) => AP2.magasin.document('essais', c, p), [CODE, PRJ]);
+  const serveur = () => e.evaluate(([c, p]) => Essais_.lire({ code: c, projet: p }), [CODE, PRJ]);
+  const synchro = () => e.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 10000 });
+  const BOITE = '.modale.ess-ia-boite';
+  const ouvrirIA = async () => { await e.click('#ess-plus'); await e.click('#ess-ia'); await e.waitForSelector(BOITE); };
+  await ouvrirIA();
+  assert.equal(await e.isVisible('#ess-plus-menu'), false, 'le menu ⋯ se ferme');
+  assert.equal(await e.textContent(BOITE + ' > header'), '🤖 Préparer une campagne avec une IA?');
+  assert.deepEqual(await e.$eval(BOITE + ' header .ess-aide', a => [a.getAttribute('href'), a.getAttribute('aria-label')]), ['#aide/essais/essais-ia', 'Aide : campagne préparée avec une IA']);
+  assert.deepEqual(await e.$$eval(BOITE + ' .ess-ia-n', l => l.map(x => x.textContent)), ['1', '2', '3']);
+  assert.deepEqual(await e.$$eval(BOITE + ' .ess-ia-c', l => l.map(x => x.childNodes[0].textContent)), [
+    'Copie le prompt et colle-le dans ton IA (Gemini, ChatGPT, Claude…). Discute avec elle de l’installation et de ce que tu veux tester, puis dis-lui « génère ».',
+    'Colle ici sa réponse (le JSON).',
+    'Importer : la campagne arrive dans le projet actif, en brouillon, avec ses points, essais et critères. Mesures, statuts et photos restent à faire sur le terrain. Tu peux ensuite tout modifier comme une campagne saisie à la main.']);
+  assert.deepEqual(await e.$$eval(BOITE + ' footer .btn', l => l.map(x => [x.textContent, x.disabled])), [['Fermer', false], ['Importer', true]]);
+  assert.equal(await e.getAttribute('#ess-ia-coller', 'placeholder'), '{ "campaign": { "name": "…", "points": [ … ] } }');
+  assert.deepEqual(await e.$$eval('#ess-ia-prompt, #ess-ia-coller', l => l.map(x => x.rows)), [8, 7]);
+  assert.equal(await e.evaluate(() => document.activeElement.id), 'ess-ia-copier', 'focus sur « 📋 Copier le prompt »');
+  assert.equal(await e.evaluate(() => document.querySelector('.modale.ess-ia-boite').getBoundingClientRect().width), 760, 'boîte de 760 px');
+  // Voir / Masquer le prompt : le prompt v19 mot pour mot (lecture seule)
+  assert.equal(await e.isVisible('#ess-ia-prompt'), false);
+  await e.click('#ess-ia-voir');
+  assert.deepEqual([await e.isVisible('#ess-ia-prompt'), await e.textContent('#ess-ia-voir'), await e.getAttribute('#ess-ia-prompt', 'readonly')], [true, 'Masquer le prompt', '']);
+  const prompt = await e.inputValue('#ess-ia-prompt');
+  assert.ok(prompt.startsWith('Tu aides un automaticien à préparer une CAMPAGNE D\'ESSAIS (recette, mise en service, FAT/SAT) pour l\'outil AutoTerrain.\nDiscute d\'abord avec moi'), prompt.slice(0, 80));
+  assert.ok(prompt.includes('\nRÈGLES\n- type "measurable" : target et tolerance sont des nombres écrits en texte (point décimal)'));
+  assert.ok(prompt.endsWith('Voici le contexte :\n<<< décris ici l\'installation et ce que tu veux tester, ou colle tes notes >>>'));
+  assert.equal(prompt.split('\n').length, 48, 'les 48 lignes du prompt v19');
+  await e.click('#ess-ia-voir');
+  assert.deepEqual([await e.isVisible('#ess-ia-prompt'), await e.textContent('#ess-ia-voir')], [false, 'Voir le prompt']);
+  // 📋 Copier : presse-papiers → « Copié ✓ » 1,6 s ; refusé et execCommand en échec → le prompt affiché et le texte v19
+  await e.evaluate(() => { window.__copie = null; navigator.clipboard.writeText = t => { window.__copie = t; return Promise.resolve(); }; });
+  await e.click('#ess-ia-copier');
+  await e.waitForSelector('#ess-ia-copier:text-is("Copié ✓")');
+  assert.equal(await e.evaluate(() => window.__copie), prompt);
+  await e.waitForSelector('#ess-ia-copier:text-is("📋 Copier le prompt")', { timeout: 2500 });
+  await e.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('refusé')); document.execCommand = () => false; });
+  await e.click('#ess-ia-copier');
+  await e.waitForSelector('.modale:not(.ess-ia-boite) .corps:has-text("Copie automatique impossible : le prompt est affiché, sélectionne-le et copie-le à la main.")');
+  await e.click('.modale:not(.ess-ia-boite) button:text-is("OK")');
+  assert.equal(await e.isVisible('#ess-ia-prompt'), true, 'secours : le prompt est affiché');
+  await e.evaluate(() => { document.execCommand = () => true; });
+  await e.click('#ess-ia-copier');
+  await e.waitForSelector('#ess-ia-copier:text-is("Copié ✓")');
+  // aperçu à la frappe : erreurs v19, Importer grisé ; puis bon aperçu
+  await e.fill('#ess-ia-coller', 'Voici ta campagne : {');
+  await e.waitForSelector('.ess-ia-err');
+  assert.match(await e.textContent('.ess-ia-err'), /^JSON invalide : .+\. Colle la réponse telle quelle, sans texte autour\.$/);
+  assert.equal(await e.isDisabled('#ess-ia-oui'), true);
+  await e.fill('#ess-ia-coller', '{"nom":"x"}');
+  assert.equal(await e.textContent('.ess-ia-err'), 'Format non reconnu : il faut { "campaign": {...} } ou { "campaigns": [...] }.');
+  await e.fill('#ess-ia-coller', '');
+  assert.equal(await e.innerHTML('#ess-ia-apercu'), '');
+  const reponse = '```json\n' + JSON.stringify({ campaigns: [
+    { name: 'FAT pompes', points: [{ title: 'Démarrage', validations: [{ name: 'Essai 1', criteria: [{ type: 'measurable', description: 'Délai', target: '2,5', unit: 's', sens: '<=' }] }] }] },
+    { name: 'SAT pompes', client: 'Métropole', points: [
+      { title: 'Débit', preliminary: { objective: '50 m³/h' }, validations: [{ criteria: [{ type: 'measurable', description: 'Débit', target: '50', tolerance: '5', toleranceMode: 'rel', unit: 'm³/h' }, { type: 'binary', description: 'Pas de fuite' }] }, { name: 'Essai 2' }] },
+      { title: 'Alarme', validations: [{ criteria: [{ type: 'measurable', description: 'Seuil', target: '3', sens: 'environ' }] }] },
+      { title: 'Sans essai' }] }] }, null, 1) + '\n```';
+  await e.fill('#ess-ia-coller', reponse);
+  await e.waitForSelector('.ess-ia-apercu');
+  assert.equal(await e.textContent('.ess-ia-apercu > b'), 'Prêt à importer dans « 24-117 · TRAITEMENT EAUX »');
+  assert.deepEqual(await e.$$eval('.ess-ia-apercu li', l => l.map(x => x.textContent)), [
+    'FAT pompes — 1 point, 1 essai, 1 critère',
+    'SAT pompes — 3 points, 3 essais, 3 critères · 2 points sans critère (à compléter) · 1 critère au sens non reconnu, lu « = » (à corriger)']);
+  assert.equal(await e.$$eval('.ess-ia-ambre', l => l.length), 2);
+  assert.equal(await e.isDisabled('#ess-ia-oui'), false);
+  // le voile ferme sans rien écrire (v19), même avec une réponse collée
+  const avant = (await doc()).campagnes.length;
+  await e.mouse.click(5, 5);
+  await e.waitForSelector(BOITE, { state: 'detached' });
+  assert.equal((await doc()).campagnes.length, avant);
+  assert.equal(await e.evaluate(() => AP2.magasin.file().length), 0);
+  // Importer : une op ; la DERNIÈRE campagne importée s'ouvre, aucun point ouvert ; la boîte se ferme
+  await ouvrirIA();
+  await e.fill('#ess-ia-coller', reponse);
+  await e.waitForSelector('.ess-ia-apercu');
+  await e.evaluate(() => { window.__ops = []; const a0 = AP2.magasin.appliquer; AP2.magasin.appliquer = function (d, c, p, x) { window.__ops.push(x.operation); return a0.apply(this, arguments); }; });
+  await e.click('#ess-ia-oui');
+  await e.waitForSelector(BOITE, { state: 'detached' });
+  await e.waitForFunction(() => document.querySelector('#ess-campagne').selectedOptions[0].textContent.startsWith('SAT pompes'));
+  assert.deepEqual(await e.evaluate(() => window.__ops), ['importerCampagnes'], 'une seule op');
+  const d = await doc(), sat = d.campagnes.find(c => c.nom === 'SAT pompes');
+  assert.equal(d.campagnes.length, avant + 2);
+  assert.ok(e.url().endsWith('#essais/' + CODE + '/' + PRJ + '/' + sat.id), 'tableau de bord de la dernière campagne, sans point : ' + e.url());
+  assert.deepEqual(await e.$$eval('.ess-carte .ess-titre-pt, .ess-carte .ess-ref', l => l.length > 0), true);
+  assert.equal(await e.locator('.ess-carte').count(), 3);
+  assert.deepEqual(sat.points.map(p => [p.ref, p.titre, p.statut]), [['P001', 'Débit', 'auto'], ['P002', 'Alarme', 'auto'], ['P003', 'Sans essai', 'auto']]);
+  assert.equal(sat.points[0].etude.objectif, '50 m³/h');
+  assert.deepEqual(d.campagnes.find(c => c.nom === 'FAT pompes').points[0].essais[0].criteres.map(c => [c.forme, c.cible]), [['max', '2.5']]);
+  await synchro();
+  assert.ok((await serveur()).campagnes.some(c => c.nom === 'SAT pompes'), 'écrit au serveur');
+  await shot(e, '40-essais-e7-ia');
+
+  // ↑ Exporter : tous les projets, photos comprises, « essais-backup-AAAA-MM-JJ.json », bouton « ✓ Exporté (N images) »
+  const JOUR = await e.evaluate(() => AP2.magasin.aujourdhui());
+  await e.evaluate(async ([c, p, png]) => {
+    const jpg = await AP2.photos.reduire('data:image/png;base64,' + png, 1400);
+    const d = AP2.magasin.document('essais', c, p), k = d.campagnes.find(x => x.nom === 'SAT pompes');
+    await AP2.magasin.photo('essais', c, p, k.points[0].id, jpg, 'Plaque pompe');
+  }, [CODE, PRJ, IMG64]);
+  await synchro();
+  await e.click('#ess-plus');
+  const [tele] = await Promise.all([e.waitForEvent('download'), e.click('#ess-exporter')]);
+  assert.equal(tele.suggestedFilename(), 'essais-backup-' + JOUR + '.json');
+  const texte = (await import('node:fs')).readFileSync(await tele.path(), 'utf8'), S = JSON.parse(texte);
+  assert.equal(S.format, 'autopilot2-essais-sauvegarde');
+  assert.equal(S._export.complete, true, JSON.stringify(S._export));
+  assert.ok(S.projets.length >= 1);
+  const bloc = S.projets.find(x => x.projet === PRJ);
+  assert.equal(bloc.nom, '24-117 · TRAITEMENT EAUX');
+  assert.deepEqual(bloc.campagnes.map(c => c.nom), d.campagnes.map(c => c.nom));
+  assert.match(bloc.campagnes.find(c => c.nom === 'SAT pompes').points[0].etude.photos[0].donnees, /^data:image\/(png|jpeg);base64,/, 'image comprise (petite : laissée telle quelle par reduire)');
+  await e.waitForSelector('.toast:has-text("✓ Exporté (")');
+  assert.match(await e.textContent('#ess-exporter'), /^✓ Exporté \(\d+ images?\)$/, 'état du bouton (v19)');
+  await e.waitForSelector('#ess-exporter:text-is("↑ Exporter")', { state: 'attached', timeout: 4000 });
+
+  // un autre état : SAT pompes supprimée, la photo d'origine aussi
+  await e.evaluate(([c, p, id]) => AP2.magasin.appliquer('essais', c, p, { operation: 'supprimerCampagne', id }), [CODE, PRJ, sat.id]);
+  await synchro();
+  await e.waitForFunction(n => ![...document.querySelectorAll('#ess-campagne option')].some(o => o.textContent.startsWith(n)), 'SAT pompes');
+  const importer = async (nom, contenu) => {
+    await e.click('#ess-plus');
+    const [fc] = await Promise.all([e.waitForEvent('filechooser'), e.click('#ess-importer')]);
+    await fc.setFiles({ name: nom, mimeType: 'application/json', buffer: Buffer.from(contenu) });
+  };
+  // refus v19 (textes mot pour mot, rien d'écrit)
+  await importer('essais-backup-2026-10-01.json', JSON.stringify({ _export: { complet: true }, campaigns: { c1: { id: 'c1', points: [] } } }));
+  await e.waitForSelector('.modale header:text-is("Importer une sauvegarde")');
+  assert.equal(await e.textContent('.modale .corps'), 'Erreur lors de la restauration :Sauvegarde d\'AutoPilot v19 : la v2 ne reprend pas les données v19. Rien n\'a été écrit.');
+  await e.click('.modale button:text-is("OK")');
+  await importer('pas-du-json.json', '{ pas du json');
+  await e.waitForSelector('.modale .corps:has-text("Fichier JSON invalide ou corrompu.")');
+  await e.click('.modale button:text-is("OK")');
+  await importer('plan.json', JSON.stringify({ items: [], projects: ['X'] }));
+  await e.waitForSelector('.modale .corps:has-text("Ce fichier est un export de plan d\'actions, pas une sauvegarde complète. Utilisez le fichier généré par \\"↑ Exporter\\".")');
+  await e.click('.modale button:text-is("OK")');
+  assert.equal(await e.evaluate(() => AP2.magasin.file().length), 0);
+  // question v19 : Annuler → rien ; OK → la campagne revient (avec sa photo) ; recommencer → rien de doublé
+  const nCampagnes = S.projets.reduce((t, x) => t + x.campagnes.length, 0), nPoints = S.projets.reduce((t, x) => t + x.campagnes.reduce((u, c) => u + c.points.length, 0), 0);
+  const question = 'Importer cette sauvegarde ?• ' + nCampagnes + ' campagnes• ' + nPoints + ' points d\'essai• ';
+  await importer('essais-backup-' + JOUR + '.json', texte);
+  await e.waitForSelector('.modale header:text-is("Importer une sauvegarde")');
+  const q = await e.textContent('.modale .corps');
+  assert.ok(q.startsWith(question), q.slice(0, 120));
+  assert.ok(q.includes('L\'import fusionne avec les données actuelles (le statut le plus avancé gagne, jamais d\'écrasement d\'un point déjà validé/rejeté).'));
+  assert.ok(q.endsWith('Chaque campagne, et ses photos, retourne dans le projet de la campagne (pas forcément le projet ouvert).'), q.slice(-140));
+  await e.click('.modale button:text-is("Annuler")');
+  await e.waitForSelector('.modale', { state: 'detached' });
+  await e.waitForTimeout(200);
+  assert.equal((await doc()).campagnes.some(c => c.nom === 'SAT pompes'), false, 'Annuler : rien ne change');
+  assert.equal(await e.evaluate(() => AP2.magasin.file().length), 0);
+  await importer('essais-backup-' + JOUR + '.json', texte);
+  await e.waitForSelector('.modale header:text-is("Importer une sauvegarde")');
+  await e.click('.modale button:text-is("OK")');
+  await e.waitForFunction(n => [...document.querySelectorAll('#ess-campagne option')].some(o => o.textContent.startsWith(n)), 'SAT pompes', { timeout: 10000 });
+  await synchro();
+  const apres = await serveur(), satR = apres.campagnes.find(c => c.nom === 'SAT pompes');
+  assert.equal(satR.id, sat.id, 'même campagne, même id');
+  assert.equal(satR.points[0].etude.photos.length, 1, 'sa photo revient');
+  assert.ok(satR.points[0].etude.photos[0].origine, 'photo reprise sous son origine');
+  const sig = JSON.stringify(apres.campagnes.map(c => [c.id, c.points.length, c.points.map(p => p.etude.photos.length)]));
+  await importer('essais-backup-' + JOUR + '.json', texte);
+  await e.waitForSelector('.modale header:text-is("Importer une sauvegarde")');
+  await e.click('.modale button:text-is("OK")');
+  await e.waitForSelector('.modale', { state: 'detached' });
+  await e.waitForTimeout(400);
+  await synchro();
+  assert.equal(JSON.stringify((await serveur()).campagnes.map(c => [c.id, c.points.length, c.points.map(p => p.etude.photos.length)])), sig, 'recommencer : rien de doublé');
+  await e.close();
+}
+{
+  // Rôle lecture : ↑ Exporter reste (un téléchargement n'écrit rien) ; ni 🤖 ni ↓
+  const l = await page('terrain', 1280, 'essais');
+  await l.waitForSelector('#ess-projet');
+  await l.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await l.waitForSelector('.ess-carte');
+  await l.evaluate(() => { AP2.ctx.moi.role = 'lecture'; AP2.ctx.aller(location.hash.slice(1)); });
+  await l.waitForSelector('.vue-essais.lecture .ess-carte');
+  assert.equal(await l.locator('#ess-ia, #ess-importer, #ess-fichier').count(), 0, 'lecture : ni 🤖 ni ↓');
+  await l.click('#ess-plus');
+  const [tele] = await Promise.all([l.waitForEvent('download'), l.click('#ess-exporter')]);
+  assert.match(tele.suggestedFilename(), /^essais-backup-\d{4}-\d\d-\d\d\.json$/);
+  assert.equal(await l.evaluate(() => AP2.magasin.file().length), 0, 'rien n\'est écrit');
+  await l.close();
+}
+{
+  // Téléphone 390 px : la boîte 🤖 tient dans l'écran, sans défilement horizontal, cibles de 44 px
+  const m = await page('terrain', 390, 'essais');
+  await m.waitForSelector('#ess-projet');
+  await m.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await m.waitForSelector('.ess-carte');
+  await m.click('#ess-plus');
+  await m.click('#ess-ia');
+  await m.waitForSelector('.modale.ess-ia-boite');
+  await m.click('#ess-ia-voir');
+  await m.fill('#ess-ia-coller', '{"campaign":{"name":"' + 'Campagne au nom très long '.repeat(4) + '","points":[{"title":"P"}]}}');
+  await m.waitForSelector('.ess-ia-apercu');
+  assert.equal(await m.evaluate(() => document.documentElement.scrollWidth), 390, 'rien ne déborde à 390 px');
+  const boite = await m.evaluate(() => { const r = document.querySelector('.modale.ess-ia-boite').getBoundingClientRect(); return [r.left >= 0, r.right <= 390, document.querySelector('.modale.ess-ia-boite').scrollWidth <= document.querySelector('.modale.ess-ia-boite').clientWidth]; });
+  assert.deepEqual(boite, [true, true, true], 'boîte dans l\'écran');
+  const petits = await m.evaluate(() => [...document.querySelectorAll('.ess-ia-boite .btn, .ess-ia-boite header .ess-aide')].filter(x => x.getBoundingClientRect().height < 44 && !x.classList.contains('ess-aide')).map(x => x.textContent));
+  assert.deepEqual(petits, [], 'cibles de 44 px');
+  assert.equal(await m.evaluate(() => getComputedStyle(document.querySelector('#ess-ia-coller')).fontSize), '16px', 'champ à 16 px (pas de zoom iOS)');
+  await shot(m, '41-essais-e7-telephone');
   await m.close();
 }
 

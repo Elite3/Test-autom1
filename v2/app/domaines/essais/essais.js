@@ -9,7 +9,8 @@
      📚 Dossier complet (+ ?) — ces deux derniers seulement si une campagne est ouverte (A1) —, ⋯ (↓ Importer, ↑ Exporter,
      🤖 IA, ⚠ Punch list, 📤 Archiver ; v19 plusBascule_ : focus sur la 1re action, Échap rend le focus à ⋯, clic ou focus
      ailleurs ferme). Les gestes des tranches à venir sont là, grisés (« Arrive avec la tranche En », l'infobulle v19 dans
-     aria-label). 📚 et 📤 Archiver (E6) : essais-dossier.js.
+     aria-label). 📚 et 📤 Archiver (E6) : essais-dossier.js ; ↓ Importer, ↑ Exporter (aussi au rôle lecture) et 🤖 IA (E7) :
+     essais-ia.js.
    - Barre projet (sélecteur commun avec le Suivi et les Interventions, + Nouveau projet, 🗑 Archiver projet : libellés v19 des Essais), barre campagne
      (select trié « Nom — Client », + Nouvelle campagne, badge de révision, 🗑 Supprimer campagne → la 1re restante par
      création, A15).
@@ -251,9 +252,10 @@
         // title v19 sans « historique, pièces » tant qu'ils sont reportés (il dirait faux, plan § 7)
         '<button class="btn petit" type="button" id="ess-plus" aria-haspopup="true" aria-expanded="false" aria-controls="ess-plus-menu" aria-label="Autres actions" title="Autres actions : importer, exporter, IA, punch list, archiver">⋯</button>' +
         '<div class="ess-plus-menu" id="ess-plus-menu" hidden>' +
-        (ecr ? bientot('E7', '↓ Importer', 'Importer une sauvegarde') : '') +
-        bientot('E7', '↑ Exporter', 'Exporter une sauvegarde JSON') +
-        (ecr ? bientot('E7', '🤖 IA', 'Préparer une campagne avec une IA : copier le prompt, coller sa réponse, importer') : '') +
+        // ↓ et 🤖 (E7, essais-ia.js) : écriture seulement ; ↑ Exporter aussi au rôle lecture (un téléchargement n'écrit rien)
+        (ecr ? '<button class="btn petit" type="button" id="ess-importer" title="Importer une sauvegarde">↓ Importer</button><input type="file" id="ess-fichier" accept=".json,application/json" hidden>' : '') +
+        '<button class="btn petit" type="button" id="ess-exporter" title="Exporter une sauvegarde JSON">↑ Exporter</button>' +
+        (ecr ? '<button class="btn petit" type="button" id="ess-ia" title="Préparer une campagne avec une IA : copier le prompt, coller sa réponse, importer">🤖 IA</button>' : '') +
         (c ? '<button class="btn petit" type="button" id="ess-punch" title="Ce qui reste à lever : points rejetés ou sous réserve, observations, actions ouvertes — sur une ou deux pages">⚠ Punch list</button>' : '') +
         (ecr && c ? '<button class="btn petit" type="button" id="ess-archiver-dossier" title="Déposer ce dossier dans le Drive du projet">📤 Archiver</button>' : '') + '</div>';
     }
@@ -278,6 +280,9 @@
       if (t && t.id === 'ess-punch') { fermerPlus(false); imprimerPunch(); return; }
       if (t && t.id === 'ess-dossier') { if (DOS) DOS.choisir(); return; }
       if (t && t.id === 'ess-archiver-dossier') { fermerPlus(false); if (DOS) DOS.archiver(); return; }
+      if (t && t.id === 'ess-exporter') { fermerPlus(false); if (FIC) FIC.exporter(t); return; }
+      if (t && t.id === 'ess-importer') { fermerPlus(false); var choix = $('#ess-fichier'); if (choix && FIC) choix.click(); return; }
+      if (t && t.id === 'ess-ia') { fermerPlus(false); if (!lu) { ui.toast('Campagnes non lues : réessaie quand elles seront chargées.', 'nok'); return; } if (FIC) FIC.ia(); return; }
       if (t && t.id === 'ess-plus') {
         var m = menuPlus();
         if (!m.hidden) { fermerPlus(false); return; }
@@ -285,6 +290,13 @@
         var premiere = m.querySelector('button:not([disabled])');
         if (premiere) premiere.focus();
       }
+    });
+    // ↓ Importer : le fichier choisi (v19 fileInputRestore) ; le même fichier peut être choisi de nouveau
+    $('#ess-entete').addEventListener('change', function (e) {
+      if (e.target.id !== 'ess-fichier') return;
+      var f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (f && FIC) FIC.importer(f);
     });
     function horsMenu(e) {
       if (!vivante()) { document.removeEventListener('keydown', echap); document.removeEventListener('click', horsMenu); document.removeEventListener('focusin', horsMenu); return; }
@@ -1132,12 +1144,16 @@
       try { R.appliquer(montre, x, { op: 'op-montre', par: '', le: '' }); } catch (e) { return; }
       affiche = signer(montre);
     }
-    var V = { ecran: ecran, racine: racine, ctx: ctx, code: code, projet: projet, ecr: ecr, idPoint: idPoint, apresSaisie: null, apresPeinture: null,
+    /** Ouvrir une campagne (import 🤖 : la dernière importée, aucun point ouvert) : retenue sur l'appareil, son tableau de bord. */
+    function ouvrirCampagne(id) { noterMemo(cleP, { cmp: id }); ctx.remplacer(hashProjet + '/' + id); }
+    var V = { ecran: ecran, racine: racine, ctx: ctx, code: code, projet: projet, cleP: cleP, nomProjet: code + ' · ' + p.nom, ouvrirCampagne: ouvrirCampagne, ecr: ecr, idPoint: idPoint, apresSaisie: null, apresPeinture: null,
       vivante: vivante, doc: function () { return doc; }, montre: function () { return montre; }, montrerOp: montrerOp, campagne: courante, saisieOk: saisieOk,
       saisir: saisir, ecrire: ecrire, question: question, avertir: avertir, retourTableau: retourTableau, changerOnglet: changerOnglet, allerVoisin: allerVoisin, voisins: voisins };
     if (E.brancherPoint) E.brancherPoint(V);
     /** 📚 Dossier complet et 📤 Archiver (E6) : essais-dossier.js. */
     var DOS = E.brancherDossier ? E.brancherDossier(V) : null;
+    /** 🤖 IA, ↑ Exporter, ↓ Importer (E7) : essais-ia.js. */
+    var FIC = E.brancherFichiers ? E.brancherFichiers(V) : null;
     var arret = M.sur(suivre);
     peindreProjets();
     if (!doc) { if (projetNeuf()) { doc = R.vide(code, projet); lu = true; } else lire(); }

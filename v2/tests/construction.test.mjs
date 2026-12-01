@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdtempSync } from 'node:fs';
+import os from 'node:os';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import vm from 'node:vm';
-import { construireCible, PORTEE_DECLENCHEURS } from '../outils/construire.mjs';
+import { construireCible, construireDemo, PORTEE_DECLENCHEURS } from '../outils/construire.mjs';
 import { environnement, fichiersServeur } from './faux-gas.mjs';
 
 const sha = t => createHash('sha256').update(t, 'utf8').digest('hex');
@@ -87,4 +88,16 @@ test('manifestes : la portée des déclencheurs (script.scriptapp) dans celui de
   assert.deepEqual({ ...terrain, oauthScopes: source.oauthScopes }, source, 'Terrain : rien d\'autre ne change');
   // la cible qui porte la feuille du matin est celle dont Cible.gs dit journee: true
   for (const [c, v] of [['terrain', true], ['bureau', false]]) assert.equal(environnement(fichiersServeur(c)).ctx.CIBLE_.journee, v, c);
+});
+
+test('démo : le code serveur est collé tel quel, même avec « $\' » (expression régulière de partage/essais.js)', async () => {
+  const sortie = await construireDemo('bureau', path.join(mkdtempSync(path.join(os.tmpdir(), 'ap2-demo-')), 'bureau.html'));
+  const html = readFileSync(sortie, 'utf8');
+  const ligne = readFileSync(new URL('../partage/essais.js', import.meta.url), 'utf8').split('\n').find(l => l.includes("{1,160}$'"));
+  assert.ok(ligne, 'la ligne témoin existe dans partage/essais.js');
+  assert.ok(html.includes(ligne), 'la ligne au « $\' » est intacte dans la démo');
+  // chaque script de la page se compile (un « $\' » interprété par String.replace y recollait la fin de la page)
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  assert.ok(scripts.length >= 2);
+  for (const s of scripts) assert.doesNotThrow(() => new vm.Script(s), s.slice(0, 80));
 });
