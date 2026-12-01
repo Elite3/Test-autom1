@@ -10,7 +10,7 @@
      🤖 IA, ⚠ Punch list, 📤 Archiver ; v19 plusBascule_ : focus sur la 1re action, Échap rend le focus à ⋯, clic ou focus
      ailleurs ferme). Les gestes des tranches à venir sont là, grisés (« Arrive avec la tranche En », l'infobulle v19 dans
      aria-label).
-   - Barre projet (sélecteur commun avec le Suivi et les Interventions, + Projet, 🗑 Archiver le projet), barre campagne
+   - Barre projet (sélecteur commun avec le Suivi et les Interventions, + Nouveau projet, 🗑 Archiver projet : libellés v19 des Essais), barre campagne
      (select trié « Nom — Client », + Nouvelle campagne, badge de révision, 🗑 Supprimer campagne → la 1re restante par
      création, A15).
    - Tableau de bord dans l'ordre v19 : méta (saisie retenue, sans repeinture, envoyée à la sortie du champ), 📝 Contexte,
@@ -81,7 +81,7 @@
   function projets() { return CU.projets(); }
   function trouverProjet(cle) { return projets().filter(function (p) { return p.cle === cle; })[0] || null; }
 
-  /** « + Projet » (v19 promptNewProject) : le formulaire commun « affaire et projet », bouton « Créer le projet ». */
+  /** « + Nouveau projet » (v19 promptNewProject) : le formulaire commun « affaire et projet », bouton « Créer le projet ». */
   function nouveauProjet(ctx) {
     if (!AP2.affaires) { ui.toast('Chargement en cours : réessaie dans un instant.', 'info'); return; }
     AP2.affaires.nouveauChantier(ctx, { titre: '＋ Projet', bouton: 'Créer le projet', ouvrir: function (code, prj) { ctx.aller('essais/' + code + '/' + prj); } });
@@ -125,7 +125,7 @@
     if (cible) { ctx.remplacer('essais/' + cible); return; }   // Retour ne revient pas sur « essais »
     ctx.fil([['Essais']]); ctx.contexte(null);
     zone.innerHTML = ui.entete({ surtitre: 'Essais', titre: 'Essais', sousTitre: 'Aucun projet en cours.' }) +
-      (ctx.peut('ecriture') ? '<div><button class="btn prim" type="button" id="ess-premier-projet">+ Projet</button></div>' : '');
+      (ctx.peut('ecriture') ? '<div><button class="btn prim" type="button" id="ess-premier-projet">+ Nouveau projet</button></div>' : '');
     var b = zone.querySelector('#ess-premier-projet');
     if (b) b.addEventListener('click', function () { nouveauProjet(ctx); });
   }
@@ -158,8 +158,8 @@
       '<div class="ess-actions" id="ess-actions"></div></div>' +
       '<section class="ess-tete">' +
       '<div class="ess-barre-projet"><label class="selecteur-chantier"><span class="sr">Projet</span><select id="ess-projet"></select></label>' +
-      (ecr ? '<button class="btn petit" type="button" id="ess-nouveau-projet">+ Projet</button>' +
-        '<button class="btn petit danger" type="button" id="ess-archiver" title="Archiver le projet actif (non destructif : ses documents restent dans le dossier de l’affaire)">🗑 Archiver le projet</button>' : '') + '</div>' +
+      (ecr ? '<button class="btn petit" type="button" id="ess-nouveau-projet">+ Nouveau projet</button>' +
+        '<button class="btn petit danger" type="button" id="ess-archiver" title="Archiver le projet actif (non destructif : ses documents restent dans le dossier de l’affaire)">🗑 Archiver projet</button>' : '') + '</div>' +
       '<div class="bandeau-seul" id="ess-seul" role="status" hidden></div>' +
       '<div class="ess-barre-campagne" id="ess-barre-campagne"></div></section>' +
       '<div class="ess-ecran" id="ess-ecran"><div class="chargement" role="status">Chargement…</div></div></div>';
@@ -234,7 +234,7 @@
     });
     var bProjet = $('#ess-nouveau-projet');
     if (bProjet) bProjet.addEventListener('click', function () { nouveauProjet(ctx); });
-    /* 🗑 Archiver le projet (v19 confirmArchiveProject : « et ses N campagne(s) ») : l'archivage de projet commun */
+    /* 🗑 Archiver projet (v19 confirmArchiveProject : « et ses N campagne(s) ») : l'archivage de projet commun */
     var bArchiver = $('#ess-archiver');
     if (bArchiver) bArchiver.addEventListener('click', function () {
       if (!AP2.affaires) { ui.toast('Chargement en cours : réessaie dans un instant.', 'info'); return; }
@@ -247,8 +247,9 @@
         (ecr && c ? bientot('E8', '✍<span class="ess-lib"> Relevé à la main</span>', 'Relever les boucles à la main, repère par repère — même contrôle et mêmes fiches que l\'import', 'ess-releve') : '') +
         (c ? bientot('E6', '📚<span class="ess-lib"> Dossier complet</span>', 'Dossier complet avec toutes les preuves — pour diffusion (la révision monte) ou pour relecture (elle reste)', 'ess-dossier') +
           // son « ? » aussi, tant que la section d'aide « essais-dossier » n'existe pas (elle arrive avec E6) : sinon il
-          // ouvrirait en silence le haut du chapitre Essais
-          '<a class="ess-aide" href="#aide/essais/essais-dossier" aria-disabled="true" data-tranche="E6" title="Arrive avec la tranche E6" aria-label="Aide : dossier PDF">?</a>' : '') +
+          // ouvrirait en silence le haut du chapitre Essais. Un <button> sans adresse (pas <a href>) : un clic milieu ou
+          // « ouvrir dans un nouvel onglet » n'ont rien à ouvrir. En E6 : <a class="ess-aide" href="#aide/essais/essais-dossier">
+          '<button class="ess-aide" type="button" aria-disabled="true" data-tranche="E6" title="Arrive avec la tranche E6" aria-label="Aide : dossier PDF">?</button>' : '') +
         // title v19 sans « historique, pièces » tant qu'ils sont reportés (il dirait faux, plan § 7)
         '<button class="btn petit" type="button" id="ess-plus" aria-haspopup="true" aria-expanded="false" aria-controls="ess-plus-menu" aria-label="Autres actions" title="Autres actions : importer, exporter, IA, punch list, archiver">⋯</button>' +
         '<div class="ess-plus-menu" id="ess-plus-menu" hidden>' +

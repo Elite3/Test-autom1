@@ -48,7 +48,7 @@ test('E2 : aide, chapitre Essais (le « ? » de l\'onglet y mène), sections « 
     'grisés', '+ Nouvelle campagne', 'Nom de la campagne :', 'Nouvelle campagne', 'Campagne, Client, Machine / Installation, Site, Auteur / Responsable', 'Tout s\'enregistre en tapant', '10 s', 'Aucun rapport généré',
     '🗑 Supprimer campagne', 'première campagne restante', 'une ligne = une référence', '✍ Visas du procès-verbal', 'Un volet ouvert le reste', 'filtre', 'en changer n\'écrit rien', '+ Ajouter', 'Nouveau point',
     'P001, P002', '⠿', 'au doigt', 'juste avant', 'en attente de synchronisation', 'en un geste un essai daté d\'aujourd\'hui', 'Essai ajouté · P002 ✓', 'Annuler', '7 secondes', 'second appui trop rapide',
-    'Règle prudente du statut d\'un point', 'il reste N essais préparés à faire', '← Retour au tableau de bord', 'lecture', '🗑 Archiver le projet'])
+    'Règle prudente du statut d\'un point', 'il reste N essais préparés à faire', '← Retour au tableau de bord', 'lecture', '🗑 Archiver projet', '+ Nouveau projet'])
     assert.ok(t.includes(mot), 'aide Essais : ' + mot);
   assert.match(sections.demarrer, /Cockpit · Chantier · Essais · Interv\. · Affaires/, 'onglets du téléphone dans l\'ordre du menu');
 });

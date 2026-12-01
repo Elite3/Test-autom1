@@ -3458,6 +3458,12 @@ await im.close();
   await e.goBack();
   await e.waitForSelector('#bandeau');
   assert.match(e.url(), /#cockpit$/, 'l\'adresse qui redirige n\'est pas gardée');
+  // aucun projet : « + Nouveau projet », le libellé v19 des Essais (E:5073), pas « + Projet » des Interventions
+  await e.evaluate(() => { window.__projets = AP2.chantierUI.projets; AP2.chantierUI.projets = () => []; location.hash = '#essais'; });
+  await e.waitForSelector('#ess-premier-projet');
+  assert.equal(await e.textContent('#ess-premier-projet'), '+ Nouveau projet');
+  await e.evaluate(() => { AP2.chantierUI.projets = window.__projets; location.hash = '#cockpit'; });
+  await e.waitForSelector('#bandeau');
   await e.click('nav#nav >> text=Essais');
   await e.waitForSelector('.ess-vide');
   // projet sans campagne (A1) : ni ✍ ni 📚, ni ⚠ Punch list ni 📤 Archiver ; « + Créer une campagne », nom vide → « Nouvelle campagne »
@@ -3465,7 +3471,7 @@ await im.close();
   assert.deepEqual(await e.$$eval('#ess-actions > *:not(.ess-plus-menu)', l => l.map(x => x.textContent.trim())), ['⚡ Essais de boucles', '⋯']);
   assert.deepEqual(await e.$$eval('#ess-plus-menu .btn', l => l.map(x => x.textContent)), ['↓ Importer', '↑ Exporter', '🤖 IA']);
   assert.equal(await e.textContent('#ess-campagne'), '— aucune campagne —');
-  // 🗑 Archiver le projet sans campagne : pas de « et ses 0 campagne(s) » (v19 E:1534-1536, n > 0)
+  // 🗑 Archiver projet sans campagne : pas de « et ses 0 campagne(s) » (v19 E:1534-1536, n > 0)
   await e.click('#ess-archiver');
   assert.match(await e.textContent('.modale p'), /^Archiver le projet "[^"]+" \? Les données ne sont jamais supprimées/);
   await e.click('.modale button:text-is("Annuler")');
@@ -3514,6 +3520,13 @@ await im.close();
   await e.click('#ess-actions > .ess-aide', { force: true });
   await e.waitForSelector('.toast:has-text("Arrive avec la tranche E6")');
   assert.equal(e.url(), avantAide, '« ? » du dossier : on reste sur la page');
+  // ni adresse ni onglet : un clic milieu (auxclick) ou « ouvrir dans un nouvel onglet » n'ont rien à ouvrir avant E6
+  assert.equal(await e.$eval('#ess-actions > .ess-aide', a => a.tagName + ' ' + a.hasAttribute('href')), 'BUTTON false');
+  const nPages = e.context().pages().length;
+  await e.click('#ess-actions > .ess-aide', { button: 'middle', force: true });
+  await e.waitForTimeout(300);
+  assert.equal(e.context().pages().length, nPages, '« ? » du dossier : un clic milieu n\'ouvre aucun onglet');
+  assert.equal(e.url(), avantAide);
   await e.click('#ess-actions .ess-boucles', { force: true });   // aria-disabled : Playwright le croit inactif, le doigt non
   await e.waitForSelector('.toast:has-text("Arrive avec la tranche E8")');
   assert.equal(await fileVide(), 0, 'un geste grisé n\'écrit rien');
@@ -3537,7 +3550,8 @@ await im.close();
   await e.click('#ess-plus');
   assert.deepEqual([await e.isVisible('#ess-plus-menu'), await e.getAttribute('#ess-plus', 'aria-expanded')], [false, 'false'], 'un 2ᵉ clic sur ⋯ referme');
   // Barre projet et barre campagne (v19 E:5077) : campagnes triées « Nom — Client », badge de révision
-  assert.deepEqual((await e.$$eval('.ess-barre-projet .btn', l => l.map(x => x.textContent.trim()))), ['+ Projet', '🗑 Archiver le projet']);
+  // libellés v19 des Essais (E:5073-5074), pas ceux des Interventions (« + Projet », « 🗑 Archiver le projet »)
+  assert.deepEqual((await e.$$eval('.ess-barre-projet .btn', l => l.map(x => x.textContent.trim()))), ['+ Nouveau projet', '🗑 Archiver projet']);
   assert.deepEqual(await e.$$eval('#ess-campagne option', l => l.map(x => x.textContent)), ['FAT armoire TE-01 — Métropole de Lyon', 'SAT poste de relevage']);
   assert.deepEqual(await e.$$eval('#ess-barre-campagne > .btn, #ess-barre-campagne > .ess-rev', l => l.map(x => x.textContent.trim())), ['+ Nouvelle campagne', 'Aucun rapport généré', '🗑 Supprimer campagne']);
   assert.match(await e.getAttribute('#ess-rev', 'title'), /^Indice de révision du dernier dossier diffusé/);
