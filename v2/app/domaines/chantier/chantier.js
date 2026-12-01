@@ -451,11 +451,13 @@
     }
 
     /* ---- Fiches d'intervention liées (v19 L1-AT-77 : intRelire_, intAppliquer_) ----
-       Lues dans la copie de l'appareil (préchargée avec les affaires) ; absente, lue au serveur. La règle « toutes les
-       fiches liées terminées → À valider » est appliquée à l'affichage de ce projet (onglet quelconque, comme la v19), sauf
-       pour une action dont le « ✏ Modifier » est ouvert avec un champ modifié. */
-    function lireInterventions() {
-      if (!interv || intervEnLecture || M.document('interventions', code, projet)) return;
+       En ligne, relues au serveur à l'ouverture du projet et au retour sur l'onglet (v19 : apRpc load à l'ouverture, au
+       focus et à visibilitychange, avant intAppliquer_) ; hors ligne, la copie de l'appareil (préchargée avec les affaires)
+       sert ; absente, lue au serveur au retour du réseau. La règle « toutes les fiches liées terminées → À valider » est
+       appliquée à l'affichage de ce projet (onglet quelconque, comme la v19), une fois la relecture faite, sauf pour une
+       action dont le « ✏ Modifier » est ouvert avec un champ modifié. relire : relire même si une copie existe. */
+    function lireInterventions(relire) {
+      if (!interv || intervEnLecture || (!relire && M.document('interventions', code, projet))) return;
       intervEnLecture = true;
       M.lireDocument('interventions', code, projet, true).then(function () {
         intervEnLecture = false; intervNonLues = false; recharger();
@@ -465,7 +467,7 @@
       });
     }
     function verifierInterventions() {
-      if (!interv) return;
+      if (!interv || intervEnLecture) return;   // relecture en cours : la règle attend les fiches du serveur
       CU.verifierInterventions(ctx, code, projet, { editionModifiee: function (id) { return editionsModifiees().some(function (p) { return p.dataset.edition === id; }); } }).then(function () {
         var d = M.chantier(code, projet);   // op automatique écrite (ou projetée hors ligne) : la vue la montre
         if (contenu.isConnected && d && JSON.stringify(d) !== JSON.stringify(doc)) recharger();
@@ -1163,7 +1165,13 @@
       else if (si !== vuInterv) { vuInterv = si; recharger(); }   // fiches liées changées (relecture, saisie dans Interventions)
       if (intervNonLues && r.enLigne) lireInterventions();   // relues au retour du réseau
     });
-    lireInterventions();
+    // retour sur l'onglet (v19 focus, visibilitychange) : fiches relues au serveur, en ligne
+    var auRetour = function () {
+      if (!contenu.isConnected) { document.removeEventListener('visibilitychange', auRetour); window.removeEventListener('focus', auRetour); return; }
+      if (document.visibilityState !== 'hidden' && M.etat().enLigne) lireInterventions(true);
+    };
+    if (interv) { document.addEventListener('visibilitychange', auRetour); window.addEventListener('focus', auRetour); }
+    lireInterventions(M.etat().enLigne);
     peindre();
     // « Ouvrir » du Cockpit (#chantier/<code>/<projet>/suivi/<id>) : montrer la carte de l'action, centrée et entourée
     // 2,5 s (v19 ckMontrer_ : quelques essais si la carte n'est pas encore peinte).

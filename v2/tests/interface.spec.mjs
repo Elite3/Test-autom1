@@ -2474,6 +2474,38 @@ await nr.waitForSelector('.carte-action:has-text("Paramétrer le poste local") .
 assert.equal(await nr.textContent('.carte-action:has-text("Paramétrer le poste local") .act-int'), '📋 INT-2026-302 · 30/11/2026 · En cours');
 assert.equal(await nr.locator('.act-int-non').count(), 0);
 await nr.close();
+// Deux appareils : en ligne, le Suivi relit les fiches au serveur à l'ouverture du projet et au retour sur l'onglet (v19 apRpc
+// load, CH:2420-2446, 2482-2484) avant la règle « À valider » : une fiche rouverte ailleurs ne la déclenche pas, la ligne 📋
+// montre le statut du serveur ; refermée ailleurs, le retour sur l'onglet la relit et la règle s'applique
+const da = await page('terrain', 1280, 'cockpit');
+await da.waitForSelector('#rub-debloquer .rangee');
+const PA = await da.evaluate(() => { const d = AP2.magasin.documents('interventions').find(x => x.doc.fiches.length === 5); return { code: d.code, projet: d.projet }; });
+const infoA = await da.evaluate(([c, p]) => {
+  const u = { email: FAUX_GAS.email }, a = Chantier_.lire({ code: c, projet: p }).actions.find(x => /V-410/.test(x.texte));
+  const d = Interventions_.appliquer({ code: c, projet: p, rev: Interventions_.lire({ code: c, projet: p }).rev, op: 'op-essai-2app-f', operation: 'creerFiche', date: '2026-11-30', numero: 'INT-2026-910', creeLe: new Date().toISOString(), titre: 'Deux appareils', statut: 'terminee', actionSuivi: { id: a.id, description: a.texte } }, u);
+  return { act: a.id, f: d.fiches[0].id };
+}, [PA.code, PA.projet]);
+await da.evaluate(() => AP2.magasin.forcer());
+await da.waitForFunction(([c, p, f]) => (AP2.magasin.document('interventions', c, p).fiches.find(x => x.id === f) || {}).statut === 'terminee', [PA.code, PA.projet, infoA.f]);
+const autreAppareil = (statut, avant, op) => da.evaluate(([c, p, f, statut, avant, op]) => { const d = Interventions_.lire({ code: c, projet: p });
+  Interventions_.appliquer({ code: c, projet: p, rev: d.rev, op, operation: 'modifierFiche', id: f, champs: { statut }, avant: { statut: avant } }, { email: 'collegue@exemple.fr' }); }, [PA.code, PA.projet, infoA.f, statut, avant, op]);
+const actSrvA = () => da.evaluate(([c, p, a]) => Chantier_.lire({ code: c, projet: p }).actions.find(x => x.id === a).statut, [PA.code, PA.projet, infoA.act]);
+await autreAppareil('en-cours', 'terminee', 'op-essai-2app-r1');
+await da.evaluate(([c, p]) => { location.hash = '#chantier/' + c + '/' + p + '/suivi'; }, [PA.code, PA.projet]);
+await da.waitForSelector('.carte-action:has-text("V-410") .act-int:has-text("En cours")');
+await da.waitForTimeout(800);
+assert.equal(await da.textContent('.carte-action:has-text("V-410") .act-int'), '📋 INT-2026-910 · 30/11/2026 · En cours', 'statut relu au serveur');
+assert.equal(await da.locator('.toast:has-text("à valider : interventions terminées")').count(), 0);
+assert.equal(await actSrvA(), 'a-faire');
+assert.deepEqual(await da.evaluate(() => AP2.magasin.file()), []);
+// refermée ailleurs : le retour sur l'onglet relit les fiches, la règle s'applique
+await autreAppareil('terminee', 'en-cours', 'op-essai-2app-r2');
+await da.evaluate(() => window.dispatchEvent(new Event('focus')));
+await da.waitForSelector('.toast:has-text("1 action(s) à valider : interventions terminées")');
+await da.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal(await actSrvA(), 'a-valider');
+assert.equal(await da.textContent('.carte-action:has-text("V-410") .act-int'), '📋 INT-2026-910 · 30/11/2026 · Terminée');
+await da.close();
 // Téléphone 390 px : « 📋 Faire en intervention » et le bandeau (liste dépliée) sans débordement, boutons de 44 px
 const tm = await page('terrain', 390, 'chantiers');
 await tm.waitForFunction(() => /#chantier\//.test(location.hash));

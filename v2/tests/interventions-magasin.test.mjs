@@ -272,10 +272,12 @@ test('op automatique (validerParInterventions) en conflit, en ligne puis hors li
   assert.deepEqual(etatsFile(o), []);
   assert.notEqual(o.M.chantier('24-117', srv.prj).actions[0].statut, 'a-valider', 'vue relue : la règle sera recalculée');
   assert.notEqual(srv.doc().actions[0].statut, 'a-valider');
-  // sans conflit, elle passe
-  const ok = await o.M.appliquer('chantier', '24-117', srv.prj, { ...auto, fiches: ['int-a-3'] });
+  // sans conflit, elle passe (le serveur la vérifie sur ses fiches : une fiche liée, terminée)
+  const fa = srv.appel(D, 'appliquer', { code: '24-117', projet: srv.prj, rev: srv.interv().rev, op: 'op-int-a3', operation: 'creerFiche', date: '2026-11-30', creeLe: '2026-11-30T08:00:00.000Z', numero: 'INT-2026-093', actionSuivi: { id: srv.act, description: 'x' } }).r.fiches[0].id;
+  srv.appel(D, 'appliquer', { code: '24-117', projet: srv.prj, rev: srv.interv().rev, op: 'op-int-a3-s', operation: 'modifierFiche', id: fa, champs: { statut: 'terminee' }, avant: { statut: 'en-cours' } });
+  const ok = await o.M.appliquer('chantier', '24-117', srv.prj, { ...auto, fiches: [fa] });
   assert.equal(ok.actions[0].statut, 'a-valider');
-  assert.deepEqual(srv.doc().actions[0].intervValidees, ['int-a-3']);
+  assert.deepEqual(srv.doc().actions[0].intervValidees, [fa]);
 });
 
 test('op automatique : rien n\'est écrit tant qu\'une saisie du même document attend un choix (refus ou conflit)', async () => {

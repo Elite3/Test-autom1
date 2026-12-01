@@ -628,6 +628,26 @@ test('import : JSON de l\'IA validé en entier (v19 iaValider), sauvegarde .json
   assert.equal(C.lireSauvegarde({ items: [], projects: [] }).ok, false, 'pas de migration depuis la v19');
 });
 
+test('validerParInterventions au serveur (ctx.fichesInterventions) : posée seulement si les fiches liées du serveur sont toutes terminées et forment l\'ensemble transmis', () => {
+  const d = C.vide('24-117', 'prj-a');
+  appliquer(d, { operation: 'ajouterAction', texte: 'Valider LT-101' }, 'op-vs-1');
+  const [act] = d.actions;
+  const srv = (fiches) => (x) => C.appliquer(d, x, { par: 'tech@x.fr', le: '2026-11-30T08:00:00.000Z', op: 'op-' + Math.random().toString(36).slice(2, 12), fichesInterventions: fiches });
+  const lie = (id, statut) => ({ id, statut, actionSuivi: { id: act.id, description: 'x' } });
+  const x = { operation: 'validerParInterventions', id: act.id, fiches: ['int-a'], auto: true };
+  srv([lie('int-a', 'en-cours')])(x);
+  assert.equal(act.statut, 'a-faire', 'fiche rouverte au serveur : rien');
+  srv([])(x);
+  assert.equal(act.statut, 'a-faire', 'fiche absente du serveur : rien');
+  srv([{ id: 'int-a', statut: 'terminee', actionSuivi: { id: 'act-autre', description: 'y' } }])(x);
+  assert.equal(act.statut, 'a-faire', 'fiche liée à une autre action : rien');
+  srv([lie('int-a', 'terminee'), lie('int-b', 'terminee')])(x);
+  assert.equal(act.statut, 'a-faire', 'ensemble différent de celui du serveur : rien');
+  srv([lie('int-a', 'terminee'), { id: 'int-c', statut: 'en-cours' }])(x);
+  assert.equal(act.statut, 'a-valider', 'fiches liées du serveur toutes terminées : posée');
+  assert.deepEqual(J(act.intervValidees), ['int-a']);
+});
+
 test('validerParInterventions (v19 intAppliquer_) : « À valider » une fois par ensemble de fiches, sans effet sur une action fermée, gardé par ↩', () => {
   const d = C.vide('24-117', 'prj-a');
   appliquer(d, { operation: 'ajouterAction', texte: 'Valider LT-101' }, 'op-va-1');

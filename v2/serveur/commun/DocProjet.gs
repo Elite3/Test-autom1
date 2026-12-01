@@ -14,6 +14,8 @@
  *   fichiersPhotos(doc)    photos des éléments vivants qui ont un fichier : [{ photo, fichier, legende }]
  *   garde(doc, idPhoto)    une photo sortie des éléments vivants mais encore citée ailleurs : son fichier reste (texte à
  *                          afficher, '' pour rien), ou null : il part à la corbeille
+ *   contexte(c, x)         facultatif : champs ajoutés au contexte des règles pour cette opération, lus sous le verrou
+ *                          (Chantier : les fiches du document Interventions pour validerParInterventions)
  *
  * Fusion par champ (Interventions, comme la v19) : si les règles disent l'opération `fusionnable` sur la version actuelle,
  * elle s'applique même si la révision a bougé ; sinon, refus CONFLIT (rien n'est écrasé).
@@ -65,7 +67,9 @@ var DocProjet_ = {
       le = maintenant;   // heure prise sous le verrou (= doc.modifie.le)
       quoi = d.nom + ' ' + c.projet + ' · ' + d.regles.decrire(x, doc);
       var avant = DocProjet_.photos_(d, doc);
-      try { d.regles.appliquer(doc, x, { par: u.email, le: le, op: op }); }
+      var ctx = { par: u.email, le: le, op: op }, sup = d.contexte ? d.contexte(c, x) : null;
+      if (sup) Object.keys(sup).forEach(function (k) { ctx[k] = sup[k]; });
+      try { d.regles.appliquer(doc, x, ctx); }
       catch (e) { if (e.saisie) throw erreur_('SAISIE', e.message); throw e; }
       DocProjet_.retirerEnAttente_(d, doc, u);
       var apres = DocProjet_.photos_(d, doc);

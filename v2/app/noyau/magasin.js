@@ -734,6 +734,8 @@
     documents: documents,
     /** Document gardé d'un projet (copie), ou null. */
     document: function (d, code, projet) { return copie(etat.docs[cleDoc(d, code, projet)]); },
+    /** Une saisie de ce document attend que l'utilisateur choisisse (conflit ou refus) : sa copie n'est pas celle du serveur. */
+    aResoudre: function (d, code, projet) { return aResoudre(cleDoc(d, code, projet)); },
     /** Tous les chantiers connus : [{ cle, code, projet, doc }]. */
     chantiers: function () { return documents('chantier'); },
     chantier: function (code, projet) { return copie(etat.docs[cleChantier(code, projet)]); },

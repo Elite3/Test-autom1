@@ -280,11 +280,15 @@
    * le document des fiches sur l'appareil. opts.editionModifiee(id) : un « ✏ Modifier » de l'action est ouvert avec un
    * champ modifié → rien pour elle (v19 ckEditionModifiee_). Toast « N action(s) à valider : interventions terminées »,
    * qui ne compte que les actions qui n'étaient pas déjà « À valider ». Pas de retour arrière automatique (v19, choix 4).
+   * Rien non plus tant qu'une saisie des fiches du projet est en conflit ou refusée : la copie de l'appareil montre alors
+   * un changement que le serveur n'a pas accepté (v19 : la règle partait des fiches relues au serveur, intRelire_). Le
+   * serveur revérifie de toute façon sur ses propres fiches (partage/chantier.js, validerParInterventions).
    * Rend le nombre annoncé.
    */
   C.verifierInterventions = function (ctx, code, projet, opts) {
     opts = opts || {};
     if (!R() || !ctx || !ctx.peut('ecriture') || (ctx.domaine && !ctx.domaine('interventions'))) return Promise.resolve(0);
+    if (M.aResoudre('interventions', code, projet)) return Promise.resolve(0);
     var di = M.document('interventions', code, projet), dc = M.chantier(code, projet);
     if (!di || !dc) return Promise.resolve(0);
     var liste = R().aValider(di, dc.actions).filter(function (v) {

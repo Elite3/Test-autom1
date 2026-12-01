@@ -504,12 +504,23 @@ var CHANTIER_ = (function () {
      * la constate (op automatique, hors ↩). x = { id, fiches: [ids des fiches liées] }. Sans effet, jamais de refus, si
      * l'action n'est plus ouverte ou si cet ensemble de fiches est déjà validé : une action remise « À faire » n'est pas
      * reforcée tant que l'ensemble ne change pas.
+     * Au serveur, ctx.fichesInterventions = fiches du document Interventions du projet, lues au moment de l'écriture (v19 :
+     * le Suivi relisait les fiches au serveur avant d'appliquer la règle, intRelire_) : la règle n'est posée que si les
+     * fiches liées à l'action y sont toutes « Terminée » et forment l'ensemble transmis. Sinon (copie de l'appareil
+     * périmée, passage « Terminée » refusé ou en conflit), rien ne change, sans refus. Sans ctx.fichesInterventions
+     * (projection sur l'appareil), la copie de l'appareil fait foi.
      */
     validerParInterventions: function (doc, x, ctx) {
       var fiches = (Array.isArray(x.fiches) ? x.fiches : []).map(String).filter(function (id) { return /^int-[A-Za-z0-9_-]{1,120}$/.test(id); }).slice(0, MAX.photos).sort();
       if (!fiches.length) throw Refus('Aucune fiche d\'intervention à prendre en compte.');
       var act = doc.actions.filter(function (z) { return z.id === x.id; })[0];
       if (!act || act.archive || act.type === 'info' || act.statut === 'termine') return;
+      if (Array.isArray(ctx.fichesInterventions)) {
+        var liees = ctx.fichesInterventions.filter(function (f) { return f && f.actionSuivi && typeof f.actionSuivi === 'object' && f.actionSuivi.id === act.id; });
+        var ids = liees.map(function (f) { return String(f.id); }).sort();
+        if (!liees.length || !liees.every(function (f) { return f.statut === 'terminee'; })) return;
+        if (ids.length !== fiches.length || !ids.every(function (v, i) { return v === fiches[i]; })) return;
+      }
       var deja = act.intervValidees;
       if (Array.isArray(deja) && deja.length === fiches.length && deja.every(function (v, i) { return v === fiches[i]; })) return;
       act.statut = 'a-valider';
@@ -713,12 +724,16 @@ var CHANTIER_ = (function () {
         photos: projets.reduce(function (n, p) { return n + p.requises.concat(p.terminees).reduce(function (m, l) { return m + l.photos.length; }, 0); }, 0) } };
   }
 
-  /** Applique une opération sur le document (modifié en place). ctx = { par, le (ISO), op }. */
+  /**
+   * Applique une opération sur le document (modifié en place). ctx = { par, le (ISO), op } ; au serveur, pour
+   * validerParInterventions, aussi fichesInterventions (fiches du document Interventions du projet).
+   */
   function appliquer(doc, x, ctx) {
     if (!x || !a(OPS, x.operation)) throw Refus('Opération inconnue : ' + (x && x.operation));
     var base = String(ctx.op || '').replace(/^op-/, ''), n = 0;
     if (!base) throw Refus('Identifiant de modification manquant.');
     var c = { par: ctx.par, le: ctx.le, id: function (prefixe) { n++; return prefixe + '-' + base + (n > 1 ? '-' + n : ''); } };
+    if (Array.isArray(ctx.fichesInterventions)) c.fichesInterventions = ctx.fichesInterventions;
     OPS[x.operation](doc, x, c);
     return doc;
   }

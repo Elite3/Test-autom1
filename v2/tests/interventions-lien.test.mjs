@@ -113,3 +113,53 @@ test('T6 : lignes 📋 sous l\'action, lues dans la copie de l\'appareil (E20 : 
   assert.equal(o.C.lignesInterventions('24-117', srv.prj, srv.act), '<div class="act-int"><div class="act-int-l">📋 INT-2026-007 · 30/11/2026 · En cours</div></div>');
   assert.equal(o.C.lignesInterventions('24-117', srv.prj, srv.act2), '');
 });
+
+test('T6 : passage « Terminée » en CONFLIT dans Interventions : rien vers le Suivi tant que la saisie attend un choix ; Abandonner laisse l\'action « À faire »', async () => {
+  const srv = serveur();
+  const f = fiche(srv, 'op-int-f21', srv.act2, 'en-cours');
+  const o = await avecUI(srv), ctx = ctxDe();
+  // un autre appareil passe la fiche « À suivre » au serveur, puis l'appareil la passe « Terminée »
+  srv.appel(D, 'appliquer', { code: '24-117', projet: srv.prj, rev: srv.interv().rev, op: 'op-collegue-f21', operation: 'modifierFiche', id: f, champs: { statut: 'a-suivre' }, avant: { statut: 'en-cours' } });
+  await o.M.appliquer(D, '24-117', srv.prj, { operation: 'modifierFiche', id: f, champs: { statut: 'terminee' }, avant: { statut: 'en-cours' } }).catch(() => {});
+  await vider();
+  assert.deepEqual(etatsFile(o), [['modifierFiche', 'conflit']]);
+  assert.equal(o.M.document(D, '24-117', srv.prj).fiches[0].statut, 'terminee', 'la copie de l\'appareil montre la saisie refusée');
+  o.reseau.journal.length = 0;
+  assert.equal(await o.C.verifierInterventions(ctx, '24-117', srv.prj), 0);
+  await vider();
+  assert.equal(o.reseau.journal.filter(e => e.operation === 'validerParInterventions').length, 0, 'rien n\'est parti');
+  assert.deepEqual(o.toasts, []);
+  assert.equal(o.M.chantier('24-117', srv.prj).actions[1].statut, 'a-faire', 'rien de projeté');
+  // Abandonner : la fiche revient « À suivre » ; l'action reste « À faire » partout
+  await o.M.resoudre(o.M.file()[0].id, 'abandonner'); await vider();
+  assert.equal(srv.interv().fiches[0].statut, 'a-suivre');
+  assert.equal(await o.C.verifierInterventions(ctx, '24-117', srv.prj), 0);
+  await vider();
+  assert.equal(statut(srv, srv.act2), 'a-faire');
+});
+
+test('T6 : la règle « À valider » est vérifiée par le serveur sur ses fiches : copie de l\'appareil périmée (fiche rouverte ailleurs) → rien ne change, sans refus ni toast', async () => {
+  const srv = serveur();
+  const f = fiche(srv, 'op-int-f31', srv.act, 'terminee');
+  const o = await avecUI(srv), ctx = ctxDe();
+  assert.equal(o.M.document(D, '24-117', srv.prj).fiches[0].statut, 'terminee', 'copie gardée sur l\'appareil');
+  // un autre appareil rouvre la fiche (« Terminée » → « En cours ») ; la copie de l'appareil n'est pas relue
+  srv.appel(D, 'appliquer', { code: '24-117', projet: srv.prj, rev: srv.interv().rev, op: 'op-collegue-f31', operation: 'modifierFiche', id: f, champs: { statut: 'en-cours' }, avant: { statut: 'terminee' } });
+  assert.equal(await o.C.verifierInterventions(ctx, '24-117', srv.prj), 0);
+  await vider();
+  assert.deepEqual(o.toasts, []);
+  assert.deepEqual(etatsFile(o), [], 'ni conflit ni refus');
+  assert.equal(statut(srv, srv.act), 'a-faire');
+  assert.equal(srv.doc().actions[0].intervValidees, undefined);
+  // une fiche liée de plus au serveur, encore « En cours » : l'ensemble transmis (une seule fiche terminée) ne suffit pas
+  srv.appel(D, 'appliquer', { code: '24-117', projet: srv.prj, rev: srv.interv().rev, op: 'op-collegue-f31b', operation: 'modifierFiche', id: f, champs: { statut: 'terminee' }, avant: { statut: 'en-cours' } });
+  const f2 = fiche(srv, 'op-int-f32', srv.act, 'en-cours');
+  assert.equal(await o.C.verifierInterventions(ctx, '24-117', srv.prj), 0);
+  await vider();
+  assert.equal(statut(srv, srv.act), 'a-faire');
+  // fiches relues : la règle repart et le serveur l'accepte
+  srv.appel(D, 'appliquer', { code: '24-117', projet: srv.prj, rev: srv.interv().rev, op: 'op-collegue-f32', operation: 'modifierFiche', id: f2, champs: { statut: 'terminee' }, avant: { statut: 'en-cours' } });
+  await o.M.lireDocument(D, '24-117', srv.prj);
+  assert.equal(await o.C.verifierInterventions(ctx, '24-117', srv.prj), 1);
+  assert.equal(statut(srv, srv.act), 'a-valider');
+});

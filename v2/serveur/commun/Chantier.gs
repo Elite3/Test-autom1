@@ -35,6 +35,13 @@ var Chantier_ = {
       garde: function (doc, id) {
         if ((doc.supprimees || []).some(function (z) { return (z.photos || []).some(function (p) { return p.id === id; }); })) return '';
         return CHANTIER_.trouverPhoto(doc, id) ? 'Photo retirée du suivi. Son fichier reste dans Drive : un compte rendu émis la cite encore.' : null;
+      },
+      // règle « toutes les fiches liées terminées → À valider » : vérifiée sur les fiches du serveur, jamais sur la
+      // copie de l'appareil qui l'envoie (périmée, ou portant un passage « Terminée » refusé ou en conflit)
+      contexte: function (c, x) {
+        if (x.operation !== 'validerParInterventions') return null;
+        var lu = Stockage_.lireJson(c.dossier, Interventions_.fichier(c.projet));
+        return { fichesInterventions: lu.existe && Array.isArray(lu.doc.fiches) ? lu.doc.fiches : [] };
       }
     };
   },
