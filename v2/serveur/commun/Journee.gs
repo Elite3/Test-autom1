@@ -237,6 +237,22 @@ var Journee_ = {
     return n;
   },
 
+  /**
+   * Pour le déclencheur du matin (v19 minuterieSansReglage_, L1-AT-18) : si AutoPilot n'est pas installé (propriétaire ou
+   * dossier racine non enregistrés), le note au journal et rend ce texte ; sinon ''. Rien n'est lu ni écrit : sans
+   * propriétaire enregistré, il n'y a ni déclencheur légitime à servir ni garde possible (C10), donc rien à protéger.
+   */
+  sansInstallation_: function () {
+    var p = PropertiesService.getScriptProperties(), m = [];
+    if (!p.getProperty('AP2_PROPRIETAIRE')) m.push('propriétaire');
+    if (!p.getProperty('AP2_RACINE_ID')) m.push('dossier AutoPilot');
+    if (!m.length) return '';
+    var texte = Journee_.FONCTION + ' : AutoPilot n\'est pas installé (' + m.join(', ') + ' non enregistré' + (m.length > 1 ? 's' : '') + ') — rien fait (aucune lecture, aucune écriture).'
+      + ' Le propriétaire lance INSTALLER depuis l\'éditeur Apps Script, puis INSTALLER_JOURNEE dans AutoPilot Terrain.';
+    Logger.log(texte);
+    return texte;
+  },
+
   /** Garde du déclencheur (C10) : l'utilisateur effectif doit être le propriétaire enregistré. */
   garderDeclencheur_: function () {
     var effectif = '';
@@ -317,8 +333,9 @@ function RETIRER_JOURNEE() {
   return texte;
 }
 
-/** Le déclencheur du matin : rien le samedi ni le dimanche (jour de Paris). */
+/** Le déclencheur du matin : rien le samedi ni le dimanche (jour de Paris) ; rien sur une installation incomplète (le journal le dit). */
 function JOURNEE_DU_MATIN(e) {
+  if (Journee_.sansInstallation_()) return null;   // v19 minuterieSansReglage_ (L1-AT-18) : ni lecture, ni écriture, ni mail d'échec
   Journee_.garderDeclencheur_();
   var auj = Affaires_.jourParis_(Journee_.maintenant_()), js = new Date(auj + 'T12:00:00Z').getUTCDay();
   if (js === 0 || js === 6) { Logger.log('Feuille de route : week-end, rien à préparer'); return null; }

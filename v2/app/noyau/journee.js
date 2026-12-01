@@ -320,13 +320,15 @@
       if (!M.etat().enLigne) { etat('Hors connexion au serveur : seule la version à jour peut s’imprimer.'); return; }
       M.appel('journee', 'etat', {}, 20000).then(function (r) {
         if (!vivante()) return;
-        var a = r && r.aujourdhui;
+        // réponse vide : « Serveur injoignable (pas de réponse) », jamais « pas activée » (v19 Suivi:1336 `!r || !r.ok`)
+        if (!r) { poserEtat('Serveur injoignable (pas de réponse) : la version à jour s’imprime quand même.', true); return; }
+        var a = r.aujourdhui;
         if (a && /^https:\/\//.test(a.url || '')) {
           lien.href = a.url; lien.hidden = false;
           $('#mj-pdf-s').textContent = 'Préparé à ' + (a.heure || '?') + (a.incomplete ? ' — ⚠ INCOMPLET : une lecture a échoué (voir le bas de la feuille)' : ' avec toutes les lignes')
             + ', rangé dans le Drive (dossier « Feuilles de route »). Il ne tient pas compte de ce qui a changé depuis.';
           poserEtat('');
-        } else if (!r || !r.installee) {
+        } else if (!r.installee) {
           var avant = 'La préparation automatique du matin n’est pas activée : c’est une étape d’installation que l’administrateur fait une fois (',
             apres = '). La version à jour s’imprime quand même.', texteLien = 'voir l’aide, Administration';
           poserEtat(avant + texteLien + apres, true, esc(avant) + '<a href="#' + AIDE_ADMIN + '" data-aide="' + AIDE_ADMIN + '">' + esc(texteLien) + '</a>' + esc(apres));

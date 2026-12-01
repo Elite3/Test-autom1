@@ -337,6 +337,23 @@ test('J3 JOURNEE_DU_MATIN : rien le samedi ni le dimanche (jour de Paris) ; visi
   assert.equal(docJ(env).modifie.par, 'damien@exemple.fr');
 });
 
+test('J3 JOURNEE_DU_MATIN sur une installation incomplète : rien fait, le journal le dit, aucune erreur (v19 minuterieSansReglage_)', () => {
+  // jamais installé : ni propriétaire ni dossier
+  const env = environnement(fichiersServeur('terrain'));
+  env.etat.maintenant = MARDI;
+  env.etat.email = ''; env.etat.effectif = 'damien@exemple.fr';
+  assert.equal(env.ctx.JOURNEE_DU_MATIN({ triggerUid: 'decl-1' }), null);
+  assert.equal(env.etat.journal.slice(-1)[0], 'JOURNEE_DU_MATIN : AutoPilot n\'est pas installé (propriétaire, dossier AutoPilot non enregistrés) — rien fait (aucune lecture, aucune écriture).'
+    + ' Le propriétaire lance INSTALLER depuis l\'éditeur Apps Script, puis INSTALLER_JOURNEE dans AutoPilot Terrain.');
+  assert.equal(env.ctx.DriveApp.getFoldersByName('AutoPilot v2').hasNext(), false, 'aucun dossier créé');
+  // propriétaire enregistré mais dossier racine oublié (propriété retirée) : rien non plus
+  const env2 = serveurJ3();
+  env2.script.deleteProperty('AP2_RACINE_ID');
+  env2.etat.email = ''; env2.etat.effectif = 'damien@exemple.fr';
+  assert.equal(env2.ctx.JOURNEE_DU_MATIN({ triggerUid: 'decl-1' }), null);
+  assert.match(env2.etat.journal.slice(-1)[0], /^JOURNEE_DU_MATIN : AutoPilot n'est pas installé \(dossier AutoPilot non enregistré\) — rien fait/);
+});
+
 test('J3 INSTALLER_JOURNEE : Terrain → un déclencheur à 6 h (Paris), installation notée, feuille préparée ; réinstallation = un seul ; Bureau et autre compte refusés', () => {
   const env = serveurJ3();
   const a = affaire(env, '24-117', 'STEP', ['Traitement']);

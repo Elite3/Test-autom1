@@ -540,6 +540,13 @@ assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/
   assert.equal(e.alerte, true);
   assert.match(e.texte, /^Serveur injoignable \(journee\.json est illisible \(JSON invalide\)\..*\) : la version à jour s’imprime quand même\.$/);
   await fermerParFermer();
+  // réponse vide du serveur : « Serveur injoignable (pas de réponse) », pas « pas activée » (v19 Suivi:1336 `!r || !r.ok`)
+  await mj.evaluate(() => { const o = window.__appel = AP2.magasin.appel; AP2.magasin.appel = (d, a, x, t) => (d === 'journee' ? Promise.resolve(null) : o(d, a, x, t)); });
+  await ouvrir();
+  e = await etatPdf();
+  assert.deepEqual(e, { texte: 'Serveur injoignable (pas de réponse) : la version à jour s’imprime quand même.', alerte: true, visible: true, lien: false });
+  await mj.evaluate(() => { AP2.magasin.appel = window.__appel; });
+  await fermerParFermer();
   const inst = { cible: 'terrain', par: 'demo@exemple.fr', le: '2026-11-30T05:00:00.000Z' };
   await poserJournee({ installation: inst, dernier: { id: 'f1', url: 'https://drive.google.com/file/d/f1', auj: 'AUJ', heure: '06:12' } });
   await ouvrir();
