@@ -333,10 +333,12 @@ function RETIRER_JOURNEE() {
   return texte;
 }
 
-/** Le déclencheur du matin : rien le samedi ni le dimanche (jour de Paris) ; rien sur une installation incomplète (le journal le dit). */
+/** Le déclencheur du matin : visiteur refusé dès qu'un propriétaire est enregistré ; rien sur une installation incomplète (le journal le dit) ; rien le samedi ni le dimanche (jour de Paris). */
 function JOURNEE_DU_MATIN(e) {
+  // v19 : la garde d'abord (gardeEditeur_), puis les réglages (minuterieSansReglage_). Sans propriétaire enregistré, aucune
+  // garde n'est possible (C10) : seul le contrôle d'installation joue (rien, sans erreur, donc sans mail d'échec).
+  if (PropertiesService.getScriptProperties().getProperty('AP2_PROPRIETAIRE')) Journee_.garderDeclencheur_();
   if (Journee_.sansInstallation_()) return null;   // v19 minuterieSansReglage_ (L1-AT-18) : ni lecture, ni écriture, ni mail d'échec
-  Journee_.garderDeclencheur_();
   var auj = Affaires_.jourParis_(Journee_.maintenant_()), js = new Date(auj + 'T12:00:00Z').getUTCDay();
   if (js === 0 || js === 6) { Logger.log('Feuille de route : week-end, rien à préparer'); return null; }
   return Journee_.preparer_().info;

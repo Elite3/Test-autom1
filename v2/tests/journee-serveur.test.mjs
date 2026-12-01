@@ -352,6 +352,12 @@ test('J3 JOURNEE_DU_MATIN sur une installation incomplète : rien fait, le journ
   env2.etat.email = ''; env2.etat.effectif = 'damien@exemple.fr';
   assert.equal(env2.ctx.JOURNEE_DU_MATIN({ triggerUid: 'decl-1' }), null);
   assert.match(env2.etat.journal.slice(-1)[0], /^JOURNEE_DU_MATIN : AutoPilot n'est pas installé \(dossier AutoPilot non enregistré\) — rien fait/);
+  // même installation incomplète, appel par un visiteur (google.script.run) : refusé AVANT le contrôle d'installation (ordre v19 :
+  // gardeEditeur_ puis minuterieSansReglage_), rien de plus au journal
+  const notes = env2.etat.journal.length;
+  env2.etat.email = 'visiteur@exemple.fr'; env2.etat.effectif = null;
+  assert.throws(() => env2.ctx.JOURNEE_DU_MATIN({ triggerUid: 'x' }), /réservé au déclencheur du matin posé par le propriétaire enregistré/);
+  assert.equal(env2.etat.journal.length, notes, 'visiteur : aucune ligne au journal du propriétaire');
 });
 
 test('J3 INSTALLER_JOURNEE : Terrain → un déclencheur à 6 h (Paris), installation notée, feuille préparée ; réinstallation = un seul ; Bureau et autre compte refusés', () => {
