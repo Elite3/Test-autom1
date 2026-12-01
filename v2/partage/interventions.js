@@ -508,6 +508,20 @@ var INTERVENTIONS_ = (function () {
     var serie = 'interventions-fiche-' + nomPourFichier(projet) + '-' + n + '-';
     return { nom: serie + jourDepot, serie: serie };
   }
+  /**
+   * Filtres actifs dits dans le rapport complet (V4 : la v19 ne disait que le site, dans le titre ; le lecteur ne savait
+   * pas que la liste était partielle) : « filtres : statut À suivre, 30 derniers jours, recherche « LT » », '' sinon.
+   * Le site n'y est pas répété : il est déjà dans le titre, le pied et le nom du fichier (v19).
+   */
+  function texteFiltres(filtres) {
+    filtres = filtres || {};
+    var t = [], q = String(filtres.q || '').trim();
+    if (filtres.statut) t.push('statut ' + (LIBELLES[filtres.statut] || filtres.statut));
+    if (PERIODES[String(filtres.periode)]) t.push(PERIODES[String(filtres.periode)]);
+    if (q) t.push('recherche « ' + q + ' »');
+    return t.length ? 'filtres : ' + t.join(', ') : '';
+  }
+  var PERIODES = { 30: '30 derniers jours', 90: '3 derniers mois', 365: '12 derniers mois' };
   /** Fichier téléchargé : « base[-site]-AAAA-MM-JJ.ext » ; seuls les caractères interdits du site deviennent « _ ». */
   function nomExport(base, site, jourExport, ext) {
     var s = site ? '-' + String(site).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_') : '';
@@ -524,6 +538,6 @@ var INTERVENTIONS_ = (function () {
     sites: sites, siteUnique: siteUnique, trier: trier, filtrer: filtrer, chiffres: chiffres, tempsParSite: tempsParSite, tempsParMois: tempsParMois,
     fmtDuree: fmtDuree, fmtDate: fmtDate, extrait: extrait, ficheManques: ficheManques,
     fichesLibres: fichesLibres, fichesDeAction: fichesDeAction, aValider: aValider,
-    nomPourFichier: nomPourFichier, nomDepot: nomDepot, nomExport: nomExport, plusJours: plusJours
+    nomPourFichier: nomPourFichier, nomDepot: nomDepot, nomExport: nomExport, texteFiltres: texteFiltres, plusJours: plusJours
   };
 })();

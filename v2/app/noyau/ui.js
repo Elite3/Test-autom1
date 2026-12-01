@@ -153,6 +153,20 @@
     return t.length ? t[t.length - 1]._modale || null : null;
   };
 
+  /**
+   * Télécharge un fichier produit sur l'appareil (v19 telecharger : Blob + lien « download ») ; sans « download »
+   * (vieux navigateur), le fichier s'ouvre dans un nouvel onglet, d'où l'enregistrer.
+   */
+  ui.telecharger = function (nom, contenu, type) {
+    var b = new Blob([contenu], { type: type || 'text/plain;charset=utf-8' }), u = URL.createObjectURL(b);
+    var a = document.createElement('a');
+    a.href = u; a.download = nom; a.rel = 'noopener'; a.hidden = true;
+    document.body.appendChild(a);
+    if ('download' in a) a.click(); else window.open(u, '_blank');
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+  };
+
   /** Valeurs d'un formulaire (champs avec name). */
   ui.valeurs = function (racine) {
     var o = {};

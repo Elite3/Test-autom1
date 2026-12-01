@@ -356,3 +356,12 @@ details.archives summary{cursor:pointer;color:var(--discret);font-weight:600;pad
 .crj-auto input{width:20px;height:20px;accent-color:var(--prim)}
 @media(max-width:600px){.carte-action{grid-template-columns:auto minmax(0,1fr)}.gestes-action{grid-column:2;justify-content:flex-start}.apercu-cr .feuille{padding:10px}}
 @media(pointer:coarse){.icone-btn.petit{width:max(44px,calc(var(--cible) - 4px));height:max(44px,calc(var(--cible) - 4px))}.vignette .retirer,.suppr-note,.lien-repondre,.gestes-action .etat{min-width:36px;min-height:36px}}
+/* dépôts Drive des impressions (v19 apImprBandeau_) : bandeaux fixes en haut, empilés, ✕ de 44 px */
+.depots{position:fixed;left:8px;right:8px;top:8px;z-index:70;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.depots:empty{display:none}
+.depot-bandeau{pointer-events:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 6px 6px 12px;border-radius:var(--r-carte);border:max(var(--trait),var(--trait-min),1px) solid currentColor;font-size:var(--second);font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.depot-bandeau span{flex:1;min-width:0;overflow-wrap:anywhere}
+.depot-bandeau.ok{color:var(--ok);background:var(--ok-f)}.depot-bandeau.ko{color:var(--nok);background:var(--nok-f);border-width:2px}.depot-bandeau.info{color:var(--cours);background:var(--cours-f)}
+.depot-bandeau .btn{min-height:max(44px,var(--cible))}
+.depot-fermer{appearance:none;border:0;background:none;color:inherit;font:inherit;font-size:1.1em;cursor:pointer;min-width:max(44px,var(--cible));min-height:max(44px,var(--cible))}
+@media print{.depots{display:none!important}}

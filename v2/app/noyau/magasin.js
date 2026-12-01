@@ -240,8 +240,8 @@
   /** Appel réseau surveillé : une panne réseau fait passer hors ligne, une réponse fait repasser en ligne. */
   function appel(d, a, x, delai) {
     return AP2.rpcBrut(d, a, x, delai).then(function (r) { if (!enLigne) passerEnLigne(); return r; }, function (e) {
-      // un envoi d'image trop long n'est pas une coupure : le reste de l'appli reste en ligne
-      if (e.code === 'RESEAU' && !(e.delai && a === 'envoyerPhoto')) passerHorsLigne();
+      // un envoi d'image (ou la conversion d'une impression en PDF) trop long n'est pas une coupure : l'appli reste en ligne
+      if (e.code === 'RESEAU' && !(e.delai && (a === 'envoyerPhoto' || a === 'deposer'))) passerHorsLigne();
       throw e;
     });
   }

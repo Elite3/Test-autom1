@@ -41,11 +41,14 @@ export function serveur() {
  * o.avortee() vrai : la connexion ouverte est perdue, mais l'échec arrive par t.onabort (UnknownError), sans
  *   exception ; toutes les transactions suivantes de cette connexion avortent aussi, une nouvelle ouverture répare.
  */
-export function fauxIDB(stock, o = {}) {
+export function fauxIDB(stock0, o = {}) {
   const compte = { ouvertures: 0 };
   const idb = {
     compte,
-    open() {
+    open(nom) {
+      // une base par nom : les photos dans stock0 (les tests l'inspectent), les autres (file des dépôts) à côté, sur le
+      // même objet pour survivre comme lui à un « rechargement »
+      const stock = !nom || /^ap2-photos/.test(nom) ? stock0 : ((stock0.bases = stock0.bases || new Map()).get(nom) || stock0.bases.set(nom, new Map()).get(nom));
       const req = {};
       setTimeout(() => {
         compte.ouvertures++;
@@ -99,7 +102,7 @@ export function fauxIDB(stock, o = {}) {
  * reseau = { coupe, delai(d,a,x), avant(d,a,x), perdreReponse(d,a,x), expirer(d,a,x) → 'avant' | 'apres' | falsy, journal: [] }
  *   expirer : simule un délai dépassé (rpc.js : RESEAU avec delai = vrai), la requête atteint le serveur ('apres') ou non ('avant').
  */
-export function onglet(srv, { ls = new Map(), stock = new Map(), idb = {}, reseau = {}, lsPlein = null } = {}) {
+export function onglet(srv, { ls = new Map(), stock = new Map(), idb = {}, reseau = {}, lsPlein = null, noyau = [] } = {}) {
   reseau.journal = reseau.journal || [];
   const fenetre = { AP2_AMORCE: { cible: 'terrain', moi: { email: 'damien@exemple.fr' } }, addEventListener() {} };
   const localStorage = { getItem: k => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => { if (lsPlein && lsPlein(k, String(v))) { const e = new Error('quota'); e.name = 'QuotaExceededError'; throw e; } ls.set(k, String(v)); }, removeItem: k => ls.delete(k) };
@@ -130,10 +133,10 @@ export function onglet(srv, { ls = new Map(), stock = new Map(), idb = {}, resea
       if (rep.ok) ok(rep.r); else ko(erreur(rep.code, rep.message));
     }, (reseau.delai && reseau.delai(d, a, x)) || 1);
   });
-  for (const f of ['noyau/photos.js', 'noyau/magasin.js']) {
+  for (const f of ['noyau/photos.js', 'noyau/magasin.js', ...noyau]) {
     vm.runInContext('(function(window){' + readFileSync(new URL(f, APP), 'utf8') + '}).call(this, window);', ctx, { filename: f });
   }
-  return { ctx, AP2: fenetre.AP2, M: fenetre.AP2.magasin, P: fenetre.AP2.photos, ls, stock, idb: indexedDB, reseau };
+  return { ctx, AP2: fenetre.AP2, M: fenetre.AP2.magasin, P: fenetre.AP2.photos, D: fenetre.AP2.depots, ls, stock, idb: indexedDB, reseau };
 }
 
 /** Onglet démarré et chargé. */

@@ -1,5 +1,5 @@
 /* Interventions (v19 AT_Interventions, « Suivi d'intervention ») : les fiches d'intervention d'un projet.
-   Tranches T2 (écran Liste), T3 (écran Fiche) et T4 (photos de la fiche), sur le déroulé de la v19.
+   Tranches T2 (écran Liste), T3 (écran Fiche), T4 (photos de la fiche) et T5 (documents), sur le déroulé de la v19.
    - En-tête : « Suivi d'intervention · N » (N fiches du projet, sans filtre), puis 📤, ☰ (Export / sauvegarde), + Intervention
      et ⋯ (Autres actions : 📊 Temps passé) ; sous lui, la barre projet (sélecteur groupé par affaire, + Projet,
      🗑 Archiver le projet) et le bandeau « Un seul projet dans l'affaire » (affaire choisie sous la barre, comme le Suivi).
@@ -17,8 +17,12 @@
      (repeinture) et le n° (avis) redessinent. Une relecture venue d'ailleurs pendant une saisie attend la sortie du champ.
    - Rôle « lecture » : écran consultatif (+ Intervention, + Projet, 📤, Restaurer, 🗑, ⎘, ✂ Délier, Renuméroter masqués ;
      champs de la fiche désactivés, photos sans ajout, légende ni ✕).
-   Les gestes des tranches suivantes sont présents mais désactivés (« Arrive avec la tranche Tn ») : le dépôt,
-   l'impression et les documents (T5), le temps passé, les exports et la sauvegarde (T7). */
+   - Documents (T5, v19 imprimerFiche_, btnArchiveCR, exportHtml ; mise en page : noyau/interventions-docs.js) :
+     🖨 Imprimer (n° attribué s'il manque, n° en double, ce qui manque au client, photos pas chargées, puis impression
+     et dépôt du PDF dans Interventions/Rapports par la file des dépôts, noyau/depots.js) ; 📤 dépose le rapport complet
+     de la liste filtrée ; ☰ › 🖼 Rapport complet (photos) le télécharge en .html autoportant.
+   Les gestes des tranches suivantes sont présents mais désactivés (« Arrive avec la tranche Tn ») : le temps passé, les
+   exports texte et la sauvegarde (T7). */
 (function () {
   var ui = AP2.ui, esc = ui.esc, M = AP2.magasin, CU = AP2.chantierUI, R = INTERVENTIONS_;
   var DERNIER = 'ap2:interventions:dernier';
@@ -104,6 +108,15 @@
   var creee = function (doc, numero, cree) { return ((doc && doc.fiches) || []).filter(function (f) { return f.numero === numero && f.creeLe === cree; })[0] || null; };
   /** Paragraphes d'une question v19 (confirm : lignes séparées par \n). */
   var paragraphes = function (t) { return t.split('\n\n').map(function (p) { return '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>'; }).join(''); };
+  /** Question v19 (confirm : OK / Annuler, même texte) → Promise<booléen> ; Échap ou le voile valent Annuler. */
+  function question(titre, texte) {
+    return new Promise(function (ok) {
+      ui.modale({ titre: titre, corps: paragraphes(texte), surFermeture: function () { ok(false); },
+        actions: [{ libelle: 'Annuler', fn: function () { ok(false); } }, { libelle: 'OK', prim: true, fn: function () { ok(true); } }] });
+    });
+  }
+  /** v19 : « N photos ne sont pas encore chargées et manqueront » / « 1 photo n’est pas encore chargée et manquera », puis « à la fiche. » ou « au rapport. ». */
+  var textePhotos = function (n, ou) { return n + (n > 1 ? ' photos ne sont pas encore chargées et manqueront' : ' photo n’est pas encore chargée et manquera') + ' ' + ou + '.'; };
 
   /* ---------- Le projet : en-tête, barre projet, panneaux, puis la liste ou une fiche ---------- */
   function vueProjet(zone, params, ctx) {
@@ -123,7 +136,7 @@
       '<div class="int-entete"><h1 class="int-titre">Suivi d\'intervention<span class="int-compte" id="int-compte"></span>' +
       '<a class="int-aide" href="#aide/interventions" title="Aide" aria-label="Aide : Interventions">?</a></h1>' +
       '<div class="int-actions">' +
-      (ecr ? '<button class="btn petit" type="button" id="int-deposer" aria-label="Déposer le rapport complet dans le Drive du projet"' + plusTard('T5') + '>📤</button>' : '') +
+      (ecr ? '<button class="btn petit" type="button" id="int-deposer" title="Déposer le rapport complet (liste filtrée) dans Interventions/Rapports du projet (Drive)" aria-label="Déposer le rapport complet dans le Drive du projet">📤</button>' : '') +
       '<button class="btn petit" type="button" id="int-menu" title="Export / sauvegarde" aria-label="Export / sauvegarde" aria-expanded="false" aria-controls="int-panneau-menu">☰</button>' +
       (ecr ? '<button class="btn petit prim" type="button" id="int-nouvelle">+ Intervention</button>' : '') +
       '<button class="btn petit" type="button" id="int-plus" aria-haspopup="true" aria-expanded="false" aria-controls="int-plus-menu" aria-label="Autres actions" title="Autres actions : temps passé">⋯</button>' +
@@ -135,7 +148,7 @@
       '<div class="bandeau-seul" id="int-seul" role="status" hidden></div>' +
       '<section class="carte int-panneau" id="int-panneau-menu" hidden><div class="corps">' +
       '<h3>Export</h3><div class="rang int-rangee">' +
-      '<button class="btn petit" type="button"' + plusTard('T5') + '>🖼 Rapport complet (photos)</button>' +
+      '<button class="btn petit" type="button" id="int-rapport">🖼 Rapport complet (photos)</button>' +
       '<button class="btn petit" type="button"' + plusTard('T7') + '>📄 Markdown (texte seul)</button>' +
       '<button class="btn petit" type="button"' + plusTard('T7') + '>💡 Fiches REX seules</button>' +
       '<button class="btn petit" type="button"' + plusTard('T7') + '>📊 CSV (temps passé)</button></div>' +
@@ -273,6 +286,59 @@
       AP2.affaires.archiverProjet(code, projet, function () { ctx.aller('interventions'); }, { outil: 'interventions', n: fiches().length });
     });
 
+    /* ======================= Documents (T5) : dépôt 📤 et rapport complet 🖼 (liste filtrée) ======================= */
+    var D = AP2.interventionsDocs;
+    /** Projet dans les noms de fichiers, tel que le serveur le lit dans l'affaire (lot puis nom) : jamais l'étiquette « Projet / ligne ». */
+    function nomProjet() {
+      var a = M.affaire(code), q = a && (a.projets || []).filter(function (x) { return x.id === projet; })[0];
+      return q ? (q.lot ? q.lot + ' ' : '') + q.nom : p.nom;
+    }
+    /**
+     * Dépôt dans Affaires/<code>/Interventions/Rapports/ par la file des dépôts (v19 interventionsDeposer_) : la clé est
+     * la série d'une fiche (une réimpression remplace celle en attente), sinon le nom du rapport.
+     */
+    function deposer(genre, numero, html) {
+      var j = M.aujourdhui(), n = R.nomDepot(genre, nomProjet(), numero, j);
+      return AP2.depots.deposer({ cle: 'interventions|' + cleP + '|' + (n.serie || n.nom), domaine: 'interventions', code: code, projet: projet,
+        genre: genre, numero: numero, jour: j, html: html, nom: n.nom, ou: 'Interventions/Rapports' });
+    }
+    /**
+     * Rapport complet de la liste filtrée (v19 crDocumentHtml, accepterRapportIncomplet_) → le document, ou '' : liste
+     * vide (toast « rien »), ou photos pas encore chargées et « Continuer quand même ? » refusé.
+     */
+    function rapportComplet(rien) {
+      if (!lu) { ui.toast('Interventions non lues : réessaie quand elles seront chargées.', 'nok'); return Promise.resolve(''); }
+      var l = R.filtrer(fiches(), FILTRES, M.aujourdhui());
+      if (!l.length) { ui.toast(rien, 'info'); return Promise.resolve(''); }
+      return D.images(code, projet, l).then(function (r) {
+        var html = function () { return D.rapport(l, { site: FILTRES.site, filtres: R.texteFiltres(FILTRES), images: r.images, aujourdhui: M.aujourdhui() }); };
+        if (!r.manquantes) return html();
+        return question('Photos manquantes', textePhotos(r.manquantes, 'au rapport') + '\n\nContinuer quand même ?').then(function (oui) { return oui ? html() : ''; });
+      });
+    }
+    /** Un geste de document à la fois par bouton (les photos se chargent : un double clic ne fait qu'un document). */
+    function unSeul(bouton, fn) {
+      if (!bouton) return;
+      bouton.addEventListener('click', function () {
+        if (bouton.dataset.occupe) return;
+        bouton.dataset.occupe = '1';
+        var libre = function () { delete bouton.dataset.occupe; };
+        fn().then(libre, function (e) { libre(); ui.toast(e.message, 'nok'); });
+      });
+    }
+    // 📤 (v19 btnArchiveCR) : aucune fenêtre ; « Rien à déposer » si la liste filtrée est vide
+    unSeul($('#int-deposer'), function () {
+      return rapportComplet('Rien à déposer').then(function (html) { if (html) deposer('rapport', '', html); });
+    });
+    // ☰ › 🖼 Rapport complet (photos) (v19 exportHtml) : fichier .html autoportant, photos incluses
+    unSeul($('#int-rapport'), function () {
+      return rapportComplet('Rien à exporter').then(function (html) {
+        if (!html) return;
+        ui.telecharger(R.nomExport('interventions', FILTRES.site, M.aujourdhui(), 'html'), html, 'text/html;charset=utf-8');
+        ui.toast('Rapport complet exporté', 'ok');
+      });
+    });
+
     var peindreDoc;
     if (idFiche) peindreDoc = ecranFiche(); else peindreDoc = ecranListe();
 
@@ -402,7 +468,7 @@
           '<div class="int-fiche-gestes">' +
           (ecr ? '<button class="btn petit" type="button" id="int-photo" data-photo-prendre="camera" title="Prendre une photo">📷 Photo</button>' +
             '<button class="btn petit" type="button" id="int-galerie" data-photo-prendre="galerie" title="Choisir une photo du telephone">🖼️ Galerie</button>' : '') +
-          '<button class="btn petit" type="button" id="int-imprimer" aria-label="Imprimer (ou enregistrer en PDF) le rapport de CETTE intervention, pour le client"' + plusTard('T5') + '>🖨 Imprimer</button>' +
+          '<button class="btn petit" type="button" id="int-imprimer" title="Imprimer (ou enregistrer en PDF) le rapport de CETTE intervention, pour le client">🖨 Imprimer</button>' +
           (ecr ? '<button class="btn petit" type="button" id="int-dupliquer">⎘ Dupliquer</button>' +
             '<button class="btn petit danger" type="button" id="int-supprimer">🗑 Supprimer</button>' : '') +
           '</div></div>' +
@@ -581,6 +647,7 @@
       ecran.addEventListener('click', function (e) {
         var t = e.target;
         if (t.closest('#int-retour')) { e.preventDefault(); retourListe(); return; }
+        if (t.closest('#int-imprimer')) { imprimer(t.closest('#int-imprimer')); return; }
         if (t.closest('#int-dupliquer')) { dupliquer(t.closest('#int-dupliquer')); return; }
         if (t.closest('#int-supprimer')) { supprimer(); return; }
         if (t.closest('[data-renum]')) { renumeroter(); return; }
@@ -622,6 +689,66 @@
       }
 
       function courante() { return modele && R.trouverFiche(doc, modele.id); }
+
+      /**
+       * 🖨 Imprimer (v19 imprimerFiche_, I:1112-1130), dans l'ordre : n° attribué s'il manque (année de la date) ;
+       * n° en double (C16 : la plus récente → « OK = la renuméroter… puis continuer », sinon « Imprimer quand même… ») ;
+       * ce qui manque pour que le client comprenne la fiche ; photos pas encore chargées. Puis l'impression (polices et
+       * images attendues), et le PDF déposé dans Interventions/Rapports seulement si le navigateur a ouvert l'impression
+       * (refusée : rien n'est déposé). La fiche est repeinte. En lecture : ni n° attribué, ni renumérotation, ni dépôt.
+       */
+      function imprimer(bouton) {
+        var f = courante();
+        if (!f || bouton.dataset.occupe) return;
+        bouton.dataset.occupe = '1';
+        enGeste = true;
+        var relire = function () { return R.trouverFiche(doc, f.id) || f; };
+        var renumeroterEn = function (n, annonce) {
+          return M.appliquer('interventions', code, projet, { operation: 'renumeroterFiche', id: f.id, numero: n }).then(function (d) {
+            if (d) doc = d;
+            if (annonce) ui.toast('Renumérotée : ' + n + (d && d._local ? ' (sur cet appareil, ' + M.quandEnvoi() + ')' : ''), d && d._local ? 'info' : 'ok');
+            f = relire();
+          });
+        };
+        var etape = Promise.resolve(true);
+        if (!String(f.numero || '').trim() && ecr) etape = renumeroterEn(R.numeroRenumerotation(doc, f, M.aujourdhui()), false).then(function () { return true; });
+        etape.then(function () {
+          f = relire();
+          var info = R.doublonDe(f, R.numerosEnDouble(fiches()));
+          if (!info) return true;
+          var autres = info.fiches.filter(function (x) { return x.id !== f.id; }).map(libelleFiche).join(', ');
+          var quandMeme = function () { return question('N° en double', 'Imprimer quand même cette fiche sous le n° ' + f.numero + ', qui est en double ?'); };
+          if (info.recente.id !== f.id) return question('N° en double', 'Le n° ' + f.numero + ' est aussi porté par ' + autres + ' (fiche plus récente : c’est elle qu’il faut renuméroter).\n\nImprimer cette fiche sous ce n° ?');
+          if (!ecr) return quandMeme();
+          var propose = R.numeroRenumerotation(doc, f, M.aujourdhui());
+          return question('N° en double', 'Le n° ' + f.numero + ' est aussi porté par ' + autres + '.\n\nCette fiche est la plus récente.\nOK = la renuméroter en ' + propose + ' puis continuer. Annuler = autre choix.').then(function (oui) {
+            return oui ? renumeroterEn(propose, true).then(function () { return true; }) : quandMeme();
+          });
+        }).then(function (suite) {
+          if (!suite) return false;
+          f = relire();
+          var m = R.ficheManques(f);
+          return m.length ? question('Fiche incomplète', 'Pour que le client comprenne la fiche, il manque : ' + m.join(', ') + '.\n\nImprimer quand même ?') : true;
+        }).then(function (suite) {
+          if (!suite) return null;
+          f = relire();
+          return D.images(code, projet, [f]).then(function (r) {
+            if (!r.manquantes) return r;
+            return question('Photos manquantes', textePhotos(r.manquantes, 'à la fiche') + '\n\nImprimer quand même ?').then(function (oui) { return oui ? r : null; });
+          });
+        }).then(function (r) {
+          if (!r) return;
+          var html = D.fiche(f, { images: r.images });
+          return CU.imprimerPuis(html).then(function () {
+            if (ecr) deposer('fiche', f.numero, html);   // après l'ouverture de l'impression (v19 E8c)
+          }, function (e) { ui.toast(e.message, 'nok'); });
+        }).catch(function (e) { ui.toast(e.message, 'nok'); }).then(function () {
+          delete bouton.dataset.occupe;
+          enGeste = false;
+          if (!vivante()) return;
+          if (enSaisie()) attendue = true; else repeindre();   // v19 renderDetail
+        });
+      }
       function dupliquer(bouton) {
         var f = courante(); if (!f) return;
         bouton.disabled = true;   // comme + Intervention : un double clic ne fait qu'une copie

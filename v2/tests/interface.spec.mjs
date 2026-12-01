@@ -1247,11 +1247,11 @@ assert.equal(await iv.textContent('.int-titre'), 'Suivi d\'intervention· 5?');
 assert.equal(await iv.getAttribute('#int-compte', 'title'), '5 fiches dans ce projet, sans filtre');
 assert.deepEqual(await iv.$$eval('.int-actions > .btn', l => l.map(x => x.textContent.trim())), ['📤', '☰', '+ Intervention', '⋯'], 'en-tête dans l\'ordre v19');
 assert.equal(await iv.getAttribute('#int-deposer', 'aria-label'), 'Déposer le rapport complet dans le Drive du projet');
+assert.equal(await iv.getAttribute('#int-deposer', 'title'), 'Déposer le rapport complet (liste filtrée) dans Interventions/Rapports du projet (Drive)', 'infobulle v19 (T5 livrée)');
 assert.equal(await iv.getAttribute('#int-menu', 'title'), 'Export / sauvegarde');
 assert.equal(await iv.getAttribute('#int-plus', 'title'), 'Autres actions : temps passé');
 assert.deepEqual(await iv.$$eval('[data-tranche]', l => [...new Set(l.filter(x => !x.closest('.int-liste')).map(x => x.textContent.trim() + '=' + x.title))]),
-  ['📤=Arrive avec la tranche T5', '📊 Temps passé=Arrive avec la tranche T7',
-   '🖼 Rapport complet (photos)=Arrive avec la tranche T5', '📄 Markdown (texte seul)=Arrive avec la tranche T7', '💡 Fiches REX seules=Arrive avec la tranche T7',
+  ['📊 Temps passé=Arrive avec la tranche T7', '📄 Markdown (texte seul)=Arrive avec la tranche T7', '💡 Fiches REX seules=Arrive avec la tranche T7',
    '📊 CSV (temps passé)=Arrive avec la tranche T7', '⬇ Télécharger (.json)=Arrive avec la tranche T7', '⬆ Restaurer un .json=Arrive avec la tranche T7'], 'gestes des tranches à venir : présents, désactivés');
 assert.equal(await iv.locator('.int-carte[data-tranche], #int-nouvelle[data-tranche], #int-archiver[data-tranche]').count(), 0, 'T3 livrée : cartes, + Intervention et 🗑 Archiver actifs');
 assert.equal(await iv.getAttribute('#int-archiver', 'title'), 'Archiver le projet actif (non destructif : ses documents restent dans le dossier de l’affaire)');
@@ -1489,7 +1489,7 @@ assert.equal(await fi.inputValue('#int-f-titre'), 'Défaut capteur de niveau LT-
 assert.equal(await fi.getAttribute('#int-f-titre', 'placeholder'), 'Objet de l\'intervention');
 assert.deepEqual(await fi.$$eval('.int-fiche-gestes .btn', l => l.map(x => x.textContent.trim())), ['📷 Photo', '🖼️ Galerie', '🖨 Imprimer', '⎘ Dupliquer', '🗑 Supprimer'], 'boutons dans l\'ordre v19 (reports absents)');
 assert.deepEqual(await fi.$$eval('.int-fiche-gestes .btn', l => l.map(x => (x.getAttribute('aria-label') || '') + '|' + (x.title || ''))),
-  ['|Prendre une photo', '|Choisir une photo du telephone', 'Imprimer (ou enregistrer en PDF) le rapport de CETTE intervention, pour le client|Arrive avec la tranche T5', '|', '|'], 'infobulles v19 (⎘ et 🗑 sans infobulle ; 📷 et 🖼️ actifs depuis T4)');
+  ['|Prendre une photo', '|Choisir une photo du telephone', '|Imprimer (ou enregistrer en PDF) le rapport de CETTE intervention, pour le client', '|', '|'], 'infobulles v19 (⎘ et 🗑 sans infobulle ; 📷 et 🖼️ actifs depuis T4, 🖨 depuis T5)');
 assert.ok(await fi.$eval('#int-supprimer', x => x.classList.contains('danger')));
 assert.deepEqual(await fi.$$eval('.int-fiche label, .int-fiche .int-sect-t', l => l.map(x => x.firstChild.textContent.trim())),
   ['Date', 'Site / client', 'Projet / ligne', 'Durée (min)', 'Statut', 'N° d’intervention', 'Intervenant', 'Heure d’appel', 'Arrivée', 'Fin', 'Équipement / référence',
@@ -2110,6 +2110,206 @@ const mt = await pt.evaluate(() => {
 assert.deepEqual(mt, { large: 390, parLigne: 2, petits: [] }, 'téléphone : ' + JSON.stringify(mt));
 await shot(pt, '19-interventions-photos-telephone');
 await pt.close();
+
+// Interventions T5 (v19 imprimerFiche_, btnArchiveCR, exportHtml) : 🖨 Imprimer (n° attribué s'il manque, n° en double,
+// ce qui manque au client, photos pas chargées, impression puis dépôt du PDF ; refusée : rien de déposé), file des dépôts
+// (hors ligne : gardé, bandeau rouge, déposé au retour du réseau ; une réimpression remplace l'entrée en attente),
+// 📤 (rapport complet de la liste filtrée déposé sans fenêtre), ☰ › 🖼 Rapport complet (photos) téléchargé
+const dc = await page('terrain', 1280, 'interventions');
+await dc.waitForSelector('#int-projet');
+await dc.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
+await dc.waitForSelector('.int-carte');
+const PRJ5 = dc.url().match(/prj-[^/]+$/)[0];
+const rapportsDemo = () => dc.evaluate(() => {
+  const racine = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('AP2_RACINE_ID'));
+  try { return racine.getFoldersByName('Affaires').next().getFoldersByName('24-117').next().getFoldersByName('Interventions').next().getFoldersByName('Rapports').next().f.filter(f => !f.corbeille).map(f => ({ nom: f.nom, c: String(f.c), desc: f.description })); } catch (e) { return []; }
+});
+const JOUR5 = await dc.evaluate(() => AP2.magasin.aujourdhui());
+await dc.evaluate(() => { window.__imprime = []; window.__refus = false; AP2.chantierUI.imprimerPuis = h => { window.__imprime.push(h); return window.__refus ? Promise.reject(new Error('Impression refusée par le navigateur.')) : Promise.resolve(); }; });
+assert.equal(await dc.locator('#int-deposer[data-tranche], #int-rapport[data-tranche]').count(), 0, 'T5 livrée : 📤 et 🖼 actifs');
+// fiche la moins récente d'un n° en double : une seule question (v19), Annuler → rien d'imprimé ni de déposé
+await dc.click('.int-carte:has-text("Défaut capteur de niveau LT-101")');
+await dc.waitForSelector('.int-fiche');
+assert.equal(await dc.locator('#int-imprimer[data-tranche]').count(), 0, '🖨 actif');
+await dc.click('#int-imprimer');
+await dc.waitForSelector('.modale header:text-is("N° en double")');
+assert.match(await dc.textContent('.modale .corps'), /^Le n° INT-\d{4}-002 est aussi porté par « Reprise programmation séquence dégrillage » \(\d\d\/\d\d\/\d{4}\) \(fiche plus récente : c’est elle qu’il faut renuméroter\)\.Imprimer cette fiche sous ce n° \?$/);
+assert.deepEqual(await dc.$$eval('.modale footer button', l => l.map(x => x.textContent)), ['Annuler', 'OK']);
+await dc.click('.modale button:text-is("Annuler")');
+await dc.waitForFunction(() => !document.querySelector('.modale'));
+await dc.waitForTimeout(300);
+assert.equal(await dc.evaluate(() => window.__imprime.length), 0, 'Annuler : rien d\'imprimé');
+// OK → imprimée (fiche complète : pas d'autre question), puis le PDF déposé dans Interventions/Rapports, bandeau vert
+await dc.click('#int-imprimer');
+await dc.click('.modale button:text-is("OK")');
+await dc.waitForFunction(() => window.__imprime.length === 1);
+const fiche5 = await dc.evaluate(() => window.__imprime[0]);
+assert.match(fiche5, /<title>Rapport d’intervention INT-\d{4}-002 — Défaut capteur de niveau LT-101<\/title>/);
+assert.match(fiche5, /<h1>Rapport d’intervention n° INT-\d{4}-002<\/h1>/);
+assert.deepEqual([...fiche5.matchAll(/<tr><th>([^<]+)<\/th>/g)].map(m => m[1]).slice(0, 8), ['Client / site', 'Projet / ligne', 'Date', 'Intervenant', 'Heures', 'Durée', 'Équipement / référence', 'Statut de la fiche'], 'cartouche v19');
+assert.match(fiche5, /<td>appel 07:45 · arrivée 09:10 · fin 11:40<\/td>/);
+assert.match(fiche5, /<div class="etat moyen">État final : En service avec une solution provisoire<\/div>/);
+assert.match(fiche5, /<div class="pied">Rapport d’intervention n° INT-\d{4}-002 du \d\d\/\d\d\/\d{4} — édité le \d\d\/\d\d\/\d{4} à \d\d:\d\d<\/div>/);
+assert.doesNotMatch(fiche5, /capot pare-soleil/, 'le REX reste interne (v19)');
+await dc.waitForSelector('.depot-bandeau.ok');
+const nomFiche5 = 'interventions-fiche-TRAITEMENT-EAUX-' + fiche5.match(/INT-\d{4}-002/)[0] + '-' + JOUR5 + '.pdf';
+assert.equal(await dc.textContent('.depot-bandeau.ok span'), '✓ PDF déposé dans Interventions/Rapports (' + nomFiche5 + ')');
+assert.equal(await dc.getAttribute('.depot-bandeau.ok', 'role'), 'status');
+let r5 = await rapportsDemo();
+assert.deepEqual(r5.map(f => f.nom), [nomFiche5]);
+assert.equal(r5[0].desc, 'autopilot2:interventions:' + PRJ5);
+assert.doesNotMatch(r5[0].c, /<script/i, 'scripts retirés au dépôt');
+const fermer = await dc.$eval('.depot-bandeau .depot-fermer', x => { const r = x.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), x.getAttribute('aria-label')]; });
+assert.ok(fermer[0] >= 44 && fermer[1] >= 44 && fermer[2] === 'Fermer', '✕ de 44 px : ' + fermer);
+await dc.click('.depot-bandeau .depot-fermer');
+await dc.waitForFunction(() => !document.querySelector('.depot-bandeau'));
+// impression refusée par le navigateur : toast, rien de déposé (C12, v19 : return avant le dépôt)
+await dc.evaluate(() => { window.__refus = true; });
+await dc.click('#int-imprimer');
+await dc.click('.modale button:text-is("OK")');
+await dc.waitForSelector('.toast.nok:has-text("Impression refusée par le navigateur.")');
+await dc.waitForTimeout(400);
+assert.equal(await dc.locator('.depot-bandeau').count(), 0);
+assert.equal((await rapportsDemo()).length, 1);
+await dc.evaluate(() => { window.__refus = false; });
+// fiche la plus récente du doublon : « OK = la renuméroter en … puis continuer » → renumérotée sans autre question ;
+// ce qui manque au client (ordre v19) : « Imprimer quand même ? »
+await dc.click('#int-retour');
+await dc.click('.int-carte:has-text("Reprise programmation")');
+await dc.waitForSelector('.int-fiche');
+await dc.click('#int-imprimer');
+await dc.waitForSelector('.modale header:text-is("N° en double")');
+assert.match(await dc.textContent('.modale .corps'), /^Le n° INT-\d{4}-002 est aussi porté par « Défaut capteur de niveau LT-101 » \(\d\d\/\d\d\/\d{4}\)\.Cette fiche est la plus récente\.OK = la renuméroter en INT-\d{4}-005 puis continuer\. Annuler = autre choix\.$/);
+await dc.click('.modale button:text-is("Annuler")');
+await dc.waitForSelector('.modale .corps:has-text("Imprimer quand même cette fiche")');
+assert.match(await dc.textContent('.modale .corps'), /^Imprimer quand même cette fiche sous le n° INT-\d{4}-002, qui est en double \?$/);
+await dc.click('.modale button:text-is("Annuler")');
+await dc.waitForTimeout(300);
+assert.equal(await dc.evaluate(() => window.__imprime.length), 2, 'Annuler puis Annuler : arrêt');
+await dc.click('#int-imprimer');
+await dc.click('.modale button:text-is("OK")');
+await dc.waitForSelector('.toast:has-text("Renumérotée : INT-")');
+await dc.waitForSelector('.modale header:text-is("Fiche incomplète")');
+assert.equal(await dc.textContent('.modale .corps'), 'Pour que le client comprenne la fiche, il manque : l’heure d’arrivée, l’heure de fin.Imprimer quand même ?');
+await dc.click('.modale button:text-is("OK")');
+await dc.waitForFunction(() => window.__imprime.length === 3);
+assert.match(await dc.evaluate(() => window.__imprime[2]), /<h1>Rapport d’intervention n° INT-\d{4}-005<\/h1>/, 'imprimée sous le nouveau n°');
+assert.match(await dc.inputValue('#int-f-numero'), /^INT-\d{4}-005$/, 'la fiche est repeinte avec son nouveau n°');
+await dc.waitForFunction(() => document.querySelectorAll('.depot-bandeau.ok').length === 1);
+assert.equal((await rapportsDemo()).length, 2);
+// fiche sans n° : un n° lui est attribué avant l'impression (année de sa date), puis enregistré
+await dc.evaluate(() => { const d = AP2.magasin.document('interventions', '24-117', location.hash.split('/')[2]); return AP2.magasin.appliquer('interventions', '24-117', location.hash.split('/')[2], { operation: 'modifierFiche', id: d.fiches.find(f => /Visite de contrôle/.test(f.titre)).id, champs: { numero: '' } }); });
+await dc.click('#int-retour');
+await dc.click('.int-carte:has-text("Visite de contrôle")');
+await dc.waitForSelector('.int-fiche');
+assert.equal(await dc.inputValue('#int-f-numero'), '');
+await dc.click('#int-imprimer');
+await dc.waitForSelector('.modale header:text-is("Fiche incomplète")');
+assert.equal(await dc.textContent('.modale .corps'), 'Pour que le client comprenne la fiche, il manque : le client / site, l’heure d’arrivée, l’heure de fin, l’état final.Imprimer quand même ?');
+await dc.click('.modale button:text-is("Annuler")');
+await dc.waitForFunction(() => /^INT-\d{4}-006$/.test(document.querySelector('#int-f-numero').value));
+assert.match((await dc.evaluate(p => Interventions_.lire({ code: '24-117', projet: p }).fiches.find(f => /Visite de contrôle/.test(f.titre)).numero, PRJ5)), /^INT-\d{4}-006$/, 'n° enregistré même si l\'impression est abandonnée (v19 : save() d\'abord)');
+// hors ligne : imprimée, gardée sur l'appareil (bandeau rouge persistant) ; réimprimée : une seule entrée ; déposée au retour du réseau
+await dc.evaluate(() => window.AP2_DEMO.reseau(true));
+await dc.click('#int-imprimer');
+await dc.click('.modale button:text-is("OK")');
+await dc.waitForSelector('.depot-bandeau.ko');
+const nomVisite = 'interventions-fiche-TRAITEMENT-EAUX-' + (await dc.inputValue('#int-f-numero')) + '-' + JOUR5;
+assert.equal(await dc.textContent('.depot-bandeau.ko span'), '⚠ « ' + nomVisite + ' » pas encore déposé dans Interventions/Rapports : hors ligne. Gardé sur cet appareil, renvoyé tout seul au retour du réseau.');
+assert.equal(await dc.getAttribute('.depot-bandeau.ko', 'role'), 'alert');
+assert.equal(await dc.locator('.depot-bandeau.ko button:text-is("Réessayer")').count(), 0);
+await dc.fill('#int-f-titre', 'Visite de contrôle armoire AR-01 (réimprimée)');
+await dc.click('#int-imprimer');
+await dc.click('.modale button:text-is("OK")');
+await dc.waitForFunction(() => window.__imprime.length === 5);
+await dc.waitForTimeout(300);
+assert.equal(await dc.locator('.depot-bandeau:has-text("' + nomVisite + '")').count(), 1, 'un bandeau par document');
+assert.deepEqual(await dc.evaluate(() => AP2.depots.enAttente().then(l => l.map(x => x.nom))), [nomVisite], 'une seule entrée en attente');
+assert.equal((await rapportsDemo()).length, 2, 'rien de déposé hors ligne');
+await dc.evaluate(() => window.AP2_DEMO.reseau(false));
+await dc.waitForSelector('.depot-bandeau.ok:has-text("' + nomVisite + '")', { timeout: 8000 });
+assert.equal(await dc.locator('.depot-bandeau.ko').count(), 0, 'le rouge est remplacé par le vert');
+r5 = await rapportsDemo();
+assert.equal(r5.length, 3);
+assert.match(r5.find(f => f.nom === nomVisite + '.pdf').c, /\(réimprimée\)/, 'c\'est la dernière impression qui est déposée');
+assert.deepEqual(await dc.evaluate(() => AP2.depots.enAttente()), []);
+// 📤 : rapport complet de la liste filtrée, déposé sans fenêtre (REX compris : choix 3), filtres dits ; liste vide : « Rien à déposer »
+await dc.click('#int-retour');
+await dc.waitForSelector('.int-carte');
+await dc.selectOption('#int-site', 'Bassin d\'aération');
+await dc.waitForFunction(() => document.querySelectorAll('.int-carte').length === 2);
+await dc.selectOption('#int-statut', 'terminee');
+await dc.waitForFunction(() => document.querySelectorAll('.int-carte').length === 1);
+await dc.click('#int-deposer');
+await dc.waitForFunction(() => document.querySelectorAll('.depot-bandeau.ok').length === 1 && /interventions-rapport/.test(document.querySelector('.depot-bandeau.ok').textContent));
+assert.equal(await dc.locator('.modale').count(), 0, 'aucune fenêtre');
+const nomRapport = 'interventions-rapport-TRAITEMENT-EAUX-' + JOUR5 + '.pdf';
+assert.equal(await dc.textContent('.depot-bandeau.ok span'), '✓ PDF déposé dans Interventions/Rapports (' + nomRapport + ')');
+const rap = (await rapportsDemo()).find(f => f.nom === nomRapport).c;
+assert.match(rap, /<h1>Interventions — Bassin d'aération<\/h1><div class="head">1 intervention\(s\) &middot; 45 min cumulées &middot; export du \d\d\/\d\d\/\d{4} &middot; filtres : statut Terminée<\/div>/);
+assert.deepEqual([...rap.matchAll(/<h2>[^<]+ — ([^<]+)<\/h2>/g)].map(m => m[1]), ['Contrôle échelle LT-101 avec l\'exploitant']);
+await dc.fill('#int-q', 'aucune fiche ne contient ceci');
+await dc.waitForSelector('.int-vide');
+await dc.click('#int-deposer');
+await dc.waitForSelector('.toast:has-text("Rien à déposer")');
+await dc.fill('#int-q', '');
+await dc.selectOption('#int-statut', '');
+await dc.selectOption('#int-site', '');
+// ☰ › 🖼 Rapport complet (photos) : fichier .html autoportant interventions[-site]-AAAA-MM-JJ.html, toast v19, REX compris
+await dc.click('#int-menu');
+const [tele] = await Promise.all([dc.waitForEvent('download'), dc.click('#int-rapport')]);
+assert.equal(tele.suggestedFilename(), 'interventions-' + JOUR5 + '.html');
+const html5 = (await import('node:fs')).readFileSync(await tele.path(), 'utf8');
+assert.match(html5, /^<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Interventions<\/title>/);
+assert.match(html5, /<div class="head">5 intervention\(s\) &middot; 8 h 15 cumulées &middot; export du \d\d\/\d\d\/\d{4}<\/div>/);
+assert.match(html5, /💡 Retour d'expérience<\/h3><p>Prévoir un capot pare-soleil/);
+await dc.waitForSelector('.toast:has-text("Rapport complet exporté")');
+// nom avec le site, accents gardés (E13) : vérifié sur le nom demandé au navigateur (le Chromium des tests remplace un nom
+// non ASCII par « download » : à vérifier sur un vrai déploiement, PLAN-SUITE § 7)
+await dc.evaluate(() => { const t = AP2.ui.telecharger; window.__noms = []; AP2.ui.telecharger = (n, c, ty) => { window.__noms.push(n); return t(n, c, ty); }; });
+await dc.selectOption('#int-site', 'Bassin d\'aération');
+await dc.click('#int-rapport');
+await dc.waitForFunction(() => window.__noms.length === 1);
+assert.deepEqual(await dc.evaluate(() => window.__noms), ['interventions-Bassin d\'aération-' + JOUR5 + '.html']);
+await dc.selectOption('#int-site', '');
+// photos de la fiche : imprimées (56 mm au plus, légende) ; une photo pas encore chargée (hors ligne, absente de
+// l'appareil) est dite avant : « 1 photo n’est pas encore chargée et manquera à la fiche. Imprimer quand même ? »
+await dc.click('.int-carte:has-text("Défaut capteur")');
+await dc.waitForSelector('.int-fiche');
+const idPh5 = await dc.evaluate(png => AP2.photos.reduire('data:image/png;base64,' + png, 1400).then(jpg => {
+  const prj = location.hash.split('/')[2], f = AP2.magasin.document('interventions', '24-117', prj).fiches.find(x => /Défaut capteur/.test(x.titre));
+  return AP2.magasin.photo('interventions', '24-117', prj, f.id, jpg, 'Sonde encrassée').then(() => AP2.magasin.document('interventions', '24-117', prj).fiches.find(x => x.id === f.id).photos[0].id);
+}), IMG64);
+await dc.waitForSelector('.int-gitem img[src^="data:image/"]');
+const nImp = await dc.evaluate(() => window.__imprime.length);
+await dc.click('#int-imprimer');
+await dc.waitForFunction(n => window.__imprime.length === n + 1, nImp);
+assert.match(await dc.evaluate(() => window.__imprime[window.__imprime.length - 1]), /<div class="ph"><figure><img src="data:image\/(jpeg|png);base64,[^"]+"><figcaption>Sonde encrassée<\/figcaption><\/figure><\/div>/);
+await dc.evaluate(id => AP2.photos.oublier(id).then(() => window.AP2_DEMO.reseau(true)), idPh5);
+await dc.click('#int-imprimer');
+await dc.waitForSelector('.modale header:text-is("Photos manquantes")');
+assert.equal(await dc.textContent('.modale .corps'), '1 photo n’est pas encore chargée et manquera à la fiche.Imprimer quand même ?');
+await dc.click('.modale button:text-is("Annuler")');
+await dc.waitForTimeout(300);
+assert.equal(await dc.evaluate(() => window.__imprime.length), nImp + 1, 'Annuler : rien d\'imprimé');
+await dc.evaluate(() => window.AP2_DEMO.reseau(false));
+await dc.click('#int-retour');
+await dc.waitForSelector('.int-carte');
+// rôle lecture : 🖨 imprime sans attribuer de n° ni déposer ; 📤 absent ; 🖼 reste
+await dc.evaluate(() => { AP2.ctx.moi.role = 'lecture'; AP2.ctx.aller(location.hash.slice(1)); });
+await dc.waitForSelector('.int-carte');
+assert.equal(await dc.locator('#int-deposer').count(), 0);
+assert.equal(await dc.locator('#int-rapport').count(), 1);
+await dc.click('.int-carte:has-text("Mise en service pompes")');
+await dc.waitForSelector('.int-fiche');
+const avantLecture = (await rapportsDemo()).length, nLecture = await dc.evaluate(() => window.__imprime.length);
+await dc.click('#int-imprimer');
+await dc.waitForFunction(n => window.__imprime.length === n + 1, nLecture);
+await dc.waitForTimeout(400);
+assert.equal((await rapportsDemo()).length, avantLecture, 'lecture : rien de déposé');
+await dc.evaluate(() => { AP2.ctx.moi.role = 'admin'; });
+await shot(dc, '20-interventions-documents');
+await dc.close();
 
 // C12 : l'impression attend les polices et le décodage des images de l'iframe (photos d'une fiche ou d'un CR), 3 s au plus
 const im = await page('bureau', 1280, 'affaires');
