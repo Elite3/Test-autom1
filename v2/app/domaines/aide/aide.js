@@ -1,5 +1,6 @@
 /* Aide (v19 : page « ?p=aide » ouverte par le « ? » de la barre, au chapitre de l'onglet affiché ; sommaire et
-   recherche). Route #aide/<chapitre> ; le « ? » de la barre y mène avec le chapitre du module affiché.
+   recherche). Route #aide/<chapitre>[/<section>] ; le « ? » de la barre y mène avec le chapitre du module affiché ;
+   un « ? » d'un panneau (v19 data-aide="interv-exports") vise une section du chapitre (#aide-<section>).
    Seuls les écrans déjà refaits en v2 sont documentés ; le reste viendra avec ses modules. */
 (function () {
   var AP2 = window.AP2, ui = AP2.ui, esc = ui.esc;
@@ -98,8 +99,9 @@
       '<li>' + b('⋯') + ' › ' + b('📊 Temps passé') + ' : temps passé par site (le plus long d\'abord) et par mois (le plus récent d\'abord), sur la liste filtrée ; les tableaux suivent les filtres tant que le panneau est ouvert.</li></ul>' +
       '<h3 id="aide-interv-exports">Exports et sauvegarde (☰)</h3><p>Les exports portent sur la liste <b>filtrée</b> (recherche, site, statut et période compris).</p><ul>' +
       '<li>' + b('📄 Markdown (texte seul)') + ' : le rapport sans photos, léger, pour un copier-coller dans un CR (filtres dits en tête). ' + b('💡 Fiches REX seules') + ' : seulement les fiches dont le retour d\'expérience est rempli. ' + b('📊 CSV (temps passé)') + ' : Date ; Site ; Projet ; Objet ; Duree_min ; Statut ; Alerte ; REX — pour un tableur.</li>' +
-      '<li>' + b('⬇ Télécharger (.json)') + ' : la sauvegarde de <b>tous</b> les projets, sans filtre, photos comprises (images de l\'appareil, sinon du Drive). « Sauvegarde téléchargée » veut dire complète ; sinon « ⚠ Sauvegarde INCOMPLÈTE » et un message dit les projets non lus ou les photos introuvables (hors ligne, les projets ne sont pas vérifiés auprès du serveur).</li>' +
-      '<li>' + b('⬆ Restaurer un .json') + ' : ajoute les fiches absentes <b>dans le projet ouvert</b>, après confirmation (« N fiches vont être restaurées dans le projet … ») ; Annuler : rien ne change. L\'étiquette « Projet / ligne » reste telle quelle : elle ne range rien. Une fiche déjà présente (même identifiant), ici ou dans un autre projet, n\'est pas recopiée ; les photos que la sauvegarde contient pour elle et qu\'elle n\'a plus sont reprises, dans le projet de sa fiche. Rien n\'est écrasé, et recommencer ne double rien. Une sauvegarde de l\'AutoPilot v19 est refusée : la v2 ne reprend pas ses données.</li></ul>' },
+      '<li>' + b('⬇ Télécharger (.json)') + ' : la sauvegarde de <b>tous</b> les projets, sans filtre, photos comprises (images de l\'appareil, sinon du Drive). « Sauvegarde téléchargée » veut dire complète ; sinon « ⚠ Sauvegarde INCOMPLÈTE » et un message dit les projets non lus ou les photos introuvables (hors ligne, les autres projets que celui qui est ouvert ne sont pas vérifiés auprès du serveur).</li>' +
+      '<li>' + b('⬆ Restaurer un .json') + ' : ajoute les fiches absentes <b>dans le projet ouvert</b>, après confirmation (« N fiches vont être restaurées dans le projet … ») ; Annuler : rien ne change. L\'étiquette « Projet / ligne » reste telle quelle : elle ne range rien. Une fiche déjà présente (même identifiant), ici ou dans un autre projet, n\'est pas recopiée ; les photos que la sauvegarde contient pour elle et qu\'elle n\'a plus sont reprises, dans le projet de sa fiche. Rien n\'est écrasé, et recommencer ne double rien. Une fiche que l\'application refuserait (objet trop long, statut inconnu…) est signalée avant la question (« Fichier invalide », avec la raison) et rien n\'est écrit. Une sauvegarde de l\'AutoPilot v19 est refusée : la v2 ne reprend pas ses données.</li>' +
+      '<li>Le panneau ouvert (' + b('☰') + ' ou ' + b('📊') + ') reste ouvert quand on ouvre une fiche, revient à la liste ou change de projet ; un nouvel appui sur son bouton le referme.</li></ul>' },
     { id: 'photos', titre: 'Photos', html:
       '<ul><li>Sur une carte du Suivi : <b>photo</b> (caméra), <b>galerie</b> (plusieurs à la fois) ; sur ordinateur, collez une capture (Ctrl + V) ou glissez une image dans « Modifier ».</li>' +
       '<li>La photo est d\'abord gardée sur l\'appareil, puis envoyée dans le Drive de l\'affaire (<code>Affaires/&lt;code&gt;/Suivi chantier/Photos/</code>). Hors ligne, elle part au retour du réseau.</li>' +
@@ -129,7 +131,11 @@
       zone.querySelectorAll('.aide-chapitre').forEach(function (s) { var ok = !q || s.textContent.toLowerCase().indexOf(q) >= 0; s.hidden = !ok; if (ok) n++; });
       vide.hidden = n > 0; vide.textContent = 'Aucun passage ne contient « ' + champ.value.trim() + ' ».';
     });
-    if (chap) setTimeout(function () { var s = zone.querySelector('#aide-' + chap.id); if (s && s.isConnected) s.scrollIntoView({ block: 'start' }); }, 0);
+    var section = String(params[1] || '');
+    if (chap) setTimeout(function () {
+      var c = zone.querySelector('#aide-' + chap.id), s = /^[a-z0-9-]+$/.test(section) && c ? c.querySelector('#aide-' + section) : null;
+      if ((s || c) && (s || c).isConnected) (s || c).scrollIntoView({ block: 'start' });
+    }, 0);
   }
 
   AP2.domaine({ id: 'aide', vues: { aide: vue } });

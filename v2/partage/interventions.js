@@ -293,6 +293,9 @@ var INTERVENTIONS_ = (function () {
     /**
      * Restauration d'une sauvegarde : seules les fiches dont l'id est inconnu sont ajoutées, avec leur id, leur n°, leur
      * creeLe et leur lien d'action (v19 : rien n'est écrasé). Les photos suivent par leurs propres envois.
+     * Toutes déjà là (un autre appareil a restauré la même sauvegarde entre la question et l'envoi, ou pendant que
+     * l'op attendait dans la file) : l'op ne change rien, sans refus (comme ajouterPhoto d'une origine déjà reprise) ;
+     * les photos du même geste partent quand même.
      */
     restaurerFiches: function (doc, x, ctx) {
       var l = Array.isArray(x.fiches) ? x.fiches : [];
@@ -314,8 +317,7 @@ var INTERVENTIONS_ = (function () {
         connus[id] = true;
         ajout.push(f);
       });
-      if (!ajout.length) throw Refus('Rien à restaurer : toutes ces fiches sont déjà là.');
-      doc.fiches = ajout.concat(doc.fiches);
+      if (ajout.length) doc.fiches = ajout.concat(doc.fiches);
     }
   };
 

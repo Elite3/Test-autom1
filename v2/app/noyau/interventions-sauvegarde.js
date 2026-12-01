@@ -172,9 +172,11 @@
    * répondu ; sinon la copie de l'appareil, « non vérifiée » (v19 « copie ») ; sans copie, « non lu » (v19 « manquant »).
    * Un document qui a des saisies en cours d'envoi n'est pas relu : on attend la fin de l'envoi, puis un second essai
    * (v19 : « échange en cours », second essai). Hors ligne, la copie de l'appareil est prise telle quelle, non vérifiée.
+   * ouvert (clé 'code/prj' du projet affiché) : comme la v19 (collecterToutesLesDonnees : le projet actif est « lu »,
+   * c'est celui qu'on a sous les yeux), sa copie n'est jamais dite « non vérifiée », hors ligne compris.
    * → Promise<{ docs: [{ cle, code, projet, nom, doc }], manquants, nonVerifies }> (noms).
    */
-  function documents(liste) {
+  function documents(liste, ouvert) {
     var docs = [], manquants = [], nonVerifies = [];
     var lire = function (p) {
       var avant = M().relectures('interventions', p.code, p.projet);
@@ -185,7 +187,7 @@
     return Promise.all(liste.map(function (p) {
       var range = function (r) {
         if (!r.doc) { manquants.push(p.nom); return; }
-        if (!r.lu) nonVerifies.push(p.nom);
+        if (!r.lu && p.cle !== ouvert) nonVerifies.push(p.nom);
         docs.push({ cle: p.cle, code: p.code, projet: p.projet, nom: p.nom, doc: r.doc });
       };
       if (!M().etat().enLigne) {
@@ -202,18 +204,19 @@
       return { docs: docs, manquants: manquants.sort(), nonVerifies: nonVerifies.sort() };
     });
   }
-  /** Tous les documents Interventions (projets d'abord, puis leurs documents). */
-  function tous() {
+  /** Tous les documents Interventions (projets d'abord, puis leurs documents) ; ouvert : voir documents. */
+  function tous(ouvert) {
     return projets().then(function (p) {
-      return documents(p.projets).then(function (r) { r.manquants = p.manquants.concat(r.manquants); return r; });
+      return documents(p.projets, ouvert).then(function (r) { r.manquants = p.manquants.concat(r.manquants); return r; });
     });
   }
   /**
    * ⬇ La sauvegarde complète (v19 exporterSauvegarde_) → Promise<{ nom, texte, photos (images jointes), bilan }>.
-   * aujourdhui : 'AAAA-MM-JJ' (jour de l'appareil). Pas de suffixe de site dans le nom (E7).
+   * aujourdhui : 'AAAA-MM-JJ' (jour de l'appareil) ; ouvert : clé 'code/prj' du projet affiché (compté « lu », v19).
+   * Pas de suffixe de site dans le nom (E7).
    */
-  function sauvegarder(aujourdhui) {
-    return tous().then(function (r) {
+  function sauvegarder(aujourdhui, ouvert) {
+    return tous(ouvert).then(function (r) {
       var images = {}, absentes = 0;
       return Promise.all([].concat.apply([], r.docs.map(function (d) {
         return [].concat.apply([], ((d.doc && d.doc.fiches) || []).map(function (f) {

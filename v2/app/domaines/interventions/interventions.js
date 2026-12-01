@@ -42,6 +42,9 @@
 
   /* Filtres de la liste (v19 : en mémoire seulement, gardés d'un projet à l'autre pendant la session). */
   var FILTRES = { q: '', site: '', statut: '', periode: '' };
+  /* Panneau ouvert sous l'en-tête ('menu' : ☰, 'stats' : 📊, '' : aucun). v19 : il reste ouvert quand on ouvre une fiche,
+     revient à la liste ou change de projet (seul le contenu est redessiné) ; gardé ici pour la session, comme les filtres. */
+  var PANNEAU = '';
   /* « Non » au bandeau « Un seul projet dans l'affaire » : retenu pour ce couple affaire / projet jusqu'au prochain choix d'affaire. */
   var refusSeul = '';
   document.addEventListener('ap2:affaire', function () { refusSeul = ''; });
@@ -166,7 +169,7 @@
       '<hr><h3>Par mois</h3><table class="int-tableau"><thead><tr><th>Mois</th><th>Interv.</th><th>Durée</th></tr></thead><tbody id="int-stats-mois"></tbody></table>' +
       '</div></section>' +
       '<section class="carte int-panneau" id="int-panneau-menu" hidden><div class="corps">' +
-      '<h3>Export</h3><div class="rang int-rangee">' +
+      '<h3>Export<a class="int-aide" href="#aide/interventions/interv-exports" title="Aide" aria-label="Aide : exports">?</a></h3><div class="rang int-rangee">' +
       '<button class="btn petit" type="button" id="int-rapport">🖼 Rapport complet (photos)</button>' +
       '<button class="btn petit" type="button" id="int-md">📄 Markdown (texte seul)</button>' +
       '<button class="btn petit" type="button" id="int-rex">💡 Fiches REX seules</button>' +
@@ -249,13 +252,20 @@
     var bMenu = $('#int-menu'), panneauMenu = $('#int-panneau-menu'), bStats = $('#int-stats'), panneauStats = $('#int-panneau-stats');
     function bascule(panneau, bouton) {
       var ouvrir = panneau.hidden;
-      [[panneauMenu, bMenu], [panneauStats, bStats]].forEach(function (q) { q[0].hidden = true; q[1].setAttribute('aria-expanded', 'false'); });
+      fermerPanneaux();
       if (!ouvrir) return;
       panneau.hidden = false; bouton.setAttribute('aria-expanded', 'true');
+      PANNEAU = panneau === panneauStats ? 'stats' : 'menu';
       if (panneau === panneauStats) peindreStats();
+    }
+    function fermerPanneaux() {
+      [[panneauMenu, bMenu], [panneauStats, bStats]].forEach(function (q) { q[0].hidden = true; q[1].setAttribute('aria-expanded', 'false'); });
+      PANNEAU = '';
     }
     bMenu.addEventListener('click', function () { bascule(panneauMenu, bMenu); });
     bStats.addEventListener('click', function () { bascule(panneauStats, bStats); });
+    if (PANNEAU === 'menu') bascule(panneauMenu, bMenu);
+    else if (PANNEAU === 'stats') bascule(panneauStats, bStats);
     /**
      * 📊 Temps passé (v19 renderStats) : par site (durée décroissante) et par mois (du plus récent), sur la liste filtrée.
      * Recalculé à chaque filtre et à chaque changement du document tant qu'il est ouvert (v19 : seulement à l'ouverture, E3).
@@ -400,7 +410,7 @@
     // pu être lu est dit (« INCOMPLÈTE »). Aussi en lecture (un téléchargement n'écrit rien).
     unSeul($('#int-sauver'), function () {
       ui.toast('Préparation de la sauvegarde…', 'info');
-      return S.sauvegarder(M.aujourdhui()).then(function (r) {
+      return S.sauvegarder(M.aujourdhui(), lu ? cleP : '').then(function (r) {
         ui.telecharger(r.nom, r.texte, 'application/json');
         if (r.bilan.complet) { ui.toast('Sauvegarde téléchargée' + (r.photos ? ' (' + r.photos + ' photo' + (r.photos > 1 ? 's' : '') + ')' : ''), 'ok'); return; }
         ui.toast('⚠ Sauvegarde INCOMPLÈTE téléchargée', 'nok');
@@ -451,6 +461,9 @@
           var an = S.analyser(l.fiches, { cle: cleP, nom: nomCible, doc: M.document('interventions', code, projet) || doc }, a.autres);
           var reprises = an.photos.filter(function (q) { return q.deja; }).length;
           if (!an.nouvelles.length && !reprises) return rien(S.texteRien(nomCible, an.vus, an.dejaIci, an.dejaAilleurs, a.nonLus));
+          // fiche refusée par les règles (champ trop long, statut inconnu…) : dit AVANT la question, rien n'est gardé ni écrit
+          var cause = essaiRestauration(an.nouvelles);
+          if (cause) { ui.toast('Fichier invalide', 'nok'); return alerte('Fichier invalide', 'Fichier invalide : ' + cause + '\n\nRien n\'a été écrit.'); }
           return question('Restaurer une sauvegarde', S.texteRestauration(an.nouvelles.length, nomCible, an.dejaIci, an.dejaAilleurs, a.nonLus, an.photosDeja)).then(function (oui) {
             if (!oui) { ui.toast('Restauration annulée : rien n\'a changé', 'info'); return; }
             return ecrireRestauration(an, reprises, nomCible);
@@ -459,12 +472,21 @@
       }).catch(interrompue);
     }
     /**
+     * restaurerFiches appliquée à blanc sur une copie du projet ouvert (les règles du serveur) → '' si elle passe, sinon
+     * la cause du refus (« Fiche INT-… : « objet » dépasse 200 caractères… »). La v19 ne vérifiait rien.
+     */
+    function essaiRestauration(l) {
+      var d = JSON.parse(JSON.stringify(M.document('interventions', code, projet) || doc || R.vide(code, projet)));
+      try { R.appliquer(d, { operation: 'restaurerFiches', fiches: l }, { op: 'op-essai', par: (ctx.moi && ctx.moi.email) || '', le: new Date().toISOString() }); return ''; }
+      catch (e) { if (e && e.saisie) return e.message; throw e; }
+    }
+    /**
      * Rien à restaurer (v19 fusionnerPerProjet_ rend 0 après l'alerte) : une fois la fenêtre fermée, le gestionnaire v19
      * continue comme après un import : toast « 0 intervention(s) importée(s) » et le menu ☰ se referme.
      */
     function rien(texte) {
       return alerte('Rien à restaurer', texte).then(function () {
-        panneauMenu.hidden = true; bMenu.setAttribute('aria-expanded', 'false');
+        fermerPanneaux();
         var d = M.document('interventions', code, projet);
         ui.toast('0 intervention(s) importée(s)' + (d && Object.keys(R.numerosEnDouble(d.fiches)).length ? ' — ⚠ n° en double : voir les fiches marquées' : ''), 'info');
       });
@@ -482,9 +504,26 @@
         ui.toast('Import annulé : photos non enregistrées', 'nok');
         throw ARRET;
       }).then(function () {
-        // 2. les fiches absentes, dans le projet ouvert
+        // 2. les fiches absentes, dans le projet ouvert. En ligne, le projet est relu juste avant : un autre appareil a pu
+        // restaurer les mêmes fiches depuis la question (elles ne comptent plus comme importées ; leurs photos, si la
+        // fiche ne les a pas déjà, partent comme celles d'une fiche déjà présente). La règle ne refuse pas une
+        // restauration devenue sans effet (envoi différé, ou course dans l'intervalle) : les photos partent quand même.
         if (!an.nouvelles.length) return null;
-        return M.appliquer('interventions', code, projet, { operation: 'restaurerFiches', fiches: an.nouvelles }).then(null, function (e) { oublier(gardees); throw e; });
+        var relu = M.etat().enLigne ? M.lireDocument('interventions', code, projet, true).then(null, function () { return null; }) : Promise.resolve(null);
+        return relu.then(function (d) {
+          var la = {};
+          ((d && d.fiches) || []).forEach(function (f) { la[f.id] = f; });
+          an.nouvelles = an.nouvelles.filter(function (f) { return !la[f.id]; });
+          gardees = gardees.filter(function (g) {
+            var f = g.q.cle === cleP && la[g.q.fiche];
+            if (!f || g.q.deja) return true;
+            if (R.photoPresente(f, g.q.id)) { AP2.photos.oublier(M.idPhoto(g.op)); return false; }   // déjà reprise par l'autre appareil
+            g.q.deja = true; reprises++;
+            return true;
+          });
+          if (!an.nouvelles.length) return null;
+          return M.appliquer('interventions', code, projet, { operation: 'restaurerFiches', fiches: an.nouvelles });
+        }).then(null, function (e) { oublier(gardees); throw e; });
       }).then(function () {
         // 3. chaque photo, dans le projet de sa fiche, l'une après l'autre (une refusée n'arrête pas les autres)
         var refus = [];
@@ -506,7 +545,7 @@
       if (n) cles[cleP] = true;
       var noms = function (l) { return l.map(function (c) { var k = c.split('/'); return S.nomDe(k[0], k[1]); }).join(', '); };
       var enAttente = Object.keys(cles).filter(function (c) { return M.file().some(function (o) { return o.cle === 'interventions:' + c; }); });
-      panneauMenu.hidden = true; bMenu.setAttribute('aria-expanded', 'false');   // v19 : le menu se referme
+      fermerPanneaux();   // v19 : le menu se referme
       if (M.etat().stockagePlein) {
         ui.toast('⚠ Import incomplet', 'nok');
         alerte('Import incomplet', '⚠ Import INCOMPLET : non enregistré sur cet appareil (stockage plein) pour : ' + noms(Object.keys(cles)) + '.\n\nLibère de la place (exporte une sauvegarde, archive un projet) puis recommence : l\'import ne double rien.');

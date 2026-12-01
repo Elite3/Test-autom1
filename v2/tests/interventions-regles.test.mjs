@@ -339,7 +339,11 @@ test('restaurerFiches : ids connus ignorés ; id, n°, creeLe et lien d\'action 
   assert.deepEqual(J(r.actionSuivi), { id: 'act-9', description: 'Action' });
   assert.deepEqual(J(r.photos), [], 'les photos suivent par leurs propres envois');
   assert.equal(e.compteurs['2026'], 7);
-  assert.throws(() => appliquer(e, { operation: 'restaurerFiches', fiches: sauvegarde }), /Rien à restaurer/);
+  // toutes déjà là (même sauvegarde restaurée entre-temps par un autre appareil) : sans effet, sans refus
+  const avant = JSON.stringify(e.fiches);
+  assert.doesNotThrow(() => appliquer(e, { operation: 'restaurerFiches', fiches: sauvegarde }));
+  assert.equal(JSON.stringify(e.fiches), avant, 'rien n\'a changé');
+  assert.equal(e.compteurs['2026'], 7);
   assert.throws(() => appliquer(e, { operation: 'restaurerFiches', fiches: [{ id: 'pas-une-fiche' }] }), /identifiant/);
   assert.throws(() => appliquer(e, { operation: 'restaurerFiches', fiches: [{ id: 'int-neuve', numero: 'N9', statut: 'bof' }] }), /Fiche N9 : Statut invalide/);
 });

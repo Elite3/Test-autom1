@@ -436,6 +436,11 @@ await k.waitForSelector('#choix-chantier');
 assert.match((await k.$eval('#choix-chantier', s => s.selectedOptions[0].textContent)), /TRAITEMENT EAUX/);
 await k.waitForSelector('[data-onglet="suivi"][aria-selected="true"]');   // « Ouvrir » du Cockpit mène au Suivi
 await k.waitForSelector('.carte-action.montree:has-text("Contrôler les borniers")');   // carte montrée (v19 ckMontrer_)
+// une relecture du serveur pendant les 2,5 s reconstruit la carte : elle garde son entourage jusqu'à la fin du délai
+const borniers = () => [...document.querySelectorAll('.carte-action')].find(x => /Contrôler les borniers/.test(x.textContent));
+await k.evaluate((f) => { const c = eval(f)(); c.__avant = true; return AP2.magasin.rafraichir(); }, '(' + borniers + ')');
+await k.waitForFunction((f) => { const c = eval(f)(); return c && !c.__avant; }, '(' + borniers + ')', { timeout: 2000 });
+assert.ok(await k.evaluate((f) => eval(f)().classList.contains('montree'), '(' + borniers + ')'), 'carte reconstruite : toujours montrée');
 await k.waitForSelector('.carte-action.nouveau:has-text("Contrôler les borniers")');   // aucun CR émis : tout est nouveau (texte en rouge foncé, v19)
 // Fil de notes (v19) : 💬 ouvre le fil sous la carte, curseur dans le champ ; « ↳ répondre » ; on enchaîne sans recliquer
 await k.click('.carte-action:has-text("Contrôler les borniers") [data-notes]');
@@ -1356,6 +1361,16 @@ assert.ok(await iv.isVisible('#int-panneau-menu'));
 assert.match(await iv.textContent('#int-panneau-menu'), /Les exports tiennent compte des filtres actifs — filtre par site ou par période, puis exporte\. Le rapport complet est un fichier HTML autoportant : photos incluses, s'ouvre partout et s'imprime en PDF \(Ctrl\+P\)\. Le Markdown reste léger, sans photos, pour un copier-coller dans un CR\./);
 assert.match(await iv.textContent('#int-panneau-menu'), /La restauration ajoute les fiches absentes dans le projet ouvert, après confirmation, quelle que soit leur étiquette « Projet \/ ligne » ; une fiche déjà présente \(ici ou dans un autre projet\) n'est pas recopiée, mais les photos que la sauvegarde contient pour elle sont reprises \(dossier du projet de la fiche\)\. Aucun écrasement\./);
 assert.equal(await iv.locator('#int-panneau-menu :text("Historique")').count(), 0, '🕓 Historique : reporté, absent');
+// « ? » du titre « Export » (v19 data-aide="interv-exports") : l'aide s'ouvre sur la section « Exports et sauvegarde (☰) »
+assert.deepEqual(await iv.$eval('#int-panneau-menu h3 a.int-aide', a => [a.parentNode.firstChild.textContent, a.getAttribute('href'), a.textContent, a.title, a.getAttribute('aria-label')]),
+  ['Export', '#aide/interventions/interv-exports', '?', 'Aide', 'Aide : exports']);
+await iv.click('#int-panneau-menu h3 a.int-aide');
+await iv.waitForSelector('#aide-interv-exports');
+await iv.waitForFunction(() => { const t = document.querySelector('#aide-interv-exports').getBoundingClientRect().top; return t > -2 && t < 160; }, null, { timeout: 3000 });
+assert.ok(await iv.evaluate(() => document.querySelector('#aide-interventions').getBoundingClientRect().top < 0), 'la section, pas seulement le chapitre');
+await iv.goBack();
+await iv.waitForSelector('.int-carte');
+assert.ok(await iv.isVisible('#int-panneau-menu'), 'retour de l\'aide : le panneau ☰ est resté ouvert (v19)');
 await iv.click('#int-menu');
 assert.ok(await iv.locator('#int-panneau-menu').isHidden());
 // C18 : un collègue crée une fiche sous un n° déjà porté ; la relecture l'annonce une fois (v19 annoncerDoublons_)
@@ -2595,6 +2610,15 @@ await im.close();
   await t7.waitForFunction(() => /Aucune donnée\./.test(document.querySelector('#int-stats-site').textContent));
   assert.deepEqual(await tableau('int-stats-mois'), [['Aucune donnée.']]);
   await t7.fill('#int-q', '');
+  // v19 (ouvrir / fermer ne font que render()) : le panneau ouvert le reste en ouvrant une fiche et en revenant à la liste
+  await t7.click('.int-carte >> nth=0');
+  await t7.waitForSelector('#int-ecran.int-ecran-fiche .int-fiche-titre');
+  assert.ok(await t7.isVisible('#int-panneau-stats'), '📊 resté ouvert sur la fiche');
+  assert.equal(await t7.getAttribute('#int-stats', 'aria-expanded'), 'true');
+  assert.deepEqual(await tableau('int-stats-site'), [['Bassin d\'aération', '2', '3 h 15']], 'toujours la liste filtrée');
+  await t7.click('.int-retour');
+  await t7.waitForSelector('.int-carte');
+  assert.ok(await t7.isVisible('#int-panneau-stats'), '📊 resté ouvert au retour à la liste');
   // panneaux exclusifs (v19 bascule) : ☰ ferme 📊, et inversement
   await t7.click('#int-menu');
   assert.ok(await t7.locator('#int-panneau-stats').isHidden() && await t7.isVisible('#int-panneau-menu'), '☰ ouvert : 📊 refermé');
@@ -2653,7 +2677,8 @@ await im.close();
   await t7.selectOption('#int-projet', { label: '24-117 · BOUES' });
   await t7.waitForSelector('.int-vide');
   const PRJB = t7.url().match(/prj-[^/]+$/)[0];
-  await t7.click('#int-menu');
+  assert.ok(await t7.isVisible('#int-panneau-menu'), 'v19 : ☰ resté ouvert au changement de projet');
+  assert.equal(await t7.getAttribute('#int-menu', 'aria-expanded'), 'true');
   const restaurer = async (nom, contenu) => {
     const [fc] = await Promise.all([t7.waitForEvent('filechooser'), t7.click('#int-restaurer')]);
     await fc.setFiles({ name: nom, mimeType: 'application/json', buffer: Buffer.from(contenu) });
@@ -2714,6 +2739,34 @@ await im.close();
   await t7.click('.modale button:text-is("OK")');
   await t7.waitForFunction(() => document.getElementById('int-panneau-menu').hidden);
   await t7.click('#int-menu');
+  const IMG7 = 'data:image/jpeg;base64,' + Buffer.from('image de la course').toString('base64');
+  const uneFiche = (o) => JSON.stringify({ format: 'autopilot2-interventions', sauvegarde: 1, projets: [{ code: '24-117', projet: PRJ7, nom: 'x', fiches: [{ id: 'int-x', numero: '', date: '2026-11-20', titre: 'X', statut: 'en-cours', photos: [], ...o }] }] });
+  // fiche refusée par les règles (objet trop long) : dit AVANT la question, rien n'est écrit ni gardé
+  await restaurer('invalide.json', uneFiche({ id: 'int-trop-long', numero: 'INT-2026-950', titre: 'x'.repeat(201), photos: [{ id: 'pho-inv', donnees: IMG7 }] }));
+  await t7.waitForSelector('.toast:has-text("Fichier invalide")');
+  await t7.waitForSelector('.modale header:text-is("Fichier invalide")');
+  assert.equal((await modaleTexte()).replace(/\s+/g, ' ').trim(), 'Fichier invalide : Fiche INT-2026-950 : « objet » dépasse 200 caractères.Rien n\'a été écrit.');
+  assert.equal(await t7.locator('.modale header:text-is("Restaurer une sauvegarde")').count(), 0, 'aucune question posée');
+  await t7.click('.modale button:text-is("OK")');
+  assert.equal(await t7.evaluate(([b]) => Interventions_.lire({ code: '24-117', projet: b }).fiches.length, [PRJB]), 1);
+  assert.deepEqual(await t7.evaluate(() => AP2.photos.enAttente().then(l => l.map(x => x.origine).filter(Boolean))), [], 'aucune image gardée');
+  // course entre deux appareils : la même fiche restaurée au serveur pendant que la question est ouverte → « 0 importée »,
+  // et sa photo part quand même sur la fiche (jamais « Erreur de lecture du fichier »)
+  const course = { id: 'int-course', numero: 'INT-2026-951', titre: 'Fiche de la course', photos: [{ id: 'pho-course', legende: 'Course', donnees: IMG7 }] };
+  await restaurer('course.json', uneFiche(course));
+  await t7.waitForSelector('.modale header:text-is("Restaurer une sauvegarde")');
+  await t7.evaluate(([b, f]) => {
+    const d = Interventions_.lire({ code: '24-117', projet: b });
+    Interventions_.appliquer({ code: '24-117', projet: b, rev: d.rev, op: 'op-course-autre', operation: 'restaurerFiches', fiches: [{ ...f, photos: undefined }] }, { email: 'collegue@exemple.fr' });
+  }, [PRJB, course]);
+  await t7.click('.modale button:text-is("OK")');
+  await t7.waitForSelector('.toast:has-text("0 intervention(s) importée(s) — 1 photo(s) de fiches déjà présentes reprise(s)")');
+  await t7.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 10000 });
+  const fc = await t7.evaluate(([b]) => Interventions_.lire({ code: '24-117', projet: b }).fiches.filter(f => f.id === 'int-course'), [PRJB]);
+  assert.equal(fc.length, 1, 'une seule fiche');
+  assert.deepEqual(fc[0].photos.map(q => [q.origine, q.legende, !!q.fichier]), [['pho-course', 'Course', true]], 'photo déposée sur la fiche');
+  assert.equal(await t7.locator('.toast:has-text("Erreur de lecture du fichier")').count(), 0);
+  await t7.click('#int-menu');
   // hors ligne : une fiche neuve restaurée reste sur l'appareil (« envoi en attente » et l'alerte v19), puis part
   const neuve = JSON.parse(sauvegarde);
   neuve.projets = [{ code: '24-117', projet: PRJ7, nom: 'x', fiches: [{ ...traitement.fiches[0], id: 'int-sauvegarde-neuve', titre: 'Fiche d\'une autre sauvegarde', photos: [] }] }];
@@ -2730,12 +2783,13 @@ await im.close();
   await t7.click('#int-menu');
   const [svHL] = await Promise.all([t7.waitForEvent('download'), t7.click('#int-sauver')]);
   await t7.waitForSelector('.toast:has-text("⚠ Sauvegarde INCOMPLÈTE téléchargée")');
-  assert.match(await modaleTexte(), /^⚠ Le fichier est téléchargé, mais il est INCOMPLET : 4 projets lus sur cet appareil seulement, non vérifiés auprès du serveur \(24-117 · BOUES, .+\)\.\s*Reviens en ligne puis recommence avant de t'en servir comme sauvegarde\.$/);
+  // le projet ouvert (BOUES) compte comme lu, comme le projet actif de la v19 ; seuls les trois autres sont « non vérifiés »
+  assert.match(await modaleTexte(), /^⚠ Le fichier est téléchargé, mais il est INCOMPLET : 3 projets lus sur cet appareil seulement, non vérifiés auprès du serveur \(24-117 · PRÉTRAITEMENT, 24-117 · TRAITEMENT EAUX, 25-031 · FILTRATION\)\.\s*Reviens en ligne puis recommence avant de t'en servir comme sauvegarde\.$/);
   assert.equal(JSON.parse(await lu(svHL))._export.complete, false);
   await t7.click('.modale button:text-is("OK")');
   await t7.evaluate(() => window.AP2_DEMO.reseau(false));
   await t7.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 10000 });
-  assert.equal(await t7.evaluate(([b]) => Interventions_.lire({ code: '24-117', projet: b }).fiches.length, [PRJB]), 2);
+  assert.equal(await t7.evaluate(([b]) => Interventions_.lire({ code: '24-117', projet: b }).fiches.length, [PRJB]), 3);
   await shot(t7, '22-interventions-t7');
   // rôle lecture : ⬇ Télécharger et les exports restent, ⬆ Restaurer masqué
   await t7.evaluate(() => { AP2.ctx.moi.role = 'lecture'; AP2.ctx.aller(location.hash.slice(1)); });

@@ -20,6 +20,7 @@
 .int-panneau[hidden]{display:none}
 .int-panneau .corps{display:grid;gap:9px;padding:14px}
 .int-panneau h3{margin:0;font-size:var(--second);text-transform:uppercase;letter-spacing:.5px}
+.int-panneau h3 .int-aide{margin-left:8px;text-transform:none;letter-spacing:0;vertical-align:middle}
 .int-panneau hr{border:0;border-top:1px solid var(--bord);margin:4px 0;width:100%}
 .int-rangee{flex-wrap:wrap;gap:8px}
 .int-note{margin:0;font-size:var(--second);color:var(--discret);line-height:1.5}

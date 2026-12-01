@@ -105,6 +105,11 @@ test('sauvegarde (banc) : tous les projets, photos en base64 (appareil ou Drive)
   assert.equal(h.nom, 'sauvegarde-interventions-2026-11-30.json', 'pas de suffixe de site (E7)');
   assert.equal(h.bilan.complet, false, 'hors ligne : copies non vérifiées auprès du serveur');
   assert.deepEqual(j(h.bilan.marque.nonVerifies), ['24-117 · BOUES', '24-117 · TRAITEMENT'].sort());
+  // le projet ouvert compte comme lu, hors ligne aussi (v19 collecterToutesLesDonnees : le projet actif est « lu ») ;
+  // seuls les autres sont « non vérifiés »
+  const ho = await o.S.sauvegarder('2026-11-30', '24-117/' + srv.prj);
+  assert.deepEqual(j(ho.bilan.marque.nonVerifies), ['24-117 · BOUES'], 'projet ouvert : jamais « non vérifié »');
+  assert.match(ho.bilan.texte, /^1 projet lu sur cet appareil seulement, non vérifié auprès du serveur \(24-117 · BOUES\)( ;|$)/);
   await retablir(o); await vider(80);
   const r = await o.S.sauvegarder('2026-11-30');
   assert.equal(r.bilan.complet, true, JSON.stringify(r.bilan));
