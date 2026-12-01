@@ -1,0 +1,9 @@
+{
+  "id": "interventions",
+  "titre": "Interventions",
+  "icone": "intervention",
+  "ordre": 8,
+  "cibles": ["bureau", "terrain"],
+  "routes": ["interventions", "intervention"],
+  "fichiers": { "js": ["interventions.js"], "css": ["interventions.css"] }
+}

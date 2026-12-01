@@ -1,0 +1,26 @@
+<!-- Script anti-flash : à coller tel quel en tête de <head>, juste après <meta charset>, AVANT les feuilles de style.
+     Changer seulement la clé (dernière ligne), qui doit être la même que Apparence.demarrer({ cle }).
+     Il pose avant le premier rendu : les 5 axes mémorisés, le plein soleil, la taille Aa (classe .ech + --ech) et,
+     sans aucun choix mémorisé, la palette sombre de l'app si <html data-sombre="…"> et que le système préfère le sombre.
+     Il garde les attributs d'origine (défauts de l'app) dans window.APPARENCE_HTML pour apparence.js.
+     Copie identique dans demo.html. -->
+<script>
+(function (h, cle) {
+  var A = ['c', 's', 'p', 'd', 'n'], d = {};
+  A.forEach(function (k) { d[k] = h.dataset[k]; });
+  window.APPARENCE_HTML = d;
+  function lire(k) { try { return localStorage.getItem(k); } catch (e) { return null; } } // stockage refusé : défauts du HTML
+  var mq = function (q) { return !!window.matchMedia && window.matchMedia(q).matches; };
+  var brut = lire(cle), a = {};
+  try { a = JSON.parse(brut || '{}') || {}; } catch (e) { a = {}; }
+  A.forEach(function (k) { if (/^[a-z]{2,20}$/.test(a[k] || '')) h.dataset[k] = a[k]; });
+  // Aucun choix mémorisé : la préférence sombre du système présélectionne la palette sombre (défaut seulement).
+  if (brut === null && /^[a-z]{2,20}$/.test(h.dataset.sombre || '') && mq('(prefers-color-scheme: dark)')) h.dataset.c = h.dataset.sombre;
+  if (lire(cle + ':soleil') === '1') h.dataset.c = 'soleil';
+  // Taille Aa (mêmes valeurs et même calcul « auto » que apparence.js) : évite un saut de zoom sur une page lente.
+  var t = lire(cle + ':taille') || 'auto', w = window.innerWidth || 0, e = 1;
+  if (t === 'auto') { if (mq('(pointer:fine)') && w >= 1500) e = Math.min(1.5, Math.floor(w / 1500 * 20) / 20); }
+  else if (/^(0\.9|1|1\.15|1\.3|1\.5)$/.test(t)) e = +t;
+  if (e !== 1) { h.classList.add('ech'); h.style.setProperty('--ech', String(e)); }
+})(document.documentElement, 'monapp:apparence');
+</script>

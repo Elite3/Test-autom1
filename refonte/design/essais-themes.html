@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoPilot v2 — Apparence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Barlow:wght@400;500;600;700&family=Hanken+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE  outil de travail : l'écran Suivi chantier et l'écran Essais, tels qu'ils seront en v2
+   IDEA   le panneau « Apparence » de l'application : 5 réglages indépendants (couleurs, skin, police, densité, disposition)
+   PICTURE l'écran réel qui change en direct pendant qu'on règle
+   COLOUR chaque palette porte ses couleurs ; les 5 états métier gardent le même sens partout
+   TYPE   choisie par l'utilisateur ; une mono pour repères, heures et mesures
+   LAYOUT panneau à droite, écran à gauche ; sous 1000px le panneau passe au-dessus */
+
+/* ================= 1. JETONS : le contrat. Les composants n'utilisent que ces variables. =================
+   Couleurs [data-c] · Skin [data-s] (formes, reliefs) · Police [data-p] · Densité [data-d] · Disposition [data-n]
+   Les 5 axes sont indépendants : n'importe quelle combinaison est valide. */
+.app{--police:Inter,system-ui,sans-serif;--mono:'JetBrains Mono',ui-monospace,Consolas,monospace;
+  --corps:15px;--second:13px;--titre:19px;--cible:40px;--esp:12px;--trait-min:1px;
+  --r-carte:12px;--r-btn:10px;--trait:1px;--bord-etat:4px;--ombre:0 1px 2px rgba(0,0,0,.08);--casse:none;--graisse-btn:600;--espacement-btn:0;
+  font-family:var(--police);font-size:var(--corps);line-height:1.4;color:var(--texte);background:var(--fond)}
+/* ---- couleurs ---- */
+.app[data-c=atelier]{--fond:#FAFAF9;--panneau:#F1F1EE;--carte:#FFF;--bord:#D4D4D2;--texte:#1A1A1A;--discret:#595959;--prim:#1F3A5F;--prim-texte:#FFF;--entete:#1F3A5F;--entete-texte:#FFF;--lien:#1F3A5F;--focus:#1E40AF;--select:#DBE7F7;
+  --ok:#1B7A40;--ok-f:#E6F4EA;--nok:#9B1C1C;--nok-f:#FDE8E8;--res:#8A4B08;--res-f:#FEF3C7;--cours:#1E40AF;--cours-f:#E0E9FB;--bloq:#6D28D9;--bloq-f:#EDE9FE}
+.app[data-c=cockpit]{--fond:#0F141C;--panneau:#18202C;--carte:#1F2937;--bord:#334155;--texte:#F1F5F9;--discret:#94A3B8;--prim:#38BDF8;--prim-texte:#0F141C;--entete:#18202C;--entete-texte:#F1F5F9;--lien:#38BDF8;--focus:#FBBF24;--select:#172A4A;
+  --ok:#22C55E;--ok-f:#10291B;--nok:#F87171;--nok-f:#361515;--res:#F59E0B;--res-f:#33270A;--cours:#38BDF8;--cours-f:#0E2A3D;--bloq:#C4B5FD;--bloq-f:#261D42}
+.app[data-c=controle]{--fond:#D5DBE0;--panneau:#C9D0D6;--carte:#E8ECEF;--bord:#97A2AC;--texte:#101417;--discret:#3B454D;--prim:#2B3640;--prim-texte:#FFF;--entete:#2B3640;--entete-texte:#FFF;--lien:#0B4F9E;--focus:#0B63CE;--select:#BFD3EA;
+  --ok:#1D6B3A;--ok-f:#D4E5D9;--nok:#B3140B;--nok-f:#F5D2CF;--res:#7A5000;--res-f:#F1E2B4;--cours:#0B4F9E;--cours-f:#D2E0F2;--bloq:#5B3A8E;--bloq-f:#E0D8EE}
+.app[data-c=etudes]{--fond:#FFF;--panneau:#F4F4F1;--carte:#FFF;--bord:#1A1A1A;--texte:#0E0E0E;--discret:#545454;--prim:#0E0E0E;--prim-texte:#FFF;--entete:#FFF;--entete-texte:#0E0E0E;--lien:#1F4FD8;--focus:#1F4FD8;--select:#FFF59E;
+  --ok:#146C2E;--ok-f:#E2F2E6;--nok:#B00020;--nok-f:#FBE0E4;--res:#875500;--res-f:#FFF3B0;--cours:#1F4FD8;--cours-f:#E1E8FB;--bloq:#5E35B1;--bloq-f:#ECE6F7}
+.app[data-c=soleil]{--trait-min:2px;--fond:#FFF;--panneau:#FFF;--carte:#FFF;--bord:#000;--texte:#000;--discret:#1F1F1F;--prim:#000;--prim-texte:#FFF;--entete:#000;--entete-texte:#FFF;--lien:#0033CC;--focus:#0047FF;--select:#FFE600;
+  --ok:#005A1F;--ok-f:#C6EFD0;--nok:#A00000;--nok-f:#FFD0D0;--res:#5E3A00;--res-f:#FFDE7A;--cours:#003FB3;--cours-f:#CFE0FF;--bloq:#4B1E8C;--bloq-f:#E3D6FF}
+.app[data-c=foret]{--fond:#F3F5F1;--panneau:#E6EBE3;--carte:#FFF;--bord:#C3CCBE;--texte:#17201A;--discret:#4D5A50;--prim:#2F5D46;--prim-texte:#FFF;--entete:#2F5D46;--entete-texte:#FFF;--lien:#2F5D46;--focus:#B45309;--select:#D7E6DB;
+  --ok:#1B7A40;--ok-f:#E1F1E5;--nok:#A3261E;--nok-f:#F9E1DE;--res:#8A4B08;--res-f:#FBEFC9;--cours:#245A8C;--cours-f:#DFEAF5;--bloq:#6A3D8F;--bloq-f:#ECE3F3}
+/* ---- skins : formes et reliefs, jamais de couleur propre ---- */
+.app[data-s=moderne]{--r-carte:12px;--r-btn:10px;--trait:1px;--ombre:0 1px 2px rgba(0,0,0,.08)}
+.app[data-s=classique]{--r-carte:4px;--r-btn:3px;--trait:1px;--ombre:0 1px 2px rgba(0,0,0,.22)}
+.app[data-s=industriel]{--r-carte:0;--r-btn:0;--trait:2px;--bord-etat:6px;--ombre:none;--casse:uppercase;--graisse-btn:700;--espacement-btn:.05em}
+.app[data-s=epure]{--r-carte:8px;--r-btn:8px;--trait:0px;--ombre:none}
+.app[data-s=arrondi]{--r-carte:20px;--r-btn:999px;--trait:1px;--ombre:0 4px 14px rgba(0,0,0,.09)}
+/* ---- polices (avec leur mono assortie) ---- */
+.app[data-p=inter]{--police:Inter,system-ui,sans-serif}
+.app[data-p=plex]{--police:'IBM Plex Sans',system-ui,sans-serif;--mono:'IBM Plex Mono',ui-monospace,monospace}
+.app[data-p=atkinson]{--police:'Atkinson Hyperlegible',system-ui,sans-serif}
+.app[data-p=source]{--police:'Source Sans 3',system-ui,sans-serif}
+.app[data-p=barlow]{--police:Barlow,system-ui,sans-serif}
+.app[data-p=hanken]{--police:'Hanken Grotesk',system-ui,sans-serif}
+.app[data-p=systeme]{--police:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--mono:ui-monospace,Consolas,Menlo,monospace}
+/* ---- densité ---- */
+.app[data-d=compacte]{--corps:13px;--second:12px;--titre:16px;--cible:32px;--esp:8px}
+.app[data-d=tactile]{--corps:17px;--second:15px;--titre:21px;--cible:52px;--esp:14px}
+.app[data-c=soleil]:not([data-d=compacte]){--cible:56px}
+
+/* ================= 2. COMPOSANTS (un seul jeu) ================= */
+.app *{box-sizing:border-box}
+.app :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.ecran{display:grid;grid-template-columns:190px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:var(--r-carte);overflow:hidden}
+.app[data-n=haut] .ecran{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
+.barre{grid-column:1/-1;display:flex;align-items:center;gap:var(--esp);padding:8px 14px;background:var(--entete);color:var(--entete-texte);flex-wrap:wrap}
+.marque{font-weight:700;font-size:var(--titre)}
+.fil{font-size:var(--second);opacity:.9;display:flex;gap:6px;flex-wrap:wrap;flex:1}
+.nav{background:var(--panneau);padding:var(--esp) 8px;display:flex;flex-direction:column;gap:2px;border-right:max(var(--trait),var(--trait-min)) solid var(--bord)}
+.app[data-n=haut] .nav{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:max(var(--trait),var(--trait-min)) solid var(--bord);padding:4px 8px}
+.nav a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:var(--cible);padding:0 10px;border-radius:var(--r-btn);color:var(--texte);text-decoration:none;font-weight:500;white-space:nowrap}
+.nav a[aria-current]{background:var(--select);font-weight:700}
+.app[data-s=epure] .nav a[aria-current],.app[data-s=industriel] .nav a[aria-current]{background:none;box-shadow:inset 3px 0 0 var(--prim)}
+.app[data-n=haut][data-s=epure] .nav a[aria-current],.app[data-n=haut][data-s=industriel] .nav a[aria-current]{box-shadow:inset 0 -3px 0 var(--prim)}
+.zone{padding:calc(var(--esp)*1.4);display:grid;gap:var(--esp);align-content:start}
+.carte{background:var(--carte);border:max(var(--trait),var(--trait-min)) solid var(--bord);border-radius:var(--r-carte);box-shadow:var(--ombre);overflow:hidden}
+.app[data-s=epure] .carte{border:0;background:var(--panneau)}
+.carte>header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;font-weight:700;border-bottom:max(var(--trait),var(--trait-min)) solid var(--bord);flex-wrap:wrap}
+.app[data-s=epure] .carte>header{border-bottom:0;padding-bottom:0}
+.app[data-s=classique] .carte>header{background:linear-gradient(var(--carte),var(--panneau))}
+.app[data-s=industriel] .carte>header{background:var(--panneau);text-transform:uppercase;letter-spacing:.04em;font-size:var(--second)}
+.app[data-s=classique] .barre{background:linear-gradient(color-mix(in srgb,var(--entete) 80%,#fff),var(--entete) 60%);border-bottom:1px solid color-mix(in srgb,var(--entete) 70%,#000)}
+.btn{appearance:none;min-height:var(--cible);padding:0 14px;border-radius:var(--r-btn);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);background:var(--carte);color:var(--texte);font:inherit;font-weight:var(--graisse-btn);text-transform:var(--casse);letter-spacing:var(--espacement-btn);cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--panneau)}
+.btn.prim{background:var(--prim);color:var(--prim-texte);border-color:var(--prim)}
+.btn.danger{color:var(--nok);border-color:var(--nok)}
+.btn.discret{background:none;border-color:transparent;color:var(--lien)}
+.app[data-s=classique] .btn{background:linear-gradient(color-mix(in srgb,var(--carte) 70%,#fff),color-mix(in srgb,var(--carte) 88%,#000));border-color:color-mix(in srgb,var(--bord) 75%,#000);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 1px 1px rgba(0,0,0,.25)}
+.app[data-s=classique] .btn.prim{background:linear-gradient(color-mix(in srgb,var(--prim) 72%,#fff),var(--prim) 55%,color-mix(in srgb,var(--prim) 85%,#000));border-color:color-mix(in srgb,var(--prim) 70%,#000)}
+.app[data-s=classique] .btn:active{box-shadow:inset 0 2px 3px rgba(0,0,0,.35)}
+.app[data-s=epure] .btn:not(.prim){background:none;border-color:transparent;color:var(--lien)}
+.app[data-s=epure] .btn:not(.prim):hover{background:var(--select)}
+.app[data-s=arrondi] .btn:not(.prim):not(.danger){background:var(--select);border-color:transparent}
+.etat{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:999px;font-size:var(--second);font-weight:600;white-space:nowrap;border:1px solid currentColor}
+.app[data-s=industriel] .etat,.app[data-s=classique] .etat{border-radius:2px}
+.etat::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.e-ok{color:var(--ok);background:var(--ok-f)}.e-nok{color:var(--nok);background:var(--nok-f)}.e-res{color:var(--res);background:var(--res-f)}.e-cours{color:var(--cours);background:var(--cours-f)}.e-bloq{color:var(--bloq);background:var(--bloq-f)}
+.mono{font-family:var(--mono)}
+.prj{font:600 var(--second) var(--mono);color:var(--lien);text-transform:uppercase;letter-spacing:.04em}
+.discret{color:var(--discret);font-size:var(--second)}
+.champ{display:grid;gap:4px;font-size:var(--second);color:var(--discret)}
+.champ input,.champ select{min-height:var(--cible);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:inherit;font-size:max(16px,var(--corps));padding:0 10px}
+.app[data-s=classique] .champ input,.app[data-s=classique] .champ select{box-shadow:inset 0 1px 2px rgba(0,0,0,.2)}
+.app[data-s=epure] .champ input,.app[data-s=epure] .champ select{border-width:0 0 2px;border-radius:0;background:none}
+.onglets{display:flex;gap:4px;border-bottom:max(var(--trait),var(--trait-min),1px) solid var(--bord);flex-wrap:wrap}
+.onglets button{appearance:none;border:0;background:none;color:var(--discret);font:inherit;font-weight:600;min-height:var(--cible);padding:0 12px;cursor:pointer;border-radius:var(--r-btn) var(--r-btn) 0 0;text-transform:var(--casse)}
+.onglets button[aria-selected=true]{color:var(--texte);box-shadow:inset 0 -3px 0 var(--prim)}
+.app[data-s=classique] .onglets button[aria-selected=true]{background:var(--carte);box-shadow:none;border:1px solid var(--bord);border-bottom-color:var(--carte);margin-bottom:-1px}
+.app[data-s=arrondi] .onglets{border:0}.app[data-s=arrondi] .onglets button[aria-selected=true]{background:var(--select);box-shadow:none;border-radius:999px}
+/* suivi chantier (repris du Cockpit d'AutoTerrain) */
+.tete{display:grid;gap:8px}
+.tete h2{margin:0;font-size:calc(var(--titre) + 2px)}
+.pile{display:flex;flex-wrap:wrap;gap:8px}
+.puce{border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:999px;padding:4px 12px;font-size:var(--second);background:var(--carte);white-space:nowrap}
+.app[data-s=industriel] .puce,.app[data-s=classique] .puce{border-radius:2px}
+.puce b{font-family:var(--mono)}.puce.r{color:var(--nok);border-color:var(--nok)}.puce.a{color:var(--res);border-color:var(--res)}.puce.v{color:var(--bloq);border-color:var(--bloq)}
+.suivi{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(250px,1fr);gap:var(--esp);align-items:start}
+.rubs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:var(--esp);align-items:start}
+.rub{background:var(--panneau);border:max(var(--trait),var(--trait-min)) solid var(--bord);border-left:var(--bord-etat) solid var(--discret);border-radius:var(--r-carte);padding:10px 12px;display:grid;gap:6px;box-shadow:var(--ombre)}
+.rub.nok{border-left-color:var(--nok)}.rub.res{border-left-color:var(--res)}.rub.bloq{border-left-color:var(--bloq)}.rub.cours{border-left-color:var(--cours)}
+.rub h3{margin:0;font-size:var(--corps);display:flex;justify-content:space-between;align-items:center;gap:6px}
+.n{font:700 var(--second) var(--mono);background:var(--carte);border-radius:999px;padding:0 8px}
+.ligne{background:var(--carte);border:max(var(--trait),var(--trait-min)) solid var(--bord);border-radius:max(calc(var(--r-carte) - 2px),0px);padding:8px 10px;display:grid;gap:4px}
+.app[data-s=epure] .ligne{border:0}
+.ligne b{font-weight:600}
+.rep{display:flex;gap:6px;flex-wrap:wrap}
+.rep .btn{min-height:calc(var(--cible) - 4px);padding:0 10px;font-size:var(--second)}
+.agenda{display:grid;gap:6px}
+.ev{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;background:var(--carte);border:max(var(--trait),var(--trait-min)) solid var(--bord);border-radius:max(calc(var(--r-carte) - 2px),0px);padding:8px 10px}
+.ev.alerte{border-color:var(--res)}
+.ev .h{font:600 var(--second) var(--mono);color:var(--lien);white-space:nowrap}
+/* essai mobile */
+.tel{width:300px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:22px;overflow:hidden;box-shadow:var(--ombre);display:flex;flex-direction:column;flex:none}
+.mesure{display:flex;justify-content:space-between;align-items:baseline;gap:8px;background:var(--carte);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:var(--r-carte);padding:10px 12px}
+.mesure strong{font-family:var(--mono);font-size:26px;white-space:nowrap}
+.gros{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.gros .btn{min-height:calc(var(--cible) + 14px);padding:0 4px}
+.gros .b-ok,.app[data-s] .gros .b-ok{background:var(--ok);border-color:var(--ok);color:var(--fond)}
+.gros .b-res,.app[data-s] .gros .b-res{background:var(--res-f);border-color:var(--res);color:var(--res)}
+.gros .b-nok,.app[data-s] .gros .b-nok{background:var(--nok);border-color:var(--nok);color:var(--fond)}
+.app[data-c=cockpit] .gros .b-ok,.app[data-c=cockpit] .gros .b-nok{color:#0F141C}
+table{border-collapse:collapse;width:100%;font-size:var(--second)}
+th{text-align:left;color:var(--discret);font-weight:600;padding:6px 10px;border-bottom:max(var(--trait),var(--trait-min),1px) solid var(--bord);white-space:nowrap}
+td{padding:0 10px;height:calc(var(--cible) - 4px);border-bottom:1px solid color-mix(in srgb,var(--bord) 50%,transparent)}
+.defile{overflow-x:auto}
+
+/* ================= 3. LA PLANCHE (suit le thème du lecteur) ================= */
+:root{color-scheme:light dark;--l-bg:light-dark(#ECEDEA,#131417);--l-ink:light-dark(#151617,#ECEDEA);--l-mute:light-dark(#5A5D60,#A2A6AA);--l-card:light-dark(#FFF,#1D1F23);--l-line:light-dark(#CFD1CC,#34373C);--l-acc:light-dark(#1F3A5F,#8EB4E6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{min-width:0}
+body{margin:0;background:var(--l-bg);color:var(--l-ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.page{padding:20px max(3vw,16px);display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+h1{font:600 clamp(26px,3.6vw,38px)/1.08 Inter,sans-serif;letter-spacing:-.02em;margin:0 0 6px;text-wrap:balance;grid-column:1/-1}
+.intro{color:var(--discret);margin:-6px 0 0;max-width:80ch;grid-column:1/-1}
+.scene{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.scene>.ecran{flex:1 1 100%}
+.compo{flex:1 1 320px;align-self:stretch}
+.compo .zone{gap:14px}
+.rang{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+/* panneau Apparence : c'est le composant réel de l'application, rendu ici dans le thème choisi */
+.reglages{position:sticky;top:12px;display:grid;gap:12px;padding:14px;max-height:calc(100vh - 24px);overflow:auto;border-radius:var(--r-carte);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);background:var(--carte);box-shadow:var(--ombre)}
+.reglages h2{margin:0;font-size:var(--titre)}
+.reglages fieldset{border:0;margin:0;padding:0;display:grid;gap:6px}
+.reglages legend{font-weight:700;margin-bottom:6px;font-size:var(--corps)}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.opt{appearance:none;display:grid;gap:4px;text-align:left;padding:8px 10px;min-height:44px;border-radius:var(--r-btn);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);background:var(--carte);color:var(--texte);font:inherit;font-size:var(--second);cursor:pointer}
+.app[data-s=arrondi] .opt{border-radius:14px}
+.opt[aria-pressed=true]{border-color:var(--prim);box-shadow:inset 0 0 0 2px var(--prim);font-weight:700}
+.nuancier{display:flex;height:12px;border-radius:3px;overflow:hidden;border:1px solid var(--bord)}.nuancier i{flex:1}
+.presets{display:flex;flex-wrap:wrap;gap:6px}
+.sortie{font:13px/1.4 var(--mono);color:var(--discret);overflow-wrap:anywhere;background:var(--panneau);padding:8px;border-radius:6px}
+.note{font-size:13px;color:var(--discret);grid-column:1/-1;margin:0}
+[hidden]{display:none!important}
+@media(max-width:1000px){.page{grid-template-columns:minmax(0,1fr)}.reglages{position:static;max-height:none;order:-1}}
+@media(max-width:760px){.ecran{grid-template-columns:minmax(0,1fr)}.nav{flex-direction:row;overflow-x:auto;border-right:0}.suivi,.rubs{grid-template-columns:minmax(0,1fr)}.tel{width:100%;max-width:380px}}
+@media(prefers-reduced-motion:no-preference){.app,.app .btn,.app .carte{transition:background-color .2s,color .2s,border-radius .2s}}
+</style>
+</head>
+<body>
+<div class="page app" id="app">
+  <h1>Apparence d'AutoPilot v2</h1>
+  <p class="intro">Chaque utilisateur règle cinq choses indépendantes depuis le panneau Apparence : couleurs, skin (forme des boutons, reliefs, angles), police, densité et disposition. L'écran change en direct. Démonstration sur Suivi chantier et Essais, les deux références de la v2.</p>
+
+  <main>
+    <div class="scene">
+      <div class="ecran">
+        <div class="barre"><span class="marque">AutoPilot</span><nav class="fil" aria-label="Fil d'Ariane"><span>Terrain</span>›<b>Suivi chantier</b></nav><button class="btn" type="button">Rechercher</button></div>
+        <nav class="nav" aria-label="Rubriques"><a href="#" aria-current="page" onclick="return false">Suivi chantier</a><a href="#" onclick="return false">Interventions</a><a href="#" onclick="return false">Essais <span class="n">71 %</span></a><a href="#" onclick="return false">Mise en service</a><a href="#" onclick="return false">Outils</a><a href="#" onclick="return false">Affaires</a></nav>
+        <div class="zone">
+          <div class="tete"><h2>Lundi 30 novembre</h2>
+            <div class="pile"><span class="puce">24-117 <b>STEP Lyon-Sud</b></span><span class="puce r"><b>3</b> en retard</span><span class="puce a"><b>5</b> aujourd'hui</span><span class="puce v"><b>2</b> bloquées</span><span class="puce"><b>12</b> réserves</span></div></div>
+          <div class="onglets" role="tablist"><button role="tab" aria-selected="true" type="button">À faire</button><button role="tab" aria-selected="false" type="button">Fait</button><button role="tab" aria-selected="false" type="button">Toutes</button></div>
+          <div class="suivi">
+            <div class="rubs" id="rubs"></div>
+            <section class="carte"><header>Agenda du jour <span class="etat e-cours">4</span></header><div class="agenda zone" id="agenda" style="padding:10px"></div></section>
+          </div>
+          <section class="carte"><header>Dernières E/S essayées <button class="btn discret" type="button">Tout voir</button></header><div class="defile"><table><thead><tr><th>Repère</th><th>Libellé</th><th>Adresse</th><th>État</th></tr></thead><tbody id="es"></tbody></table></div></section>
+        </div>
+      </div>
+      <div class="tel">
+        <div class="barre"><span class="marque">Essais</span><span class="fil"><b>Boucle</b></span></div>
+        <div class="zone">
+          <div><span class="prj">Lot 2 — Traitement</span><div class="mono" style="color:var(--lien);font-weight:600">FT-201</div><div style="font-weight:700;font-size:var(--titre)">Débit sortie clarificateur</div><span class="discret">AI · %IW1.2 · 4–20 mA · 0–250 m³/h</span></div>
+          <div class="mesure"><span>Signal injecté</span><strong>12,0 mA</strong></div>
+          <div class="mesure"><span>Valeur API</span><strong>126 m³/h</strong></div>
+          <label class="champ">Commentaire<input id="com" type="text" value="Écart 0,8 % (tolérance 1 %)"></label>
+          <div class="gros"><button class="btn b-ok" type="button">OK</button><button class="btn b-res" type="button">Réserve</button><button class="btn b-nok" type="button">NOK</button></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="button">Photo</button><button class="btn" type="button">Précédente</button><button class="btn prim" type="button">Suivante</button></div>
+        </div>
+      </div>
+      <section class="carte compo"><header>Composants</header><div class="zone">
+        <div class="rang"><button class="btn prim" type="button">Enregistrer</button><button class="btn" type="button">Annuler</button><button class="btn danger" type="button">Retirer</button><button class="btn discret" type="button">Voir l'historique</button></div>
+        <div class="rang"><span class="etat e-ok">OK</span><span class="etat e-nok">NOK</span><span class="etat e-res">Réserve</span><span class="etat e-cours">En cours</span><span class="etat e-bloq">Bloqué</span></div>
+        <label class="champ">Affaire<select><option>24-117 STEP Lyon-Sud</option><option>25-031 Usine eau potable Givors</option></select></label>
+        <label class="champ">Repère<input type="text" value="FT-201"></label>
+        <div class="onglets" role="tablist"><button role="tab" aria-selected="true" type="button">Fiche</button><button role="tab" aria-selected="false" type="button">E/S</button><button role="tab" aria-selected="false" type="button">Photos</button></div>
+        <div class="rub res"><h3>Réserve ouverte <span class="n">R-14</span></h3><span class="discret">V-410 : fin de course ouverte à régler avant MES</span></div>
+      </div></section>
+    </div>
+  </main>
+
+  <aside class="reglages" aria-label="Apparence">
+    <h2>Apparence</h2>
+    <fieldset><legend>Préréglages</legend><div class="presets" id="presets"></div></fieldset>
+    <fieldset><legend>Couleurs</legend><div class="opts" id="o-c"></div></fieldset>
+    <fieldset><legend>Skin</legend><div class="opts" id="o-s"></div></fieldset>
+    <fieldset><legend>Police</legend><div class="opts" id="o-p"></div></fieldset>
+    <fieldset><legend>Densité</legend><div class="opts" id="o-d"></div></fieldset>
+    <fieldset><legend>Disposition</legend><div class="opts" id="o-n"></div></fieldset>
+    <div class="sortie" id="sortie"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn prim" id="copier" type="button">Copier mon choix</button><button class="btn" id="raz" type="button">Réinitialiser</button></div>
+  </aside>
+  <p class="note">Données d'exemple (affaire, repères, horaires et mesures fictifs). Dans l'application, le choix est enregistré par utilisateur et suit son compte sur tous ses appareils.</p>
+</div>
+
+<script>
+{
+const AXES={
+  c:{nom:'Couleurs',def:'atelier',v:[['atelier','Atelier',['#FAFAF9','#1F3A5F','#1B7A40','#8A4B08','#9B1C1C']],['cockpit','Cockpit',['#0F141C','#1F2937','#38BDF8','#22C55E','#F59E0B']],['controle','Salle de contrôle',['#D5DBE0','#E8ECEF','#2B3640','#1D6B3A','#B3140B']],['etudes','Bureau d\'études',['#FFFFFF','#0E0E0E','#FFE600','#1F4FD8','#B00020']],['soleil','Plein soleil',['#FFFFFF','#000000','#FFE600','#005A1F','#A00000']],['foret','Forêt',['#F3F5F1','#2F5D46','#D7E6DB','#B45309','#A3261E']]]},
+  s:{nom:'Skin',def:'moderne',v:[['moderne','Moderne','Plat, arrondi léger'],['classique','À l\'ancienne','Reliefs, dégradés, biseaux'],['industriel','Industriel','Angles vifs, traits épais, majuscules'],['epure','Épuré','Sans cadres, boutons texte'],['arrondi','Arrondi','Pilules, ombres douces']]},
+  p:{nom:'Police',def:'inter',v:[['inter','Inter'],['plex','IBM Plex Sans'],['atkinson','Atkinson Hyperlegible'],['source','Source Sans 3'],['barlow','Barlow'],['hanken','Hanken Grotesk'],['systeme','Police du système']]},
+  d:{nom:'Densité',def:'confort',v:[['compacte','Compacte','Plus d\'infos à l\'écran'],['confort','Confort','Équilibrée'],['tactile','Tactile','Gros boutons, gants']]},
+  n:{nom:'Disposition',def:'cote',v:[['cote','Menu sur le côté'],['haut','Menu en haut']]}
+};
+const PRESETS=[['Bureau',{c:'atelier',s:'moderne',p:'inter',d:'confort',n:'cote'}],['Cockpit (Suivi actuel)',{c:'cockpit',s:'moderne',p:'inter',d:'confort',n:'cote'}],['Chantier plein soleil',{c:'soleil',s:'industriel',p:'atkinson',d:'tactile',n:'haut'}],['Pupitre à l\'ancienne',{c:'controle',s:'classique',p:'systeme',d:'compacte',n:'cote'}],['Bureau d\'études',{c:'etudes',s:'epure',p:'hanken',d:'compacte',n:'haut'}]];
+const RUBS=[
+  ['nok','En retard',[['Reprendre le câblage P-301.DF (inversé au bornier)','Lot 2 · signalé par T. Roux le 26/11'],['Relevé des repères armoire AR-02','Lot 1 · prévu le 27/11']]],
+  ['res','Aujourd\'hui',[['Essais boucle FT-201 à FT-208','Lot 2 · 8 E/S · avec le client'],['Réglage fin de course V-410','Lot 2 · mécanique']]],
+  ['bloq','Bloqué',[['Agitateur M-502 : attente consignation électrique','Lot 3 · bloqué depuis 2 jours']]],
+  ['cours','Cette semaine',[['Mise en service supervision','Lot 1 · jeudi 3/12'],['Remise du dossier d\'essais rév. B','Vendredi 4/12']]]
+];
+const AGENDA=[['08:00','Consignation TGBT local surpresseurs','Électricien de garde',0],['09:30','Essais boucle avec le client','Lot 2 · FT-201 à FT-208',0],['13:30','Livraison carte AI de remplacement','Retard annoncé par le fournisseur',1],['16:00','Point d\'avancement','Chef de chantier',0]];
+const ES=[['LT-101','Niveau bâche eaux brutes','%IW1.0','ok','OK'],['FT-201','Débit sortie clarificateur','%IW1.2','cours','En essai'],['P-301.DF','Pompe relevage 1 — défaut','%I0.4','nok','NOK'],['V-410.CO','Vanne by-pass — commande','%Q1.0','res','Réserve']];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const defaut=()=>Object.fromEntries(Object.entries(AXES).map(([k,a])=>[k,a.def]));
+let choix=defaut();
+try{const s=JSON.parse(localStorage.getItem('ap2-apparence')||'null');if(s)for(const k in AXES)if(AXES[k].v.some(v=>v[0]===s[k]))choix[k]=s[k]}catch(e){}
+
+$('rubs').innerHTML=RUBS.map(([e,t,l])=>`<section class="rub ${e}"><h3>${esc(t)} <span class="n">${l.length}</span></h3>${l.map(([q,m])=>`<div class="ligne"><b>${esc(q)}</b><span class="discret">${esc(m)}</span><div class="rep"><button class="btn" type="button">Fait</button><button class="btn" type="button">Reporter</button><button class="btn discret" type="button">Photo</button></div></div>`).join('')}</section>`).join('');
+$('agenda').innerHTML=AGENDA.map(([h,t,l,a])=>`<div class="ev${a?' alerte':''}"><span class="h">${h}</span><div><b>${esc(t)}</b><div class="discret">${esc(l)}</div></div></div>`).join('');
+$('es').innerHTML=ES.map(r=>`<tr><td class="mono" style="color:var(--lien);font-weight:600">${esc(r[0])}</td><td>${esc(r[1])}</td><td class="mono">${esc(r[2])}</td><td><span class="etat e-${r[3]}">${esc(r[4])}</span></td></tr>`).join('');
+$('presets').innerHTML=PRESETS.map(([n],i)=>`<button class="btn" type="button" data-i="${i}">${esc(n)}</button>`).join('');
+
+function peindre(){
+  const app=$('app');for(const k in AXES)app.dataset[k]=choix[k];
+  for(const k in AXES){
+    $('o-'+k).innerHTML=AXES[k].v.map(([id,nom,x])=>{
+      const extra=k==='c'?`<span class="nuancier">${x.map(c=>`<i style="background:${c}"></i>`).join('')}</span>`:k==='p'?`<span style="font-family:${getFont(id)};font-size:15px">Aa 0123 FT-201</span>`:x?`<span class="discret">${esc(x)}</span>`:'';
+      return `<button class="opt" type="button" data-k="${k}" data-v="${id}" aria-pressed="${choix[k]===id}"><span>${esc(nom)}</span>${extra}</button>`}).join('');
+  }
+  $('sortie').textContent=Object.entries(AXES).map(([k,a])=>`${a.nom} : ${a.v.find(v=>v[0]===choix[k])[1]}`).join(' · ');
+  try{localStorage.setItem('ap2-apparence',JSON.stringify(choix))}catch(e){}
+}
+function getFont(id){return {inter:'Inter',plex:"'IBM Plex Sans'",atkinson:"'Atkinson Hyperlegible'",source:"'Source Sans 3'",barlow:'Barlow',hanken:"'Hanken Grotesk'",systeme:'system-ui'}[id]+',sans-serif'}
+document.querySelector('.reglages').addEventListener('click',e=>{
+  const o=e.target.closest('.opt');if(o){choix[o.dataset.k]=o.dataset.v;peindre();return}
+  const p=e.target.closest('[data-i]');if(p){choix={...PRESETS[+p.dataset.i][1]};peindre()}
+});
+$('raz').addEventListener('click',()=>{choix=defaut();peindre()});
+$('copier').addEventListener('click',async()=>{const b=$('copier');try{await navigator.clipboard.writeText($('sortie').textContent);b.textContent='Copié'}catch(e){b.textContent='Copie refusée'}setTimeout(()=>b.textContent='Copier mon choix',1500)});
+document.querySelectorAll('.onglets').forEach(g=>g.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;g.querySelectorAll('button').forEach(x=>x.setAttribute('aria-selected',x===b))}));
+peindre();
+}
+</script>
+</body>
+</html>

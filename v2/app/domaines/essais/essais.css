@@ -1,0 +1,370 @@
+/* Essais (v19 AT_Essais) : en-tête, barres projet et campagne, tableau de bord, cartes des points, verdict rapide. Jetons seulement. */
+.vue-essais{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+/* v19 .header : en-tête collant (titre, ⚡, ✍, 📚, ⋯), sous les barres collées de la coque (--haut-colle) */
+.ess-entete{position:sticky;top:var(--haut-colle,0px);z-index:15;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--carte);border:1px solid var(--bord);border-radius:var(--r-carte);padding:8px 12px}
+.ess-titre{margin:0;font:700 var(--titre)/1.2 var(--police-titre);display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.ess-sous{font-weight:400;color:var(--discret);font-size:var(--second)}
+.ess-aide{display:inline-grid;place-items:center;min-width:28px;min-height:28px;border:1px solid var(--bord);border-radius:50%;font-size:var(--second);font-weight:700;color:var(--lien);text-decoration:none;position:relative;flex:none}
+/* v19 .ap-aide::after : rond discret, zone de clic élargie à la cible tactile (44 px au moins) */
+button.ess-aide{background:none;padding:0;font-family:inherit;line-height:1}
+.ess-aide::after{content:'';position:absolute;inset:calc((28px - max(44px, var(--cible))) / 2)}
+.ess-actions{position:relative;margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.ess-actions>.btn{min-width:var(--cible);justify-content:center}
+.vue-essais [aria-disabled=true]{opacity:.55;cursor:not-allowed}
+.ess-plus-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;min-width:250px;max-width:calc(100vw - 28px);padding:6px;display:grid;gap:2px;background:var(--carte);border:1px solid var(--bord);border-radius:var(--r-carte);box-shadow:var(--ombre)}
+.ess-plus-menu[hidden]{display:none}
+.ess-plus-menu .btn{width:100%;justify-content:flex-start;min-height:max(44px,var(--cible));border-color:transparent;background:none}
+.ess-plus-menu .btn:hover,.ess-plus-menu .btn:focus-visible{background:var(--panneau);border-color:var(--bord)}
+.ess-tete{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.ess-barre-projet{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;background:var(--panneau);border:1px solid var(--bord);border-radius:var(--r-carte)}
+.ess-barre-projet .selecteur-chantier{flex:1 1 220px;min-width:0}
+.ess-barre-projet .selecteur-chantier select{width:100%;font-size:max(16px,var(--corps));font-weight:600;letter-spacing:0}
+/* v19 .campaign-bar : sélecteur, + Nouvelle campagne, badge de révision, 🗑 */
+.ess-barre-campagne{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ess-sel-campagne{flex:0 1 auto;min-width:0;max-width:100%}
+.ess-sel-campagne select{min-width:240px;max-width:100%;min-height:var(--cible);padding:0 12px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:inherit}
+.ess-sel-campagne select:focus{border-color:var(--texte);outline:none}
+.ess-rev{display:inline-flex;align-items:center;gap:4px;background:var(--cours-f);color:var(--cours);padding:4px 10px;border-radius:min(var(--r-btn),12px);font:500 var(--second) var(--mono)}
+.ess-rev.vide{background:var(--panneau);color:var(--discret);font-family:var(--police);font-style:italic}
+.ess-ecran{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+.ess-vide{text-align:center;padding:40px 20px;color:var(--discret);font-size:var(--second)}
+.ess-vide h3{margin:0 0 6px;color:var(--texte);font-size:15px}
+.ess-vide p{margin:0 0 10px}
+/* méta de la campagne (v19 .campaign-meta) : champs soulignés */
+.ess-meta{background:var(--carte);border:1px solid var(--bord);border-radius:var(--r-carte);padding:14px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.ess-champ label{display:block;font-size:12px;color:var(--discret);text-transform:uppercase;letter-spacing:.04em;margin-bottom:3px;font-weight:500}
+.ess-champ input{width:100%;min-height:var(--cible);border:0;border-bottom:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:0;padding:3px 0;font:inherit;background:transparent;color:var(--texte);outline:none}
+.ess-champ input:focus{border-bottom-color:var(--texte)}
+/* volets (v19 .fold) : résumé de 44 px au moins, ▸ qui tourne */
+.ess-volet{background:var(--carte);border:1px solid var(--bord);border-radius:var(--r-carte);overflow:hidden}
+.ess-volet>summary{list-style:none;cursor:pointer;padding:10px 14px;min-height:max(44px,var(--cible));font-size:var(--corps);font-weight:600;display:flex;align-items:center;gap:8px;user-select:none}
+.ess-volet>summary::-webkit-details-marker{display:none}
+.ess-volet>summary::after{content:'▸';margin-left:auto;color:var(--discret);font-size:12px;transition:transform .15s}
+.ess-volet[open]>summary::after{transform:rotate(90deg)}
+.ess-volet>summary:hover{background:var(--panneau)}
+.ess-volet[data-tranche]>summary{cursor:not-allowed}
+/* ⬇ Export JSON du plan d'actions (v19 margin-left:auto) : poussé à droite, ▸ juste après ; ↗ Envoyer (X4) à côté */
+.ess-volet>summary{flex-wrap:wrap}
+.ess-plan-boutons{margin-left:auto;display:inline-flex;flex-wrap:wrap;gap:6px;font-weight:400}
+.ess-plan-boutons .btn{min-height:max(44px,var(--cible))}
+.ess-volet>summary:has(.ess-plan-boutons)::after{margin-left:0}
+.ess-volet-meta{font-size:var(--second);color:var(--discret);font-weight:400}
+.ess-volet-corps{padding:4px 14px 14px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.ess-volet-corps textarea{width:100%;min-height:70px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);padding:8px 10px;font:inherit;line-height:1.5;background:var(--carte);color:var(--texte);outline:none;resize:vertical}
+.ess-volet-corps textarea:focus{border-color:var(--texte)}
+.ess-aide-texte{font-size:var(--second);color:var(--discret)}
+.ess-position{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:var(--second)}
+.ess-position label,.ess-visa-case{display:inline-flex;align-items:center;gap:6px;min-height:max(44px,var(--cible));cursor:pointer}
+.ess-visa-case{font-size:var(--second)}
+.ess-visa-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.ess-visa-grille label{display:grid;gap:3px;font-size:12px;color:var(--discret);text-transform:uppercase;letter-spacing:.04em;font-weight:500}
+.ess-visa-grille input{min-height:var(--cible);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);padding:0 10px;font:inherit;text-transform:none;letter-spacing:0;background:var(--carte);color:var(--texte);outline:none}
+.ess-visa-grille input:focus{border-color:var(--texte)}
+/* 📋 Plan d'actions (v19 .ap-item) : liseré gauche, terminé grisé et barré ; case de 18 px dans une cible de 44 px */
+.ess-plan-vide{margin:0 0 4px;font-size:12px;color:var(--discret)}
+.ess-act{background:var(--carte);border:1px solid var(--bord);border-left:3px solid var(--discret);border-radius:min(var(--r-carte),10px);padding:6px 12px 10px 4px}
+.ess-act.fait{border-left-color:var(--ok);opacity:.7}
+.ess-act.fait .ess-act-desc{text-decoration:line-through;color:var(--discret)}
+.ess-act-tete{display:flex;align-items:flex-start;gap:4px}
+.ess-act-case{flex:0 0 auto;width:max(44px,var(--cible));height:max(44px,var(--cible));display:grid;place-items:center;padding:0;border:0;background:none;cursor:pointer;font-size:12px;line-height:1}
+.ess-act-case::before,.ess-act-case>span{grid-area:1/1}
+.ess-act-case::before{content:'';width:18px;height:18px;border:2px solid var(--discret);border-radius:4px;background:var(--carte);box-sizing:border-box}
+.ess-act-case>span{position:relative;color:var(--carte);font-weight:700}
+.ess-act-case.coche::before{background:var(--ok);border-color:var(--ok)}
+.ess-act-case:hover:not(:disabled)::before{border-color:var(--ok)}
+.ess-act-case:disabled{cursor:default}
+.ess-volet-corps .ess-act-desc{flex:1;min-width:0;min-height:max(44px,var(--cible));font-size:13px;font-weight:500;border:0;border-radius:0;background:transparent;outline:none;padding:12px 0 4px;resize:none;line-height:1.4;font-family:inherit;color:var(--texte);overflow:hidden}
+.ess-act-suppr{flex:0 0 auto;min-width:max(44px,var(--cible));min-height:max(44px,var(--cible));border:0;background:none;cursor:pointer;font-size:14px;border-radius:min(var(--r-btn),8px)}
+.ess-act-suppr:hover{background:var(--panneau)}
+.ess-act-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:2px 0 0 8px;font-size:12px}
+.ess-act-meta label{color:var(--discret)}
+.ess-act-meta input{min-height:var(--cible);border:0;border-bottom:1px solid var(--bord);border-radius:0;background:transparent;font:inherit;font-size:12px;outline:none;padding:2px 4px;color:var(--texte)}
+.ess-act-meta input:focus{border-bottom-color:var(--texte)}
+.ess-act-resp{width:130px}.ess-act-ech{width:140px}
+.ess-act-notes{margin:8px 0 0 8px;padding-top:4px;border-top:1px solid var(--bord)}
+.ess-act-note{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--discret)}
+.ess-act-note span{flex:1;min-width:0;overflow-wrap:anywhere}
+.ess-act-note-suppr{flex:0 0 auto;min-width:max(44px,var(--cible));min-height:max(44px,var(--cible));border:0;background:none;color:var(--discret);cursor:pointer;font-size:12px}
+.ess-act-note-suppr:hover{color:var(--nok)}
+.ess-act-note-champ{display:flex;margin:6px 0 0 8px}
+.ess-act-note-champ input{flex:1;min-width:0;min-height:var(--cible);border:1px solid var(--bord);border-radius:min(var(--r-btn),8px);padding:4px 8px;font:inherit;font-size:12px;outline:none;background:var(--panneau);color:var(--texte)}
+.ess-act-note-champ input:focus{border-color:var(--texte);background:var(--carte)}
+.ess-plan-ajout input{font-size:13px;padding:8px 10px}
+.lecture .ess-act-desc,.lecture .ess-act-meta input{cursor:default}
+
+/* progression (v19 .progress) : texte puis barre ok / nok / en cours */
+.ess-progression{display:flex;align-items:center;gap:10px;font-size:var(--second);color:var(--discret);flex-wrap:wrap}
+.ess-progression strong{font-family:var(--mono);color:var(--texte)}
+.ess-rouge{color:var(--nok)}
+.ess-barre{flex:1 1 120px;height:6px;background:var(--bord);border-radius:999px;overflow:hidden;display:flex}
+.ess-barre .s-ok{background:var(--ok)}.ess-barre .s-nok{background:var(--nok)}.ess-barre .s-wip{background:var(--res)}
+/* filtres (v19 .filter-chip, 44 px) : le compte en pastille mono */
+.ess-filtres{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ess-puce{display:inline-flex;align-items:center;gap:6px;min-height:max(44px,var(--cible));padding:4px 12px;border:1px solid var(--bord);border-radius:999px;background:transparent;color:var(--discret);font:inherit;font-size:var(--second);cursor:pointer}
+.ess-puce[aria-pressed=true]{background:var(--texte);color:var(--fond);border-color:var(--texte)}
+.ess-sep{display:none}
+.ess-n{font-family:var(--mono);font-size:12px;padding:0 6px;border-radius:999px;background:var(--panneau);color:var(--texte)}
+.ess-puce[aria-pressed=true] .ess-n{background:var(--fond);color:var(--texte)}
+/* cartes des points (v19 .point-card : ⠿, réf., titre, méta, badge ; ✓ ✗ ⚠ sur la ligne suivante) */
+.ess-liste{display:flex;flex-direction:column;gap:8px}
+.ess-carte{background:var(--carte);border:1px solid var(--bord);border-left:var(--bord-etat) solid var(--bord);border-radius:var(--r-carte);padding:12px 14px 12px 11px;display:grid;grid-template-columns:24px 60px minmax(0,1fr) auto auto;gap:10px;align-items:center;cursor:pointer;min-height:var(--cible)}
+.lecture .ess-carte{grid-template-columns:60px minmax(0,1fr) auto auto}
+.ess-carte:hover{border-color:var(--texte)}
+.ess-carte:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ess-carte[data-st=ok]{border-left-color:var(--ok)}
+.ess-carte[data-st=nok]{border-left-color:var(--nok)}
+.ess-carte[data-st=reserve],.ess-carte[data-st=wip]{border-left-color:var(--res)}
+.ess-carte[data-st=todo],.ess-carte[data-st=observation]{border-left-color:var(--cours)}
+.ess-carte[draggable=true]{cursor:grab}
+.ess-carte.drag-over{border-color:var(--texte);background:var(--select);box-shadow:0 0 0 2px var(--focus)}
+.ess-carte.dragging{opacity:.4}
+/* ⠿ : glisser à la souris (HTML5) et au doigt (événements pointer, ajout X7) ; touch-action:none, la page ne défile pas sous la poignée */
+.ess-poignee{display:grid;place-items:center;align-self:stretch;min-height:max(44px,var(--cible));margin:-6px 0;color:var(--discret);font-size:14px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none}
+.ess-poignee:hover{color:var(--texte)}
+.ess-ref{font-family:var(--mono);font-size:var(--second);color:var(--discret);font-weight:500;overflow-wrap:anywhere}
+.ess-principal{min-width:0}
+.ess-titre-pt{font-weight:600;margin-bottom:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ess-attente{font-weight:400;font-size:12px;color:var(--res)}
+.ess-contexte{font-size:var(--second);color:var(--discret);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ess-contexte:empty{display:none}
+.ess-meta-pt{display:flex;gap:10px;font-size:var(--second);color:var(--discret);white-space:nowrap}
+.ess-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:var(--second);font-weight:500;white-space:nowrap}
+.ess-badge::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.ess-badge.b-draft{color:var(--discret);background:var(--panneau)}
+.ess-badge.b-todo,.ess-badge.b-observation{color:var(--cours);background:var(--cours-f)}
+.ess-badge.b-wip,.ess-badge.b-reserve{color:var(--res);background:var(--res-f)}
+.ess-badge.b-ok{color:var(--ok);background:var(--ok-f)}
+.ess-badge.b-nok{color:var(--nok);background:var(--nok-f)}
+/* verdict rapide (v19 .pc-zone, L1-AT-87) : sur toute la largeur de la carte, boutons de 44 px au moins */
+.ess-zone{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;cursor:default}
+.ess-pc{min-width:max(44px,var(--cible));min-height:max(44px,var(--cible));padding:0 12px;font:inherit;font-size:18px;line-height:1;border:1px solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);cursor:pointer}
+.ess-pc:disabled{opacity:.45;cursor:not-allowed}
+.ess-pc-ok{color:var(--ok)}.ess-pc-nok{color:var(--nok)}.ess-pc-reserve{color:var(--res)}
+.ess-pc-form{display:flex;flex-wrap:wrap;gap:8px;width:100%;align-items:center}
+.ess-pc-form input{flex:1 1 160px;min-width:0;min-height:max(44px,var(--cible));padding:8px 10px;font:inherit;border:1px solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte)}
+.ess-pc-form .btn{min-height:max(44px,var(--cible))}
+.ess-pc-note,.ess-pc-err{font-size:12px;color:var(--discret);flex-basis:100%}
+.ess-pc-err{color:var(--nok)}
+/* ajout d'un point (v19 .add-point-row) */
+.ess-ajout{display:flex;gap:8px}
+.ess-ajout input{flex:1;min-width:0;min-height:var(--cible);border:1px solid var(--bord);border-radius:min(var(--r-btn),12px);padding:10px 12px;font:inherit;background:var(--carte);color:var(--texte);outline:none}
+.ess-ajout input:focus{border-color:var(--texte)}
+/* lecture seule : champs consultatifs */
+.lecture .ess-champ input,.lecture .ess-volet-corps textarea,.lecture .ess-visa-grille input{cursor:default}
+/* écran d'un point (v19 .point-detail, renderPointDetail E:5494) */
+.ess-point{background:var(--carte);border:1px solid var(--bord);border-radius:var(--r-carte);padding:18px 22px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
+.ess-retour{justify-self:start;display:inline-flex;align-items:center;min-height:max(44px,var(--cible));font-size:var(--second);color:var(--discret);text-decoration:none}
+.ess-retour:hover{color:var(--texte)}
+/* en-tête (v19 .detail-header) : réf. · titre · badge, puis ⎘ et 🗑 */
+.ess-pt-tete{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding-bottom:14px;border-bottom:1px solid var(--bord);flex-wrap:wrap}
+.ess-pt-ligne{display:flex;align-items:center;gap:10px;flex:1 1 320px;min-width:0;flex-wrap:wrap}
+.ess-pt-titre{flex:1 1 220px;min-width:0;font:700 20px/1.3 var(--police-titre);border:1px solid transparent;border-radius:min(var(--r-btn),8px);background:transparent;color:var(--texte);padding:2px 6px;outline:none;min-height:var(--cible)}
+.ess-pt-titre:hover,.ess-pt-titre:focus{background:var(--panneau)}
+.ess-pt-titre:focus{border-color:var(--texte)}
+.ess-pt-gestes{display:flex;gap:6px;flex-shrink:0}
+/* ajout X5 : ‹ P003 · P005 › */
+.ess-voisins{display:flex;align-items:center;gap:4px;font:500 var(--second) var(--mono);color:var(--discret)}
+.ess-voisin{display:inline-flex;align-items:center;justify-content:center;min-height:max(44px,var(--cible));min-width:max(44px,var(--cible));padding:0 10px;border:1px solid var(--bord);border-radius:min(var(--r-btn),12px);color:var(--lien);text-decoration:none}
+.ess-voisin:hover{border-color:var(--texte)}
+.ess-voisin[data-sens=suiv]{margin-left:auto}
+.ess-voisin[data-sens=prec]+.ess-sep-voisins+.ess-voisin[data-sens=suiv]{margin-left:0}
+/* méta (v19 .detail-meta) */
+.ess-pt-meta{display:flex;gap:10px 18px;flex-wrap:wrap;align-items:center}
+.ess-pt-champ{display:flex;align-items:center;gap:6px;font-size:var(--second);min-width:0}
+.ess-pt-champ label{color:var(--discret);font-size:12px}
+.ess-pt-champ input,.ess-pt-champ select{min-height:var(--cible);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),8px);padding:4px 8px;background:var(--carte);color:var(--texte);font:inherit;outline:none;min-width:0}
+.ess-pt-champ input:focus,.ess-pt-champ select:focus{border-color:var(--texte)}
+/* sections (v19 .section, .section-title, .section-area) */
+.ess-section{display:grid;gap:8px;min-width:0}
+.ess-section-titre{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--texte);display:flex;align-items:center;gap:6px}
+.ess-section-ligne{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ess-sel-protocole{min-height:var(--cible);border:1px solid var(--bord);border-radius:min(var(--r-btn),8px);padding:2px 6px;background:transparent;color:var(--discret);font:inherit;font-size:12px;cursor:pointer}
+.ess-sel-protocole:hover,.ess-sel-protocole:focus{border-color:var(--texte);color:var(--texte);outline:none}
+.ess-zone-texte{width:100%;min-height:60px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);padding:10px 12px;font:inherit;line-height:1.5;background:var(--carte);color:var(--texte);outline:none;resize:vertical}
+.ess-zone-texte:focus{border-color:var(--texte)}
+.ess-zone-texte[readonly]{background:var(--panneau)}
+.ess-zone-contexte{min-height:50px;background:var(--panneau);font-size:var(--second)}
+.ess-zone-contexte:focus{background:var(--carte)}
+.ess-zone-protocole{min-height:120px}
+/* v19 .conclusion-block : un bloc à part, fond discret */
+.ess-bloc-conclusion{background:var(--panneau);border:1px solid var(--bord);border-radius:var(--r-carte);padding:12px 14px}
+/* onglets (v19 .tabs) */
+.ess-onglets{display:flex;gap:2px;border-bottom:1px solid var(--bord);overflow-x:auto}
+.ess-onglet{background:transparent;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 16px;min-height:max(44px,var(--cible));font:inherit;font-weight:500;color:var(--discret);cursor:pointer;white-space:nowrap}
+.ess-onglet[aria-selected=true]{color:var(--texte);border-bottom-color:var(--texte)}
+.ess-onglet:hover{color:var(--texte)}
+.ess-panneau{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;min-width:0}
+/* photos (v19 .img-drop, .btn-cam, .img-gallery) : zone de dépôt en pointillés, bouton caméra pleine largeur, galerie */
+.ess-depot{border:1px dashed var(--bord);border-radius:var(--r-carte);padding:14px;text-align:center;font-size:12px;color:var(--discret);background:var(--panneau);min-height:max(44px,var(--cible));cursor:pointer}
+.ess-depot:hover,.ess-depot:focus-visible,.ess-depot.depot{border-color:var(--texte);color:var(--texte);background:var(--select);outline:0}
+.ess-depot kbd{font-family:var(--mono);font-size:12px;background:var(--carte);border:1px solid var(--bord);padding:1px 5px;border-radius:3px;color:var(--texte)}
+.ess-photos .btn.ess-cam{width:100%;justify-content:center;min-height:max(44px,var(--cible));background:var(--texte);color:var(--fond);border-color:var(--texte);font-weight:600}
+.ess-photos .btn.ess-cam:hover{opacity:.88;background:var(--texte);color:var(--fond)}
+.ess-galerie{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.ess-galerie .ess-vign{width:auto;gap:0;border:1px solid var(--bord);border-radius:var(--r-carte);overflow:hidden;background:var(--carte)}
+.ess-galerie .ess-vthumb{width:100%;height:100px;border:0;border-radius:0;background:var(--panneau)}
+.ess-galerie .attente{font-size:12px}
+.ess-galerie .a-envoyer{top:76px}
+.ess-galerie .ess-vcap{width:100%;min-height:var(--cible);border:0;border-top:1px solid var(--bord);border-radius:0;padding:6px 8px;font-size:12px;background:var(--panneau);color:var(--texte);overflow-wrap:anywhere}
+.ess-galerie input.ess-vcap:focus{outline:2px solid var(--texte);outline-offset:-2px}
+.ess-galerie .ess-vdel{position:absolute;top:4px;right:4px;width:max(28px,calc(var(--cible) - 12px));height:max(28px,calc(var(--cible) - 12px));display:grid;place-items:center;padding:0;border:1px solid var(--bord);border-radius:min(var(--r-btn),8px);background:var(--carte);color:var(--nok);font-size:12px;cursor:pointer}
+.ess-galerie .ess-vdel:hover,.ess-galerie .ess-vdel:focus-visible{background:var(--nok-f)}
+/* ajouts en pointillés (v19 .add-validation, .add-criterion) */
+.ess-ajout-tiret{width:100%;min-height:max(44px,var(--cible));padding:10px;border:1px dashed var(--bord);border-radius:var(--r-carte);background:transparent;font:inherit;font-size:var(--second);color:var(--discret);cursor:pointer}
+.ess-ajout-tiret:hover{border-color:var(--texte);color:var(--texte);background:var(--panneau)}
+.ess-ajout-tiret.petit{font-size:12px;padding:6px 12px}
+.ess-vide-essais{padding:20px}
+/* carte d'un essai (v19 .validation-card) */
+.ess-essai{border:1px solid var(--bord);border-radius:var(--r-carte);padding:14px 16px;background:var(--carte);display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.ess-essai-tete{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ess-essai-tete [data-suppr-essai]{min-width:max(44px,var(--cible));flex:none}
+.ess-essai-nom{flex:1 1 200px;min-width:0;min-height:var(--cible);font:600 15px/1.3 var(--police);border:0;border-bottom:1px solid transparent;padding:3px 0;background:transparent;color:var(--texte);outline:none}
+.ess-essai-nom:hover,.ess-essai-nom:focus{border-bottom-color:var(--bord)}
+.ess-badge.b-pending{color:var(--discret);background:var(--panneau)}
+/* tableau des critères (v19 .criteria-table) */
+/* v19 : le tableau défile à l'horizontale s'il ne tient pas (sous 560 px : cartes, ajout X2) */
+.ess-criteres-zone{overflow-x:auto;min-width:0}
+.ess-criteres{width:100%;border-collapse:collapse;font-size:var(--second)}
+.ess-criteres .c-desc{min-width:140px}
+.ess-criteres th{text-align:left;font-weight:500;color:var(--discret);padding:6px 8px;border-bottom:1px solid var(--bord);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.ess-criteres td{padding:6px 4px;height:auto;border-bottom:1px solid var(--bord);vertical-align:middle}
+.ess-criteres tbody tr:last-child td{border-bottom:0}
+.ess-criteres .c-n{width:4%;color:var(--discret);font:12px var(--mono)}
+.ess-criteres .c-type{width:120px}.ess-criteres .c-tol{width:120px}.ess-criteres .c-unite{width:60px}
+.ess-criteres .c-st{width:90px;text-align:center}.ess-criteres .c-x{width:30px;text-align:center}
+.ess-criteres input,.ess-criteres select{width:100%;min-width:0;min-height:var(--cible);border:1px solid transparent;border-radius:min(var(--r-btn),6px);padding:4px 6px;background:transparent;color:var(--texte);font:inherit;outline:none}
+.ess-criteres input:hover,.ess-criteres select:hover{border-color:var(--bord)}
+.ess-criteres input:focus,.ess-criteres select:focus{border-color:var(--texte);background:var(--carte)}
+/* valeur illisible (v19 .num-invalide : bord et fond rouges) */
+.ess-criteres input.num-invalide{border-color:var(--nok);background:var(--nok-f)}
+.ess-att{display:flex;gap:4px;align-items:center}
+.ess-att select.ess-forme{width:auto;min-width:58px;flex:0 0 auto}
+.ess-att input{min-width:56px}
+.ess-tol{display:flex;align-items:center;gap:3px}
+.ess-tol input{flex:1;min-width:0}
+.ess-tol select{flex-shrink:0;width:auto;background:var(--panneau);color:var(--discret);font-size:12px;font-weight:500;cursor:pointer}
+.ess-muet{color:var(--discret);font-size:12px}
+/* bascule OK / NOK (v19 .status-toggle) */
+.ess-bascule{display:inline-flex;gap:2px;background:var(--panneau);padding:2px;border-radius:min(var(--r-btn),6px)}
+.ess-bascule button{min-height:var(--cible);min-width:var(--cible);padding:3px 8px;border:0;border-radius:min(var(--r-btn),4px);background:transparent;color:var(--discret);font:inherit;font-size:12px;font-weight:500;cursor:pointer}
+.ess-bascule .ess-b-ok[aria-pressed=true]{background:var(--ok);color:var(--prim-texte)}
+.ess-bascule .ess-b-nok[aria-pressed=true]{background:var(--nok);color:var(--prim-texte)}
+/* statut d'un critère (v19 .auto-status) et plage acceptée (.crit-bornes) */
+.ess-kstat{display:inline-flex;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:500;background:var(--panneau);color:var(--discret)}
+.ess-kstat.st-ok{background:var(--ok-f);color:var(--ok)}
+.ess-kstat.st-nok{background:var(--nok-f);color:var(--nok)}
+.ess-bornes{font:12px var(--mono);color:var(--discret);margin-top:3px;white-space:nowrap}
+.ess-kx{min-width:var(--cible);min-height:var(--cible);border:1px solid transparent;border-radius:min(var(--r-btn),6px);background:transparent;color:var(--discret);font:inherit;cursor:pointer}
+.ess-kx:hover{background:var(--panneau);color:var(--nok)}
+/* avis (v19 .avis-ligne) */
+.ess-avis{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ess-avis select,.ess-avis .ess-motif-avis{min-height:max(44px,var(--cible));border:1px solid var(--bord);border-radius:min(var(--r-btn),12px);padding:8px 10px;background:var(--carte);color:var(--texte);font:inherit;font-size:var(--second)}
+.ess-avis .ess-motif-avis{flex:1 1 260px;min-width:0}
+/* pied (v19 .validation-summary) : Opérateur · Date · résumé */
+.ess-pied{display:flex;gap:12px;padding-top:10px;border-top:1px solid var(--bord);font-size:12px;color:var(--discret);flex-wrap:wrap;align-items:center}
+.ess-pied-champ{display:inline-flex;align-items:center;gap:4px}
+.ess-pied-champ input{border:0;border-bottom:1px solid var(--bord);background:transparent;padding:2px 4px;font:inherit;font-size:12px;color:var(--texte);outline:none;min-height:var(--cible)}
+.ess-pied-champ input:not([type=date]){width:120px}
+.ess-pied-champ input:focus{border-bottom-color:var(--texte)}
+.ess-resume{margin-left:auto}
+.ess-vert{color:var(--ok)}
+.ess-resume strong{font-weight:600}
+/* au doigt, ⠿ a sa cible de 44 px (v19 : 24 px, la souris suffit) */
+@media(pointer:coarse) and (min-width:721px){.ess-carte{grid-template-columns:44px 60px minmax(0,1fr) auto auto}}
+/* v19 720 px : la carte perd la réf. et la méta ; ⠿ garde 44 px de large (cible tactile) */
+@media(max-width:720px){
+  .ess-carte{grid-template-columns:44px minmax(0,1fr) auto;gap:8px}
+  .lecture .ess-carte{grid-template-columns:minmax(0,1fr) auto}
+  .ess-carte .ess-ref,.ess-meta-pt{display:none}
+  .ess-pt-tete{flex-direction:column;align-items:stretch}
+  .ess-pt-ligne{flex:none}
+  .ess-criteres{font-size:12px}
+  .ess-criteres th,.ess-criteres td{padding:4px 2px}
+}
+/* téléphone (v19, 560 px) : libellés des actions masqués, menu ⋯ pleine largeur, cibles de 44 px */
+@media(max-width:560px){
+  /* téléphone : les boutons du plan passent toujours dessous, le chevron reste sur la ligne du titre (jamais seul en 3e ligne) */
+  .ess-plan-boutons{order:2}
+  .ess-volet>summary:has(.ess-plan-boutons)::after{order:1;margin-left:auto}
+  .ess-lib{display:none}
+  /* en-tête sur une ligne (plan § 3.11) : libellés courts, boutons de 44 px, l'aria-label garde le nom complet ;
+     le sous-titre reste (v19 le garde à toutes les largeurs), sur sa propre ligne sous « Essais ? » et les actions */
+  .ess-entete{flex-wrap:nowrap;gap:6px;padding:6px 8px calc(var(--second) * 1.3 + 10px)}
+  .ess-sous{position:absolute;left:8px;right:8px;bottom:6px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ess-actions{position:static;flex-wrap:nowrap;gap:4px}
+  .ess-actions>.btn{min-width:44px;padding:0 6px}
+  .ess-plus-menu{left:0;right:0;min-width:0;max-width:none}
+  .ess-actions>.btn,.ess-barre-projet .btn,.ess-barre-campagne .btn{min-height:max(44px,var(--cible))}
+  .ess-barre-projet .selecteur-chantier,.ess-sel-campagne,.ess-sel-campagne select{flex:1 1 100%;min-width:0;width:100%}
+  .ess-meta{padding:12px;grid-template-columns:minmax(0,1fr)}
+  .ess-point{padding:14px}
+  .ess-essai{padding:12px}
+  .ess-essai-tete{flex-wrap:nowrap}
+  .ess-essai-nom{flex:1 1 0}
+  .ess-onglet{flex:1 1 0;white-space:normal;padding:8px;text-align:center;line-height:1.25}
+  .ess-pt-champ{flex:1 1 100%}
+  .ess-pt-champ input,.ess-pt-champ select{flex:1 1 auto}
+  .ess-pied-champ{flex:1 1 100%}
+  .ess-pied-champ input,.ess-pied-champ input:not([type=date]){flex:1 1 auto;width:auto}
+  .ess-resume{margin-left:0}
+  /* ajout X2 : sous 560 px, chaque critère est une carte (mêmes champs, mêmes libellés, même ordre, mêmes gestes) ;
+     la v19 faisait défiler un tableau de 9 colonnes à l'horizontale */
+  .ess-criteres-zone{overflow-x:visible}
+  .ess-criteres,.ess-criteres tbody{display:block}
+  .ess-criteres .c-desc{min-width:0}
+  .ess-criteres thead{display:none}
+  .ess-criteres tr.ess-crit{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px 10px;align-items:start;border:1px solid var(--bord);border-radius:var(--r-carte);padding:10px 12px;margin-bottom:8px}
+  .ess-criteres tr.ess-crit td{display:block;width:auto;height:auto;padding:0;border:0;text-align:left}
+  .ess-criteres tr.ess-crit .c-n{grid-row:1;grid-column:1;align-self:end;line-height:max(44px,var(--cible))}
+  .ess-criteres tr.ess-crit .c-desc{grid-row:1;grid-column:2}
+  .ess-criteres tr.ess-crit .c-x{grid-row:1;grid-column:3;align-self:end}
+  .ess-criteres tr.ess-crit td:not(.c-n):not(.c-desc):not(.c-x){grid-column:1/-1}
+  .ess-criteres tr.ess-crit td.c-unite:empty{display:none}
+  .ess-criteres td.c-desc::before,.ess-criteres td.c-type::before,.ess-criteres td.c-att::before,.ess-criteres td.c-tol::before,.ess-criteres td.c-unite::before,.ess-criteres td.c-mes::before,.ess-criteres td.c-st::before{content:attr(data-libelle);display:block;font-size:12px;color:var(--discret);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
+  .ess-criteres input,.ess-criteres select{border-color:var(--bord)}
+  .ess-criteres .c-st{text-align:left}
+  .ess-tol input{flex:1 1 auto}
+  /* photos : deux vignettes par ligne, ✕ et légende de 44 px */
+  .ess-galerie{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ess-galerie .ess-vcap{min-height:max(44px,var(--cible))}
+  .ess-galerie .ess-vdel{width:44px;height:44px}
+  .ess-galerie .a-envoyer{top:70px}
+}
+@media(pointer:coarse){
+  .ess-champ input,.ess-volet-corps textarea,.ess-visa-grille input,.ess-ajout input,.ess-pc-form input,.ess-sel-campagne select,.ess-barre-projet select{font-size:16px}
+  .ess-champ input,.ess-visa-grille input,.ess-ajout input,.ess-sel-campagne select{min-height:max(44px,var(--cible))}
+  .ess-actions>.btn,.ess-barre-projet .btn,.ess-barre-campagne .btn,.ess-ajout .btn,.ess-point .btn{min-height:max(44px,var(--cible));min-width:44px}
+  .ess-point input:not([type=checkbox]):not([type=radio]),.ess-point select,.ess-point textarea{font-size:16px}
+  .ess-point input:not([type=checkbox]):not([type=radio]),.ess-point select,.ess-bascule button,.ess-kx{min-height:max(44px,var(--cible))}
+  .ess-bascule button,.ess-kx{min-width:44px}
+  .ess-galerie .ess-vcap{min-height:max(44px,var(--cible))}
+  .ess-galerie .ess-vdel{width:44px;height:44px}
+}
+/* 📚 Dossier complet (E6, v19 #dr-boite) : boîte de 520 px, deux choix en cartes (bord épais pour la diffusion), case de 44 px */
+.modale.ess-dr-boite{width:min(520px,100%)}
+.ess-dr-etat{margin:0 0 12px;font-size:var(--second);color:var(--discret)}
+.ess-dr-doublon{margin:0 0 12px;padding:8px 10px;border:1px solid var(--res);background:var(--res-f);border-radius:min(var(--r-btn),10px);font-size:var(--second)}
+.ess-dr-choix{display:block;width:100%;text-align:left;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);background:var(--carte);color:inherit;border-radius:var(--r-carte);padding:12px 14px;margin:0 0 10px;cursor:pointer;font:inherit;min-height:max(44px,var(--cible))}
+.ess-dr-choix:hover{border-color:var(--discret)}
+.ess-dr-choix:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ess-dr-choix>b{display:block;margin-bottom:3px}
+.ess-dr-choix span{display:block;font-size:var(--second);color:var(--discret);line-height:1.4}
+.ess-dr-diff{border-width:2px;border-color:var(--texte)}
+.ess-dr-opt{display:flex;gap:8px;align-items:center;min-height:max(44px,var(--cible));font-size:var(--second);margin:2px 0 0;color:var(--discret);cursor:pointer}
+.ess-dr-opt input{width:20px;height:20px;flex:0 0 auto}
+.ess-dr-prep{margin:0}
+/* 🤖 Préparer une campagne avec une IA (E7, v19 #ia-boite) : boîte de 760 px, étapes numérotées dans un rond, aperçu, erreur */
+.modale.ess-ia-boite{width:min(760px,100%);max-height:92vh}
+.modale.ess-ia-boite>header{display:flex;align-items:center;gap:8px}
+.ess-ia-etape{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px;line-height:1.5}
+.ess-ia-n{flex:0 0 26px;width:26px;height:26px;border-radius:50%;background:var(--texte);color:var(--carte);display:flex;align-items:center;justify-content:center;font-size:var(--second)}
+.ess-ia-c{flex:1;min-width:0}
+.ess-ia-boutons{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+.ess-ia-boutons .btn,.ess-ia-boite footer .btn{min-height:max(44px,var(--cible))}
+.ess-ia-ta{display:block;width:100%;box-sizing:border-box;font-family:var(--mono);font-size:max(16px,var(--second));padding:8px;border:1px solid var(--bord);border-radius:min(var(--r-btn),8px);margin-top:8px;background:var(--fond);color:var(--texte)}
+.ess-ia-ta[hidden]{display:none}
+.ess-ia-apercu{border:1px solid var(--bord);border-radius:min(var(--r-btn),8px);padding:8px 12px;margin-top:8px;font-size:var(--second)}
+.ess-ia-apercu ul{margin:4px 0 0;padding-left:18px}
+.ess-ia-ambre{color:var(--res)}
+.ess-ia-err{color:var(--nok);font-weight:600;margin-top:8px}
+@media print{.ess-zone,.ess-poignee,.ess-depot,.ess-cam,.ess-vdel{display:none!important}}

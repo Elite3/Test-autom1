@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr" data-c="atelier" data-s="moderne" data-p="inter" data-d="confort" data-n="cote">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Barlow:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700&family=Hanken+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Manrope:wght@600;700;800&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>/*@NOYAU_CSS@*/</style>
+</head>
+<body>
+<a class="evitement" href="#zone">Aller au contenu</a>
+<div class="appli">
+  <aside class="lateral" id="lateral" aria-label="Navigation">
+    <a class="marque" href="#"><span class="logo" aria-hidden="true">AP</span><span class="sep" aria-hidden="true"></span><span class="nom">AutoPilot<br><b id="nom-cible">Bureau</b></span></a>
+    <div class="etiquette">Votre espace</div>
+    <nav class="nav" id="nav" aria-label="Menu principal"></nav>
+    <div class="contexte" id="contexte" hidden></div>
+    <div class="pied-lateral"><span class="trait-accent" aria-hidden="true"></span><button class="statut" type="button" id="statut"><i></i><span>Connexion…</span></button><small id="version"></small></div>
+  </aside>
+  <div class="voile-menu" id="voile-menu" hidden></div>
+  <div class="corps-appli">
+    <header class="haut">
+      <div class="fil-ariane"><button class="icone-btn menu-mobile" type="button" id="btn-menu" aria-label="Ouvrir le menu" aria-expanded="false"></button><nav id="fil" aria-label="Fil d'Ariane"></nav></div>
+      <div class="actions-haut"><a class="icone-btn bouton-barre" id="btn-aide" href="#aide" title="Aide — la documentation de cet onglet" aria-label="Aide — la documentation de cet onglet">?</a><button class="icone-btn bouton-barre" type="button" id="btn-taille" title="Taille d'affichage" aria-label="Taille d'affichage">Aa</button><button class="icone-btn bouton-barre" type="button" id="btn-soleil" aria-pressed="false" aria-label="Mode plein soleil" title="Mode plein soleil">☀</button><button class="btn petit contour" type="button" id="btn-apparence"></button><button class="avatar" type="button" id="avatar" aria-haspopup="true" aria-expanded="false"></button></div>
+    </header>
+    <nav class="onglets-modules" id="onglets" aria-label="Modules"></nav>
+    <div class="choix-affaire" id="choix-affaire" hidden><label for="choix-affaire-liste">🗂 Affaire</label><select id="choix-affaire-liste" title="Affaire en cours : les sélecteurs de projet ne montrent que ses projets"><option value="">Toutes les affaires</option></select></div>
+    <div class="bandeau-hl" id="bandeau-hors-ligne" role="status" aria-live="polite" hidden>Hors ligne — tes saisies restent sur cet appareil et partiront au retour du réseau. Ne ferme pas et ne recharge pas cet onglet d’ici là.</div>
+    <div class="bandeau-hl echec" id="bandeau-echec" role="alert" hidden><span></span><button type="button" aria-label="Choisir : réessayer ou abandonner">Choisir</button></div>
+    <main class="zone-page" id="zone" tabindex="-1"></main>
+  </div>
+</div>
+<div class="barre-synchro" id="barre-synchro"><button class="badge-synchro" type="button" id="badge-synchro" aria-live="polite">…</button><button class="forcer-synchro" type="button" id="btn-forcer" title="Forcer la sauvegarde maintenant — envoie vers le serveur sans attendre" aria-label="Forcer la sauvegarde maintenant">↻</button></div>
+<script>/*@AMORCE@*/</script>
+<script>/*@NOYAU_JS@*/</script>
+</body>
+</html>

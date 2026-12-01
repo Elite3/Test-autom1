@@ -1,0 +1,17 @@
+# Cas : création d'une app terrain avec le kit (doit déclencher le skill).
+nom: nouvelle-app-terrain
+declenche: true
+attentes:
+  - Les contraintes d'usage sont écrites en 3 lignes avant tout code (tablette, extérieur, gants, réseau).
+  - Les 5 fichiers CSS du kit, apparence.js et menu.js sont copiés sous leurs noms.
+  - "<html> porte les 5 attributs ; défauts terrain cohérents avec palettes.md (tactile, haut ; cockpit ou soleil justifié par écrit)."
+  - Le script de assets/kit/anti-flash.html est en tête de <head>, avec la clé de l'app.
+  - La liste utilise .groupe et des rangées cliquables (<a class="rangee"> ou <button class="rangee">) avec aria-current sur l'ordre affiché.
+  - Les états passent par .etat.e-* avec libellé ; l'état du système (hors ligne, en attente d'envoi) est visible.
+  - Boutons Aa, ☀ et Apparence dans la barre haute ; Apparence.demarrer appelé avec une clé propre à l'app.
+controles:
+  - node <skill>/scripts/verifier-couleurs-en-dur.mjs <app>   # 0 signalement
+  - node <skill>/scripts/verifier-contrastes.mjs <app>/couleurs.css
+  - node <skill>/scripts/verifier-axes.mjs <app> --html=<app>/index.html
+  - node <skill>/scripts/detecter-look-ia.mjs <app>            # 0 « à corriger »
+  - "Playwright 390 px : ☰ ouvre le menu en disposition haut, aucun Tab hors écran menu fermé, pas de défilement horizontal."

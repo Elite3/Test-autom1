@@ -1,0 +1,253 @@
+/* Composants : UN SEUL JEU pour toute l'application, construit uniquement avec les jetons (jetons.css).
+   Règles « :root[data-s=…] » = variantes de skin ; « :root[data-n=haut] » = disposition menu en haut.
+   Interdit ici : couleur, rayon, ombre, police ou taille de texte en dur (scripts/verifier-couleurs-en-dur.mjs).
+   Survol : toujours sous @media (hover:hover), pour qu'il ne reste pas « collé » au doigt sur tablette. */
+
+/* ---------- Base ---------- */
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--fond);color:var(--texte);font-family:var(--police);font-size:var(--corps);line-height:1.4}
+h1,h2,h3{font-family:var(--police-titre);line-height:1.2;margin:0}
+h1{font-size:calc(var(--titre) + 5px);font-weight:700}
+h2{font-size:var(--titre);font-weight:700}
+h3{font-size:var(--corps);font-weight:600}
+p{margin:0}
+a{color:var(--lien)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.evitement{position:fixed;top:-100px;left:16px;z-index:99;background:var(--prim);color:var(--prim-texte);padding:12px 16px;border-radius:var(--r-btn)}
+.evitement:focus{top:10px}
+.mono{font-family:var(--mono)}
+.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.attenue{color:var(--discret);font-size:var(--second)}
+.ico{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7}
+@media (prefers-reduced-motion:no-preference){
+  .btn,.nav a,.opt,.onglets button{transition:background-color var(--duree),color var(--duree),border-color var(--duree)}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- Coque : menu latéral + barre haute + page ---------- */
+.app{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh;background:var(--fond)}
+.lateral{position:sticky;top:0;height:100vh;overflow-y:auto;display:flex;flex-direction:column;gap:var(--esp);padding:20px 16px;background:var(--carte);border-right:max(var(--trait),var(--trait-min),1px) solid var(--bord);z-index:30}
+.marque{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding:0 8px 12px;color:var(--texte);text-decoration:none}
+.marque b{font:700 var(--titre) var(--police-titre);color:var(--texte)}
+.marque span{font-size:var(--second);color:var(--discret)}
+.etiquette{font-size:var(--second);color:var(--discret);padding:0 8px}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{position:relative;display:flex;align-items:center;gap:10px;min-height:var(--cible);padding:0 10px;border-radius:var(--r-btn);color:var(--texte);text-decoration:none;font-weight:400;white-space:nowrap}
+@media (hover:hover){.nav a:hover{background:var(--panneau)}}
+.nav a[aria-current]{background:var(--select);color:var(--lien);font-weight:600}
+.nav a[aria-current]::before{content:"";position:absolute;left:-16px;top:8px;bottom:8px;width:3px;background:var(--prim)}
+.nav .compte{margin-left:auto;font:600 var(--second) var(--mono);font-variant-numeric:tabular-nums;color:var(--discret)}
+.contexte{border-top:max(var(--trait),var(--trait-min),1px) solid var(--bord);padding:12px 8px 0;display:grid;gap:2px}
+.contexte small{font-size:var(--second);color:var(--discret)}
+.contexte b{overflow-wrap:anywhere}
+.pied-lateral{margin-top:auto;padding:0 8px}
+.etat-systeme{display:flex;align-items:center;gap:8px;font-size:var(--second);color:var(--discret)}
+.etat-systeme::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.etat-systeme.attente::before{background:var(--res)}
+.etat-systeme.erreur::before{background:var(--nok)}
+
+.corps-app{min-width:0;display:flex;flex-direction:column}
+.haut{position:sticky;top:0;z-index:20;min-height:56px;display:flex;align-items:center;justify-content:space-between;gap:var(--esp);padding:6px 24px;background:var(--carte);border-bottom:max(var(--trait),var(--trait-min),1px) solid var(--bord)}
+.fil{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font-size:var(--second);color:var(--discret)}
+.fil a{color:inherit;text-decoration:none}
+@media (hover:hover){.fil a:hover{color:var(--lien)}}
+.fil b{color:var(--texte);font-weight:600}
+.actions-haut{display:flex;align-items:center;gap:8px}
+.avatar{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--panneau);border:1px solid var(--bord);font-size:var(--second);font-weight:600}
+.btn.menu-mobile{display:none}
+
+.page{width:100%;max-width:1500px;margin:0 auto;padding:24px 28px 72px;display:grid;gap:calc(var(--esp) * 1.5);align-content:start}
+.page>*{min-width:0;max-width:100%}
+.entete-page{display:flex;justify-content:space-between;align-items:flex-end;gap:var(--esp);flex-wrap:wrap}
+.entete-page h1{overflow-wrap:anywhere}
+.entete-page .resume{color:var(--discret);font-size:var(--second);margin-top:4px}
+.travail{display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:calc(var(--esp) * 1.5);align-items:start}
+
+/* Disposition « menu en haut » */
+:root[data-n=haut] .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)} /* la barre de menu garde sa hauteur sur une page courte */
+:root[data-n=haut] .lateral{position:static;height:auto;flex-direction:row;align-items:center;padding:6px 16px;border-right:0;border-bottom:max(var(--trait),var(--trait-min),1px) solid var(--bord);overflow-x:auto}
+:root[data-n=haut] .marque{padding:0 8px 0 0}
+:root[data-n=haut] .etiquette,:root[data-n=haut] .contexte,:root[data-n=haut] .pied-lateral{display:none}
+:root[data-n=haut] .nav{flex-direction:row}
+:root[data-n=haut] .nav a[aria-current]::before{left:10px;right:10px;top:auto;bottom:-6px;width:auto;height:3px}
+
+/* Téléphone : le menu devient un tiroir (script : menu.js). Fermé, il est invisible ET hors de l'ordre de
+   tabulation et des lecteurs d'écran (visibility:hidden), pas seulement décalé hors de l'écran. */
+@media (max-width:760px){
+  .app,:root[data-n=haut] .app{grid-template-columns:minmax(0,1fr);grid-template-rows:none}
+  .lateral,:root[data-n=haut] .lateral{position:fixed;inset:0 auto 0 0;width:260px;height:100vh;flex-direction:column;align-items:stretch;padding:20px 16px;transform:translateX(-105%);visibility:hidden;border-right:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-bottom:0;box-shadow:var(--ombre-flottant);z-index:45}
+  /* :root[data-n] : doit battre « :root[data-n=haut] .lateral » ci-dessus, sinon le menu haut ne s'ouvre jamais */
+  .lateral.ouvert,:root[data-n] .lateral.ouvert{transform:none;visibility:visible}
+  :root[data-n=haut] .nav{flex-direction:column}
+  :root[data-n=haut] .etiquette,:root[data-n=haut] .pied-lateral{display:block}
+  :root[data-n=haut] .contexte{display:grid}
+  :root[data-n=haut] .nav a[aria-current]::before{left:-16px;right:auto;top:8px;bottom:8px;width:3px;height:auto}
+  .btn.menu-mobile{display:inline-flex}
+  .haut{padding:6px 12px}
+  .page{padding:16px 14px 72px}
+  .travail{grid-template-columns:minmax(0,1fr)}
+  .btn .txt{display:none}
+}
+.voile{position:fixed;inset:0;background:color-mix(in srgb,var(--mix-sombre) 40%,transparent);z-index:40}
+
+/* ---------- Boutons ---------- */
+.btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:var(--cible);padding:0 14px;border-radius:var(--r-btn);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);background:var(--carte);color:var(--texte);font:inherit;font-weight:var(--graisse-btn);text-transform:var(--casse);letter-spacing:var(--espacement-btn);text-decoration:none;cursor:pointer;white-space:nowrap}
+@media (hover:hover){.btn:hover{background:var(--panneau)}} /* chaque survol reste à sa place : l'ordre décide */
+.btn.prim{background:var(--prim);color:var(--prim-texte);border-color:var(--prim)}
+@media (hover:hover){.btn.prim:hover{background:color-mix(in srgb,var(--prim) 88%,var(--mix-sombre))}}
+.btn.discret{background:none;border-color:transparent;color:var(--lien)}
+@media (hover:hover){.btn.discret:hover{background:var(--select)}}
+.btn.danger{color:var(--nok);border-color:var(--nok)}
+.btn.petit{min-height:calc(var(--cible) - 6px);padding:0 10px;font-size:var(--second)}
+.btn.icone{min-width:var(--cible);padding:0 8px}
+.btn[aria-pressed=true]{background:var(--res-f);border-color:var(--res);color:var(--texte)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn[data-apparence=taille]{text-transform:none} /* « Aa » reste « Aa » en skin industriel (--casse) */
+:root[data-s=classique] .btn{background:linear-gradient(color-mix(in srgb,var(--carte) 70%,var(--mix-clair)),color-mix(in srgb,var(--carte) 88%,var(--mix-sombre)));border-color:color-mix(in srgb,var(--bord) 75%,var(--mix-sombre));box-shadow:var(--reflet)}
+:root[data-s=classique] .btn.prim{background:linear-gradient(color-mix(in srgb,var(--prim) 72%,var(--mix-clair)),var(--prim) 55%,color-mix(in srgb,var(--prim) 85%,var(--mix-sombre)));border-color:color-mix(in srgb,var(--prim) 70%,var(--mix-sombre))}
+:root[data-s=classique] .btn:active{box-shadow:var(--enfonce)}
+:root[data-s=epure] .btn:not(.prim){background:none;border-color:transparent;color:var(--lien)}
+/* Arrondi : bouton secondaire en pilule neutre (pas --select : surligneur jaune en Bureau d'études et Plein soleil,
+   qui ferait ressortir « Annuler » plus que l'action primaire). */
+:root[data-s=arrondi] .btn:not(.prim):not(.danger):not([aria-pressed=true]){background:color-mix(in srgb,var(--panneau) 70%,var(--carte));border-color:color-mix(in srgb,var(--bord) 50%,transparent)}
+@media (hover:hover){
+  :root[data-s=epure] .btn:not(.prim):hover{background:var(--select)}
+  :root[data-s=arrondi] .btn:not(.prim):not(.danger):not([aria-pressed=true]):hover{background:var(--panneau);border-color:var(--bord)}
+}
+
+/* ---------- Champs ---------- */
+.champ{display:grid;gap:4px;font-size:var(--second);color:var(--discret)}
+.champ input,.champ select,.champ textarea,.recherche input{min-height:var(--cible);width:100%;padding:0 10px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:inherit;font-size:max(16px,var(--corps))}
+.champ textarea{padding:8px 10px;min-height:calc(var(--cible) * 2)}
+.formulaire{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:var(--esp);align-items:end}
+:root[data-s=classique] .champ input,:root[data-s=classique] .champ select,:root[data-s=classique] .champ textarea{box-shadow:var(--creux)}
+:root[data-s=epure] .champ input,:root[data-s=epure] .champ select,:root[data-s=epure] .champ textarea{border-width:0 0 2px;border-radius:0;background:none}
+
+/* ---------- Cartes : une carte = un objet métier, jamais de carte dans une carte ---------- */
+.carte{background:var(--carte);border:max(var(--trait),var(--trait-min)) solid var(--bord);border-radius:var(--r-carte);box-shadow:var(--ombre);overflow:hidden}
+.carte>header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:max(var(--trait),var(--trait-min)) solid var(--bord);font-weight:700}
+.carte>.corps{padding:12px;display:grid;gap:var(--esp)}
+:root[data-s=epure] .carte{border:0;background:var(--panneau)}
+:root[data-s=epure] .carte>header{border-bottom:0;padding-bottom:0}
+:root[data-s=classique] .carte>header{background:linear-gradient(var(--carte),var(--panneau))}
+:root[data-s=industriel] .carte>header{background:var(--panneau);text-transform:uppercase;letter-spacing:.04em;font-size:var(--second)}
+
+/* ---------- États métier : couleur + fond + libellé (jamais la couleur seule) ---------- */
+.etat{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:var(--r-pastille);border:1px solid currentColor;font-size:var(--second);font-weight:600;white-space:nowrap}
+.etat::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.e-ok{color:var(--ok);background:var(--ok-f)}
+.e-nok{color:var(--nok);background:var(--nok-f)}
+.e-res{color:var(--res);background:var(--res-f)}
+.e-cours{color:var(--cours);background:var(--cours-f)}
+.e-bloq{color:var(--bloq);background:var(--bloq-f)}
+
+/* ---------- Listes groupées et rangées (préférer aux cartes) ---------- */
+.groupe{background:var(--carte);border:max(var(--trait),var(--trait-min)) solid var(--bord);border-radius:var(--r-carte);overflow:hidden}
+.groupe>header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:color-mix(in srgb,var(--panneau) 50%,var(--carte));border-bottom:max(var(--trait),var(--trait-min),1px) solid var(--bord)}
+.groupe>header h2,.groupe>header h3{font-size:var(--corps)}
+.groupe>header .compteur{margin-left:auto;color:var(--discret);font-size:var(--second);font-variant-numeric:tabular-nums}
+.rangee{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:4px var(--esp);min-height:calc(var(--cible) + 12px);padding:6px 12px;border-bottom:1px solid color-mix(in srgb,var(--bord) 60%,transparent)}
+.rangee:last-child{border-bottom:0}
+/* Rangée cliquable (liste + fiche) : <a class="rangee" href="…"> ou <button class="rangee" type="button">,
+   aria-current="true" sur la rangée affichée dans la fiche. Elle ne prend ni la couleur ni le soulignement d'un lien. */
+a.rangee,button.rangee{color:inherit;text-decoration:none;cursor:pointer}
+button.rangee{appearance:none;width:100%;margin:0;border:0;border-bottom:1px solid color-mix(in srgb,var(--bord) 60%,transparent);background:none;font:inherit;text-align:left}
+a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le groupe coupe ce qui dépasse */
+@media (hover:hover){.rangee:not([aria-current]):not(.choisie):hover{background:color-mix(in srgb,var(--select) 45%,transparent)}}
+.rangee[aria-current],.rangee.choisie{background:var(--select)}
+.rangee .code{font:600 var(--second) var(--mono);font-variant-numeric:tabular-nums;color:var(--lien);white-space:nowrap}
+.rangee .libelle{min-width:0}
+.rangee .libelle small{display:block;color:var(--discret);font-size:var(--second)}
+.rangee .valeur{font-variant-numeric:tabular-nums;text-align:right;font-weight:600;white-space:nowrap}
+.rangee .etat{justify-self:start} /* une pastille, jamais une barre étirée sur la colonne */
+@media (max-width:520px){.rangee{grid-template-columns:auto minmax(0,1fr)}.rangee .valeur{text-align:left}}
+.rub{border-left:var(--bord-etat) solid var(--discret);padding-left:10px}
+.rub.nok{border-left-color:var(--nok)}.rub.res{border-left-color:var(--res)}.rub.cours{border-left-color:var(--cours)}.rub.bloq{border-left-color:var(--bloq)}.rub.ok{border-left-color:var(--ok)}
+:root[data-s=epure] .rangee{border-bottom-color:transparent}
+
+/* ---------- Tableaux ---------- */
+.tableau{width:100%;border-collapse:collapse;font-size:var(--corps)}
+.tableau th{text-align:left;font-size:var(--second);font-weight:600;color:var(--discret);padding:6px 10px;border-bottom:max(var(--trait),var(--trait-min),1px) solid var(--bord)}
+.tableau td{height:calc(var(--cible) - 4px);padding:4px 10px;border-bottom:1px solid color-mix(in srgb,var(--bord) 50%,transparent)}
+.tableau td.num,.tableau th.num{text-align:right;font-variant-numeric:tabular-nums}
+.tableau .unite{color:var(--discret);font-size:var(--second);margin-left:2px}
+/* Empilé selon la largeur de la CARTE (pas de l'écran) : un tableau dans une colonne étroite s'empile aussi. */
+.carte{container-type:inline-size}
+@container (max-width:440px){
+  .tableau.empilable thead{display:none}
+  .tableau.empilable tr{display:grid;padding:8px 0;border-bottom:1px solid var(--bord)}
+  .tableau.empilable td{height:auto;border:0;display:flex;align-items:baseline;gap:4px 8px;text-align:right}
+  .tableau.empilable td::before{content:attr(data-l);margin-right:auto;text-align:left;color:var(--discret);font-size:var(--second)}
+}
+@media (max-width:600px){
+  .tableau.empilable thead{display:none}
+  .tableau.empilable tr{display:grid;padding:8px 0;border-bottom:1px solid var(--bord)}
+  .tableau.empilable td{height:auto;border:0;display:flex;align-items:baseline;gap:4px 8px;text-align:right}
+  .tableau.empilable td::before{content:attr(data-l);margin-right:auto;text-align:left;color:var(--discret);font-size:var(--second)}
+}
+
+/* ---------- Onglets ---------- */
+.onglets{display:flex;gap:4px;flex-wrap:wrap;border-bottom:max(var(--trait),var(--trait-min),1px) solid var(--bord)}
+.onglets button{appearance:none;border:0;background:none;color:var(--discret);font:inherit;font-weight:600;min-height:var(--cible);padding:0 12px;cursor:pointer;border-radius:var(--r-btn) var(--r-btn) 0 0;text-transform:var(--casse)}
+.onglets button[aria-selected=true]{color:var(--texte);box-shadow:inset 0 -3px 0 var(--prim)}
+:root[data-s=classique] .onglets button[aria-selected=true]{background:var(--carte);box-shadow:none;border:1px solid var(--bord);border-bottom-color:var(--carte);margin-bottom:-1px}
+:root[data-s=arrondi] .onglets{border:0}
+:root[data-s=arrondi] .onglets button[aria-selected=true]{background:var(--select);box-shadow:none;border-radius:var(--r-btn)}
+:root[data-s=epure] .nav a[aria-current],:root[data-s=industriel] .nav a[aria-current]{background:none}
+:root[data-s=industriel] .nav a[aria-current]::before{width:5px}
+
+/* ---------- Bandeaux (état du système, avertissements) et état vide ---------- */
+.bandeau{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;border:1px solid var(--bord);border-left:var(--bord-etat) solid var(--discret);border-radius:min(var(--r-carte),8px);background:var(--panneau)}
+.bandeau.res{background:var(--res-f);border-color:var(--res)}
+.bandeau.nok{background:var(--nok-f);border-color:var(--nok)}
+.bandeau.cours{background:var(--cours-f);border-color:var(--cours)}
+.bandeau.ok{background:var(--ok-f);border-color:var(--ok)}
+.vide{padding:12px;border:1px dashed var(--bord);border-radius:min(var(--r-carte),8px);color:var(--discret);font-size:var(--second)}
+.vide a,.vide button{font-size:var(--second)}
+
+/* ---------- Notifications ---------- */
+.toasts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:grid;gap:8px;z-index:60;width:min(460px,calc(100% - 24px))}
+.toast{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:min(var(--r-carte),12px);background:var(--texte);color:var(--fond);box-shadow:var(--ombre-flottant)}
+.toast::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.toast.nok::before{background:var(--nok)}
+.toast.info::before{background:var(--cours)}
+
+/* ---------- Panneau « Apparence » (tiroir non modal, rendu avec les composants de l'appli) ----------
+   apparence.js place son haut sous la barre .haut (style top) : Aa, ☀, Apparence et l'avatar restent accessibles. */
+.tiroir{position:fixed;top:0;right:0;bottom:0;width:min(380px,100%);overflow-y:auto;background:var(--carte);color:var(--texte);border-left:max(var(--trait),var(--trait-min),1px) solid var(--bord);box-shadow:var(--ombre-flottant);z-index:50;padding:16px;display:grid;gap:14px;align-content:start}
+.tiroir>header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tiroir fieldset{border:0;margin:0;padding:0;display:grid;gap:8px}
+.tiroir legend{font-weight:700;padding:0;margin-bottom:6px}
+.rang{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.opt{appearance:none;display:grid;gap:4px;align-content:start;text-align:left;min-height:max(44px,var(--cible));padding:8px 10px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),14px);background:var(--carte);color:var(--texte);font:inherit;font-size:var(--second);cursor:pointer}
+@media (hover:hover){.opt:hover{background:var(--panneau)}}
+.opt[aria-pressed=true]{border-color:var(--prim);box-shadow:inset 0 0 0 2px var(--prim);font-weight:700}
+.opt small{color:var(--discret);font-weight:400}
+.nuancier{display:flex;height:12px;border-radius:min(var(--r-pastille),3px);overflow:hidden;border:1px solid var(--bord)}
+.nuancier i{flex:1}
+.nuancier .n-fond{background:var(--fond)}.nuancier .n-carte{background:var(--carte)}.nuancier .n-prim{background:var(--prim)}.nuancier .n-ok{background:var(--ok)}.nuancier .n-nok{background:var(--nok)}
+.apercu-police{font-family:var(--police);font-size:var(--corps);font-weight:400}
+.tiroir .btn{min-height:max(44px,var(--cible))} /* plancher de 44 px dans le panneau, même en compacte */
+.tiroir .pied{color:var(--discret);font-size:var(--second);border-top:1px solid var(--bord);padding-top:10px}
+.apercu-palette{background:var(--fond);color:var(--texte);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:var(--r-carte);padding:12px;display:grid;gap:8px}
+
+/* ---------- Taille d'affichage (Aa) : zoom de la zone de page seulement ---------- */
+:root.ech .page{zoom:var(--ech)}
+
+/* ---------- Contraste forcé (Windows, contraste élevé) : les couleurs de fond sont remplacées par le système,
+   donc les points d'état, le nuancier et la barre active disparaîtraient sans ces règles. ---------- */
+@media (forced-colors:active){
+  .etat::before,.etat-systeme::before,.toast::before{background:CanvasText;forced-color-adjust:none}
+  .nav a[aria-current]{outline:2px solid Highlight;outline-offset:-2px}
+  .opt[aria-pressed=true],.rangee[aria-current],.rangee.choisie{outline:3px solid Highlight;outline-offset:-3px}
+  .nuancier{forced-color-adjust:none}
+}
+
+/* ---------- Impression ---------- */
+@media print{
+  .lateral,.haut,.tiroir,.toasts,.voile,.btn,.evitement{display:none!important}
+  .app{display:block}
+  :root.ech .page{zoom:1}
+}

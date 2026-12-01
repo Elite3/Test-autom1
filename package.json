@@ -1,0 +1,13 @@
+{
+  "name": "autopilot-v2",
+  "private": true,
+  "type": "module",
+  "description": "AutoPilot v2 — Bureau et Terrain, une seule base de code",
+  "scripts": {
+    "test": "node --test v2/tests/*.test.mjs",
+    "construire": "node v2/outils/construire.mjs",
+    "test:interface": "node v2/outils/construire.mjs && node v2/tests/interface.spec.mjs",
+    "mesures-v19": "python3 -I audit/outils/mesures.py"
+  },
+  "engines": { "node": ">=20" }
+}

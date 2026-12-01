@@ -1,0 +1,13 @@
+[
+  { "query": "Crée une web app Apps Script pour suivre les relevés de compteurs, avec un menu à gauche", "should_trigger": true },
+  { "query": "Ajoute un mode sombre à mon app de planning", "should_trigger": true },
+  { "query": "Mon interface fait trop template, rends-la moins IA", "should_trigger": true },
+  { "query": "Ajoute un écran Pièces détachées à l'app maintenance, comme les autres écrans", "should_trigger": true },
+  { "query": "Les utilisateurs veulent choisir la police et la taille des boutons dans l'app", "should_trigger": true },
+  { "query": "Rédige un e-mail HTML de relance pour les clients, avec un bouton", "should_trigger": false },
+  { "query": "Choisis les couleurs des séries de ce graphique en barres", "should_trigger": false },
+  { "query": "Corrige l'alignement de la modale dans notre app Tabler", "should_trigger": false },
+  { "query": "Fais une landing page marketing pour le lancement du produit", "should_trigger": false },
+  { "query": "Dans notre app MUI, change la couleur primaire du thème Material", "should_trigger": false },
+  { "query": "Vérifie le contraste de ce PDF de présentation", "should_trigger": false }
+]
