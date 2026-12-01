@@ -513,7 +513,7 @@
           return AP2.photos.garder(M.idPhoto(op), k[0], k[1], q.donnees, false, { domaine: 'interventions', element: q.fiche, legende: q.legende, origine: q.id }).then(function () { gardees.push({ q: q, op: op }); });
         });
       }, Promise.resolve()).then(null, function () {
-        oublier(gardees);
+        oublierPhotos(gardees);
         ui.toast('Import annulé : photos non enregistrées', 'nok');
         throw ARRET;
       }).then(function () {
@@ -538,7 +538,7 @@
           return lotsRestauration(an.nouvelles).reduce(function (suite, lot) {
             return suite.then(function () { return M.appliquer('interventions', code, projet, { operation: 'restaurerFiches', fiches: lot }); });
           }, Promise.resolve());
-        }).then(null, function (e) { oublier(gardees); throw e; });
+        }).then(null, function (e) { oublierPhotos(gardees); throw e; });
       }).then(function () {
         // 3. chaque photo, dans le projet de sa fiche, l'une après l'autre (une refusée n'arrête pas les autres)
         var refus = [];
@@ -552,7 +552,7 @@
         bilanRestauration(an, reprises, nomCible, refus);
       }, function (e) { if (e !== ARRET) interrompue(e); });
     }
-    function oublier(gardees) { gardees.forEach(function (g) { AP2.photos.oublier(M.idPhoto(g.op)); }); }
+    function oublierPhotos(gardees) { gardees.forEach(function (g) { AP2.photos.oublier(M.idPhoto(g.op)); }); }
     /** Ce que la restauration a fait (v19 : importée(s), envoi en attente, import incomplet). */
     function bilanRestauration(an, reprises, nomCible, refus) {
       var n = an.nouvelles.length, cles = {};
