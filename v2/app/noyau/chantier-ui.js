@@ -237,6 +237,74 @@
       actions: [{ libelle: 'Annuler' }, { libelle: 'Rattacher', prim: true, fn: function (m) { return valider(projets[+m.racine.querySelector('#ch-projet').value]); } }] });
   };
 
+  /* ---------- « 📋 Faire en intervention » : lien Suivi chantier ↔ Interventions (v19 L1-AT-77, CH:2403-2484, IV:802-888) ----------
+     Le lien vit sur la FICHE (actionSuivi, écrit par Interventions seul) ; le Suivi chantier seul écrit les actions. Le
+     bouton du Suivi pose une demande, gardée en mémoire (v19 _demandeAction : une seule à la fois, une nouvelle remplace
+     l'ancienne), puis ouvre Interventions sur le projet, où le bandeau propose Créer la fiche / Lier une fiche existante /
+     Ignorer : rien n'est écrit avant ce choix. La règle « toutes les fiches liées terminées → À valider » est écrite par
+     l'appareil qui la constate (op chantier automatique validerParInterventions), au geste fait dans Interventions et à
+     l'affichage du Suivi du projet ; jamais par le Cockpit (C3). */
+  var demande = null, ouverture = '', verifs = {};
+  var R = function () { return window.INTERVENTIONS_; };
+  /**
+   * Bouton « 📋 Faire en intervention » (v19 intDemander_) : l'action est relue (existe, de type action, non archivée, non
+   * terminée), la demande posée, puis Interventions s'ouvre sur le projet (toast « Projet X ouvert », v19 ouvrirDepuisSynthese_).
+   * Rien n'est écrit.
+   */
+  C.demanderIntervention = function (ctx, code, projet, id) {
+    var a = trouver(code, projet, id);
+    if (!a || a.type === 'info' || a.archive || a.statut === 'termine') return false;
+    demande = { jeton: 'int-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), code: code, projet: projet, action: { id: a.id, description: String(a.texte || '').slice(0, 5000) } };
+    C.annoncerOuverture(code + '/' + projet);
+    ctx.aller('intervention/' + code + '/' + projet);
+    return true;
+  };
+  /** La demande en attente (copie), ou null. */
+  C.demandeIntervention = function () { return demande ? JSON.parse(JSON.stringify(demande)) : null; };
+  /** Efface la demande (Créer, Lier, Ignorer) ; seulement celle de ce jeton si on le donne (une plus récente reste). */
+  C.oublierDemande = function (jeton) { if (!jeton || (demande && demande.jeton === jeton)) demande = null; };
+  /** Ouverture d'Interventions depuis un autre module (Suivi, Cockpit) : annoncée une fois par la vue (« Projet X ouvert »). */
+  C.annoncerOuverture = function (cle) { ouverture = cle; };
+  C.ouvertureAnnoncee = function (cle) { var ok = ouverture === cle; ouverture = ''; return ok; };
+
+  /** Lignes des fiches liées à une action, sous sa description (v19 intCarteHtml_), lues dans la copie de l'appareil (E20). */
+  C.lignesInterventions = function (code, projet, id) {
+    var d = R() && M.document('interventions', code, projet), l = d ? R().fichesDeAction(d.fiches, id) : [];
+    return l.length ? '<div class="act-int">' + l.map(function (f) { return '<div class="act-int-l">' + esc(R().ligneSuivi(f)) + '</div>'; }).join('') + '</div>' : '';
+  };
+
+  /**
+   * Règle « toutes les fiches liées terminées → À valider » (v19 intAppliquer_) pour un projet : une op automatique par
+   * action concernée (auto : jamais de fenêtre ; abandonnée sans bruit sur conflit ou refus ; rien n'est écrit tant
+   * qu'une saisie du chantier attend un choix). Seulement avec le droit d'écriture, le domaine Interventions présent et
+   * le document des fiches sur l'appareil. opts.editionModifiee(id) : un « ✏ Modifier » de l'action est ouvert avec un
+   * champ modifié → rien pour elle (v19 ckEditionModifiee_). Toast « N action(s) à valider : interventions terminées »,
+   * qui ne compte que les actions qui n'étaient pas déjà « À valider ». Pas de retour arrière automatique (v19, choix 4).
+   * Rend le nombre annoncé.
+   */
+  C.verifierInterventions = function (ctx, code, projet, opts) {
+    opts = opts || {};
+    if (!R() || !ctx || !ctx.peut('ecriture') || (ctx.domaine && !ctx.domaine('interventions'))) return Promise.resolve(0);
+    var di = M.document('interventions', code, projet), dc = M.chantier(code, projet);
+    if (!di || !dc) return Promise.resolve(0);
+    var liste = R().aValider(di, dc.actions).filter(function (v) {
+      return verifs[code + '/' + projet + '/' + v.id] !== v.fiches.join(',') && !(opts.editionModifiee && opts.editionModifiee(v.id));
+    });
+    if (!liste.length) return Promise.resolve(0);
+    return Promise.all(liste.map(function (v) {
+      var k = code + '/' + projet + '/' + v.id, s = v.fiches.join(',');
+      verifs[k] = s;   // une seule op en vol par action et ensemble de fiches (repeintures, gestes rapprochés)
+      return M.chantierAppliquer(code, projet, { operation: 'validerParInterventions', id: v.id, fiches: v.fiches, auto: true }).then(function (d) {
+        var a = d && (d.actions || []).filter(function (z) { return z.id === v.id; })[0];
+        return a && a.statut === 'a-valider' && !v.deja ? 1 : 0;
+      }, function () { return 0; }).then(function (n) { if (verifs[k] === s) delete verifs[k]; return n; });
+    })).then(function (l) {
+      var n = l.reduce(function (s, x) { return s + x; }, 0);
+      if (n) ui.toast(n + ' action(s) à valider : interventions terminées', 'info');
+      return n;
+    });
+  };
+
   /* ---------- Photos (cartes d'action et d'info du Suivi, fiche d'intervention) ----------
      Comme en v19 : 📷 « Prendre une photo » (caméra arrière, une photo) et 🖼️ « Choisir une photo du téléphone »
      (plusieurs) directement sur la carte ; vignettes 104×78 avec leur légende (enregistrée en quittant le champ) et

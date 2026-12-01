@@ -1,5 +1,6 @@
 /* Interventions (v19 AT_Interventions, « Suivi d'intervention ») : les fiches d'intervention d'un projet.
-   Tranches T2 (écran Liste), T3 (écran Fiche), T4 (photos de la fiche) et T5 (documents), sur le déroulé de la v19.
+   Tranches T2 (écran Liste), T3 (écran Fiche), T4 (photos de la fiche), T5 (documents) et T6 (« 📋 Faire en
+   intervention »), sur le déroulé de la v19.
    - En-tête : « Suivi d'intervention · N » (N fiches du projet, sans filtre), puis 📤, ☰ (Export / sauvegarde), + Intervention
      et ⋯ (Autres actions : 📊 Temps passé) ; sous lui, la barre projet (sélecteur groupé par affaire, + Projet,
      🗑 Archiver le projet) et le bandeau « Un seul projet dans l'affaire » (affaire choisie sous la barre, comme le Suivi).
@@ -21,6 +22,10 @@
      🖨 Imprimer (n° attribué s'il manque, n° en double, ce qui manque au client, photos pas chargées, puis impression
      et dépôt du PDF dans Interventions/Rapports par la file des dépôts, noyau/depots.js) ; 📤 dépose le rapport complet
      de la liste filtrée ; ☰ › 🖼 Rapport complet (photos) le télécharge en .html autoportant.
+   - « 📋 Faire en intervention » (T6, v19 L1-AT-77) : la demande posée par le Suivi chantier (AP2.chantierUI) s'affiche
+     en bandeau « Demande du Suivi Chantier » sur son projet : Créer la fiche (liée, ouverte), Lier une fiche existante
+     (fiches libres), Ignorer. Après un geste sur une fiche (statut, lien, délien, suppression), la règle « toutes les
+     fiches liées terminées → À valider » est appliquée (AP2.chantierUI.verifierInterventions).
    Les gestes des tranches suivantes sont présents mais désactivés (« Arrive avec la tranche Tn ») : le temps passé, les
    exports texte et la sauvegarde (T7). */
 (function () {
@@ -129,6 +134,8 @@
       return;
     }
     ecrireLocal(DERNIER, cleP);
+    // ouvert depuis un autre module (« 📋 Faire en intervention » du Suivi, ↗ Ouvrir du Cockpit) : v19 ouvrirDepuisSynthese_
+    if (CU.ouvertureAnnoncee(cleP)) ui.toast('Projet ' + p.nom + ' ouvert', 'info');
     ctx.fil([['Interventions', 'interventions'], [code + ' · ' + p.nom]]);
     ctx.contexte({ titre: 'Interventions', libelle: code + ' · ' + p.nom, hash: 'intervention/' + cleP });
 
@@ -145,6 +152,7 @@
       '<div class="int-barre-projet"><label class="selecteur-chantier"><span class="sr">Projet</span><select id="int-projet"></select></label>' +
       (ecr ? '<button class="btn petit" type="button" id="int-nouveau-projet">+ Projet</button>' +
         '<button class="btn petit danger" type="button" id="int-archiver" title="Archiver le projet actif (non destructif : ses documents restent dans le dossier de l’affaire)">🗑 Archiver le projet</button>' : '') + '</div>' +
+      '<div class="int-bandeau-act" id="int-demande" role="region" aria-label="Demande du Suivi Chantier" hidden></div>' +
       '<div class="bandeau-seul" id="int-seul" role="status" hidden></div>' +
       '<section class="carte int-panneau" id="int-panneau-menu" hidden><div class="corps">' +
       '<h3>Export</h3><div class="rang int-rangee">' +
@@ -339,8 +347,61 @@
       });
     });
 
-    var peindreDoc;
-    if (idFiche) peindreDoc = ecranFiche(); else peindreDoc = ecranListe();
+    /* ======================= « 📋 Faire en intervention » : bandeau « Demande du Suivi Chantier » (T6, v19 IV:802-888) =======================
+       Visible en liste comme dans une fiche, seulement sur le projet de la demande (recalculé à chaque repeinture), avec le
+       droit d'écriture. Rien n'est écrit avant un des trois choix ; chacun efface la demande d'abord (un double clic
+       n'écrit qu'une fiche). */
+    var listeLiee = false;   // « Lier une fiche existante ▾ » déplié
+    function demandeIci() { var q = CU.demandeIntervention(); return q && q.code + '/' + q.projet === cleP ? q : null; }
+    function peindreDemande() {
+      var b = $('#int-demande'), q = demandeIci();
+      if (!q || !ecr || !lu) { b.hidden = true; b.innerHTML = ''; return; }
+      var d = q.action.description, desc = d.length > 200 ? d.slice(0, 200) + '…' : d, libres = R.fichesLibres(fiches());
+      // v19 : « … action « desc » — » ; le « — » final, qui ne précède rien, est retiré (E18)
+      var h = '<div class="ba-t">Demande du Suivi Chantier : action « <b>' + esc(desc) + '</b> »</div>' +
+        '<div class="ba-b"><button type="button" class="btn prim" data-ba="creer">Créer la fiche</button>' +
+        '<button type="button" class="btn" data-ba="lier" aria-expanded="' + listeLiee + '">Lier une fiche existante ▾</button>' +
+        '<button type="button" class="btn" data-ba="ignorer">Ignorer</button></div>' +
+        (listeLiee ? '<div class="ba-liste">' + (libres.length ? libres.map(function (f) {
+          return '<button type="button" class="btn" data-ba-lier="' + esc(f.id) + '">' + esc((f.numero || 'sans n°') + ' · ' + (R.fmtDate(f.date) || 'sans date') + (f.titre ? ' · ' + f.titre : '')) + '</button>';
+        }).join('') : '<div>Aucune fiche libre dans ce projet (toutes servent déjà une action).</div>') + '</div>' : '');
+      b.hidden = false;
+      if (b.dataset.h !== h) { b.dataset.h = h; b.innerHTML = h; }
+    }
+    function oublier(q) { CU.oublierDemande(q.jeton); listeLiee = false; peindreDemande(); }
+    /** Règle « toutes terminées → À valider » après un geste sur une fiche (v19 signalerLien_ : le Suivi relit et l'applique). */
+    function verifier() { return CU.verifierInterventions(ctx, code, projet); }
+    $('#int-demande').addEventListener('click', function (e) {
+      var t = e.target.closest('button'), q = demandeIci();
+      if (!t || !q) return;
+      var action = { id: q.action.id, description: q.action.description };
+      if (t.hasAttribute('data-ba-lier')) {
+        // v19 lierDepuisAction_ : seulement une fiche encore libre ; la vue est repeinte, la fiche n'est pas ouverte
+        var f = R.trouverFiche(doc, t.getAttribute('data-ba-lier'));
+        if (!f || R.lien(f)) return;
+        oublier(q);
+        ecrire(code, projet, { operation: 'lierAction', id: f.id, action: action }, 'Fiche liée à l’action du Suivi Chantier').then(function () { verifier(); }, function (err) { ui.toast(err.message, 'nok'); });
+        return;
+      }
+      var quoi = t.getAttribute('data-ba');
+      if (quoi === 'lier') { listeLiee = !listeLiee; peindreDemande(); return; }
+      if (quoi === 'ignorer') { oublier(q); return; }
+      if (quoi !== 'creer') return;
+      // v19 creerDepuisAction_ : objet = 120 premiers caractères, objectif = la description, En cours, site s'il est unique
+      // parmi les fiches du projet, « Projet / ligne » = le projet, lien vers l'action ; la fiche s'ouvre
+      var site = R.siteUnique(fiches());
+      oublier(q);
+      creerFiche(code, projet, function (j, n, cree) {
+        return { operation: 'creerFiche', date: j, numero: n, creeLe: cree, titre: action.description.slice(0, 120), objectif: action.description, statut: 'en-cours',
+          site: site, projetLigne: String(p.nom || '').slice(0, R.MAX.court), actionSuivi: action };
+      }, 'Fiche créée pour l’action du Suivi Chantier').then(function (f) {
+        verifier();
+        if (f && vivante()) ouvrirFiche(f.id, !!idFiche);
+      }, function (err) { ui.toast(err.message, 'nok'); });
+    });
+
+    var peindreEcran = idFiche ? ecranFiche() : ecranListe();
+    var peindreDoc = function () { peindreEcran(); peindreDemande(); };
 
     /* ======================= Écran Liste ======================= */
     function ecranListe() {
@@ -618,6 +679,7 @@
         enGeste = true;
         saisir(k, el.value, true).then(function () {
           enGeste = false;
+          if (k === 'statut') verifier();   // fiche liée passée « Terminée » (ou rouverte) : la règle du Suivi (v19 maj → signalerLien_)
           if (k === 'statut' && vivante()) repeindre();
         }, function () { enGeste = false; if (vivante()) repeindre(); });
       });
@@ -764,7 +826,8 @@
         ui.modale({ titre: 'Supprimer l’intervention', corps: paragraphes('Supprimer cette intervention ? Action irréversible.'),
           actions: [{ libelle: 'Annuler' }, { libelle: '🗑 Supprimer', danger: true, fn: function () {
             enGeste = true;   // la fiche disparaît du document : on revient à la liste par Retour, pas par la repeinture
-            return ecrire(code, projet, { operation: 'supprimerFiche', id: f.id }, 'Supprimée').then(function () { if (vivante()) retourListe(); }, function (err) { enGeste = false; throw err; });
+            // E2 / défaut liens n°3 : une fiche liée supprimée relance la règle (v19 : le Suivi n'était pas prévenu)
+            return ecrire(code, projet, { operation: 'supprimerFiche', id: f.id }, 'Supprimée').then(function () { if (R.lien(f)) verifier(); if (vivante()) retourListe(); }, function (err) { enGeste = false; throw err; });
           } }] });
       }
       function renumeroter() {
@@ -787,6 +850,7 @@
             enGeste = true;
             return ecrire(code, projet, { operation: 'delierAction', id: f.id }).then(function (d) {
               enGeste = false;
+              verifier();   // v19 signalerLien_ (défaut liens n°6 conservé : délier peut reforcer « À valider »)
               if (vivante()) { doc = d || doc; repeindre(); }
             }, function (err) { enGeste = false; throw err; });
           } }] });

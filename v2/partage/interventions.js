@@ -474,6 +474,16 @@ var INTERVENTIONS_ = (function () {
   function fichesLibres(fiches) { return (fiches || []).filter(function (f) { return !lien(f); }); }
   function fichesDeAction(fiches, idAction) { return (fiches || []).filter(function (f) { var l = lien(f); return !!(l && l.id === idAction); }); }
   /**
+   * Ligne d'une fiche liée, sous l'action du Suivi chantier (v19 intCarteHtml_) : « 📋 <n° | sans n°> · <jj/mm/aaaa> ·
+   * <statut> » ; la date est omise si vide, rendue telle quelle si elle n'est pas au format AAAA-MM-JJ.
+   */
+  function ligneSuivi(f) {
+    var d = String(f.date || ''), j = /^\d{4}-\d{2}-\d{2}$/.test(d) ? fmtDate(d) : d;
+    return '📋 ' + (String(f.numero || '') || 'sans n°') + (j ? ' · ' + j : '') + ' · ' + (LIBELLES[f.statut] || String(f.statut || ''));
+  }
+  /** Fiches « À suivre » d'un projet, dans l'ordre du document (v19 synMesurerInterv_ : lignes « Intervention à suivre » du Cockpit). */
+  function fichesASuivre(fiches) { return (fiches || []).filter(function (f) { return f && f.statut === 'a-suivre'; }); }
+  /**
    * Règle « toutes terminées → À valider » (v19 intAppliquer_) : actions ouvertes (non archivées, non terminées) dont
    * toutes les fiches liées sont « Terminée », sauf si cet ensemble de fiches a déjà été validé (intervValidees égal :
    * une action remise « À faire » n'est pas reforcée tant que l'ensemble ne change pas).
@@ -537,7 +547,7 @@ var INTERVENTIONS_ = (function () {
     numerosEnDouble: numerosEnDouble, doublonDe: doublonDe, nouveauxDoublons: nouveauxDoublons, texteNouveauxDoublons: texteNouveauxDoublons,
     sites: sites, siteUnique: siteUnique, trier: trier, filtrer: filtrer, chiffres: chiffres, tempsParSite: tempsParSite, tempsParMois: tempsParMois,
     fmtDuree: fmtDuree, fmtDate: fmtDate, extrait: extrait, ficheManques: ficheManques,
-    fichesLibres: fichesLibres, fichesDeAction: fichesDeAction, aValider: aValider,
+    fichesLibres: fichesLibres, fichesDeAction: fichesDeAction, aValider: aValider, ligneSuivi: ligneSuivi, fichesASuivre: fichesASuivre,
     nomPourFichier: nomPourFichier, nomDepot: nomDepot, nomExport: nomExport, texteFiltres: texteFiltres, plusJours: plusJours
   };
 })();

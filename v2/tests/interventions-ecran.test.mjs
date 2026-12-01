@@ -93,7 +93,12 @@ test('T2 à T5 : aide, chapitre Interventions (le « ? » de l\'onglet y mène) 
     // T4 : les photos de la fiche
     '📷 Photo', '🖼️ Galerie', 'zone en pointillés', 'Ctrl + V', 'Interventions/Photos/', 'à envoyer', 'la légende s\'enregistre en quittant le champ', '✕',
     // T5 : les documents
-    '🖨 Imprimer', 'rapport d\'intervention', 'Imprimer quand même ?', 'Interventions/Rapports/', 'déposé tout seul', 'Réessayer', '🖼 Rapport complet (photos)', 'rapport complet', 'Ctrl + P', 'filtres actifs'])
+    '🖨 Imprimer', 'rapport d\'intervention', 'Imprimer quand même ?', 'Interventions/Rapports/', 'déposé tout seul', 'Réessayer', '🖼 Rapport complet (photos)', 'rapport complet', 'Ctrl + P', 'filtres actifs',
+    // T6 : la demande du Suivi Chantier
+    'Demande du Suivi Chantier', 'Créer la fiche', 'Lier une fiche existante ▾', 'Ignorer', 'ne servent encore aucune action', '« À valider »'])
     assert.ok(t.includes(mot), 'aide Interventions : ' + mot);
+  assert.doesNotMatch(t, /« Faire en intervention » depuis le Suivi arrive/, 'T6 livrée');
+  for (const mot of ['📋 Faire en intervention', '📋 INT-… · date · statut', 'N action(s) à valider : interventions terminées', 'ne repasse pas « À valider »']) assert.ok(sections.chantier.includes(mot), 'aide Suivi chantier : ' + mot);
+  assert.ok(sections.cockpit.includes('Intervention à suivre'), 'aide Cockpit : Intervention à suivre');
   assert.match(sections.demarrer, /Cockpit · Chantier · Interv\. · Affaires/);
 });

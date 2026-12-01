@@ -37,7 +37,8 @@
     M.liste().filter(function (a) { return a.statut === 'en-cours'; }).forEach(function (a) {
       var doc = M.affaire(a.code);
       AFFAIRES_.projetsActifs(doc).forEach(function (p) {   // projets archivés (🗑) exclus
-        r.push({ code: a.code, nomAffaire: a.nom, projet: p.id, cle: a.code + '/' + p.id, nom: p.nom, nomProjet: a.code + ' · ' + p.nom, libelle: a.code + ' · ' + p.nom, chantier: M.chantier(a.code, p.id) || CHANTIER_.vide(a.code, p.id) });
+        r.push({ code: a.code, nomAffaire: a.nom, projet: p.id, cle: a.code + '/' + p.id, nom: p.nom, nomProjet: a.code + ' · ' + p.nom, libelle: a.code + ' · ' + p.nom, chantier: M.chantier(a.code, p.id) || CHANTIER_.vide(a.code, p.id),
+          interventions: M.document('interventions', a.code, p.id) });   // copie de l'appareil (lecture seule) ; null si pas chargée
       });
     });
     return r;
@@ -99,7 +100,7 @@
 
     /** Une rubrique : un intertitre par projet, puis ses lignes (v19 ckRubriqueHtml_). */
     function rubrique(titre, icone, items, id) {
-      var g = ui.groupe({ titre: titre, icone: icone, compteur: items.length, lignes: items.map(function (it) { return CU.ligne(it, { cockpit: true, ouvrir: true }); }) });
+      var g = ui.groupe({ titre: titre, icone: icone, compteur: items.length, lignes: items.map(function (it) { return it.fiche ? ligneIntervention(it) : CU.ligne(it, { cockpit: true, ouvrir: true }); }) });
       var rangees = g.querySelectorAll(':scope > .rangee'), prec = '';
       items.forEach(function (it, i) {
         var k = it.code + '/' + it.projet;
@@ -109,6 +110,19 @@
       if (id) { g.id = 'rub-' + id; g.classList.add('rub-' + id); }
       return g;
     }
+
+    /**
+     * Ligne « Intervention à suivre » d'À débloquer (v19 apJourneeModele : rang 6, après les « À valider » du projet, sans
+     * responsable) : l'objet (« Sans titre »), puis « Intervention à suivre · <point d'attention> » (E17 : l'alerte en
+     * détail, pas dans la date). Lecture seule : seul ↗ Ouvrir, qui mène à la fiche (E17 ; v19 : au projet).
+     */
+    function ligneIntervention(it) {
+      var f = it.fiche, alerte = String(f.alerte || '').replace(/\s+/g, ' ').trim();
+      return { code: '', libelle: f.titre || 'Sans titre', detail: 'Intervention à suivre' + (alerte ? ' · ' + alerte : ''),
+        valeur: '<span class="rang"><a class="btn petit discret" data-ouvrir-interv="' + esc(it.code + '/' + it.projet) + '" aria-label="Ouvrir la fiche dans les Interventions" title="' + esc('Ouvrir « ' + it.nomProjet + ' » dans les Interventions') + '" href="#intervention/' + esc(it.code) + '/' + esc(it.projet) + '/' + esc(f.id) + '">' + AP2.icone('fleche') + '<span class="txt">Ouvrir</span></a></span>' };
+    }
+    /** Fiches « À suivre » d'un projet, si Interventions est dans cette cible (C10). */
+    function aSuivre(p) { return ctx.domaine && ctx.domaine('interventions') && p.interventions ? INTERVENTIONS_.fichesASuivre(p.interventions.fiches) : []; }
 
     function peindre() {
       if (!racine.isConnected) return;
@@ -141,6 +155,7 @@
           if (e === 'aujourdhui') st.jour++;
           if (RUBRIQUES.some(function (r) { return r[0] === e; })) st.n++;
         });
+        st.n += aSuivre(p).length;   // v19 : le nombre de lignes du projet compte ses interventions à suivre
       });
       var classes = vus.slice().sort(function (a, b) {
         var x = stats[a.cle], y = stats[b.cle];
@@ -156,6 +171,9 @@
           if (parEtat[e]) parEtat[e].push(it);
           else if (CHANTIER_.semaineProchaine(a, jour)) prochaine.push(it);
         });
+        // « Intervention à suivre » : dans À débloquer, après les « À valider » du projet (v19 rang 6) ; sans responsable,
+        // donc gardée par le filtre « Lignes » (v19 garde : « interventions à suivre » comprises)
+        aSuivre(p).forEach(function (f) { parEtat.debloquer.push({ code: p.code, projet: p.projet, nomProjet: p.libelle, fiche: f }); });
       });
       var zr = $('#rubriques'); zr.innerHTML = '';
       var rien = true;
@@ -460,6 +478,8 @@
       if (e.key === 'Enter' && e.target.getAttribute && e.target.getAttribute('data-ckc') === 'jn-titre') { e.preventDefault(); noter(); }
     });
     racine.addEventListener('click', function (e) {
+      var oi = e.target.closest('[data-ouvrir-interv]');
+      if (oi) { CU.annoncerOuverture(oi.dataset.ouvrirInterv); return; }   // le lien ouvre la fiche ; « Projet X ouvert » (v19)
       var a = e.target.closest('[data-aller]');
       if (a) { var c = document.getElementById(a.dataset.aller); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
       if (e.target.closest('[data-cksurv]')) { survDeplie = !survDeplie; peindre(); return; }

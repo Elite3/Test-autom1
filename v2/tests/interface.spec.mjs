@@ -2323,6 +2323,170 @@ await dc.evaluate(() => { AP2.ctx.moi.role = 'admin'; });
 await shot(dc, '20-interventions-documents');
 await dc.close();
 
+// Interventions T6 (v19 L1-AT-77, CH:2403-2484, IV:802-888) : « 📋 Faire en intervention » sur une action ouverte du Suivi,
+// bandeau « Demande du Suivi Chantier » (Créer la fiche / Lier une fiche existante / Ignorer), lignes 📋 sous l'action,
+// règle « toutes les fiches liées terminées → À valider » et son toast, lignes « Intervention à suivre » du Cockpit
+const t6 = await page('terrain', 1280, 'cockpit');
+await t6.waitForSelector('#rub-debloquer .rangee');
+const P6 = await t6.evaluate(() => { const d = AP2.magasin.documents('interventions').find(x => x.doc.fiches.length === 5); return { code: d.code, projet: d.projet }; });
+const act6 = t => t6.evaluate(([c, p, t]) => AP2.magasin.chantier(c, p).actions.find(a => a.texte.includes(t)), [P6.code, P6.projet, t]);
+const fiches6 = () => t6.evaluate(([c, p]) => AP2.magasin.document('interventions', c, p).fiches, [P6.code, P6.projet]);
+// Cockpit (lecture seule) : « Intervention à suivre » dans À débloquer, après les « À valider » du projet ; l'alerte en
+// détail ; ↗ Ouvrir seul (pas de Fait ni de Reporter) ; le compteur de la rubrique la compte, la puce « À valider » non
+assert.deepEqual(await t6.$$eval('#rub-debloquer .rangee .libelle', l => l.map(x => x.childNodes[0].textContent)), ['Valider l\'échelle LT-101 avec l\'exploitant', 'Défaut capteur de niveau LT-101']);
+const ligneInt = '#rub-debloquer .rangee:has-text("Défaut capteur de niveau LT-101")';
+assert.equal(await t6.textContent(ligneInt + ' small'), 'Intervention à suivre · Échelle à faire valider par l\'exploitant avant la remise en automatique.');
+assert.equal(await t6.locator(ligneInt + ' [data-geste]').count(), 0, 'ni ✓ Fait ni ⏭ Reporter (v19 : sans identifiant d\'action)');
+assert.equal(await t6.textContent('#rub-debloquer header .compteur'), '2');
+assert.match(await t6.textContent('#chiffres'), /1 À valider/, 'la puce « À valider » ne compte que les actions (v19 cpt.avalider)');
+// une fiche terminée liée à une action ouverte : le Cockpit n'écrit rien (C3), même après une nouvelle copie du serveur
+await t6.evaluate(([c, p]) => { const d = AP2.magasin.document('interventions', c, p), f = d.fiches.find(x => /Mise en service pompes/.test(x.titre)), a = AP2.magasin.chantier(c, p).actions.find(x => /V-410/.test(x.texte));
+  return AP2.magasin.appliquer('interventions', c, p, { operation: 'lierAction', id: f.id, action: { id: a.id, description: a.texte } }); }, [P6.code, P6.projet]);
+await t6.evaluate(() => AP2.magasin.forcer());
+await t6.waitForTimeout(400);
+assert.equal((await act6('V-410')).statut, 'a-faire', 'le Cockpit n\'applique pas la règle (v19 : seul le Suivi l\'applique)');
+assert.deepEqual(await t6.evaluate(() => AP2.magasin.file()), []);
+// ↗ Ouvrir mène à la fiche (E17 ; v19 : au projet), « Projet … ouvert »
+await t6.click(ligneInt + ' [data-ouvrir-interv]');
+await t6.waitForSelector('.int-fiche');
+assert.equal(await t6.inputValue('#int-f-titre'), 'Défaut capteur de niveau LT-101');
+await t6.waitForSelector('.toast:has-text("Projet TRAITEMENT EAUX ouvert")');
+// Suivi chantier du projet : la règle s'applique à l'affichage (op automatique, toast v19 compté sur les actions qui n'étaient pas « À valider »)
+await t6.evaluate(([c, p]) => { location.hash = '#chantier/' + c + '/' + p + '/suivi'; }, [P6.code, P6.projet]);
+await t6.waitForSelector('.carte-action:has-text("V-410")');
+await t6.waitForSelector('.toast:has-text("1 action(s) à valider : interventions terminées")');
+await t6.waitForFunction(() => !AP2.magasin.file().length);
+const v410 = await act6('V-410');
+assert.equal(v410.statut, 'a-valider');
+assert.equal(v410.intervValidees.length, 1);
+await t6.waitForSelector('.carte-action:has-text("V-410") [data-cycle]:text-is("À valider")');
+// lignes 📋 sous l'action (n° · date · statut), lues dans la copie de l'appareil
+const ligneV410 = await t6.textContent('.carte-action:has-text("V-410") .act-int');
+assert.match(ligneV410, /^📋 INT-\d{4}-001 · \d\d\/\d\d\/\d{4} · Terminée$/);
+assert.match(await t6.textContent('.carte-action:has-text("LT-101") .act-int'), /^📋 INT-\d{4}-003 · \d\d\/\d\d\/\d{4} · Terminée$/);
+// remise « À faire » par la pastille : pas reforcée tant que le même ensemble de fiches reste terminé (v19 intervValidees)
+await t6.click('.carte-action:has-text("V-410") [data-cycle]');
+await t6.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal((await act6('V-410')).statut, 'a-faire');
+await t6.evaluate(() => AP2.magasin.forcer());
+await t6.waitForTimeout(400);
+assert.equal((await act6('V-410')).statut, 'a-faire', 'remise « À faire » : non reforcée');
+// « 📋 Faire en intervention » : sur toute action ouverte (« À valider » compris), après la pastille et les notes ; pas sur une terminée
+const gestes410 = await t6.$$eval('.carte-action:has-text("V-410") .gestes-action > *', l => l.map(x => x.dataset.cycle ? 'pastille' : x.dataset.notes ? 'notes' : x.dataset.intervFaire ? x.textContent : '…'));
+assert.deepEqual(gestes410.slice(0, 3), ['pastille', 'notes', '📋 Faire en intervention']);
+assert.equal(await t6.locator('.carte-action:has-text("LT-101") [data-interv-faire]').count(), 1, 'reste sur « À valider »');
+assert.equal(await t6.locator('.carte-action.terminee [data-interv-faire]').count(), 0);
+const hBtn = await t6.$eval('.carte-action:has-text("V-410") [data-interv-faire]', x => x.getBoundingClientRect().height);
+assert.ok(hBtn >= 44, 'cible tactile : ' + hBtn);
+// clic : rien n'est écrit ; Interventions s'ouvre sur le projet, bandeau v19 (sans le « — » final)
+await t6.click('.carte-action:has-text("Essais boucle FT-201") [data-interv-faire]');
+await t6.waitForSelector('#int-demande:not([hidden])');
+assert.match(t6.url(), new RegExp('#intervention/' + P6.code + '/' + P6.projet + '$'));
+await t6.waitForSelector('.toast:has-text("Projet TRAITEMENT EAUX ouvert")');
+assert.equal(await t6.textContent('#int-demande .ba-t'), 'Demande du Suivi Chantier : action « Essais boucle FT-201 à FT-208 avec le client »');
+assert.deepEqual(await t6.$$eval('#int-demande .ba-b .btn', l => l.map(x => x.textContent)), ['Créer la fiche', 'Lier une fiche existante ▾', 'Ignorer']);
+assert.deepEqual(await t6.evaluate(() => AP2.magasin.file()), [], 'rien n\'est écrit avant le choix');
+for (const h of await t6.$$eval('#int-demande .btn', l => l.map(x => x.getBoundingClientRect().height))) assert.ok(h >= 44, 'boutons de 44 px : ' + h);
+// Lier une fiche existante ▾ : les fiches libres « n° · date · titre » (une fiche liée, même à une action supprimée, n'y est pas)
+await t6.click('[data-ba="lier"]');
+assert.equal(await t6.getAttribute('[data-ba="lier"]', 'aria-expanded'), 'true');
+const libres6 = await t6.$$eval('#int-demande .ba-liste .btn', l => l.map(x => x.textContent));
+assert.equal(libres6.length, 3, 'les 5 fiches moins les 2 liées : ' + libres6);
+assert.ok(libres6.every(t => /^INT-\d{4}-00\d · \d\d\/\d\d\/\d{4} · /.test(t)), libres6.join(' | '));
+// Créer la fiche : objet = description (120 caractères), objectif, En cours, site unique du projet (ici plusieurs : vide),
+// « Projet / ligne » = le projet, n° suivant ; la fiche s'ouvre ; un double clic n'en crée qu'une
+const avant6 = (await fiches6()).length;
+await t6.$eval('[data-ba="creer"]', b => { b.click(); b.click(); });
+await t6.waitForSelector('.int-fiche');
+await t6.waitForSelector('.toast:has-text("Fiche créée pour l’action du Suivi Chantier")');
+await t6.waitForFunction(() => !AP2.magasin.file().length);
+const f6 = await fiches6();
+assert.equal(f6.length, avant6 + 1, 'une seule fiche');
+const cree6 = f6[0], ft6 = await act6('Essais boucle FT-201');
+assert.deepEqual([cree6.titre, cree6.objectif, cree6.statut, cree6.site, cree6.projetLigne, cree6.actionSuivi.id], [ft6.texte, ft6.texte, 'en-cours', '', 'TRAITEMENT EAUX', ft6.id]);
+assert.match(cree6.numero, /^INT-\d{4}-005$/);
+assert.equal(await t6.isHidden('#int-demande'), true, 'demande effacée');
+assert.equal(await t6.textContent('.int-lien-act span'), '↳ Action du Suivi Chantier : « Essais boucle FT-201 à FT-208 avec le client »');
+// la fiche passe « Terminée » : la règle part tout de suite (v19 signalerLien_), toast, l'action est « À valider »
+await t6.selectOption('#int-f-statut', 'terminee');
+await t6.waitForSelector('.toast:has-text("1 action(s) à valider : interventions terminées")');
+await t6.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal((await act6('Essais boucle FT-201')).statut, 'a-valider');
+// pas de retour arrière automatique (v19, choix 4) : la fiche rouverte « En cours » laisse l'action « À valider »
+await t6.selectOption('#int-f-statut', 'en-cours');
+await t6.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal((await act6('Essais boucle FT-201')).statut, 'a-valider');
+// Ignorer : rien n'est écrit, le bandeau disparaît ; Lier (fiche déjà terminée) : la vue n'ouvre pas la fiche, la règle s'applique
+await t6.evaluate(([c, p]) => { location.hash = '#chantier/' + c + '/' + p + '/suivi'; }, [P6.code, P6.projet]);
+await t6.waitForSelector('.carte-action:has-text("Remise du dossier") [data-interv-faire]');
+await t6.click('.carte-action:has-text("Remise du dossier") [data-interv-faire]');
+await t6.waitForSelector('#int-demande:not([hidden])');
+await t6.click('[data-ba="ignorer"]');
+assert.equal(await t6.isHidden('#int-demande'), true);
+assert.deepEqual(await t6.evaluate(() => AP2.magasin.file()), []);
+await t6.evaluate(([c, p]) => { location.hash = '#chantier/' + c + '/' + p + '/suivi'; }, [P6.code, P6.projet]);
+await t6.waitForSelector('.carte-action:has-text("Remise du dossier") [data-interv-faire]');
+await t6.click('.carte-action:has-text("Remise du dossier") [data-interv-faire]');
+await t6.waitForSelector('#int-demande:not([hidden])');
+await t6.click('[data-ba="lier"]');
+await t6.click('#int-demande .ba-liste .btn:has-text("Reprise programmation")');
+await t6.waitForSelector('.toast:has-text("Fiche liée à l’action du Suivi Chantier")');
+await t6.waitForSelector('.toast:has-text("1 action(s) à valider : interventions terminées")');
+await t6.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal(await t6.locator('.int-fiche').count(), 0, 'Lier ne quitte pas la liste (v19 render)');
+assert.equal(await t6.isHidden('#int-demande'), true);
+assert.equal((await act6('Remise du dossier')).statut, 'a-valider');
+// rôle lecture : ni bouton ni bandeau ; les lignes 📋 restent
+await t6.evaluate(([c, p]) => { AP2.ctx.moi.role = 'lecture'; location.hash = '#chantier/' + c + '/' + p + '/suivi'; }, [P6.code, P6.projet]);
+await t6.waitForSelector('.carte-action:has-text("V-410") .act-int');
+assert.equal(await t6.locator('[data-interv-faire]').count(), 0);
+await t6.evaluate(() => { AP2.ctx.moi.role = 'admin'; });
+// domaine absent de la cible (C10) : ni bouton, ni lignes, ni règle ; au Cockpit, pas de ligne « Intervention à suivre »
+await t6.evaluate(() => { window.__domaine = AP2.ctx.domaine; AP2.ctx.domaine = id => id !== 'interventions' && window.__domaine(id); AP2.ctx.aller(location.hash.slice(1)); });
+await t6.waitForSelector('.carte-action:has-text("V-410")');
+assert.equal(await t6.locator('[data-interv-faire], .act-int').count(), 0);
+await t6.evaluate(() => { location.hash = '#cockpit'; });
+await t6.waitForSelector('#chiffres .puce');
+assert.equal(await t6.locator('[data-ouvrir-interv]').count(), 0);
+await t6.evaluate(() => { AP2.ctx.domaine = window.__domaine; });
+await t6.close();
+// C30 / E15 : fiches absentes de l'appareil et serveur injoignable → une seule mention « 📋 interventions non relues » en
+// tête des actions (v19 : sur chaque carte ouverte) ; relues au retour du réseau, la ligne 📋 apparaît sous l'action
+const nr = await page('terrain', 1280, 'cockpit');
+await nr.waitForSelector('#bandeau');
+const prjNR = await nr.evaluate(() => {
+  const u = { email: FAUX_GAS.email }, a = Affaires_.lire({ code: '24-117' });
+  Affaires_.ajouterProjet({ code: '24-117', rev: a.rev, nom: 'Télégestion', op: 'op-essai-t6nr' }, u);
+  const c = Chantier_.appliquer({ code: '24-117', projet: 'prj-essai-t6nr', rev: 0, op: 'op-essai-t6nr-a', operation: 'ajouterAction', texte: 'Paramétrer le poste local' }, u);
+  Interventions_.appliquer({ code: '24-117', projet: 'prj-essai-t6nr', rev: 0, op: 'op-essai-t6nr-f', operation: 'creerFiche', date: '2026-11-30', numero: 'INT-2026-302', creeLe: new Date().toISOString(), titre: 'Paramétrage', actionSuivi: { id: c.actions[0].id, description: c.actions[0].texte } }, u);
+  return 'prj-essai-t6nr';
+});
+await nr.evaluate(p => AP2.magasin.lireAffaire('24-117').then(() => AP2.magasin.lireDocument('chantier', '24-117', p)), prjNR);
+assert.equal(await nr.evaluate(p => AP2.magasin.document('interventions', '24-117', p), prjNR), null);
+await nr.evaluate(() => window.AP2_DEMO.reseau(true));
+await nr.evaluate(p => { location.hash = 'chantier/24-117/' + p + '/suivi'; }, prjNR);
+await nr.waitForSelector('.act-int-non');
+assert.equal(await nr.locator('.act-int-non').count(), 1, 'une seule mention, en tête');
+assert.equal(await nr.textContent('.act-int-non'), '📋 interventions non relues');
+assert.equal(await nr.locator('.carte-action .act-int').count(), 0);
+await nr.evaluate(() => window.AP2_DEMO.reseau(false));
+await nr.waitForSelector('.carte-action:has-text("Paramétrer le poste local") .act-int');
+assert.equal(await nr.textContent('.carte-action:has-text("Paramétrer le poste local") .act-int'), '📋 INT-2026-302 · 30/11/2026 · En cours');
+assert.equal(await nr.locator('.act-int-non').count(), 0);
+await nr.close();
+// Téléphone 390 px : « 📋 Faire en intervention » et le bandeau (liste dépliée) sans débordement, boutons de 44 px
+const tm = await page('terrain', 390, 'chantiers');
+await tm.waitForFunction(() => /#chantier\//.test(location.hash));
+await tm.evaluate(() => { const d = AP2.magasin.documents('interventions').find(x => x.doc.fiches.length === 5); location.hash = '#chantier/' + d.code + '/' + d.projet + '/suivi'; });
+await tm.waitForSelector('.carte-action:has-text("V-410") [data-interv-faire]');
+assert.equal(await tm.evaluate(() => document.documentElement.scrollWidth), 390, 'Suivi : rien ne déborde');
+await tm.click('.carte-action:has-text("V-410") [data-interv-faire]');
+await tm.waitForSelector('#int-demande:not([hidden])');
+await tm.click('[data-ba="lier"]');
+const mt6 = await tm.evaluate(() => ({ large: document.documentElement.scrollWidth, petits: [...document.querySelectorAll('#int-demande .btn')].map(x => Math.round(x.getBoundingClientRect().height)).filter(h => h < 44) }));
+assert.deepEqual(mt6, { large: 390, petits: [] }, 'bandeau à 390 px');
+await shot(tm, '16-demande-suivi-telephone');
+await tm.close();
 // C12 : l'impression attend les polices et le décodage des images de l'iframe (photos d'une fiche ou d'un CR), 3 s au plus
 const im = await page('bureau', 1280, 'affaires');
 await im.waitForSelector('#liste .rangee-ligne');

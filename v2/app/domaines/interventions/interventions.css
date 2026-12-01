@@ -93,6 +93,14 @@
 .int-sect textarea{min-height:60px;line-height:1.5;resize:vertical;padding:9px 11px}
 .int-sect.alerte textarea{background:var(--nok-f);border-color:var(--nok)}
 .int-sect.rex textarea{background:var(--ok-f);border-color:var(--ok)}
+/* v19 .bandeau-act (L1-AT-77) : « Demande du Suivi Chantier », couleur « à valider », boutons de 44 px */
+.int-bandeau-act{padding:10px 12px;border:1px solid var(--bloq);border-left-width:4px;border-radius:var(--r-carte);background:var(--bloq-f);font-size:13px}
+.int-bandeau-act[hidden]{display:none}
+.int-bandeau-act .ba-t{margin-bottom:8px;overflow-wrap:anywhere}
+.int-bandeau-act .ba-b{display:flex;gap:8px;flex-wrap:wrap}
+.int-bandeau-act .btn{min-height:max(44px,var(--cible))}
+.int-bandeau-act .ba-liste{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.int-bandeau-act .ba-liste .btn{white-space:normal;text-align:left;justify-content:flex-start;overflow-wrap:anywhere;height:auto}
 .int-lien-act{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--bloq);overflow-wrap:anywhere}
 .int-lien-act .btn{min-height:max(44px,var(--cible))}
 .int-avis-dbl .btn{margin-top:6px}

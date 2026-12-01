@@ -289,6 +289,10 @@ a.btn{text-decoration:none}
 .texte-action{font-weight:600;overflow-wrap:anywhere}
 .meta-action,.note-action{font-size:var(--second);color:var(--discret);margin-top:3px;overflow-wrap:anywhere}
 .meta-action{display:flex;gap:10px;flex-wrap:wrap}
+/* v19 L1-AT-77 : « 📋 Faire en intervention » (contour et texte « à valider », cible tactile) et fiches liées sous l'action */
+.btn-interv{border-color:var(--bloq);color:var(--bloq);min-height:max(44px,calc(var(--cible) - 6px))}
+.act-int{margin-top:6px;font-size:12px;color:var(--bloq);overflow-wrap:anywhere}
+.act-int-non{color:var(--discret);font-style:italic;padding:6px 15px 0}
 .panneau-edition{display:grid;gap:6px;margin-top:8px;padding:8px 10px;border-radius:var(--r-carte);background:color-mix(in srgb,var(--panneau) 70%,var(--carte))}
 .ligne-edition{display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr);gap:8px;align-items:center;font-size:var(--second);color:var(--discret)}
 .txt-retard{color:var(--nok)}

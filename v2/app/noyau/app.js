@@ -172,6 +172,8 @@
   var ctx = {
     rpc: function (d, a, x) { return AP2.rpc(d, a, x); }, ui: ui, moi: A.moi || { email: '', role: 'lecture' },
     peut: function (niveau) { return NIVEAUX.indexOf(ctx.moi.role) >= NIVEAUX.indexOf(niveau); },
+    /** Le domaine id est-il dans cette cible ? (« 📋 Faire en intervention » et les lignes du Cockpit n'existent qu'avec Interventions, C10). */
+    domaine: function (id) { return domaines.some(function (d) { return d.id === id; }); },
     aller: function (hash) { if (location.hash === '#' + hash) afficher(); else location.hash = hash; },
     /**
      * Comme aller, mais remplace l'adresse au lieu d'en empiler une (redirection d'une entrée de menu vers le projet) :

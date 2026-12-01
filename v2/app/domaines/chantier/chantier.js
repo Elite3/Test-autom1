@@ -92,6 +92,9 @@
     var ordreVu = [], ordreGele = null, geleT = null;
     var cleP = code + '/' + projet;
     if (PILE.cle !== cleP) PILE = { cle: cleP, l: [] };
+    // « 📋 Faire en intervention » et les fiches liées sous l'action : seulement si Interventions est dans cette cible (C10)
+    var interv = !!(ctx.domaine && ctx.domaine('interventions'));
+    var intervNonLues = false, intervEnLecture = false;   // C30 : fiches absentes de l'appareil et serveur injoignable
 
     zone.innerHTML = '<section class="tete-chantier"><div class="surtitre">Suivi chantier · ' + esc(aff.nom) + '</div>' +
       '<div class="rang tete-ligne"><span class="rang tete-gauche"><label class="selecteur-chantier"><span class="sr">Chantier</span><select id="choix-chantier">' + optionsChantiers(code + '/' + projet, ctx) + '</select></label>' +
@@ -444,7 +447,34 @@
       ({ saisie: peindreSaisie, suivi: peindreSuivi, cr: peindreCR })[onglet](contenu, j);
       rendreSaisies(g);
       if (onglet === 'suivi') rendreFocusNote(contenu);
+      verifierInterventions();
     }
+
+    /* ---- Fiches d'intervention liées (v19 L1-AT-77 : intRelire_, intAppliquer_) ----
+       Lues dans la copie de l'appareil (préchargée avec les affaires) ; absente, lue au serveur. La règle « toutes les
+       fiches liées terminées → À valider » est appliquée à l'affichage de ce projet (onglet quelconque, comme la v19), sauf
+       pour une action dont le « ✏ Modifier » est ouvert avec un champ modifié. */
+    function lireInterventions() {
+      if (!interv || intervEnLecture || M.document('interventions', code, projet)) return;
+      intervEnLecture = true;
+      M.lireDocument('interventions', code, projet, true).then(function () {
+        intervEnLecture = false; intervNonLues = false; recharger();
+      }, function () {
+        intervEnLecture = false; intervNonLues = true;
+        if (contenu.isConnected) repeindreBientot();
+      });
+    }
+    function verifierInterventions() {
+      if (!interv) return;
+      CU.verifierInterventions(ctx, code, projet, { editionModifiee: function (id) { return editionsModifiees().some(function (p) { return p.dataset.edition === id; }); } }).then(function () {
+        var d = M.chantier(code, projet);   // op automatique écrite (ou projetée hors ligne) : la vue la montre
+        if (contenu.isConnected && d && JSON.stringify(d) !== JSON.stringify(doc)) recharger();
+      });
+    }
+    var signatureInterv = function () {
+      var d = interv && M.document('interventions', code, projet);
+      return d ? JSON.stringify(d.fiches.filter(function (f) { return INTERVENTIONS_.lien(f); }).map(function (f) { return [f.id, f.numero, f.date, f.statut, f.actionSuivi.id]; })) : '';
+    };
 
     /* ---- Saisie (v19 « Saisie rapide ») ---- */
     var PH = { action: 'Ex : Tirer la fibre optique entre l\'atelier et le TGBT @Paul #25/03', info: 'Ex : Décision validée : passage en tranchée ouverte côté nord' };
@@ -510,12 +540,15 @@
       return '<li class="carte-action' + (nouveau ? ' nouveau' : '') + (termine ? ' terminee' : '') + (e === 'retard' ? ' retard' : '') + '" data-carte-el="' + esc(a.id) + '">' +
         '<label class="case-fait" title="' + (termine ? 'Réouvrir' : 'Terminer') + '"><input type="checkbox" data-fait="' + esc(a.id) + '"' + (termine ? ' checked' : '') + (ecr ? '' : ' disabled') + '><span class="sr">Terminée</span></label>' +
         '<div class="corps-action"><div class="texte-action">' + esc(a.texte) + (a._local ? ' <span class="attenue">· en attente de synchronisation</span>' : '') + '</div>' +
-        '<div class="meta-action">' + meta + '</div>' +
+        '<div class="meta-action">' + meta + '</div>' + (interv ? CU.lignesInterventions(code, projet, a.id) : '') +
         (der && !notesOuvertes[a.id] ? '<div class="note-action">💬 ' + esc(der.texte) + ' <span class="attenue">— ' + esc(der.par.split('@')[0]) + ', ' + esc(ui.jour(der.le)) + '</span></div>' : '') +
         CU.bandePhotos(a, ecr) + panneauEdition(a) + panneauNotes(a, m) + '</div>' +
         '<div class="gestes-action gestes" data-code="' + esc(code) + '" data-projet="' + esc(projet) + '" data-id="' + esc(a.id) + '">' +
         '<button class="etat e-' + (termine ? 'ok' : CU.ETATS[e][0]) + '" type="button" data-cycle="' + esc(a.id) + '" title="' + esc(TITRE_PASTILLE) + '"' + (ecr ? '' : ' disabled') + '>' + esc(pastille) + '</button>' +
-        boutonNotes(a) + (ecr ? CU.boutonsPhoto() + gestesEdition() : '') +
+        boutonNotes(a) +
+        // v19 L1-AT-77 : « 📋 Faire en intervention », après la pastille et les notes, sur toute action non terminée (« À valider » compris)
+        (ecr && interv && !termine ? '<button class="btn petit btn-interv" type="button" data-interv-faire="' + esc(a.id) + '">📋 Faire en intervention</button>' : '') +
+        (ecr ? CU.boutonsPhoto() + gestesEdition() : '') +
         '</div></li>';
     }
     /**
@@ -688,6 +721,8 @@
       else ordreVu = cartes.map(function (a) { return a.id; });
       var ga = ui.el('<section class="groupe"><header><span class="pastille-ico">' + AP2.icone('chantier') + '</span><h3>Actions actives</h3>' +
         (ecr && terminees.length ? '<button class="btn petit discret" type="button" data-archiver>Archiver terminés</button>' : '') + '</header>' +
+        // E15 / C30 : une seule mention en tête (v19 : sur chaque carte ouverte), seulement si les fiches n'ont pas pu être lues
+        (interv && intervNonLues && !M.document('interventions', code, projet) ? '<div class="act-int act-int-non" role="status">📋 interventions non relues</div>' : '') +
         (cartes.length ? '<ul class="liste-actions">' + cartes.map(function (a) { return carteAction(a, j, m); }).join('') + '</ul>' : '<div class="vide"><span class="vide-coche">✓</span><p>Aucune action en cours — bien joué.</p></div>') + '</section>');
       ga.addEventListener('change', function (e) {
         var c = e.target.closest('[data-fait]'); if (!c) return;
@@ -695,6 +730,8 @@
         ecrireAnnulable({ operation: 'terminerAction', id: c.dataset.fait, fait: c.checked }, (c.checked ? 'Terminée ✓' : 'Réouverte') + ' — ↩ pour annuler').catch(function (err) { ui.toast(err.message, 'nok'); recharger(); });
       });
       ga.addEventListener('click', function (e) {
+        var fi = e.target.closest('[data-interv-faire]');
+        if (fi) { CU.demanderIntervention(ctx, code, projet, fi.dataset.intervFaire); return; }
         var b = e.target.closest('[data-cycle]');
         if (b) {
           var a = parId(doc.actions, b.dataset.cycle); if (!a) return;
@@ -1117,12 +1154,16 @@
         } }] });
     }
 
-    var vuLe = M.etat().le;
+    var vuLe = M.etat().le, vuInterv = signatureInterv();
     arreter = M.sur(function (r) {
       if (!contenu.isConnected) { arreter(); return; }
-      if (r.le !== vuLe) { vuLe = r.le; recharger(); }   // recharger attend la fin d'une saisie en cours
-      else if (M.revChantier(code, projet) !== null && M.revChantier(code, projet) !== doc.rev && !doc._local) recharger();   // dépôt d'un CR fait en arrière-plan
+      var si = signatureInterv();
+      if (r.le !== vuLe) { vuLe = r.le; vuInterv = si; recharger(); }   // recharger attend la fin d'une saisie en cours
+      else if (M.revChantier(code, projet) !== null && M.revChantier(code, projet) !== doc.rev && !doc._local) { vuInterv = si; recharger(); }   // dépôt d'un CR fait en arrière-plan
+      else if (si !== vuInterv) { vuInterv = si; recharger(); }   // fiches liées changées (relecture, saisie dans Interventions)
+      if (intervNonLues && r.enLigne) lireInterventions();   // relues au retour du réseau
     });
+    lireInterventions();
     peindre();
     // « Ouvrir » du Cockpit (#chantier/<code>/<projet>/suivi/<id>) : montrer la carte de l'action, centrée et entourée
     // 2,5 s (v19 ckMontrer_ : quelques essais si la carte n'est pas encore peinte).

@@ -362,3 +362,14 @@ test('revenu : la saisie continue revenue à la valeur vue avant la frappe, cont
   assert.equal(I.revenu('titre', 'Pompe', 'Pompes'), false);
   assert.equal(I.revenu('inconnu', 'a', 'a'), false, 'champ non modifiable : pas de décision ici');
 });
+
+test('T6 : ligne d\'une fiche liée sous l\'action (v19 intCarteHtml_) et fiches « À suivre » du Cockpit', () => {
+  assert.equal(I.ligneSuivi({ numero: 'INT-2026-004', date: '2026-11-28', statut: 'terminee' }), '📋 INT-2026-004 · 28/11/2026 · Terminée');
+  assert.equal(I.ligneSuivi({ numero: '', date: '', statut: 'en-cours' }), '📋 sans n° · En cours', 'sans n°, date omise si vide');
+  assert.equal(I.ligneSuivi({ numero: 'X', date: 'mardi', statut: 'a-suivre' }), '📋 X · mardi · À suivre', 'date pas au format AAAA-MM-JJ : telle quelle');
+  const d = avecFiches(), [f2, f1] = d.fiches;
+  assert.deepEqual(J(I.fichesASuivre(d.fiches)), []);
+  appliquer(d, { operation: 'modifierFiche', id: f1.id, champs: { statut: 'a-suivre' }, avant: { statut: 'en-cours' } });
+  appliquer(d, { operation: 'modifierFiche', id: f2.id, champs: { statut: 'a-suivre' }, avant: { statut: 'en-cours' } });
+  assert.deepEqual(J(I.fichesASuivre(d.fiches).map(f => f.titre)), ['Vanne V-410', 'Pompe P-301'], 'ordre du document (v19 synMesurerInterv_)');
+});
