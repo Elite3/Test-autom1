@@ -7,6 +7,8 @@
 
 _Mis à jour le 2026-12-01 (Essais E7). Dernier commit poussé : voir `git log -1`._
 
+**⏸ PAUSE du 01/12 23 h 30 (limite hebdomadaire à 83 %, remise à zéro dimanche 6/12 11 h)** : workflow Essais (`wf_ec66e4e5-880`) arrêté proprement **juste après le commit d'E7** (3ee7529, arbre propre). Reprise programmée le 6/12 à 11 h 15 (Paris) par un message planifié. À la reprise : (1) relancer `Workflow({scriptPath: '…/workflows/scripts/essais-et-parcours-wf_ec66e4e5-880.js', resumeFromRunId: 'wf_ec66e4e5-880'})` : les agents jusqu'à « faire:ES-E7 » reviennent du cache, la suite (vérification E7, réparation, E8, audits) repart ; (2) appliquer les décisions utilisateur (GE2, ID1–ID4, DS1–DS11) avec le skill apparence-web ; (3) plan du déploiement unique (GE1). Économie : effort medium par défaut, high pour les vérifications seulement. Rien d'autre à relancer.
+
 **Consignes de l'utilisateur à respecter en continu**
 - On enchaîne sans attendre de validation (travail de nuit) ; ne s'arrêter que sur une vraie décision.
 - RÈGLE N°1 : ne pas s'éloigner du prototype v19 (voir § 6) ; boucle d'audit de conformité à chaque module. Précision du 01/12 : suivre le prototype au plus près, jusque dans ses petites fonctionnalités et petites manières de faire (c'est ce qui plaît à l'utilisateur) ; mais ne pas se brider : là où la v19 n'a rien ou ne suffit pas, faire preuve d'imagination et de créativité.
