@@ -91,6 +91,16 @@
         var d = Affaires_.lire({ code: code });
         Affaires_.modifier({ code: code, rev: d.rev, champs: { client: 'Modifié par un collègue à ' + new Date().toLocaleTimeString('fr-FR') + (d.client && d.client.indexOf(new Date().toLocaleTimeString('fr-FR')) >= 0 ? ' (bis ' + Date.now() + ')' : '') } }, { email: 'collegue@exemple.fr' });
       } finally { FAUX_GAS.email = avant; }
+    },
+    /** Un collègue crée, sur un autre appareil, une fiche qui reprend le n° de la plus récente de 24-117 · Traitement eaux (n° en double). */
+    collegueIntervention: function () {
+      var avant = FAUX_GAS.email; FAUX_GAS.email = 'collegue@exemple.fr';
+      try {
+        PropertiesService.getScriptProperties().setProperty('AP2_ROLES', JSON.stringify({ 'collegue@exemple.fr': 'ecriture' }));
+        var d = Interventions_.lire({ code: '24-117', projet: p2 }), numero = d.fiches.length ? d.fiches[0].numero : 'INT-' + jour(0).slice(0, 4) + '-001';
+        Interventions_.appliquer({ code: '24-117', projet: p2, rev: d.rev, op: 'op-demo-collegue-' + Date.now().toString(36), operation: 'creerFiche', date: jour(0), numero: numero,
+          creeLe: new Date().toISOString(), titre: 'Dépannage variateur M12 (saisi par un collègue)' }, { email: 'collegue@exemple.fr' });
+      } finally { FAUX_GAS.email = avant; }
     }
   };
 })();

@@ -211,7 +211,7 @@
   AP2.ctx = ctx;
 
   /** Libellés courts des onglets sur téléphone (v19 : COURT de la coque, icône au-dessus d'un nom court). */
-  var COURT = { chantier: 'Chantier' };
+  var COURT = { chantier: 'Chantier', interventions: 'Interv.' };
   var chapitreAide = '';
   function peindreMenu(route, params) {
     var d = domaineDeRoute(route), visibles = domaines.filter(function (x) { return x.menu !== false; });
@@ -258,7 +258,8 @@
       return false;
     }
     // même page (repeint demandé par le code) : une saisie modifiée reste à l'écran
-    document.querySelectorAll('.voile').forEach(function (v) { if (v._modale && !v._modale.modifiee()) v._modale.fermer(); });
+    // (un compte rendu « garder » reste : la page a changé à cause du geste qu'il rapporte)
+    document.querySelectorAll('.voile').forEach(function (v) { if (v._modale && !v._modale.modifiee() && !v._modale.garder) v._modale.fermer(); });
     return true;
   }
 
@@ -328,9 +329,11 @@
       var coupe = !AP2.magasin.etat().enLigne;
       var demo = ui.el('<div style="display:grid;gap:8px;border-top:1px dashed var(--bord);padding-top:10px"><span class="attenue">Démonstration</span>' +
         '<button class="btn" type="button" id="demo-reseau">' + (coupe ? 'Rétablir le réseau' : 'Simuler une coupure réseau') + '</button>' +
-        '<button class="btn" type="button" id="demo-collegue">Un collègue modifie l\'affaire 24-117</button></div>');
+        '<button class="btn" type="button" id="demo-collegue">Un collègue modifie l\'affaire 24-117</button>' +
+        '<button class="btn" type="button" id="demo-collegue-int">Un collègue ajoute une intervention (n° en double)</button></div>');
       demo.querySelector('#demo-reseau').addEventListener('click', function () { window.AP2_DEMO.reseau(!coupe); b.remove(); ui.toast(coupe ? 'Réseau rétabli : synchronisation' : 'Réseau coupé (simulation)', 'info'); });
       demo.querySelector('#demo-collegue').addEventListener('click', function () { window.AP2_DEMO.collegue('24-117'); b.remove(); ui.toast('Un collègue vient de modifier 24-117 sur le serveur', 'info'); });
+      demo.querySelector('#demo-collegue-int').addEventListener('click', function () { window.AP2_DEMO.collegueIntervention(); b.remove(); ui.toast('Un collègue vient d\'ajouter une intervention sur 24-117 · Traitement eaux', 'info'); AP2.magasin.forcer(); });
       b.appendChild(demo);
     }
     document.body.appendChild(b);

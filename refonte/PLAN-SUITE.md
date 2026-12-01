@@ -26,7 +26,7 @@ _Mis à jour le 2026-11-30 vers 22 h 30. Dernier commit poussé : voir `git log 
 
 **État 01/12 00 h 12** : lots cockpit (e46c323), suivi (e74c727), documents (a31529e) commités, CI verte, 100 tests verts. Démo republiée (version 1796083741-6940), tableau de suivi à jour. Nouvel audit de conformité en cours (dernier agent du workflow). Audit 2 rendu (`…/sauvegarde/audit/audit2.md`) : 69/76 fermés, 6 reportés acceptables, E20 ouvert, 9 nouveaux écarts N1–N9 (N1 haut). **Passe 3 lancée** (workflow `conformite-passe3`, run `wf_46aa41f4-ba8`) : lots règles (N1, N4, N7, N9), navigation (N2, E20), finitions (N3, N5, N6, N8) en série, 2 vérificateurs par lot, réparation, puis audit 3. Si interrompu : `git log` + `resumeFromRunId`. Passe 3 livrée (16a3cca, bbf2e10, 996a8c9, 39b071a, 63ef5a1, cc04564). Audit 3 (`…/sauvegarde/audit/audit3.md`) : N1–N9 et E20 fermés ; reste A1 (moyen, CR par responsable), A2–A5. **Workflow `passe4-et-interventions` (run `wf_f4284761-676`) lancé** : passe 4 puis Interventions T1→T7 (vérif ×2 + réparation par lot, audits après T3 et T7). Si interrompu : `git log` + `resumeFromRunId`. À valider par l'utilisateur : retrait du filtre « Affaire » propre au Cockpit (E20, §7).
 
-**Interventions T1 livrée (01/12)** : données, règles, serveur, magasin, sans écran (détail et reports au § 7, « Interventions »). Suite : T2 (liste).
+**Interventions T1 livrée (01/12)** : données, règles, serveur, magasin, sans écran. **T2 livrée** : écran Liste (détail, écarts et reports au § 7, « Interventions »). Suite : T3 (fiche).
 
 **Interventions : conception terminée (wf_90d9caaa-d4c)**, plan corrigé dans `…/sauvegarde/interventions/plan-relu.md` (partie 2 = plan à suivre ; partie 1 = corrections déjà intégrées). Tranches T1 à T7. **Choix provisoires (réversibles, à confirmer par l'utilisateur)** :
 1. Interventions dans Bureau ET Terrain, comme le Suivi chantier (le bouton « 📋 Faire en intervention » existe donc des deux côtés).
@@ -164,7 +164,7 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 - « 🗂 Affaire » (E20, v19 #apAffSel) : un seul sélecteur sous la barre, commun au Cockpit et au Suivi chantier (`ctx.affaire` / `ctx.choisirAffaire`, clé `ap2:affaire` gardée sur l'appareil, filtre d'affichage). Il remplace le filtre « Affaire » propre au Cockpit (ajout v2 retiré : deux réglages pour la même chose). Le sélecteur de projet ne montre que les projets de l'affaire, le projet ouvert hors de l'affaire reste marqué « — hors affaire », et le bandeau « Un seul projet dans l'affaire X : « P ». L'ouvrir ? » (Ouvrir / Non, « Non » retenu jusqu'au prochain choix d'affaire) s'affiche dans l'en-tête du Suivi (en v19 : en bas de l'écran).
 - « Modification non enregistrée sur « P » » (N2, v19 ckAvantChangement_) : en v2 un changement d'onglet du menu remplace la vue (en v19, chaque module restait ouvert dans son cadre). La garde (`ctx.avantDeQuitter`, appelée par la coquille avant tout changement de page) protège donc aussi le passage à un autre module (« Avant d'ouvrir une autre page »), en plus du changement de projet (sélecteur, bandeau, « ＋ Nouveau chantier », Ouvrir du Cockpit) et des deux imports. « Rester » remet le sélecteur et l'adresse.
 
-### Interventions (v19 AT_Interventions) — tranche T1 livrée : données, règles, serveur, magasin (aucun écran)
+### Interventions (v19 AT_Interventions) — tranches T1 (données, règles, serveur, magasin) et T2 (écran Liste) livrées
 
 | Fait (T1) | Où |
 |---|---|
@@ -178,10 +178,25 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 | `imprimerPuis` attend les polices et le décodage des images (3 s au plus) : profite aussi au CR | `app/noyau/chantier-ui.js` |
 | Démo : 5 fiches sur 24-117 · Traitement eaux (doublon INT-2026-002, « À suivre » avec point d'attention et REX, fiche liée à « Valider l'échelle LT-101 », fiche sans site ni date de suite) | `outils/dev/demo.js` |
 
+| Fait (T2 : écran Liste) | Où |
+|---|---|
+| Domaine `interventions` (Bureau et Terrain, menu place 8, icône, onglet court « Interv. »), routes `#interventions` (dernier projet de l'appareil, `ap2:interventions:dernier`, sinon le premier de l'affaire choisie, sinon « + Projet ») et `#intervention/<code>/<prj>` | `app/domaines/interventions/*` |
+| En-tête v19 : « Suivi d'intervention · N » (fiches du projet sans filtre, infobulle, masqué sous 560 px) et « ? » (chapitre d'aide), 📤 · ☰ · + Intervention · ⋯ ; menu ⋯ (Échap rend le focus, clic ou focus ailleurs, 2ᵉ clic, focus sur la 1ʳᵉ action) ; panneau ☰ avec les notes v19 mot pour mot | idem |
+| Barre projet : sélecteur commun avec le Suivi (`chantierUI.projets / optionsProjets / seulAOuvrir`, sans « ＋ Nouveau chantier »), « — hors affaire », bandeau « Un seul projet dans l'affaire » ; « + Projet » = formulaire commun, bouton « Créer le projet » (C26) | `noyau/chantier-ui.js`, `domaines/affaires/affaires.js` |
+| Liste : filtres de session (recherche E1, site, statut, période ; fiche sans date exclue), quatre chiffres (rouge si > 0), liste vide v19 (sans « 📥 IA », E-T2), avis des n° en double (singulier / pluriel), cartes (liseré du statut, date, site, objet ou « Sans titre », durée ou « — », statut en majuscules, extrait, drapeaux ⚠ N° en double · ⚠ Alerte · 💡 REX · ⌨ Prog., « · en attente de synchronisation ») | `interventions.js`, `interventions.css` (jetons seulement) |
+| Annonce après relecture (C18) : nouveau groupe de n° en double → un seul toast v19 ; un groupe réglé puis revenu est annoncé de nouveau | idem |
+| Rôle lecture (C8) : + Intervention, + Projet, 📤, 🗑, Restaurer masqués ; filtres, ☰ et ⋯ restent | idem |
+| Gestes des tranches suivantes présents et grisés (`aria-disabled`, infobulle et toast « Arrive avec la tranche Tn ») : carte → fiche et + Intervention, 🗑 Archiver le projet (T3) ; 📤 et 🖼 Rapport complet (T5) ; 📊 Temps passé, Markdown, REX, CSV, Télécharger, Restaurer (T7) | idem |
+| Démo : « Un collègue ajoute une intervention (n° en double) » dans le menu du compte | `outils/dev/demo.js`, `noyau/app.js` |
+| Correction en passant : le compte rendu « ✓ … archivée » de 🗄 Archiver… se fermait tout seul au retour sur la liste (modale `garder`) | `noyau/ui.js`, `noyau/app.js`, `domaines/affaires/affaires.js` |
+
+**Écarts T2 (volontaires, mineurs)** : l'annonce des n° en double compare à la dernière version vue par le module pendant la session (le premier affichage n'annonce pas les doublons déjà là ; v19 : mémoire vide au chargement) ; un site filtré absent du projet ouvert reste dans la liste « site » (v19 : « Tous les sites » affiché alors que le filtre restait actif) ; le bandeau « Un seul projet dans l'affaire » est dans l'en-tête (v19 : en bas de l'écran), comme pour le Suivi.
+
 **Reporté (tranches suivantes du plan)** :
-- écrans : liste et filtres (T2), fiche et ses gestes (T3), photos de la fiche (T4), documents fiche / rapport, 📤 dépôt et export (T5 : `noyau/depots.js`, `noyau/interventions-docs.js`), « 📋 Faire en intervention » et retour « À valider » (T6), temps passés et export (T7) ;
+- écrans : fiche et ses gestes (T3), photos de la fiche (T4), documents fiche / rapport, 📤 dépôt et export (T5 : `noyau/depots.js`, `noyau/interventions-docs.js`), « 📋 Faire en intervention » et retour « À valider » (T6), temps passés et export (T7) ;
 - émission de l'op automatique par l'interface (`C.verifierInterventions`, au geste Interventions et à l'affichage du Suivi) et compteur du Cockpit : T6 ;
 - `ui.telecharger` (exports) : T7 ;
+- ouverture depuis un autre module (toast « Projet X ouvert ») et « ↗ Ouvrir » du Cockpit vers la fiche : T6 ; repeinture différée pendant une saisie de la fiche : T3 (la liste ne repeint jamais le champ de recherche) ;
 - « 🗑 Archiver le projet » depuis Interventions (réutilise l'archivage de projet Affaires E4) : T3 ;
 - envoi de la saisie continue « à la sortie du champ, à la navigation, au plus toutes les 10 s » : la coalescence est prête dans le magasin, le rythme d'envoi viendra avec l'écran de la fiche (T3).
 

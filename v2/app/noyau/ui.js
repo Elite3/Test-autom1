@@ -51,7 +51,7 @@
   };
 
   /**
-   * Modale. opts = { titre, corps (HTML), actions: [{ libelle, prim, danger, fn }] }.
+   * Modale. opts = { titre, corps (HTML), actions: [{ libelle, prim, danger, fn }], garder }.
    * fn(modale) peut renvoyer une Promise : la modale reste ouverte et affiche l'erreur si elle échoue,
    * et se ferme si elle réussit (sauf si fn renvoie false).
    * Saisie protégée (v19 AT-F19, « Modification non enregistrée ») : si un champ a été modifié, le clic sur le voile,
@@ -66,6 +66,8 @@
     var touchee = false, principale = null, question = null;
     var m = {
       racine: v,
+      /** Compte rendu d'un geste déjà fait (opts.garder) : reste à l'écran quand la page change sous lui. */
+      garder: !!opts.garder,
       fermer: function () {
         if (!v.parentNode) return;
         v.remove(); document.removeEventListener('keydown', clavier);

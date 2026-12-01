@@ -10,7 +10,7 @@
     { id: 'demarrer', titre: 'Prise en main', html:
       '<h3>Les modules</h3><ul>' +
       '<li>Sur ordinateur, les modules sont dans le menu (sur le côté ou en haut, selon la disposition choisie dans l\'Apparence).</li>' +
-      '<li>Sur téléphone, <b>tous les onglets tiennent dans la barre</b> : une icône au-dessus d\'un nom court (Cockpit · Chantier · Affaires). Un seul appui pour changer de module. ' + b('☰') + ' ouvre le menu complet (élément en cours, état de la synchronisation, version).</li>' +
+      '<li>Sur téléphone, <b>tous les onglets tiennent dans la barre</b> : une icône au-dessus d\'un nom court (Cockpit · Chantier · Interv. · Affaires). Un seul appui pour changer de module. ' + b('☰') + ' ouvre le menu complet (élément en cours, état de la synchronisation, version).</li>' +
       '<li>Tout est chargé à l\'ouverture : changer d\'onglet est instantané, même sans réseau.</li></ul>' +
       '<h3>Les boutons de la barre du haut</h3><div class="defile"><table class="tableau-aide"><tr><th>Bouton</th><th>Rôle</th></tr>' +
       '<tr><td>' + b('?') + '</td><td>Ouvre cette aide, au chapitre de l\'onglet affiché.</td></tr>' +
@@ -70,6 +70,16 @@
       '<li><b>Import JSON IA (Gemini)</b> : ' + b('📋 Copier le format pour l\'IA') + ', puis collez la réponse et ' + b('📥 Importer JSON IA') + '. Le JSON est vérifié en entier : refusé, rien n\'est créé. Le projet doit exister (sinon « ＋ Nouveau chantier » d\'abord).</li>' +
       '<li><b>Gestion des projets</b> : compteurs, libellé du CR (projet ouvert seulement), × pour archiver un projet.</li>' +
       '<li>' + b('↩') + ' (ou Ctrl+Z hors d\'un champ) annule les 30 derniers gestes du projet ouvert ; la liste repart à zéro au changement de projet. Elle ne revient ni sur les photos, ni sur le numéro de CR, ni sur les forçages et les notes du journal.</li></ul>' },
+    { id: 'interventions', modules: ['interventions'], titre: 'Interventions', html:
+      '<p>Le <b>Suivi d\'intervention</b> : les fiches d\'intervention d\'un projet (dépannage, mise en service, visite…), avec leur n° <code>INT-AAAA-NNN</code>. « Interventions » ouvre le dernier projet ouvert sur cet appareil ; on en change par le menu déroulant de la barre projet (limité à l\'affaire choisie dans ' + b('🗂 Affaire') + ', comme le Suivi chantier ; « hors affaire » et le bandeau « Un seul projet dans l\'affaire » y marchent de même). ' + b('+ Projet') + ' crée un projet (affaire et projet en un formulaire).</p>' +
+      '<h3 id="aide-interv-liste">La liste</h3><ul>' +
+      '<li>En tête : « Suivi d\'intervention · N » (N = toutes les fiches du projet, sans filtre ; masqué sur téléphone), puis ' + b('📤') + ' (déposer le rapport complet dans le Drive du projet), ' + b('☰') + ' (export et sauvegarde), ' + b('+ Intervention') + ' et ' + b('⋯') + ' (autres actions : 📊 Temps passé ; Échap le referme).</li>' +
+      '<li><b>Filtres</b> : recherche (titre, site, textes, et aussi le n°, l\'intervenant, l\'équipement et la suite), site, statut (Terminée, En cours, À suivre), période (30 derniers jours, 3 ou 12 derniers mois : une fiche sans date en sort). Ils restent le temps de la session, d\'un projet à l\'autre, et ne sont jamais enregistrés.</li>' +
+      '<li><b>Les quatre chiffres</b> portent sur la liste filtrée : Interventions, Temps cumulé, À suivre et Alertes (en rouge s\'il y en a).</li>' +
+      '<li><b>Les cartes</b>, de la plus récente à la plus ancienne : liseré vert (Terminée), ambre (En cours) ou rouge (À suivre) ; date, site, objet, durée, statut ; l\'objectif (ou l\'état observé) sur une ligne ; les drapeaux « ⚠ N° en double », « ⚠ Alerte » (point d\'attention), « 💡 REX », « ⌨ Prog. » ; « · en attente de synchronisation » tant que la fiche n\'est pas partie.</li>' +
+      '<li><b>N° en double</b> : deux appareils qui créent une fiche sans s\'être échangé leurs fiches peuvent donner le même n°. Un avis rouge le dit en tête de liste, et un message l\'annonce une fois quand il apparaît à la relecture. Rien n\'est renuméroté sans votre accord.</li>' +
+      '<li>Rôle « lecture » : la liste se consulte, sans ' + b('+ Intervention') + ', ' + b('+ Projet') + ', ' + b('📤') + ' ni restauration.</li></ul>' +
+      '<div class="encadre-aide"><b>En cours de reprise</b> La fiche, ses photos, l\'impression et le dépôt, le temps passé, les exports et la sauvegarde arrivent avec les tranches suivantes : leurs boutons sont déjà en place, grisés (« Arrive avec la tranche T3 »…).</div>' },
     { id: 'photos', titre: 'Photos', html:
       '<ul><li>Sur une carte du Suivi : <b>photo</b> (caméra), <b>galerie</b> (plusieurs à la fois) ; sur ordinateur, collez une capture (Ctrl + V) ou glissez une image dans « Modifier ».</li>' +
       '<li>La photo est d\'abord gardée sur l\'appareil, puis envoyée dans le Drive de l\'affaire (<code>Affaires/&lt;code&gt;/Suivi chantier/Photos/</code>). Hors ligne, elle part au retour du réseau.</li>' +

@@ -98,8 +98,11 @@ await p.waitForSelector('.modale >> text=rien n’a bougé. Lis-le, puis confirm
 assert.match(await p.textContent('.modale'), /AUTOMATISME — archivé/);
 await p.click('.modale button:text-is("Confirmer l’archivage")');
 await p.waitForSelector('.modale >> text=✓ 25-100 archivée (Drive › AutoPilot v2 › Archives).');
-await p.click('.modale button:text-is("Fermer")');
+// le compte rendu reste affiché quand la liste revient sous lui (il se fermait au retour sur la liste)
 await p.waitForSelector('#resume summary:has-text("3 affaires en cours · 1 archivée ▸")');
+await p.waitForTimeout(100);
+assert.ok(await p.isVisible('.modale >> text=✓ 25-100 archivée (Drive › AutoPilot v2 › Archives).'), 'compte rendu de l’archivage gardé');
+await p.click('.modale button:text-is("Fermer")');
 assert.equal(await p.locator('#liste .rangee-ligne').count(), 3);
 await p.click('#resume summary');
 await p.click('[data-desarchiver="25-100"]');
@@ -1156,7 +1159,7 @@ await t.click('#voile-menu', { position: { x: 370, y: 400 } });
 assert.equal(await t.locator('.lateral.ouvert').count(), 0);
 // v19 : sur téléphone, tous les onglets restent dans la barre (icône + nom court) ; un seul appui pour changer de module.
 // L'état de la synchronisation reste visible (badge en bas à droite et ↻) ; Aa est masqué (on zoome aux doigts).
-assert.deepEqual(await t.$$eval('#onglets a', l => l.map(a => a.textContent.trim())), ['Cockpit', 'Chantier', 'Affaires']);
+assert.deepEqual(await t.$$eval('#onglets a', l => l.map(a => a.textContent.trim())), ['Cockpit', 'Chantier', 'Interv.', 'Affaires']);
 assert.ok(await t.isVisible('#onglets a[aria-current]:has-text("Affaires")'));
 assert.ok(await t.isVisible('#badge-synchro:has-text("✓ sauvé")'));
 assert.ok(await t.isVisible('#btn-forcer'));
@@ -1209,6 +1212,171 @@ await t.click('[data-onglet="cr"]');
 await t.waitForSelector('.apercu-cr .cr-imgs img[src^="data:image/jpeg"]');
 assert.equal(await t.evaluate(() => document.documentElement.scrollWidth), 390, 'CR : l\'aperçu ne déborde pas à 390 px');
 await shot(t, '13-terrain-cr');
+
+// Interventions T2 (v19 AT_Interventions, écran Liste) : entrée par le menu, en-tête dans l'ordre v19, barre projet, filtres,
+// quatre chiffres, avis des n° en double, drapeaux dans l'ordre, menu ⋯, panneau ☰, annonce d'un doublon après relecture,
+// gestes des tranches à venir désactivés, rôle lecture, téléphone 390 px
+const iv = await page('terrain', 1280, 'cockpit');
+await iv.waitForSelector('#bandeau');
+assert.deepEqual(await iv.$$eval('#nav a', l => l.map(a => a.textContent.trim())), ['Cockpit', 'Suivi chantier', 'Interventions', 'Affaires'], 'Interventions entre le Suivi (5) et les Affaires (10)');
+await iv.click('nav#nav >> text=Interventions');
+await iv.waitForSelector('#int-projet');
+assert.match(iv.url(), /#intervention\/24-117\/prj-/, 'sans projet retenu : le premier projet (pas de page intermédiaire)');
+assert.equal(await iv.locator('#int-projet option:text-is("＋ Nouveau chantier…")').count(), 0, 'pas de « Nouveau chantier » dans le sélecteur (bouton « + Projet »)');
+await iv.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
+await iv.waitForSelector('.int-carte');
+assert.match(await iv.textContent('#fil'), /Interventions.*24-117 · TRAITEMENT EAUX/);
+assert.equal(await iv.textContent('.int-titre'), 'Suivi d\'intervention· 5?');
+assert.equal(await iv.getAttribute('#int-compte', 'title'), '5 fiches dans ce projet, sans filtre');
+assert.deepEqual(await iv.$$eval('.int-actions > .btn', l => l.map(x => x.textContent.trim())), ['📤', '☰', '+ Intervention', '⋯'], 'en-tête dans l\'ordre v19');
+assert.equal(await iv.getAttribute('#int-deposer', 'aria-label'), 'Déposer le rapport complet dans le Drive du projet');
+assert.equal(await iv.getAttribute('#int-menu', 'title'), 'Export / sauvegarde');
+assert.equal(await iv.getAttribute('#int-plus', 'title'), 'Autres actions : temps passé');
+assert.deepEqual(await iv.$$eval('[data-tranche]', l => [...new Set(l.filter(x => x.closest('.tete-interv')).map(x => x.textContent.trim() + '=' + x.title))]),
+  ['📤=Arrive avec la tranche T5', '+ Intervention=Arrive avec la tranche T3', '📊 Temps passé=Arrive avec la tranche T7', '🗑 Archiver le projet=Arrive avec la tranche T3',
+   '🖼 Rapport complet (photos)=Arrive avec la tranche T5', '📄 Markdown (texte seul)=Arrive avec la tranche T7', '💡 Fiches REX seules=Arrive avec la tranche T7',
+   '📊 CSV (temps passé)=Arrive avec la tranche T7', '⬇ Télécharger (.json)=Arrive avec la tranche T7', '⬆ Restaurer un .json=Arrive avec la tranche T7'], 'gestes des tranches à venir : présents, désactivés');
+await iv.click('#int-nouvelle', { force: true });
+await iv.waitForSelector('.toast:has-text("Arrive avec la tranche T3")');
+assert.match(iv.url(), /\/prj-[^/]+$/, 'rien ne s\'ouvre');
+// Liste : quatre chiffres, avis (singulier), cartes de la plus récente à la plus ancienne, drapeaux dans l'ordre
+assert.deepEqual(await iv.$$eval('.int-tuile', l => l.map(t => [t.querySelector('b').textContent, t.querySelector('span').textContent, t.querySelector('b').className])),
+  [['5', 'Interventions', ''], ['8 h 15', 'Temps cumulé', ''], ['1', 'À suivre', 'int-rouge'], ['1', 'Alertes', 'int-rouge']]);
+assert.match(await iv.textContent('.int-avis-dbl'), /^⚠ 1 n° d’intervention est porté par plusieurs fiches : INT-\d{4}-002\. Ouvre une fiche marquée « N° en double » : l’écran propose de la renuméroter \(rien ne change sans ton accord\)\.$/);
+assert.equal(await iv.getAttribute('.int-avis-dbl', 'role'), 'alert');
+assert.deepEqual(await iv.$$eval('.int-carte-titre', l => l.map(t => t.textContent)), ['Visite de contrôle armoire AR-01', 'Contrôle échelle LT-101 avec l\'exploitant', 'Reprise programmation séquence dégrillage', 'Défaut capteur de niveau LT-101', 'Mise en service pompes de relevage P-301 / P-302']);
+const carteLt = '.int-carte:has-text("Défaut capteur de niveau LT-101")';
+assert.deepEqual(await iv.$$eval(carteLt + ' .int-drapeau', l => l.map(x => x.textContent)), ['⚠ N° en double', '⚠ Alerte', '💡 REX']);
+assert.deepEqual(await iv.$$eval('.int-carte:has-text("Reprise programmation") .int-drapeau', l => l.map(x => x.textContent)), ['⚠ N° en double', '⌨ Prog.']);
+assert.equal(await iv.getAttribute('.int-carte:has-text("Reprise programmation") .f-doublon', 'title'), 'Ce n° est aussi porté par une autre fiche');
+assert.match(await iv.textContent(carteLt), /^\d\d\/\d\d\/\d{4}Bassin d'aérationDéfaut capteur de niveau LT-1012 h 30À suivreRétablir une mesure fiable\./);
+assert.equal(await iv.$eval(carteLt + ' .int-pill', x => getComputedStyle(x).textTransform), 'uppercase');
+assert.equal(await iv.textContent('.int-carte:has-text("Visite de contrôle") .int-duree'), '—', 'sans durée : « — » (v19 fmtDuree)');
+const lisere = await iv.$$eval('.int-carte', l => l.map(c => c.className.replace('int-carte ', '') + ':' + getComputedStyle(c).borderLeftColor));
+const couleurDe = s => lisere.find(x => x.startsWith(s)).split(':')[1];
+assert.ok(couleurDe('s-terminee') !== couleurDe('s-a-suivre') && couleurDe('s-en-cours') !== couleurDe('s-terminee'), 'liseré selon le statut : ' + lisere);
+// Filtres (E1 : le n° est cherché ; site en égalité stricte ; période)
+await iv.fill('#int-q', 'INT-');
+assert.equal(await iv.locator('.int-carte').count(), 5);
+const n003 = await iv.evaluate(() => AP2.magasin.documents('interventions').find(d => d.doc.fiches.length === 5).doc.fiches.find(f => /-003$/.test(f.numero)).numero);
+await iv.fill('#int-q', n003.toLowerCase());
+await iv.waitForFunction(() => document.querySelectorAll('.int-carte').length === 1);
+assert.match(await iv.textContent('.int-carte'), /Contrôle échelle LT-101/);
+assert.equal(await iv.textContent('.int-tuile b >> nth=0'), '1', 'chiffres sur la liste filtrée');
+assert.equal(await iv.textContent('.int-titre'), 'Suivi d\'intervention· 5?', '« · N » ne suit pas les filtres');
+await iv.fill('#int-q', 'aucune fiche ne contient ceci');
+await iv.waitForSelector('.int-vide:text-is("Aucune intervention ne correspond à ces filtres.")');
+assert.equal(await iv.locator('.int-avis-dbl').count(), 0);
+await iv.fill('#int-q', '');
+assert.deepEqual(await iv.$$eval('#int-site option', l => l.map(o => o.textContent)), ['Tous les sites', 'Bassin d\'aération', 'Poste de relevage', 'Prétraitement']);
+assert.deepEqual(await iv.$$eval('#int-statut option', l => l.map(o => o.textContent)), ['Tous statuts', 'Terminée', 'En cours', 'À suivre']);
+assert.deepEqual(await iv.$$eval('#int-periode option', l => l.map(o => o.textContent)), ['Toute période', '30 derniers jours', '3 derniers mois', '12 derniers mois']);
+assert.equal(await iv.getAttribute('#int-q', 'placeholder'), 'Rechercher (titre, site, texte…)');
+await iv.selectOption('#int-site', 'Bassin d\'aération');
+await iv.waitForFunction(() => document.querySelectorAll('.int-carte').length === 2);
+await iv.selectOption('#int-statut', 'a-suivre');
+await iv.waitForFunction(() => document.querySelectorAll('.int-carte').length === 1);
+await iv.selectOption('#int-site', '');
+await iv.selectOption('#int-statut', '');
+// une fiche sans date sort de la liste dès qu'une période est choisie (v19 : (date||'') < limite)
+await iv.evaluate(() => { const d = AP2.magasin.documents('interventions').find(x => x.doc.fiches.length === 5); return AP2.magasin.appliquer('interventions', d.code, d.projet, { operation: 'creerFiche', date: '', numero: 'INT-2026-090', creeLe: new Date().toISOString(), titre: 'Fiche sans date' }); });
+await iv.waitForFunction(() => document.querySelectorAll('.int-carte').length === 6);
+assert.match(await iv.textContent('.int-carte:has-text("Fiche sans date")'), /· en attente de synchronisation|Fiche sans date/);
+await iv.selectOption('#int-periode', '30');
+await iv.waitForFunction(() => document.querySelectorAll('.int-carte').length === 5);
+assert.equal(await iv.locator('.int-carte:has-text("Fiche sans date")').count(), 0);
+// filtres gardés pour la session, d'un projet à l'autre (v19 : en mémoire seulement)
+await iv.selectOption('#int-projet', { label: '24-117 · BOUES' });
+await iv.waitForSelector('.int-vide');
+assert.equal(await iv.inputValue('#int-periode'), '30');
+await iv.selectOption('#int-periode', '');
+assert.equal(await iv.innerHTML('.int-vide'), '<b>Aucune intervention</b>Ajoute la première.', 'liste vide (sans la clause « 📥 IA », reportée)');
+assert.equal(await iv.textContent('.int-titre'), 'Suivi d\'intervention?', 'aucune fiche : pas de « · 0 »');
+// « Interventions » du menu rouvre le dernier projet ouvert sur l'appareil
+await iv.evaluate(() => location.hash = 'cockpit');
+await iv.waitForSelector('#bandeau');
+await iv.click('nav#nav >> text=Interventions');
+await iv.waitForFunction(() => /BOUES/.test(document.querySelector('#int-projet') && document.querySelector('#int-projet').selectedOptions[0].textContent));
+await iv.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
+await iv.waitForSelector('.int-carte');
+// après plusieurs vues : toucher une carte (la fiche arrive en T3) le dit une seule fois (écouteurs propres à la vue)
+await iv.evaluate(() => document.querySelectorAll('.toast').forEach(t => t.remove()));
+await iv.click('.int-carte >> nth=0', { force: true });
+await iv.waitForSelector('.toast:has-text("Arrive avec la tranche T3")');
+await iv.waitForTimeout(150);
+assert.equal(await iv.locator('.toast:has-text("Arrive avec la tranche")').count(), 1, 'un seul message par geste');
+// Menu ⋯ (v19 plusBascule_) : focus sur la 1re action, Échap ferme et rend le focus, 2e clic et clic ailleurs ferment
+await iv.click('#int-plus');
+assert.equal(await iv.getAttribute('#int-plus', 'aria-expanded'), 'true');
+assert.equal(await iv.evaluate(() => document.activeElement.id), 'int-stats');
+assert.equal(await iv.textContent('#int-stats'), '📊 Temps passé', 'libellé toujours visible');
+await iv.keyboard.press('Escape');
+assert.ok(await iv.locator('#int-plus-menu').isHidden());
+assert.equal(await iv.evaluate(() => document.activeElement.id), 'int-plus');
+await iv.click('#int-plus');
+await iv.click('#int-plus');
+assert.ok(await iv.locator('#int-plus-menu').isHidden(), '2e clic : fermé');
+await iv.click('#int-plus');
+await iv.click('.int-chiffres');
+assert.ok(await iv.locator('#int-plus-menu').isHidden(), 'clic ailleurs : fermé');
+assert.equal(await iv.getAttribute('#int-plus', 'aria-expanded'), 'false');
+// Panneau ☰ (Export / sauvegarde) : notes v19 mot pour mot, recliquer referme
+await iv.click('#int-menu');
+assert.ok(await iv.isVisible('#int-panneau-menu'));
+assert.match(await iv.textContent('#int-panneau-menu'), /Les exports tiennent compte des filtres actifs — filtre par site ou par période, puis exporte\. Le rapport complet est un fichier HTML autoportant : photos incluses, s'ouvre partout et s'imprime en PDF \(Ctrl\+P\)\. Le Markdown reste léger, sans photos, pour un copier-coller dans un CR\./);
+assert.match(await iv.textContent('#int-panneau-menu'), /La restauration ajoute les fiches absentes dans le projet ouvert, après confirmation, quelle que soit leur étiquette « Projet \/ ligne » ; une fiche déjà présente \(ici ou dans un autre projet\) n'est pas recopiée, mais les photos que la sauvegarde contient pour elle sont reprises \(dossier du projet de la fiche\)\. Aucun écrasement\./);
+assert.equal(await iv.locator('#int-panneau-menu :text("Historique")').count(), 0, '🕓 Historique : reporté, absent');
+await iv.click('#int-menu');
+assert.ok(await iv.locator('#int-panneau-menu').isHidden());
+// C18 : un collègue crée une fiche sous un n° déjà porté ; la relecture l'annonce une fois (v19 annoncerDoublons_)
+await iv.evaluate(() => { window.AP2_DEMO.collegueIntervention(); return AP2.magasin.forcer(); });
+await iv.waitForSelector('.toast:has-text("est en double après la fusion avec un autre appareil — ouvre la fiche marquée « N° en double » pour la renuméroter.")');
+assert.match(await iv.textContent('.toast:has-text("après la fusion")'), /^⚠ Le n° INT-\d{4}-\d{3} est en double après la fusion/);
+await iv.waitForFunction(() => /^⚠ 2 n° d’intervention sont portés par plusieurs fiches : /.test(document.querySelector('.int-avis-dbl').textContent));
+await iv.waitForSelector('.int-carte:has-text("saisi par un collègue")');
+await iv.evaluate(() => AP2.magasin.forcer());
+await iv.waitForTimeout(300);
+assert.equal(await iv.locator('.toast:has-text("après la fusion")').count(), 1, 'annoncé une seule fois');
+// + Projet : le formulaire commun, « Créer le projet » ; le projet créé s'ouvre
+await iv.click('#int-nouveau-projet');
+assert.equal(await iv.textContent('.modale header'), '＋ Projet');
+await iv.selectOption('#ch-affaire', '25-044');
+await iv.fill('#ch-projet', 'Télégestion');
+await iv.click('.modale button:text-is("Créer le projet")');
+await iv.waitForFunction(() => /TÉLÉGESTION/.test(document.querySelector('#int-projet').selectedOptions[0].textContent));
+assert.match(iv.url(), /#intervention\/25-044\/prj-/);
+await iv.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
+await iv.waitForSelector('.int-carte');
+await shot(iv, '14-interventions-liste');
+// C8 : rôle lecture, écran consultatif
+await iv.evaluate(() => { AP2.ctx.moi.role = 'lecture'; AP2.ctx.aller(location.hash.slice(1)); });
+await iv.waitForSelector('.int-carte');
+for (const s of ['#int-nouvelle', '#int-nouveau-projet', '#int-deposer', '#int-archiver', '#int-restaurer']) assert.equal(await iv.locator(s).count(), 0, s + ' masqué en lecture');
+assert.ok(await iv.isVisible('#int-q') && await iv.isVisible('#int-menu') && await iv.isVisible('#int-plus'), 'filtres, ☰ et ⋯ restent');
+await iv.evaluate(() => { AP2.ctx.moi.role = 'admin'; });
+await iv.close();
+// Téléphone 390 px : « · N » masqué, cibles de 44 px, tuiles 2 × 2, rien ne déborde
+const it = await page('terrain', 390, 'interventions');
+await it.waitForSelector('#int-projet');
+await it.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
+await it.waitForSelector('.int-carte');
+assert.equal(await it.isVisible('#int-compte'), false, '« · 5 » masqué sous 560 px');
+assert.ok(await it.isVisible('#onglets a[aria-current]:has-text("Interv.")'), 'onglet court « Interv. »');
+const mesures = await it.evaluate(() => ({
+  large: document.documentElement.scrollWidth,
+  petits: [...document.querySelectorAll('.int-actions > .btn, .int-barre-projet .btn, .int-filtres input, .int-filtres select')].map(x => [x.id || x.textContent.trim(), Math.round(x.getBoundingClientRect().height), Math.round(x.getBoundingClientRect().width)]).filter(x => x[1] < 44 || x[2] < 44),
+  tuiles: [...new Set([...document.querySelectorAll('.int-tuile')].map(t => Math.round(t.getBoundingClientRect().top)))].length,
+  titres: [...document.querySelectorAll('.int-carte-titre')].map(t => Math.round(t.getBoundingClientRect().width)).filter(w => w < 120)
+}));
+assert.equal(mesures.large, 390, 'rien ne déborde à 390 px');
+assert.deepEqual(mesures.petits, [], 'cibles de 44 px');
+assert.equal(mesures.tuiles, 2, 'tuiles en 2 × 2');
+assert.deepEqual(mesures.titres, [], 'l\'objet passe à la ligne au lieu d\'être écrasé');
+await it.click('#int-plus');
+const menuL = await it.$eval('#int-plus-menu', m => { const r = m.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; });
+assert.ok(menuL[0] >= 12 && menuL[1] <= 378, 'menu ⋯ pleine largeur dans l\'écran : ' + menuL);
+await shot(it, '15-interventions-telephone');
+await it.close();
 
 // C12 : l'impression attend les polices et le décodage des images de l'iframe (photos d'une fiche ou d'un CR), 3 s au plus
 const im = await page('bureau', 1280, 'affaires');

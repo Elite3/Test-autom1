@@ -183,6 +183,52 @@
   /** Choix du type de forçage (ordre et libellés de la v19). */
   C.choixTypesForcage = function () { return CHANTIER_.TYPES_FORCAGE.map(function (t) { return [t, CHANTIER_.LIBELLES_FORCAGE[t]]; }); };
 
+  /* ---------- Sélecteur de projet de l'en-tête (Suivi chantier, Interventions : v19 prjAffaireOptions) ---------- */
+  var lireRecents = function (k) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+  /**
+   * Projets en cours des affaires en cours (les archivés 🗑 ne s'affichent plus), les récents d'abord (cleRecents : clé
+   * localStorage d'une liste 'code/prj', facultative) : [{ cle, code, projet, nom, nomAffaire, site, rang }].
+   */
+  C.projets = function (cleRecents) {
+    var recents = cleRecents ? lireRecents(cleRecents) : [], r = [];
+    M.liste().filter(function (a) { return a.statut === 'en-cours'; }).forEach(function (a) {
+      AFFAIRES_.projetsActifs(M.affaire(a.code)).forEach(function (p) {
+        var cle = a.code + '/' + p.id;
+        r.push({ cle: cle, code: a.code, projet: p.id, nom: p.nom, nomAffaire: a.nom, site: a.site, rang: recents.indexOf(cle) });
+      });
+    });
+    return r.sort(function (x, y) {
+      var rx = x.rang < 0 ? 999 : x.rang, ry = y.rang < 0 ? 999 : y.rang;
+      return rx - ry || x.code.localeCompare(y.code) || x.nom.localeCompare(y.nom);
+    });
+  };
+  /**
+   * Options du menu déroulant : un groupe par affaire en cours (« code · nom »), projets « code · NOM », puis fin (HTML
+   * ajouté en bas : « ＋ Nouveau chantier… » du Suivi ; rien pour Interventions, qui a son bouton « + Projet »).
+   * Affaire choisie sous la barre (v19 prjAffaireOptions) : ses projets seulement ; le projet ouvert, s'il n'en est pas,
+   * reste dans la liste, marqué « — hors affaire » (jamais basculé d'office).
+   */
+  C.optionsProjets = function (projets, actif, ctx, fin) {
+    var groupes = {}, ordre = [], aff = ctx.affaire();
+    projets.filter(function (p) { return !aff || p.code === aff || p.cle === actif; }).sort(function (x, y) { return x.code.localeCompare(y.code) || x.nom.localeCompare(y.nom); }).forEach(function (p) {
+      if (!groupes[p.code]) { groupes[p.code] = { titre: p.code + ' · ' + p.nomAffaire, items: [] }; ordre.push(p.code); }
+      groupes[p.code].items.push(p);
+    });
+    return ordre.map(function (c) {
+      return '<optgroup label="' + esc(groupes[c].titre) + '">' + groupes[c].items.map(function (p) {
+        return '<option value="' + esc(p.cle) + '"' + (p.cle === actif ? ' selected' : '') + '>' + esc(p.code + ' · ' + p.nom) + (aff && p.code !== aff ? ' — hors affaire' : '') + '</option>';
+      }).join('') + '</optgroup>';
+    }).join('') + (fin || '');
+  };
+  /**
+   * Projet à proposer dans le bandeau « Un seul projet dans l'affaire X : « P ». L'ouvrir ? » (v19 prjSeulAOuvrir_) :
+   * le seul projet de l'affaire choisie, s'il n'est pas le projet ouvert ; sinon null.
+   */
+  C.seulAOuvrir = function (projets, ctx, actif) {
+    var aff = ctx.affaire(), dans = aff ? projets.filter(function (p) { return p.code === aff; }) : [];
+    return dans.length === 1 && dans[0].cle !== actif ? dans[0] : null;
+  };
+
   /** Choix d'un projet (rattachement d'un rendez-vous ou d'un mail). projets = [{ code, projet, libelle }]. */
   C.choisirProjet = function (titre, projets, suggere, valider) {
     if (!projets.length) { ui.toast('Aucun projet en cours : créez d\'abord un projet dans une affaire.', 'nok'); return; }

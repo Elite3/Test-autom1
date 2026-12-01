@@ -91,7 +91,8 @@
   }
 
   /* ---------- ＋ Nouveau chantier (v19 L1-AT-71) : l'affaire (nouvelle ou en cours) et le projet, en un formulaire ----------
-     opts.ouvrir(code, projet) : appelé à la fin (Suivi chantier : ouvre le chantier) ; sans lui, un rapport des étapes. */
+     opts.ouvrir(code, projet) : appelé à la fin (Suivi chantier : ouvre le chantier) ; sans lui, un rapport des étapes.
+     opts.titre, opts.bouton : titre de la fenêtre et libellé du bouton (Interventions « + Projet » : « Créer le projet »). */
   function nouveauChantier(ctx, opts) {
     opts = opts || {};
     var aff = M.liste().slice().sort(function (a, b) { return a.code < b.code ? -1 : a.code > b.code ? 1 : 0; });
@@ -100,14 +101,14 @@
     // prjCreerProjet_(…, lier), L1-AT-74) ; l'écran Affaires ouvre le formulaire neuf, sur « ＋ Nouvelle affaire » (v19 AT_Affaires)
     var choisie = opts.ouvrir && ctx && ctx.affaire ? ctx.affaire() : '';
     if (!aff.some(function (a) { return a.code === choisie; })) choisie = '';
-    var m = ui.modale({ titre: '＋ Nouveau chantier', corps: '<div class="formulaire">' +
+    var m = ui.modale({ titre: opts.titre || '＋ Nouveau chantier', corps: '<div class="formulaire">' +
       '<p class="attenue">L’affaire et le projet, déjà liés.</p>' +
       ui.champ('affaire', 'Affaire', choisie, { choix: [['', '＋ Nouvelle affaire']].concat(aff.map(function (a) { return [a.code, a.code + (a.nom ? ' — ' + a.nom : '')]; })) }) +
       '<div class="nouvelle-affaire formulaire">' + champCode('code', 'ex. A2099-042') + ui.champ('nomAffaire', 'Nom', '', { max: 120 }) +
       '<div class="deux-col">' + ui.champ('client', 'Client', '', { max: 120 }) + ui.champ('site', 'Site', '', { max: 120 }) + '</div></div>' +
       ui.champ('projet', 'Nom du projet', '', { max: A.NOM_MAX }) +
       '<p class="attenue">Proposé depuis l’affaire, modifiable. Un projet en cours du même nom est repris, jamais recréé.</p></div>',
-      actions: [{ libelle: 'Fermer' }, { libelle: 'Créer le chantier', prim: true, fn: envoyer }] });
+      actions: [{ libelle: 'Fermer' }, { libelle: opts.bouton || 'Créer le chantier', prim: true, fn: envoyer }] });
     var r = m.racine, sel = r.querySelector('#ch-affaire'), bloc = r.querySelector('.nouvelle-affaire'), champP = r.querySelector('#ch-projet');
     function proposer() {
       if (nomTouche) return;
@@ -187,7 +188,7 @@
       actions: [{ libelle: 'Annuler' }, { libelle: ar ? 'Confirmer l’archivage' : 'Confirmer le désarchivage', prim: true, fn: function () {
         if (!rapport) return false;
         return ctx.rpc('affaires', 'archiverConfirmer', { code: code, sens: sens, le: rapport.le }).then(function (res) {
-          ui.modale({ titre: (ar ? '🗄 Archiver ' : '📤 Désarchiver ') + code, corps:
+          ui.modale({ titre: (ar ? '🗄 Archiver ' : '📤 Désarchiver ') + code, garder: true, corps:
             '<p role="status">' + esc('✓ ' + code + (ar ? ' archivée (Drive › AutoPilot v2 › Archives).' : ' de nouveau en cours (Drive › AutoPilot v2 › Affaires).')) + '</p>' +
             (res.signalements.length ? '<ul>' + res.signalements.map(function (s) { return '<li>' + esc('⚠ ' + s) + '</li>'; }).join('') + '</ul>' : '') +
             (res.projetsOuverts.length ? '<p class="attenue">' + esc('Encore ouverts : ' + res.projetsOuverts.join(', ') + ' — 🗑 dans chaque projet pour les archiver.') + '</p>' : '') });

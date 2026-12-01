@@ -34,20 +34,7 @@
   var cleNom = function (n) { return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '').toUpperCase(); };
 
   /** Tous les projets des affaires en cours, les récents d'abord. */
-  function projets() {
-    var recents = lireLocal(RECENTS, []), r = [];
-    M.liste().filter(function (a) { return a.statut === 'en-cours'; }).forEach(function (a) {
-      var doc = M.affaire(a.code);
-      AFFAIRES_.projetsActifs(doc).forEach(function (p) {   // les projets archivés (🗑) ne s'affichent plus
-        var cle = a.code + '/' + p.id;
-        r.push({ cle: cle, code: a.code, projet: p.id, nom: p.nom, nomAffaire: a.nom, site: a.site, rang: recents.indexOf(cle) });
-      });
-    });
-    return r.sort(function (x, y) {
-      var rx = x.rang < 0 ? 999 : x.rang, ry = y.rang < 0 ? 999 : y.rang;
-      return rx - ry || x.code.localeCompare(y.code) || x.nom.localeCompare(y.nom);
-    });
-  }
+  function projets() { return CU.projets(RECENTS); }
   function memoriser(code, projet) {
     var cle = code + '/' + projet, rec = lireLocal(RECENTS, []).filter(function (k) { return k !== cle; });
     rec.unshift(cle); ecrireLocal(RECENTS, rec.slice(0, 12)); ecrireLocal(DERNIER, cle);
@@ -59,16 +46,7 @@
    * reste dans la liste, marqué « — hors affaire » (jamais basculé d'office).
    */
   function optionsChantiers(actif, ctx) {
-    var groupes = {}, ordre = [], aff = ctx.affaire();
-    projets().filter(function (p) { return !aff || p.code === aff || p.cle === actif; }).sort(function (x, y) { return x.code.localeCompare(y.code) || x.nom.localeCompare(y.nom); }).forEach(function (p) {
-      if (!groupes[p.code]) { groupes[p.code] = { titre: p.code + ' · ' + p.nomAffaire, items: [] }; ordre.push(p.code); }
-      groupes[p.code].items.push(p);
-    });
-    return ordre.map(function (c) {
-      return '<optgroup label="' + esc(groupes[c].titre) + '">' + groupes[c].items.map(function (p) {
-        return '<option value="' + esc(p.cle) + '"' + (p.cle === actif ? ' selected' : '') + '>' + esc(p.code + ' · ' + p.nom) + (aff && p.code !== aff ? ' — hors affaire' : '') + '</option>';
-      }).join('') + '</optgroup>';
-    }).join('') + (ctx.peut('ecriture') ? '<optgroup label="—"><option value="__nouveau">＋ Nouveau chantier…</option></optgroup>' : '');
+    return CU.optionsProjets(projets(), actif, ctx, ctx.peut('ecriture') ? '<optgroup label="—"><option value="__nouveau">＋ Nouveau chantier…</option></optgroup>' : '');
   }
 
   /**
@@ -77,10 +55,7 @@
    */
   var refusSeul = '';
   document.addEventListener('ap2:affaire', function () { refusSeul = ''; });
-  function seulAOuvrir(ctx, actif) {
-    var aff = ctx.affaire(), dans = aff ? projets().filter(function (p) { return p.code === aff; }) : [];
-    return dans.length === 1 && dans[0].cle !== actif ? dans[0] : null;
-  }
+  function seulAOuvrir(ctx, actif) { return CU.seulAOuvrir(projets(), ctx, actif); }
 
   /** « ＋ Nouveau chantier » : le formulaire v19 du domaine Affaires (affaire nouvelle ou en cours, puis le projet). */
   function nouveauChantier(ctx, surChoix) { AP2.affaires.nouveauChantier(ctx, { ouvrir: surChoix }); }
