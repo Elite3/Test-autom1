@@ -3989,7 +3989,14 @@ await im.close();
   assert.equal(await m.evaluate(() => document.documentElement.scrollWidth), 390, 'rien ne déborde à 390 px');
   assert.equal(await m.isVisible('.ess-carte .ess-ref'), false);
   assert.equal(await m.isVisible('.ess-carte .ess-meta-pt'), false);
-  assert.equal(await m.isVisible('.ess-sous'), false);
+  // v19 garde le sous-titre à toutes les largeurs (renderHeader E:5051) : sous 560 px, sur sa propre ligne, entier, sous l'en-tête des actions
+  assert.equal(await m.isVisible('.ess-sous'), true, 'sous-titre gardé à 390 px');
+  const sous = await m.evaluate(() => {
+    const s = document.querySelector('.ess-sous'), r = s.getBoundingClientRect(), e = document.querySelector('.ess-entete').getBoundingClientRect();
+    const dessus = [document.querySelector('.ess-titre .ess-aide'), ...document.querySelectorAll('#ess-actions > .btn')].map(x => x.getBoundingClientRect().bottom);
+    return { texte: s.textContent, entier: s.scrollWidth <= s.clientWidth, dedans: r.left >= e.left && r.right <= e.right && r.bottom <= e.bottom, dessous: dessus.every(b => r.top >= b - 1) };
+  });
+  assert.deepEqual(sous, { texte: '— rapports d\'essais industriels', entier: true, dedans: true, dessous: true }, 'sous-titre à 390 px : ' + JSON.stringify(sous));
   const ligne = await m.evaluate(() => [document.querySelector('.ess-titre'), ...document.querySelectorAll('#ess-actions > *:not(.ess-plus-menu)')].map(x => { const r = x.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; }));
   assert.ok(ligne.every(([h, b]) => h < ligne[0][1] && b > ligne[0][0]), 'en-tête sur une ligne à 390 px : ' + JSON.stringify(ligne));
   const petits = await m.evaluate(() => [...document.querySelectorAll('.ess-pc, .ess-puce, .ess-poignee, .ess-volet > summary, .ess-export, #ess-actions > .btn, .ess-barre-projet .btn, .ess-barre-campagne .btn, #ess-ajouter, #ess-ajout')]
