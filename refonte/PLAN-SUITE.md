@@ -24,6 +24,8 @@ _Mis à jour le 2026-11-30 vers 22 h 30. Dernier commit poussé : voir `git log 
 
 **Reprise faite (00 h 16)** : workflow « conformite-suite » (run `wf_1ba313b7-747`) : lots cockpit, suivi, documents en série dans la branche (chaque lot commite et pousse), puis nouvel audit. Lots affaires et navigation déjà fusionnés. Si interrompu : `git log` dit quels lots sont commités ; relancer les autres avec `resumeFromRunId`.
 
+**État 01/12 00 h 12** : lots cockpit (e46c323), suivi (e74c727), documents (a31529e) commités, CI verte, 100 tests verts. Démo republiée (version 1796083741-6940), tableau de suivi à jour. Nouvel audit de conformité en cours (dernier agent du workflow). Ensuite : corriger les écarts qu'il signale, puis Interventions T1.
+
 **Interventions : conception terminée (wf_90d9caaa-d4c)**, plan corrigé dans `…/sauvegarde/interventions/plan-relu.md` (partie 2 = plan à suivre ; partie 1 = corrections déjà intégrées). Tranches T1 à T7. **Choix provisoires (réversibles, à confirmer par l'utilisateur)** :
 1. Interventions dans Bureau ET Terrain, comme le Suivi chantier (le bouton « 📋 Faire en intervention » existe donc des deux côtés).
 2. « 🗑 Archiver le projet » : réutiliser l'archivage de projet ajouté par la correction de conformité Affaires (E4).
