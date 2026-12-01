@@ -154,6 +154,42 @@ test('affaire non préchargée : lue au serveur avant la feuille en ligne ; hors
   assert.doesNotMatch(r2.html, /✓ Rien/);
 });
 
+test('affaire non préchargée déjà ouverte sur l\'appareil (Suivi : affaire + chantier seulement) : ses Essais et Interventions sont lus, ses « Sous réserve » figurent, rien d\'illisible', async () => {
+  const srv = serveur2();
+  srv.env.ctx.Affaires_.PRECHARGE_MAX = 1;
+  assert.equal(srv.appel('affaires', 'creer', { code: '25-031', nom: 'Usine d\'eau' }).ok, true);
+  const p = srv.appel('affaires', 'ajouterProjet', { code: '25-031', rev: 1, nom: 'Filtration', op: 'op-projet-filtration2' }).r.projets[0].id;
+  const ess = (op, x) => {
+    const rev = srv.appel('essais', 'lire', { code: '25-031', projet: p }).r.rev;
+    const r = srv.appel('essais', 'appliquer', Object.assign({ code: '25-031', projet: p, rev, op }, x));
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return r.r;
+  };
+  ess('op-mj-cmp1', { operation: 'creerCampagne', nom: 'FAT filtres', creeLe: new Date().toISOString() });
+  ess('op-mj-pt01', { operation: 'creerPoint', campagne: 'cmp-mj-cmp1', titre: 'Débit filtre F1' });
+  ess('op-mj-es01', { operation: 'creerEssai', point: 'pt-mj-pt01', verdict: 'reserve', motif: 'Débit à reprendre', date: aujourdhui() });
+  await attendre(5);
+  const a = srv.appel('affaires', 'lire', { code: '24-117' }).r;
+  assert.equal(srv.appel('affaires', 'modifier', { code: '24-117', rev: a.rev, champs: { client: 'Métropole' }, op: 'op-mj-recente2' }).ok, true);   // 24-117 la plus récente
+  const o = await ouvert(srv, { noyau: NOYAU });
+  assert.equal(o.M.affaire('25-031'), null, 'hors du préchargement');
+  // l'écran Suivi l'ouvre : l'affaire et le suivi de chaque projet, pas les Essais ni les Interventions
+  const doc = await vivant(o.M.lireAffaire('25-031'));
+  await vivant(Promise.all(doc.projets.map(x => o.M.lireDocument('chantier', '25-031', x.id))));
+  assert.deepEqual([!!o.M.affaire('25-031'), o.M.document('essais', '25-031', p), o.M.document('interventions', '25-031', p)], [true, null, null]);
+  const r = await preparer(o);
+  assert.deepEqual(j(r.modele.illisiblesModules), [], 'rien d\'illisible : ' + JSON.stringify(r.modele.illisiblesModules));
+  assert.match(textes(r.modele).join('\n'), /25-031 · FILTRATION \| Sous réserve \| P001 Débit filtre F1/);
+  assert.notEqual(o.M.document('essais', '25-031', p), null, 'Essais rangés sur l\'appareil (le Cockpit les voit aussi)');
+  // un module non suivi n'est pas lu
+  const o2 = await ouvert(srv, { noyau: NOYAU });
+  const d2 = await vivant(o2.M.lireAffaire('25-031'));
+  await vivant(Promise.all(d2.projets.map(x => o2.M.lireDocument('chantier', '25-031', x.id))));
+  o2.reseau.journal.length = 0;
+  await vivant(o2.AP2.journee.preparer({ affaire: () => '25-031', domaine: (id) => id !== 'essais' && id !== 'interventions' }, ''));
+  assert.deepEqual(o2.reseau.journal.filter(x => x.d === 'essais' || x.d === 'interventions').map(x => x.d + '.' + x.a), [], 'modules non suivis : pas lus');
+});
+
 test('« Imprimer la version à jour » : deux clics = une impression ; rien n\'est écrit ; refus du navigateur → toast', async () => {
   const srv = serveur2();
   const o = await ouvert(srv, { noyau: NOYAU });

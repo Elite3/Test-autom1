@@ -4895,6 +4895,26 @@ await im.close();
   await synchro();
   a4 = (await actions()).find(x => x.id === N4);
   assert.deepEqual([a4.statut, a4.termineLe], ['a-faire', null]);
+  // serveur lent (ordre d'Apps Script) : la case bascule dès l'appui (v19 updateActionItem puis render()), un 2e appui
+  // pendant l'aller-retour la remet « à faire » ; ni l'écran ni le serveur ne restent à « fait »
+  await e.evaluate(() => {
+    const brut = window.__rpcAvantPlanLent = AP2.rpcBrut;
+    AP2.rpcBrut = (d, a, x, ms) => brut(d, a, x, ms).then(r => new Promise(ok => setTimeout(() => ok(r), a === 'appliquer' ? 1200 : 0)));
+  });
+  await e.click('[data-act-case="' + N4 + '"]');
+  assert.deepEqual(await e.$eval('[data-act-case="' + N4 + '"]', b => [b.getAttribute('aria-pressed'), b.title, b.classList.contains('coche'), b.closest('.ess-act').classList.contains('fait')]),
+    ['true', 'Marquer à faire', true, true], 'la case bascule tout de suite');
+  assert.equal(await meta(), '2/5 terminés', 'méta tout de suite');
+  await e.waitForTimeout(300);
+  await e.click('[data-act-case="' + N4 + '"]');
+  assert.deepEqual(await e.$eval('[data-act-case="' + N4 + '"]', b => [b.getAttribute('aria-pressed'), b.title]), ['false', 'Marquer terminé'], '2e appui : remise à faire tout de suite');
+  assert.equal(await meta(), '1/5 terminé');
+  await synchro();
+  await e.waitForTimeout(300);
+  a4 = (await actions()).find(x => x.id === N4);
+  assert.deepEqual([a4.statut, a4.termineLe], ['a-faire', null], 'deux appuis : à faire sur le serveur');
+  assert.deepEqual([await e.getAttribute('[data-act-case="' + N4 + '"]', 'aria-pressed'), await meta()], ['false', '1/5 terminé'], 'deux appuis : à faire à l\'écran');
+  await e.evaluate(() => { AP2.rpcBrut = window.__rpcAvantPlanLent; });
   // description : la zone grandit avec son texte ; saisie retenue (une seule op coalescée), partie à la sortie du champ
   const D = '#ess-a-' + N4 + '-description';
   const h0 = await e.$eval(D, t => t.offsetHeight);
@@ -5084,6 +5104,24 @@ await im.close();
   assert.deepEqual(petits, [], 'cibles de 44 px');
   const deborde = await m.$$eval('.ess-act', l => l.filter(x => x.scrollWidth > x.clientWidth + 1).map(x => x.id));
   assert.deepEqual(deborde, [], 'actions sans débordement');
+  // le volet a overflow:hidden : chaque carte et la ligne d'ajout tiennent DANS le volet (ni coupées à droite, ni à gauche
+  // après un scrollIntoView), et le chevron du résumé reste sur la ligne du titre
+  const dansVolet = () => m.evaluate(() => {
+    const v = document.querySelector('details[data-volet="plan"]').getBoundingClientRect();
+    return [...document.querySelectorAll('details[data-volet="plan"] .ess-act, #ess-plan-ajouter, #ess-plan-ajout')]
+      .map(x => [x.id, x.getBoundingClientRect()]).filter(([, r]) => r.left < v.left - 0.5 || r.right > v.right + 0.5)
+      .map(([id, r]) => id + ' ' + Math.round(r.left) + '→' + Math.round(r.right) + ' / ' + Math.round(v.left) + '→' + Math.round(v.right));
+  });
+  assert.deepEqual(await dansVolet(), [], 'plan dans le volet à 390 px');
+  await m.evaluate(() => document.querySelector('#ess-plan-ajouter').scrollIntoView());
+  assert.deepEqual(await dansVolet(), [], 'plan dans le volet après scrollIntoView');
+  assert.equal(await m.evaluate(() => document.querySelector('details[data-volet="plan"] .ess-volet-corps').scrollLeft), 0, 'corps du volet sans défilement horizontal');
+  // le chevron (::after, sans boîte mesurable) ne passe pas seul sur une 3e ligne : rien sous la ligne des boutons
+  const resume = await m.evaluate(() => {
+    const s = document.querySelector('.ess-plan > summary').getBoundingClientRect(), b = document.querySelector('.ess-plan-boutons').getBoundingClientRect();
+    return [Math.round(s.bottom - b.bottom), Math.round(s.height)];
+  });
+  assert.ok(resume[0] <= 11, 'chevron du résumé sur une ligne existante : ' + JSON.stringify(resume));
   await shot(m, '31-essais-e5-telephone');
   await m.close();
 }

@@ -58,22 +58,38 @@
   }
   /**
    * v19 synAJour_ (seconde moitié) : relecture des projets au serveur (affaires.tout), puis des affaires du périmètre qui
-   * ne sont pas sur l'appareil (au-delà du préchargement, Q8) et des documents de leurs projets actifs. Une affaire ou un
-   * document illisible n'arrête rien : il sera dit illisible sur la feuille, jamais vide.
+   * ne sont pas sur l'appareil (au-delà du préchargement, Q8) et des documents de leurs projets actifs. Une affaire hors
+   * préchargement déjà ouverte ici (le Suivi n'en lit que l'affaire et le suivi) a aussi ses documents manquants lus.
+   * Une affaire ou un document illisible n'arrête rien : il sera dit illisible sur la feuille, jamais vide.
    */
   function relire(ctx, M) {
     return M.rafraichir().then(function () {
       var aff = affaireDe(ctx), sv = suivis(ctx);
-      var manquantes = M.liste().filter(function (a) { return a.statut === 'en-cours' && (!aff || a.code === aff) && !M.affaire(a.code); });
-      return parLots(manquantes.map(function (a) { return a.code; }), 3, function (code) {
+      var perimetre = M.liste().filter(function (a) { return a.statut === 'en-cours' && (!aff || a.code === aff); });
+      /** Les documents suivis d'un projet qui ne sont pas sur l'appareil (le préchargement range un document vide sinon). */
+      var aLire = function (code, prj) {
+        var t = [];
+        if (!M.chantier(code, prj)) t.push('chantier');
+        if (sv.interventions && !M.document('interventions', code, prj)) t.push('interventions');
+        if (sv.essais && !M.document('essais', code, prj)) t.push('essais');
+        return t;
+      };
+      var lireDocs = function (code, prj, doms) {
+        return Promise.all(doms.map(function (d) { return M.lireDocument(d, code, prj, true).then(null, rien); }));
+      };
+      var tous = ['chantier'].concat(sv.interventions ? ['interventions'] : [], sv.essais ? ['essais'] : []);
+      var manquantes = perimetre.filter(function (a) { return !M.affaire(a.code); }).map(function (a) { return a.code; });
+      var trous = [];
+      perimetre.forEach(function (a) {
+        var doc = M.affaire(a.code);
+        if (doc) AFFAIRES_.projetsActifs(doc).forEach(function (p) { var t = aLire(a.code, p.id); if (t.length) trous.push([a.code, p.id, t]); });
+      });
+      return parLots(manquantes, 3, function (code) {
         return M.lireAffaire(code).then(function (doc) {
-          return Promise.all(AFFAIRES_.projetsActifs(doc).map(function (p) {
-            var lus = [M.lireDocument('chantier', code, p.id, true).then(null, rien)];
-            if (sv.interventions) lus.push(M.lireDocument('interventions', code, p.id, true).then(null, rien));
-            if (sv.essais) lus.push(M.lireDocument('essais', code, p.id, true).then(null, rien));
-            return Promise.all(lus);
-          }));
+          return Promise.all(AFFAIRES_.projetsActifs(doc).map(function (p) { return lireDocs(code, p.id, tous); }));
         }).then(null, rien);
+      }).then(function () {
+        return parLots(trous, 3, function (x) { return lireDocs(x[0], x[1], x[2]); });
       });
     });
   }

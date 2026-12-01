@@ -859,8 +859,12 @@
         if (b.disabled || !saisieOk()) return true;
         var id = b.getAttribute('data-act-case'), act = R.trouverAction(montre || doc, id) || R.trouverAction(doc, id);
         if (!act) return true;
-        // v19 updateActionItem(status) : « fait » pose la date de fin, « à faire » l'efface (règle partagée)
-        gestePlan({ operation: 'modifier', id: id, champs: { statut: act.statut === 'fait' ? 'a-faire' : 'fait' }, avant: { statut: act.statut } }).catch(function () {});
+        // v19 updateActionItem(status) puis render() : « fait » pose la date de fin, « à faire » l'efface (règle partagée) ;
+        // la case bascule tout de suite (copie montrée comprise) : un 2e appui pendant l'aller-retour la remet « à faire »
+        var avant = act.statut, x = { operation: 'modifier', id: id, champs: { statut: avant === 'fait' ? 'a-faire' : 'fait' }, avant: { statut: avant } };
+        montrerOp(x);
+        basculerCase(id, x.champs.statut === 'fait');
+        gestePlan(x).catch(function () { if (vivante() && !enVol) peindreTout(); });
         return true;
       }
       if ((b = t.closest('[data-act-suppr]'))) {
@@ -875,6 +879,21 @@
         return true;
       }
       return false;
+    }
+    /** La case d'une action et la méta « N/M terminé(s) » mises à jour en place, comme les peindrait htmlPlan. */
+    function basculerCase(id, fait) {
+      var b = ecran.querySelector('[data-act-case="' + id + '"]'), carteAct = document.getElementById('ess-act-' + id), t = fait ? 'Marquer à faire' : 'Marquer terminé';
+      if (b) {
+        b.classList.toggle('coche', fait);
+        b.setAttribute('aria-pressed', String(fait));
+        b.title = t;
+        b.setAttribute('aria-label', t);
+        b.innerHTML = fait ? '<span>✓</span>' : '';
+      }
+      if (carteAct) carteAct.classList.toggle('fait', fait);
+      var c = courante(), acts = (c && c.id && montre && (montre.campagnes || []).filter(function (k) { return k.id === c.id; })[0] || c || {}).actions || [];
+      var faites = acts.filter(function (k) { return k.statut === 'fait'; }).length, m = ecran.querySelector('.ess-plan > summary .ess-volet-meta');
+      if (m && acts.length) m.textContent = faites + '/' + acts.length + ' terminé' + (faites !== 1 ? 's' : '');
     }
     /** ⬇ Export JSON (v19 exportActionPlan) : format v19 exact, « plan-actions-<campagne>-<jour>.json ». */
     function exporterPlan() {
