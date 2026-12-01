@@ -10,6 +10,13 @@ _Mis à jour le 2026-12-01 (Essais E5). Dernier commit poussé : voir `git log -
 **Consignes de l'utilisateur à respecter en continu**
 - On enchaîne sans attendre de validation (travail de nuit) ; ne s'arrêter que sur une vraie décision.
 - RÈGLE N°1 : ne pas s'éloigner du prototype v19 (voir § 6) ; boucle d'audit de conformité à chaque module. Précision du 01/12 : suivre le prototype au plus près, jusque dans ses petites fonctionnalités et petites manières de faire (c'est ce qui plaît à l'utilisateur) ; mais ne pas se brider : là où la v19 n'a rien ou ne suffit pas, faire preuve d'imagination et de créativité.
+- **Contrôle des écarts au cas par cas (précision du 01/12 soir)** : « les écarts entre le prototype et la refonte doivent être contrôlés pour ne pas en avoir trop, sans brider la créativité ; choisir au cas par cas ». Donc **aucun écart silencieux** : chaque différence visible v19 → v2 est une ligne du registre (§ 7 et parcours guidé) avec sa nature et sa raison, et c'est l'utilisateur qui tranche. Arbre de décision :
+  1. Geste, texte, ordre ou petite manière de faire présents en v19 → **reproduits tels quels** (par défaut, sans demander).
+  2. Défaut réel de la v19 (perte de données, bug, illisible) → **écart volontaire** : corrigé, mais présenté avec la question « D'accord ? » (oui = on garde, non = on revient au geste v19).
+  3. Contrainte technique v2 (hors ligne, deux projets, 390 px, Drive) → **choix provisoire** réversible, présenté de même.
+  4. Rien en v19 → **ajout v2** libre (créativité), retirable sans toucher au reste, présenté « On garde ? ».
+  5. Pur rendu (look « moins IA », couleurs, tailles, symboles) sur un élément venu de la v19 → **jamais d'office** : proposé au cas par cas dans le parcours guidé ; seules les corrections d'accessibilité mesurées (contraste sous AA) passent directement, en écart volontaire.
+  Les audits de conformité classent chaque écart dans l'une de ces cases ; un écart non classé est un défaut. Les réponses de l'utilisateur (« CK1 oui, SC1 non… ») sont appliquées puis notées ici.
 - Régler l'`effort` et le modèle de chaque agent selon la tâche (voir § 6).
 - Tableau de suivi à mettre à jour à chaque étape (§ 5), démo à republier.
 - Autocompaction à 500 k : tenir ce § 0 à jour à chaque étape.
