@@ -318,9 +318,14 @@ assert.match(await k.textContent('#agenda'), /Aujourd'hui.*7 jours/s);
 assert.match(await k.textContent('#bandeau'), /📅 /);
 await k.waitForSelector('#mails .rangee');
 await shot(k, '9-cockpit');
-// Fait sur une action en retard
+// Fait sur une action en retard ; N6 (v19 ckDemander_ : « _ckReport = '' » à toute demande) : le panneau Reporter
+// ouvert sur une autre ligne se ferme et ne revient pas à la repeinture
+await k.click('#rub-retard .rangee:has-text("P-301.DF") [data-geste="reporter"]');
+await k.waitForSelector('#rub-retard .ck-rep');
 await k.click('#rub-retard .rangee:has-text("armoire AR-01") [data-geste="fait"]');
 await k.waitForSelector('#chiffres:has-text("1 En retard")');
+assert.equal(await k.locator('.ck-rep').count(), 0, 'N6 : Fait sur une autre ligne ferme le panneau Reporter');
+assert.notEqual(await k.getAttribute('#rub-retard .rangee:has-text("P-301.DF") [data-geste="reporter"]', 'aria-expanded'), 'true');
 // Reporter : panneau déplié sous la ligne (Demain, Dans 1 semaine, date, OK), sans fenêtre
 await k.click('#rub-retard .rangee:has-text("P-301.DF") [data-geste="reporter"]');
 await k.waitForSelector('#rub-retard .ck-rep');

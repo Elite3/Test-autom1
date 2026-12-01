@@ -1023,7 +1023,7 @@
       boutons.innerHTML = '<button class="btn" type="button" data-controle title="Imprimer l’aperçu pour relecture : ne consomme pas de numéro, ne dépose rien, garde le rouge « nouveau »">🖨 Contrôle</button>' +
         (ecr ? '<button class="btn prim" type="button" data-generer title="Impression effective : émet le CR (numéro consommé, journal, dépôt dans le Drive)">' + AP2.icone('documents') + ' Générer CR n°' + contenu.numero + '</button>' +
           '<button class="btn" type="button" data-numero title="Changer le numéro du prochain CR">✎ n°</button>' : '');
-      z.appendChild(ui.el('<p class="aide-cr attenue">Aperçu du compte rendu. « Générer » émet le CR : numéroté, daté à la minute, listé dans « Derniers CR émis » et déposé dans le Drive du projet. « Contrôle » imprime le même document marqué « non émis », sans consommer de numéro. « ✎ n° » change le numéro du prochain CR.</p>'));
+      z.appendChild(ui.el('<p class="aide-cr attenue">Aperçu du compte rendu. « Générer » émet le CR : numéroté, daté à la minute, listé dans « Derniers CR émis » et, si la case « Déposer chaque CR émis » est cochée, déposé dans le Drive du projet. « Contrôle » imprime le même document marqué « non émis », sans consommer de numéro. « ✎ n° » change le numéro du prochain CR.</p>'));
       // Bloc de la réunion (v19 renderJournalCR_)
       var proposee = cr.prochaine ? '' : CU.prochaine(contenu), emis = (cr.emis || []).slice().reverse(), dbl = doublons(cr.emis || []);
       var nsDbl = Object.keys(dbl).sort(function (a, b) { return a - b; });

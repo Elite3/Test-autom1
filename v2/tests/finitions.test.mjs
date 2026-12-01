@@ -41,6 +41,20 @@ test('N3 : aide, chapitre Suivi chantier à jour (Générer CR n°N, ↩ / Ctrl+
   assert.match(t, /exporte le projet ouvert \(photos : référence seulement/);
 });
 
+test('N3 : aide, Cockpit : seuls Fait et Reporter gardent le projet du Suivi ; Ouvrir ouvre le Suivi sur ce projet (v19 AT_Aide 414)', () => {
+  const t = chapitres().cockpit;
+  assert.ok(!t.includes('Rien ne change le projet ouvert'), 'Ouvrir change bien le projet ouvert dans le Suivi');
+  assert.match(t, /Ouvrir ouvre le Suivi chantier sur ce projet, à la carte de l'action/);
+  assert.match(t, /Fait et Reporter agissent sans changer le projet ouvert dans le Suivi chantier/);
+});
+
+test('N3 : aide, CR : le dépôt dans le Drive dépend de la case « Déposer chaque CR émis » (depotAuto)', () => {
+  const t = chapitres().chantier;
+  assert.doesNotMatch(t, /émet le CR \([^)]*\) et le dépose/, 'le dépôt n’est pas promis à chaque fois');
+  assert.match(t, /si cette case est cochée, le dépose en PDF dans Affaires\/<code>\/Suivi chantier\/CR\//);
+  assert.match(t, /décochée, le CR est émis sans être déposé/);
+});
+
 test('N3 : aide, chapitre Affaires sans le « statut » retiré (E5)', () => {
   const t = chapitres().affaires;
   assert.ok(!/statut/i.test(t), 'plus de statut d’affaire');

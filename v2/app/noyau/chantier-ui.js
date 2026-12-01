@@ -102,6 +102,13 @@
     });
   }
 
+  /** Ferme le panneau « Reporter » ouvert et l'oublie (v19 ckDemander_ vide _ckReport dès qu'une demande part). */
+  function fermerReporter(racine, etat) {
+    etat.cle = ''; etat.date = ''; etat.erreur = '';
+    racine.querySelectorAll('.ck-rep').forEach(function (p) { p.remove(); });
+    racine.querySelectorAll('[data-geste="reporter"][aria-expanded="true"]').forEach(function (x) { x.setAttribute('aria-expanded', 'false'); });
+  }
+
   function finGeste(apres) {
     return function (p) { return p.then(function (r) { if (apres) apres(); return r; }).catch(function (err) { ui.toast(err.message, 'nok'); }); };
   }
@@ -135,6 +142,7 @@
       var act = trouver(code, projet, id);
       if (!act) { ui.toast('Action introuvable : rechargez.', 'nok'); return; }
       var fin = finGeste(apres);
+      if (geste === 'fait' || geste === 'rouvrir') fermerReporter(racine, etat);   // v19 ckDemander_ : « _ckReport = '' » à toute demande
       if (geste === 'fait') fin(appliquer(code, projet, { operation: 'terminerAction', id: id }, 'Action terminée'));
       else if (geste === 'rouvrir') fin(appliquer(code, projet, { operation: 'terminerAction', id: id, fait: false }, 'Action rouverte'));
       else if (geste === 'reporter') panneauReporter(racine, b, code, projet, id, fin, etat);
