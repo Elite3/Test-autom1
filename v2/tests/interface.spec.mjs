@@ -1218,7 +1218,7 @@ await shot(t, '13-terrain-cr');
 
 // Interventions T2 (v19 AT_Interventions, écran Liste) : entrée par le menu, en-tête dans l'ordre v19, barre projet, filtres,
 // quatre chiffres, avis des n° en double, drapeaux dans l'ordre, menu ⋯, panneau ☰, annonce d'un doublon après relecture,
-// gestes des tranches à venir désactivés, rôle lecture, téléphone 390 px
+// gestes des tranches à venir désactivés, rôle lecture, téléphone 390 px (T3 : + Intervention, 🗑 Archiver et les cartes sont actifs)
 const iv = await page('terrain', 1280, 'cockpit');
 await iv.waitForSelector('#bandeau');
 assert.deepEqual(await iv.$$eval('#nav a', l => l.map(a => a.textContent.trim())), ['Cockpit', 'Suivi chantier', 'Interventions', 'Affaires'], 'Interventions entre le Suivi (5) et les Affaires (10)');
@@ -1247,12 +1247,11 @@ assert.equal(await iv.getAttribute('#int-deposer', 'aria-label'), 'Déposer le r
 assert.equal(await iv.getAttribute('#int-menu', 'title'), 'Export / sauvegarde');
 assert.equal(await iv.getAttribute('#int-plus', 'title'), 'Autres actions : temps passé');
 assert.deepEqual(await iv.$$eval('[data-tranche]', l => [...new Set(l.filter(x => !x.closest('.int-liste')).map(x => x.textContent.trim() + '=' + x.title))]),
-  ['📤=Arrive avec la tranche T5', '+ Intervention=Arrive avec la tranche T3', '📊 Temps passé=Arrive avec la tranche T7', '🗑 Archiver le projet=Arrive avec la tranche T3',
+  ['📤=Arrive avec la tranche T5', '📊 Temps passé=Arrive avec la tranche T7',
    '🖼 Rapport complet (photos)=Arrive avec la tranche T5', '📄 Markdown (texte seul)=Arrive avec la tranche T7', '💡 Fiches REX seules=Arrive avec la tranche T7',
    '📊 CSV (temps passé)=Arrive avec la tranche T7', '⬇ Télécharger (.json)=Arrive avec la tranche T7', '⬆ Restaurer un .json=Arrive avec la tranche T7'], 'gestes des tranches à venir : présents, désactivés');
-await iv.click('#int-nouvelle', { force: true });
-await iv.waitForSelector('.toast:has-text("Arrive avec la tranche T3")');
-assert.match(iv.url(), /\/prj-[^/]+$/, 'rien ne s\'ouvre');
+assert.equal(await iv.locator('.int-carte[data-tranche], #int-nouvelle[data-tranche], #int-archiver[data-tranche]').count(), 0, 'T3 livrée : cartes, + Intervention et 🗑 Archiver actifs');
+assert.equal(await iv.getAttribute('#int-archiver', 'title'), 'Archiver le projet actif (non destructif : ses documents restent dans le dossier de l’affaire)');
 // Liste : quatre chiffres, avis (singulier), cartes de la plus récente à la plus ancienne, drapeaux dans l'ordre
 assert.deepEqual(await iv.$$eval('.int-tuile', l => l.map(t => [t.querySelector('b').textContent, t.querySelector('span').textContent, t.querySelector('b').className])),
   [['5', 'Interventions', ''], ['8 h 15', 'Temps cumulé', ''], ['1', 'À suivre', 'int-rouge'], ['1', 'Alertes', 'int-rouge']]);
@@ -1319,12 +1318,14 @@ await iv.click('nav#nav >> text=Interventions');
 await iv.waitForFunction(() => /BOUES/.test(document.querySelector('#int-projet') && document.querySelector('#int-projet').selectedOptions[0].textContent));
 await iv.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
 await iv.waitForSelector('.int-carte');
-// après plusieurs vues : toucher une carte (la fiche arrive en T3) le dit une seule fois (écouteurs propres à la vue)
-await iv.evaluate(() => document.querySelectorAll('.toast').forEach(t => t.remove()));
-await iv.click('.int-carte >> nth=0', { force: true });
-await iv.waitForSelector('.toast:has-text("Arrive avec la tranche T3")');
-await iv.waitForTimeout(150);
-assert.equal(await iv.locator('.toast:has-text("Arrive avec la tranche")').count(), 1, 'un seul message par geste');
+// après plusieurs vues : toucher une carte ouvre sa fiche une seule fois (écouteurs propres à la vue : une seule entrée
+// d'historique, Retour ramène à la liste)
+await iv.click('.int-carte >> nth=0');
+await iv.waitForSelector('.int-fiche');
+assert.match(iv.url(), /#intervention\/24-117\/prj-[^/]+\/int-[^/]+$/);
+await iv.goBack();
+await iv.waitForSelector('.int-carte');
+assert.match(iv.url(), /#intervention\/24-117\/prj-[^/]+$/, 'Retour : la liste');
 // Menu ⋯ (v19 plusBascule_) : focus sur la 1re action, Échap ferme et rend le focus, 2e clic et clic ailleurs ferment
 await iv.click('#int-plus');
 assert.equal(await iv.getAttribute('#int-plus', 'aria-expanded'), 'true');
@@ -1463,6 +1464,267 @@ await ih.evaluate(() => window.AP2_DEMO.reseau(false));
 await ih.waitForSelector('.int-carte:has-text("Fiche lue au serveur")');
 assert.equal(await ih.textContent('.int-titre'), 'Suivi d\'intervention· 1?', 'relu au retour du réseau, sans changer de vue');
 await ih.close();
+
+// Interventions T3 (v19 renderDetail, écran Fiche) : champs dans l'ordre v19, enregistrement continu sans repeinture,
+// statut, n° en double et renumérotation, + Intervention, ⎘ Dupliquer, 🗑 Supprimer, lien d'action et ✂ Délier,
+// repeinture différée pendant une saisie, rôle lecture, 🗑 Archiver le projet, téléphone 390 px
+const fi = await page('terrain', 1280, 'interventions');
+await fi.waitForSelector('#int-projet');
+await fi.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
+await fi.waitForSelector('.int-carte');
+const PRJ = fi.url().match(/prj-[^/]+$/)[0];
+const ficheSrv = (titre) => fi.evaluate(([p, t]) => Interventions_.lire({ code: '24-117', projet: p }).fiches.find(f => f.titre === t), [PRJ, titre]);
+const ficheSrvRe = (re) => fi.evaluate(([p, re]) => Interventions_.lire({ code: '24-117', projet: p }).fiches.find(f => new RegExp(re).test(f.titre)), [PRJ, re]);
+const marquer = () => fi.evaluate(() => { document.querySelector('.int-fiche').dataset.marque = '1'; });
+const marque = () => fi.evaluate(() => !!(document.querySelector('.int-fiche') && document.querySelector('.int-fiche').dataset.marque));
+const fileInterv = () => fi.evaluate(() => AP2.magasin.file().filter(o => o.d === 'interventions').map(o => [o.x.operation, o.etat, Object.keys(o.x.champs || {}).join(',')]));
+// une fiche : ordre des libellés, placeholders et infobulles (v19 I:1270-1324)
+await fi.click('.int-carte:has-text("Défaut capteur de niveau LT-101")');
+await fi.waitForSelector('.int-fiche');
+assert.equal(await fi.textContent('#int-retour'), '← Retour à la liste');
+assert.equal(await fi.inputValue('#int-f-titre'), 'Défaut capteur de niveau LT-101');
+assert.equal(await fi.getAttribute('#int-f-titre', 'placeholder'), 'Objet de l\'intervention');
+assert.deepEqual(await fi.$$eval('.int-fiche-gestes .btn', l => l.map(x => x.textContent.trim())), ['📷 Photo', '🖼️ Galerie', '🖨 Imprimer', '⎘ Dupliquer', '🗑 Supprimer'], 'boutons dans l\'ordre v19 (reports absents)');
+assert.deepEqual(await fi.$$eval('.int-fiche-gestes .btn', l => l.map(x => (x.getAttribute('aria-label') || '') + '|' + (x.title || ''))),
+  ['Prendre une photo|Arrive avec la tranche T4', 'Choisir une photo du telephone|Arrive avec la tranche T4', 'Imprimer (ou enregistrer en PDF) le rapport de CETTE intervention, pour le client|Arrive avec la tranche T5', '|', '|'], 'infobulles v19 (⎘ et 🗑 sans infobulle)');
+assert.ok(await fi.$eval('#int-supprimer', x => x.classList.contains('danger')));
+assert.deepEqual(await fi.$$eval('.int-fiche label, .int-fiche .int-sect-t', l => l.map(x => x.firstChild.textContent.trim())),
+  ['Date', 'Site / client', 'Projet / ligne', 'Durée (min)', 'Statut', 'N° d’intervention', 'Intervenant', 'Heure d’appel', 'Arrivée', 'Fin', 'Équipement / référence',
+   '📷 Photos', 'État observé', 'Objectif', 'Cas technique', 'Programmation', '⚠ Point d\'attention', 'État final et suite', 'État final', 'Suite : quoi', 'Par qui', 'Pour quand', '💡 Retour d\'expérience'], 'champs dans l\'ordre v19');
+assert.deepEqual(await fi.$$eval('.int-sect-t small', l => l.map(x => x.textContent)), ['aucune', 'à l\'arrivée', 'ce qu\'il fallait obtenir', 'ce qui a été fait', 'modifications logicielles', 'à surveiller / à reprendre', 'ce que le client doit savoir en partant (imprimé sur la fiche)', 'capitalisable']);
+assert.deepEqual(await fi.$$eval('.int-fiche [data-f]', l => l.map(x => x.dataset.f + '=' + (x.placeholder || ''))),
+  ['titre=Objet de l\'intervention', 'date=', 'site=Ex : nom du site', 'projetLigne=Ex : Ligne 2', 'duree=120', 'statut=', 'numero=INT-AAAA-NNN', 'intervenant=Nom (société)', 'heureAppel=', 'heureArrivee=', 'heureFin=', 'equipement=Ex : variateur M12, armoire A3',
+   'etat=Ce que tu as trouvé en arrivant : symptôme, message, comportement…', 'objectif=Résultat attendu à la fin de l\'intervention…', 'technique=Diagnostic, manipulations, câblage, mesures, remise en service…',
+   'programmation=Blocs modifiés, variables ajoutées, version sauvegardée, où et sous quel nom…', 'alerte=Provisoire en place, risque identifié, pièce à commander, retour à prévoir…',
+   'etatFinal=', 'suiteQuoi=Ex : remplacer le relais K4', 'suiteQui=Ex : Élec Ouest', 'suiteQuand=', 'rex=Ce que tu retiens et qui resservira ailleurs. C\'est ce champ qui construit ton corpus.']);
+assert.deepEqual(await fi.$$eval('#int-f-statut option', l => l.map(o => o.textContent)), ['Terminée', 'En cours', 'À suivre']);
+assert.deepEqual(await fi.$$eval('#int-f-etatFinal option', l => l.map(o => o.textContent)), ['— à préciser —', 'Installation remise en service', 'En service avec une solution provisoire', 'En service, fonctionnement dégradé', 'Installation à l’arrêt — intervention à poursuivre']);
+assert.deepEqual(await fi.$eval('#int-f-duree', x => [x.type, x.min, x.step]), ['number', '0', '15']);
+assert.deepEqual(await fi.$$eval('#int-sites option', l => l.map(o => o.value)), ['Bassin d\'aération', 'Poste de relevage', 'Prétraitement'], 'suggestions des sites du projet');
+assert.equal(await fi.textContent('.int-depot'), 'Toucher pour choisir une photo, glisser-déposer ici, ou Ctrl+V pour coller une capture');
+// avis du n° en double, fiche la moins récente (C15) : texte complet et « Renuméroter celle-ci »
+assert.match(await fi.textContent('#int-avis-num'), /^⚠ Le n° INT-\d{4}-002 est aussi porté par « Reprise programmation séquence dégrillage » \(\d\d\/\d\d\/\d{4}\) — deux appareils l’ont attribué sans s’être échangé leurs fiches \(ou il a été saisi à la main\)\. Cette fiche n’est pas la plus récente : garde plutôt son n°, et renumérote la plus récente\. Rien ne change tant que tu ne le demandes pas\.Renuméroter celle-ci en INT-\d{4}-005$/);
+// frappe continue (C2, C32) : projetée et rangée tout de suite, aucune repeinture (curseur gardé), une seule op, rien
+// n'est envoyé avant la sortie du champ
+await marquer();
+await fi.click('#int-f-objectif');
+await fi.press('#int-f-objectif', 'End');
+await fi.keyboard.type(' Et la contrôler.', { delay: 15 });
+assert.ok(await marque(), 'aucune repeinture pendant la frappe');
+assert.equal(await fi.evaluate(() => document.activeElement.id), 'int-f-objectif', 'curseur gardé');
+assert.equal(await fi.evaluate(() => document.activeElement.selectionStart), 'Rétablir une mesure fiable. Et la contrôler.'.length);
+assert.deepEqual(await fileInterv(), [['modifierFiche', 'attente', 'objectif']], 'une seule op pour toute la frappe, rangée sur l\'appareil');
+assert.equal((await ficheSrv('Défaut capteur de niveau LT-101')).objectif, 'Rétablir une mesure fiable.', 'rien n\'est parti pendant la frappe');
+assert.equal(await fi.evaluate(p => AP2.magasin.document('interventions', '24-117', p).fiches.find(f => /capteur/.test(f.titre)).objectif, PRJ), 'Rétablir une mesure fiable. Et la contrôler.', 'vue de l\'appareil à jour à chaque frappe');
+await fi.click('#int-f-intervenant');
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal((await ficheSrv('Défaut capteur de niveau LT-101')).objectif, 'Rétablir une mesure fiable. Et la contrôler.', 'envoyé à la sortie du champ');
+assert.ok(await marque(), 'l\'envoi ne repeint pas');
+// hors ligne : la frappe reste sur l'appareil et part au retour du réseau
+await fi.evaluate(() => window.AP2_DEMO.reseau(true));
+await fi.fill('#int-f-intervenant', 'Thomas (Automatisme)');
+await fi.click('#int-f-equipement');
+await fi.waitForTimeout(100);
+assert.deepEqual(await fileInterv(), [['modifierFiche', 'attente', 'intervenant']]);
+await fi.evaluate(() => window.AP2_DEMO.reseau(false));
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal((await ficheSrv('Défaut capteur de niveau LT-101')).intervenant, 'Thomas (Automatisme)');
+// statut : envoyé tout de suite, la fiche repeinte (v19 renderDetail) ; la liste le montre
+await marquer();
+await fi.selectOption('#int-f-statut', 'terminee');
+await fi.waitForFunction(() => !document.querySelector('.int-fiche').dataset.marque);
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal((await ficheSrv('Défaut capteur de niveau LT-101')).statut, 'terminee');
+assert.equal(await fi.inputValue('#int-f-statut'), 'terminee');
+// n° saisi à la main : l'avis est redessiné sans repeindre la fiche (v19 majAvisNumero_)
+await marquer();
+await fi.fill('#int-f-numero', 'INT-2026-777');
+await fi.waitForFunction(() => document.querySelector('#int-avis-num').textContent === '');
+assert.ok(await marque(), 'pas de repeinture');
+await fi.fill('#int-f-numero', (await ficheSrvRe('Reprise programmation')).numero);
+await fi.waitForFunction(() => /^⚠ Le n° /.test(document.querySelector('#int-avis-num').textContent));
+assert.ok(await marque() && await fi.evaluate(() => document.activeElement.id) === 'int-f-numero', 'curseur gardé dans le n°');
+await fi.click('#int-f-titre');
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+// ← Retour à la liste (ouverte depuis la liste : par l'historique)
+await fi.click('#int-retour');
+await fi.waitForSelector('.int-carte');
+assert.match(fi.url(), new RegExp(PRJ + '$'));
+// fiche la plus récente du doublon : variante « plus récente », Renuméroter (question v19, toast, avis retiré)
+await fi.click('.int-carte:has-text("Reprise programmation")');
+await fi.waitForSelector('.int-fiche');
+assert.match(await fi.textContent('#int-avis-num'), /Cette fiche est la plus récente : c’est elle qu’il faut renuméroter avant de l’imprimer\. Rien ne change tant que tu ne le demandes pas\.Renuméroter celle-ci en (INT-\d{4}-\d{3})$/);
+const propose = (await fi.textContent('[data-renum]')).replace('Renuméroter celle-ci en ', '');
+const ancien = await fi.inputValue('#int-f-numero');
+await fi.click('[data-renum]');
+assert.equal(await fi.textContent('.modale .corps p >> nth=0'), 'Renuméroter « Reprise programmation séquence dégrillage » (' + await fi.evaluate(p => { const f = AP2.magasin.document('interventions', '24-117', p).fiches.find(x => /Reprise/.test(x.titre)); return f.date.split('-').reverse().join('/'); }, PRJ) + ') : ' + ancien + ' → ' + propose + ' ?');
+assert.equal(await fi.textContent('.modale .corps p >> nth=1'), 'Si cette fiche a déjà été imprimée ou remise au client, il a l’ancien n° : garde-le sur celle-là, et renumérote plutôt la plus récente.');
+await fi.click('.modale button:text-is("Renuméroter")');
+await fi.waitForSelector('.toast:has-text("Renumérotée : ' + propose + '")');
+await fi.waitForFunction(() => document.querySelector('#int-avis-num').textContent === '');
+assert.equal(await fi.inputValue('#int-f-numero'), propose);
+assert.equal((await ficheSrvRe('Reprise programmation')).numero, propose);
+// ⎘ Dupliquer (v19 dupliquer) : toast, la copie s'ouvre (datée du jour, « (copie) », En cours, n° suivant) ; Retour : la liste
+await fi.click('#int-dupliquer');
+await fi.waitForSelector('.toast:has-text("Dupliquée")');
+await fi.waitForFunction(() => /\(copie\)$/.test(document.querySelector('#int-f-titre') && document.querySelector('#int-f-titre').value));
+assert.equal(await fi.inputValue('#int-f-titre'), 'Reprise programmation séquence dégrillage (copie)');
+assert.equal(await fi.inputValue('#int-f-statut'), 'en-cours');
+assert.equal(await fi.inputValue('#int-f-date'), await fi.evaluate(() => AP2.magasin.aujourdhui()));
+assert.equal(await fi.inputValue('#int-f-programmation'), 'Temporisation de relance du dégrilleur portée à 30 s ; bloc FB12 modifié, sauvegarde API-02 du jour.', 'programmation gardée');
+assert.equal(await fi.inputValue('#int-f-duree'), '', 'durée remise à vide');
+assert.match(await fi.inputValue('#int-f-numero'), /^INT-\d{4}-\d{3}$/);
+assert.notEqual(await fi.inputValue('#int-f-numero'), propose);
+await fi.click('#int-retour');
+await fi.waitForSelector('.int-carte');
+assert.match(fi.url(), new RegExp(PRJ + '$'), 'Retour depuis la copie : la liste');
+assert.equal(await fi.textContent('.int-titre'), 'Suivi d\'intervention· 6?');
+// 🗑 Supprimer (question v19, toast, retour à la liste)
+await fi.click('.int-carte:has-text("(copie)")');
+await fi.waitForSelector('.int-fiche');
+await fi.click('#int-supprimer');
+assert.equal(await fi.textContent('.modale .corps p'), 'Supprimer cette intervention ? Action irréversible.');
+await fi.click('.modale button:text-is("Annuler")');
+assert.equal(await fi.locator('.int-fiche').count(), 1, 'Annuler : rien ne bouge');
+await fi.click('#int-supprimer');
+await fi.click('.modale button:text-is("🗑 Supprimer")');
+await fi.waitForSelector('.toast:has-text("Supprimée")');
+await fi.waitForSelector('.int-carte');
+assert.match(fi.url(), new RegExp(PRJ + '$'));
+assert.equal(await fi.locator('.int-carte:has-text("(copie)")').count(), 0);
+assert.equal(await fi.evaluate(p => Interventions_.lire({ code: '24-117', projet: p }).fiches.length, PRJ), 5);
+// + Intervention (v19 btnNew) : datée du jour, En cours, n° suivant, toast, la fiche s'ouvre
+await fi.click('#int-nouvelle');
+await fi.waitForSelector('.toast:has-text("Intervention créée")');
+await fi.waitForSelector('.int-fiche');
+assert.match(fi.url(), new RegExp(PRJ + '/int-[^/]+$'));
+assert.equal(await fi.inputValue('#int-f-titre'), '');
+assert.equal(await fi.inputValue('#int-f-date'), await fi.evaluate(() => AP2.magasin.aujourdhui()));
+assert.equal(await fi.inputValue('#int-f-statut'), 'en-cours');
+const nNouvelle = await fi.inputValue('#int-f-numero');
+assert.match(nNouvelle, /^INT-\d{4}-\d{3}$/);
+assert.equal(await fi.locator('#int-avis-num .int-avis-dbl').count(), 0, 'n° suivant : jamais un doublon');
+await fi.fill('#int-f-titre', 'Remplacement relais K4');
+await fi.click('#int-f-site');
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal((await ficheSrv('Remplacement relais K4')).numero, nNouvelle, 'le n° montré est celui enregistré');
+// Retour (navigateur, Android) depuis une fiche : la liste
+await fi.goBack();
+await fi.waitForSelector('.int-carte');
+assert.match(fi.url(), new RegExp(PRJ + '$'));
+// lien d'action du Suivi (texte actuel de l'action) et ✂ Délier (question v19)
+await fi.click('.int-carte:has-text("Contrôle échelle LT-101")');
+await fi.waitForSelector('.int-fiche');
+assert.equal(await fi.textContent('.int-lien-act span'), '↳ Action du Suivi Chantier : « Valider l\'échelle LT-101 avec l\'exploitant »');
+await fi.click('[data-delier]');
+assert.equal(await fi.innerHTML('.modale .corps p'), 'Délier cette fiche de l’action du Suivi Chantier ?<br>« Valider l\'échelle LT-101 avec l\'exploitant »<br>La fiche reste ; l’action n’en tiendra plus compte.');
+await fi.click('.modale button:text-is("✂ Délier")');
+await fi.waitForFunction(() => !document.querySelector('.int-lien-act'));
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal((await ficheSrvRe('Contrôle échelle')).actionSuivi, null, 'lien mis à null (il ne revient pas)');
+// repeinture différée (v19 apExterneInterv) : un collègue change un autre champ de la fiche pendant une saisie → rien ne
+// bouge sous le curseur ; à la sortie du champ, sa valeur apparaît et la saisie est gardée (fusion par champ)
+const collegueFiche = (champs) => fi.evaluate(([p, champs]) => {
+  const d = Interventions_.lire({ code: '24-117', projet: p }), f = d.fiches.find(x => /Contrôle échelle/.test(x.titre));
+  Interventions_.appliquer({ code: '24-117', projet: p, rev: d.rev, op: 'op-col-' + Math.random().toString(36).slice(2), operation: 'modifierFiche', id: f.id, champs }, { email: 'collegue@exemple.fr' });
+}, [PRJ, champs]);
+await marquer();
+await fi.click('#int-f-technique');
+await fi.keyboard.type('Échelle relevée');
+await collegueFiche({ equipement: 'Sonde radar LT-101 (collègue)' });
+await fi.evaluate(() => AP2.magasin.forcer());
+await fi.waitForFunction(p => AP2.magasin.document('interventions', '24-117', p).fiches.find(f => /Contrôle échelle/.test(f.titre)).equipement === 'Sonde radar LT-101 (collègue)', PRJ);
+await fi.keyboard.type(' sur site.');
+assert.ok(await marque(), 'pas de repeinture pendant la saisie');
+assert.equal(await fi.inputValue('#int-f-equipement'), '', 'la valeur du collègue attend la sortie du champ');
+await fi.evaluate(() => document.activeElement.blur());
+await fi.waitForFunction(() => !document.querySelector('.int-fiche').dataset.marque);
+assert.equal(await fi.inputValue('#int-f-equipement'), 'Sonde radar LT-101 (collègue)');
+assert.equal(await fi.inputValue('#int-f-technique'), 'Échelle relevée sur site.');
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+const fus = await ficheSrvRe('Contrôle échelle');
+assert.deepEqual([fus.technique, fus.equipement], ['Échelle relevée sur site.', 'Sonde radar LT-101 (collègue)'], 'rien n\'est perdu, aucune fenêtre');
+// en quittant la page pendant une frappe, la saisie part (avant le délai)
+await fi.click('#int-f-suiteQuoi');
+await fi.keyboard.type('Rien');
+await fi.evaluate(() => { location.hash = 'cockpit'; });
+await fi.waitForSelector('#bandeau');
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+assert.equal((await ficheSrvRe('Contrôle échelle')).suiteQuoi, 'Rien');
+await fi.goBack();
+await fi.waitForSelector('.int-fiche');
+// fiche supprimée par un collègue pendant qu'elle est affichée : retour à la liste (v19 render)
+await fi.evaluate(p => {
+  const d = Interventions_.lire({ code: '24-117', projet: p }), f = d.fiches.find(x => /Contrôle échelle/.test(x.titre));
+  Interventions_.appliquer({ code: '24-117', projet: p, rev: d.rev, op: 'op-col-suppr', operation: 'supprimerFiche', id: f.id }, { email: 'collegue@exemple.fr' });
+  return AP2.magasin.forcer();
+}, PRJ);
+await fi.waitForSelector('.int-carte');
+assert.match(fi.url(), new RegExp(PRJ + '$'));
+await shot(fi, '16-interventions-fiche');
+// C8 : rôle lecture, fiche consultative
+await fi.click('.int-carte:has-text("Défaut capteur")');
+await fi.waitForSelector('.int-fiche');
+await fi.evaluate(() => { AP2.ctx.moi.role = 'lecture'; AP2.ctx.aller(location.hash.slice(1)); });
+await fi.waitForSelector('.int-fiche');
+assert.equal(await fi.$$eval('.int-fiche [data-f]', l => l.filter(x => !x.disabled).length), 0, 'champs désactivés');
+for (const s of ['#int-dupliquer', '#int-supprimer', '#int-photo', '#int-galerie', '.int-depot', '[data-renum]', '[data-delier]']) assert.equal(await fi.locator(s).count(), 0, s + ' masqué en lecture');
+assert.equal(await fi.locator('#int-imprimer').count(), 1, '🖨 reste');
+await fi.evaluate(() => { AP2.ctx.moi.role = 'admin'; AP2.ctx.aller(location.hash.slice(1)); });
+await fi.waitForSelector('#int-dupliquer');
+// 🗑 Archiver le projet (choix 2 : l'archivage commun) : refusé tant qu'une saisie de ses fiches attend l'envoi ;
+// question v19 (« et ses N intervention(s) ») ; le projet sort des sélecteurs, Interventions comme Suivi chantier
+await fi.evaluate(() => window.AP2_DEMO.reseau(true));
+await fi.fill('#int-f-rex', 'Hors ligne');
+await fi.click('#int-archiver');
+assert.match(await fi.textContent('.modale .corps'), /^Archivage annulé : 1 saisie de « TRAITEMENT EAUX » n’est pas encore partie vers le serveur\. Rien n’a bougé : réessaie quand tout est synchronisé\.$/);
+await fi.click('.modale button:text-is("Fermer")');
+await fi.evaluate(() => window.AP2_DEMO.reseau(false));
+await fi.waitForFunction(() => !AP2.magasin.file().length);
+await fi.click('#int-archiver');
+assert.equal(await fi.textContent('.modale .corps p'), 'Archiver le projet "TRAITEMENT EAUX" et ses 5 intervention(s) ? Les données ne sont jamais supprimées : le projet sort des sélecteurs ; ses documents restent dans Affaires/24-117/ sur Drive.');
+await fi.click('.modale button:text-is("Annuler")');
+await fi.selectOption('#int-projet', { label: '24-117 · BOUES' });
+await fi.waitForSelector('.int-vide');
+await fi.click('#int-archiver');
+assert.equal(await fi.textContent('.modale .corps p'), 'Archiver le projet "BOUES" ? Les données ne sont jamais supprimées : le projet sort des sélecteurs ; ses documents restent dans Affaires/24-117/ sur Drive.');
+await fi.click('.modale button:text-is("🗑 Archiver le projet")');
+await fi.waitForSelector('.toast:has-text("Projet « BOUES » archivé")');
+await fi.waitForFunction(() => document.querySelector('#int-projet') && document.querySelector('#int-projet').selectedOptions[0].textContent === '24-117 · PRÉTRAITEMENT', null, { timeout: 5000 });   // v19 : le premier projet restant
+assert.equal(await fi.locator('#int-projet option:has-text("BOUES")').count(), 0, 'sorti du sélecteur des Interventions');
+assert.equal(await fi.evaluate(() => Affaires_.lire({ code: '24-117' }).projets.find(p => p.nom === 'BOUES').statut), 'archive');
+await fi.click('nav#nav >> text=Suivi chantier');
+await fi.waitForSelector('#choix-chantier');
+assert.equal(await fi.locator('#choix-chantier option:has-text("BOUES")').count(), 0, 'archiver, c\'est archiver partout : sorti du Suivi chantier');
+await fi.close();
+// Téléphone 390 px : fiche sans débordement, boutons et champs de 44 px, grilles sur une colonne (heures par deux)
+const ft = await page('terrain', 390, 'interventions');
+await ft.waitForSelector('#int-projet');
+await ft.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
+await ft.waitForSelector('.int-carte');
+await ft.click('.int-carte:has-text("Défaut capteur")');
+await ft.waitForSelector('.int-fiche');
+const mf = await ft.evaluate(() => ({
+  large: document.documentElement.scrollWidth,
+  petits: [...document.querySelectorAll('.int-fiche .btn, .int-fiche [data-f], .int-retour')].filter(x => x.offsetParent && x.tagName !== 'TEXTAREA').map(x => [x.id || x.textContent.trim(), Math.round(x.getBoundingClientRect().height)]).filter(x => x[1] < 44),
+  colonnes: ['#int-f-site', '#int-f-heureAppel', '#int-f-heureArrivee'].map(s => Math.round(document.querySelector(s).getBoundingClientRect().width))
+}));
+assert.equal(mf.large, 390, 'rien ne déborde à 390 px');
+assert.deepEqual(mf.petits, [], 'cibles de 44 px');
+assert.ok(mf.colonnes[0] > 300 && mf.colonnes[1] < 200 && Math.abs(mf.colonnes[1] - mf.colonnes[2]) <= 1, 'une colonne, heures par deux : ' + mf.colonnes);
+await shot(ft, '17-interventions-fiche-telephone');
+// fiche ouverte par son adresse (pas depuis la liste), puis ⎘ Dupliquer : « ← Retour à la liste » mène à la liste, pas à la page d'avant
+const hashFiche = await ft.evaluate(() => location.hash);
+await ft.evaluate(() => { location.hash = 'cockpit'; });
+await ft.waitForSelector('#bandeau');
+await ft.evaluate(h => { location.hash = h; }, hashFiche);
+await ft.waitForSelector('.int-fiche');
+await ft.click('#int-dupliquer');
+await ft.waitForFunction(() => /\(copie\)$/.test(document.querySelector('#int-f-titre') && document.querySelector('#int-f-titre').value));
+await ft.click('#int-retour');
+await ft.waitForSelector('.int-carte');
+assert.match(ft.url(), /#intervention\/24-117\/prj-[^/]+$/, 'la liste du projet');
+await ft.close();
 
 // C12 : l'impression attend les polices et le décodage des images de l'iframe (photos d'une fiche ou d'un CR), 3 s au plus
 const im = await page('bureau', 1280, 'affaires');

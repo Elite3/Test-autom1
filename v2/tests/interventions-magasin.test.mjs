@@ -338,3 +338,87 @@ test('C18 : relectures — une saisie de l\'appareil acceptée telle quelle ne c
   await o.M.forcer(); await vider();
   assert.ok(n() > n1, 'relecture du serveur (↻) : relecture');
 });
+
+// T3 (C2) : saisie continue de la fiche. Projection et file tout de suite (rien n'est perdu si l'onglet se ferme), envoi
+// au bout du délai, à la sortie du champ (M.envoyer) ou avant toute autre écriture du document.
+const saisir = (o, srv, id, champs, avant, retenir = 10000) => o.M.appliquer(D, '24-117', srv.prj, { operation: 'modifierFiche', id, champs, avant }, { retenir });
+const envoisModifier = (o) => o.reseau.journal.filter(e => e.d === D && e.operation === 'modifierFiche').length;
+
+test('T3 saisie retenue : projetée et rangée tout de suite, rien ne part avant M.envoyer ; une seule op pour toute la frappe', async () => {
+  const srv = serveur();
+  const fiche = ficheServeur(srv, 'op-int-ret001', { titre: 'Départ' }).fiches[0].id;
+  const o = await ouvert(srv);
+  for (const [v, av] of [['P', 'Départ'], ['Po', 'P'], ['Pompe', 'Po']]) await saisir(o, srv, fiche, { titre: v }, { titre: av });
+  await vider();
+  assert.equal(o.M.document(D, '24-117', srv.prj).fiches[0].titre, 'Pompe', 'vue locale à jour à chaque frappe');
+  assert.equal(o.M.file().length, 1, 'une seule op en file');
+  assert.ok(o.ls.get('ap2:terrain:damien@exemple.fr:file').includes('Pompe'), 'file sauvée sur l\'appareil dès la frappe');
+  assert.equal(envoisModifier(o), 0, 'rien n\'est envoyé pendant la frappe');
+  assert.equal(srv.interv().fiches[0].titre, 'Départ');
+  await o.M.envoyer(D, '24-117', srv.prj); await vider();
+  assert.equal(envoisModifier(o), 1, 'un seul envoi');
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(srv.interv().fiches[0].titre, 'Pompe');
+});
+
+test('T3 saisie retenue : partie seule au bout du délai ; la frappe suivante ouvre un nouveau délai (au plus un envoi par délai)', async () => {
+  const srv = serveur();
+  const fiche = ficheServeur(srv, 'op-int-ret002').fiches[0].id;
+  const o = await ouvert(srv);
+  await saisir(o, srv, fiche, { objectif: 'A' }, { objectif: '' }, 60);
+  await saisir(o, srv, fiche, { objectif: 'AB' }, { objectif: 'A' }, 60);
+  await vider(5);
+  assert.equal(envoisModifier(o), 0);
+  await new Promise(r => setTimeout(r, 120)); await vider();
+  assert.equal(envoisModifier(o), 1, 'envoyé au bout du délai, sans autre geste');
+  assert.equal(srv.interv().fiches[0].objectif, 'AB');
+  await saisir(o, srv, fiche, { objectif: 'ABC' }, { objectif: 'AB' }, 60);
+  await vider(5);
+  assert.equal(envoisModifier(o), 1, 'nouvelle frappe : nouveau délai');
+  await new Promise(r => setTimeout(r, 120)); await vider();
+  assert.equal(envoisModifier(o), 2);
+  assert.equal(srv.interv().fiches[0].objectif, 'ABC');
+});
+
+test('T3 saisie retenue : une autre écriture du document la fait partir d\'abord (ordre gardé), une autre fiche aussi', async () => {
+  const srv = serveur();
+  const fiche = ficheServeur(srv, 'op-int-ret003', { titre: 'Une' }).fiches[0].id;
+  const o = await ouvert(srv);
+  await saisir(o, srv, fiche, { titre: 'Une bis' }, { titre: 'Une' });
+  await o.M.appliquer(D, '24-117', srv.prj, { operation: 'modifierFiche', id: fiche, champs: { statut: 'terminee' }, avant: { statut: 'en-cours' } });
+  await vider();
+  assert.deepEqual(etatsFile(o), []);
+  const ops = o.reseau.journal.filter(e => e.d === D && e.a === 'appliquer').map(e => e.operation);
+  assert.deepEqual(ops, ['modifierFiche'], 'le statut (geste, sans délai) s\'est fondu dans la frappe retenue, envoyée aussitôt');
+  const f = srv.interv().fiches[0];
+  assert.deepEqual([f.titre, f.statut], ['Une bis', 'terminee']);
+  // retenue puis une création : la saisie part avant la création
+  await saisir(o, srv, fiche, { titre: 'Une ter' }, { titre: 'Une bis' });
+  await o.M.appliquer(D, '24-117', srv.prj, { operation: 'dupliquerFiche', id: fiche, date: '2026-11-30', numero: 'INT-2026-050', creeLe: '2026-11-30T10:00:00.000Z' });
+  await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.deepEqual(o.reseau.journal.filter(e => e.d === D && e.a === 'appliquer').map(e => e.operation).slice(-2), ['modifierFiche', 'dupliquerFiche']);
+  assert.equal(srv.interv().fiches[0].titre, 'Une ter (copie)', 'la copie reprend le titre saisi juste avant');
+});
+
+test('T3 saisie retenue hors ligne puis onglet rechargé : la file est retrouvée et envoyée au retour du réseau', async () => {
+  const srv = serveur();
+  const fiche = ficheServeur(srv, 'op-int-ret004').fiches[0].id;
+  const o = await ouvert(srv);
+  couper(o);
+  await saisir(o, srv, fiche, { technique: 'Câblage repris' }, { technique: '' });
+  const o2 = await ouvert(srv, { ls: o.ls, stock: o.stock });
+  await vider();
+  assert.deepEqual(etatsFile(o2), [], 'rechargé avec le réseau : envoyée au démarrage (le délai d\'avant ne compte plus)');
+  assert.equal(srv.interv().fiches[0].technique, 'Câblage repris');
+});
+
+test('T3 saisie retenue : « Synchroniser maintenant » (↻) l\'envoie aussi', async () => {
+  const srv = serveur();
+  const fiche = ficheServeur(srv, 'op-int-ret005').fiches[0].id;
+  const o = await ouvert(srv);
+  await saisir(o, srv, fiche, { rex: 'Capot pare-soleil' }, { rex: '' });
+  const r = await o.M.forcer(); await vider();
+  assert.equal(r.envoyees, 1);
+  assert.equal(srv.interv().fiches[0].rex, 'Capot pare-soleil');
+});

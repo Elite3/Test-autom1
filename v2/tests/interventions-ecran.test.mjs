@@ -84,7 +84,27 @@ test('T2 : aide, chapitre Interventions (le « ? » de l\'onglet y mène) et ong
   vue(zone, ['interventions'], { fil(f) { fil = f; } });
   assert.deepEqual(JSON.parse(JSON.stringify(fil)), [['Aide'], ['Interventions']], 'le « ? » de l\'onglet Interventions ouvre ce chapitre');
   const t = sections.interventions;
-  for (const mot of ['Suivi d\'intervention · N', '📤', '☰', '+ Intervention', '⋯', '30 derniers jours', 'Temps cumulé', '⚠ N° en double', '💡 REX', '⌨ Prog.', 'en attente de synchronisation', 'lecture', 'Arrive avec la tranche T3'])
+  for (const mot of ['Suivi d\'intervention · N', '📤', '☰', '+ Intervention', '⋯', '30 derniers jours', 'Temps cumulé', '⚠ N° en double', '💡 REX', '⌨ Prog.', 'en attente de synchronisation', 'lecture', 'Arrive avec la tranche T4',
+    // T3 : la fiche
+    '← Retour à la liste', 'Tout s\'enregistre en tapant', 'quittant le champ', '10 s', 'Renuméroter celle-ci en INT-…', '⎘ Dupliquer', '🗑 Supprimer', '✂ Délier', '🗑 Archiver le projet', 'la plus récente'])
     assert.ok(t.includes(mot), 'aide Interventions : ' + mot);
   assert.match(sections.demarrer, /Cockpit · Chantier · Interv\. · Affaires/);
+});
+
+test('T3 (C7) : toute création de fiche par l\'écran porte son n° et son heure de création (calculés sur l\'appareil)', () => {
+  const t = lire('app/domaines/interventions/interventions.js');
+  const creations = [...t.matchAll(/operation: '(creerFiche|dupliquerFiche)'[^}]*\}/g)].map(m => m[0]);
+  assert.equal(creations.length, 2, '+ Intervention et ⎘ Dupliquer');
+  for (const c of creations) { assert.match(c, /numero: n\b/); assert.match(c, /creeLe: cree\b/); }
+  assert.doesNotMatch(t, /data-tranche="T3"|plusTard\('T3'\)/, 'plus aucun geste « Arrive avec la tranche T3 »');
+});
+
+test('T3 : la saisie continue passe par une écriture retenue (envoi au plus toutes les 10 s, à la sortie du champ et en quittant)', () => {
+  const t = lire('app/domaines/interventions/interventions.js');
+  assert.match(t, /var RETENIR_MS = 10000;/);
+  assert.match(t, /\{ retenir: RETENIR_MS \}/);
+  assert.match(t, /M\.envoyer\('interventions', code, projet\)/);
+  assert.match(t, /ctx\.avantDeQuitter\(function \(\) \{ envoyer\(\); return true; \}\)/);
+  assert.match(t, /'visibilitychange'/);
+  assert.match(t, /'pagehide'/);
 });

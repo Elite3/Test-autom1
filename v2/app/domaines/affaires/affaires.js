@@ -159,20 +159,29 @@
     }
   }
 
-  /* ---------- 🗑 Archiver le projet (v19 AT-F12) : rien ne part tant que des saisies du projet attendent l'envoi ---------- */
-  function archiverProjet(code, projet, apres) {
+  /*
+   * 🗑 Archiver le projet (v19 AT-F12), depuis le Suivi chantier, les Affaires ou les Interventions (opts.outil :
+   * 'interventions', opts.n fiches ; v19 archiverProjetActif) : rien ne part tant que des saisies du projet, dans
+   * n'importe quel module (Suivi chantier, Interventions), attendent l'envoi. Archiver, c'est archiver partout : le
+   * projet sort de tous les sélecteurs (statut dans l'affaire), ses documents restent dans le dossier de l'affaire.
+   */
+  function archiverProjet(code, projet, apres, opts) {
+    opts = opts || {};
     var aff = M.affaire(code), p = aff && aff.projets.filter(function (x) { return x.id === projet; })[0];
     if (!p) { ui.toast('Projet introuvable sur cet appareil.', 'nok'); return; }
-    var cle = 'chantier:' + code + '/' + projet;
-    var enFile = M.file().filter(function (o) { return o.cle === cle; }).length;
+    var suffixe = ':' + code + '/' + projet;
+    var enFile = M.file().filter(function (o) { return o.cle.indexOf(':') > 0 && o.cle.slice(o.cle.indexOf(':')) === suffixe; }).length;
     if (enFile) {
       ui.modale({ titre: 'Archivage annulé', corps: '<p>' + esc('Archivage annulé : ' + pluriel(enFile, 'saisie') + ' de « ' + p.nom + ' » ' + (enFile > 1 ? 'ne sont' : 'n’est') +
         ' pas encore parti' + (enFile > 1 ? 'es' : 'e') + ' vers le serveur. Rien n’a bougé : réessaie quand tout est synchronisé.') + '</p>' });
       return;
     }
     var c = M.chantier(code, projet), n = c ? c.actions.length : 0;
-    ui.modale({ titre: 'Archiver le projet', corps: '<p>' + esc('Archiver le projet « ' + p.nom + ' »' + (n > 0 ? ' et ses ' + n + ' élément(s)' : '') +
-      ' ? Les données sont gardées (jamais supprimées), dans le dossier de l’affaire ' + code + ' sur Drive.') + '</p>',
+    // Interventions : le texte de la v19 (« et ses N intervention(s) »), avec ce que l'archivage fait en v2
+    var texte = opts.outil === 'interventions'
+      ? 'Archiver le projet "' + p.nom + '"' + (opts.n > 0 ? ' et ses ' + opts.n + ' intervention(s)' : '') + ' ? Les données ne sont jamais supprimées : le projet sort des sélecteurs ; ses documents restent dans Affaires/' + code + '/ sur Drive.'
+      : 'Archiver le projet « ' + p.nom + ' »' + (n > 0 ? ' et ses ' + n + ' élément(s)' : '') + ' ? Les données sont gardées (jamais supprimées), dans le dossier de l’affaire ' + code + ' sur Drive.';
+    ui.modale({ titre: 'Archiver le projet', corps: '<p>' + esc(texte) + '</p>',
       actions: [{ libelle: 'Annuler' }, { libelle: '🗑 Archiver le projet', danger: true, fn: function () {
         return M.ecrire('archiverProjet', { code: code, rev: aff.rev, projet: projet, nom: p.nom }).then(function (d) {
           annonce(d, 'Projet « ' + p.nom + ' » archivé');

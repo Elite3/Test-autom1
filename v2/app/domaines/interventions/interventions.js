@@ -1,18 +1,27 @@
 /* Interventions (v19 AT_Interventions, « Suivi d'intervention ») : les fiches d'intervention d'un projet.
-   Tranche T2 : l'écran Liste, sur le déroulé de la v19.
+   Tranches T2 (écran Liste) et T3 (écran Fiche), sur le déroulé de la v19.
    - En-tête : « Suivi d'intervention · N » (N fiches du projet, sans filtre), puis 📤, ☰ (Export / sauvegarde), + Intervention
      et ⋯ (Autres actions : 📊 Temps passé) ; sous lui, la barre projet (sélecteur groupé par affaire, + Projet,
      🗑 Archiver le projet) et le bandeau « Un seul projet dans l'affaire » (affaire choisie sous la barre, comme le Suivi).
    - Liste : recherche, site, statut, période (filtres gardés pour la session, jamais enregistrés), quatre chiffres de la
      liste filtrée, avis des n° en double, cartes (liseré du statut, drapeaux). Une relecture qui fait apparaître un nouveau
      n° en double l'annonce une fois (v19 annoncerDoublons_).
-   - Rôle « lecture » : écran consultatif (+ Intervention, + Projet, 📤, Restaurer, 🗑 masqués).
-   Les gestes des tranches suivantes sont présents mais désactivés (« Arrive avec la tranche Tn ») : la fiche (T3), le
-   dépôt et les documents (T5), le temps passé, les exports et la sauvegarde (T7).
-   Lecture seule ici : aucune écriture (la fiche, en T3, écrira par AP2.magasin.appliquer('interventions', …)). */
+   - Fiche (#intervention/<code>/<prj>/<id>, v19 renderDetail) : « ← Retour à la liste », objet, 📷 🖼️ 🖨 ⎘ 🗑, les champs
+     dans l'ordre v19, avis du n° en double (Renuméroter), lien d'action du Suivi (✂ Délier), 📷 Photos, rubriques.
+     Enregistrement continu (v19 : à chaque frappe) : chaque frappe est projetée sur l'appareil et rangée dans la file, sans
+     repeindre la fiche (curseur gardé) ; l'envoi part à la sortie du champ, à la navigation, onglet masqué, et au plus
+     toutes les 10 s pendant une frappe continue (magasin : saisie « retenue », fondue en une op). Seuls le statut
+     (repeinture) et le n° (avis) redessinent. Une relecture venue d'ailleurs pendant une saisie attend la sortie du champ.
+   - Rôle « lecture » : écran consultatif (+ Intervention, + Projet, 📤, Restaurer, 🗑, ⎘, ✂ Délier, Renuméroter masqués ;
+     champs de la fiche désactivés).
+   Les gestes des tranches suivantes sont présents mais désactivés (« Arrive avec la tranche Tn ») : les photos (T4), le
+   dépôt, l'impression et les documents (T5), le temps passé, les exports et la sauvegarde (T7). */
 (function () {
   var ui = AP2.ui, esc = ui.esc, M = AP2.magasin, CU = AP2.chantierUI, R = INTERVENTIONS_;
   var DERNIER = 'ap2:interventions:dernier';
+  /** Saisie continue : une frappe part au plus tard au bout de ce délai (v19 : enregistrée à chaque frappe ; C2). */
+  var RETENIR_MS = 10000;
+  var CHAMPS_RUBRIQUES = { etat: 1, objectif: 1, technique: 1, programmation: 1, alerte: 1, rex: 1 };
   var lireLocal = function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
   var ecrireLocal = function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* facultatif */ } };
 
@@ -62,9 +71,24 @@
     if (b) b.addEventListener('click', function () { nouveauProjet(ctx); });
   }
 
-  /* ---------- Le projet : en-tête, barre projet, panneaux, liste ---------- */
+  /* ---------- Écriture d'une opération de fiche, avec son annonce (comme le Suivi : « sur cet appareil » si différée) ---------- */
+  function ecrire(code, projet, x, succes, opts) {
+    return M.appliquer('interventions', code, projet, x, opts).then(function (doc) {
+      if (doc && doc.avertissement) ui.toast(doc.avertissement, 'info');
+      else if (succes) ui.toast(doc && doc._local ? succes + ' (sur cet appareil, ' + M.quandEnvoi() + ')' : succes, doc && doc._local ? 'info' : 'ok');
+      return doc;
+    });
+  }
+  /** « « titre » (jj/mm/aaaa) » : une fiche nommée dans les avis et les questions (v19 libelleFiche_). */
+  var libelleFiche = function (f) { return '« ' + String(f.titre || 'Sans titre') + ' » (' + (R.fmtDate(f.date) || 'sans date') + ')'; };
+  /** Fiche créée par une op de l'appareil : retrouvée par son n° et son heure de création (portés par l'op). */
+  var creee = function (doc, numero, cree) { return ((doc && doc.fiches) || []).filter(function (f) { return f.numero === numero && f.creeLe === cree; })[0] || null; };
+  /** Paragraphes d'une question v19 (confirm : lignes séparées par \n). */
+  var paragraphes = function (t) { return t.split('\n\n').map(function (p) { return '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>'; }).join(''); };
+
+  /* ---------- Le projet : en-tête, barre projet, panneaux, puis la liste ou une fiche ---------- */
   function vueProjet(zone, params, ctx) {
-    var code = params[0] || '', projet = params[1] || '', cleP = code + '/' + projet;
+    var code = params[0] || '', projet = params[1] || '', cleP = code + '/' + projet, idFiche = params[2] || '';
     var p = trouverProjet(cleP), ecr = ctx.peut('ecriture');
     if (!p) {
       if (lireLocal(DERNIER) === cleP) ecrireLocal(DERNIER, '');
@@ -82,13 +106,13 @@
       '<div class="int-actions">' +
       (ecr ? '<button class="btn petit" type="button" id="int-deposer" aria-label="Déposer le rapport complet dans le Drive du projet"' + plusTard('T5') + '>📤</button>' : '') +
       '<button class="btn petit" type="button" id="int-menu" title="Export / sauvegarde" aria-label="Export / sauvegarde" aria-expanded="false" aria-controls="int-panneau-menu">☰</button>' +
-      (ecr ? '<button class="btn petit prim" type="button" id="int-nouvelle"' + plusTard('T3') + '>+ Intervention</button>' : '') +
+      (ecr ? '<button class="btn petit prim" type="button" id="int-nouvelle">+ Intervention</button>' : '') +
       '<button class="btn petit" type="button" id="int-plus" aria-haspopup="true" aria-expanded="false" aria-controls="int-plus-menu" aria-label="Autres actions" title="Autres actions : temps passé">⋯</button>' +
       '<div class="int-plus-menu" id="int-plus-menu" hidden><button class="btn petit" type="button" id="int-stats" aria-label="Temps passé"' + plusTard('T7') + '>📊 Temps passé</button></div>' +
       '</div></div><section class="tete-interv">' +
       '<div class="int-barre-projet"><label class="selecteur-chantier"><span class="sr">Projet</span><select id="int-projet"></select></label>' +
       (ecr ? '<button class="btn petit" type="button" id="int-nouveau-projet">+ Projet</button>' +
-        '<button class="btn petit danger" type="button" id="int-archiver"' + plusTard('T3') + '>🗑 Archiver le projet</button>' : '') + '</div>' +
+        '<button class="btn petit danger" type="button" id="int-archiver" title="Archiver le projet actif (non destructif : ses documents restent dans le dossier de l’affaire)">🗑 Archiver le projet</button>' : '') + '</div>' +
       '<div class="bandeau-seul" id="int-seul" role="status" hidden></div>' +
       '<section class="carte int-panneau" id="int-panneau-menu" hidden><div class="corps">' +
       '<h3>Export</h3><div class="rang int-rangee">' +
@@ -102,18 +126,20 @@
       (ecr ? '<button class="btn petit" type="button" id="int-restaurer"' + plusTard('T7') + '>⬆ Restaurer un .json</button>' : '') + '</div>' +
       '<p class="int-note">La restauration ajoute les fiches absentes <b>dans le projet ouvert</b>, après confirmation, quelle que soit leur étiquette « Projet / ligne » ; une fiche déjà présente (ici ou dans un autre projet) n\'est pas recopiée, mais les photos que la sauvegarde contient pour elle sont reprises (dossier du projet de la fiche). Aucun écrasement.</p>' +
       '</div></section></section>' +
+      (idFiche ? '<div class="int-ecran-fiche" id="int-ecran"><div class="chargement" role="status">Chargement…</div></div>' :
       '<div class="int-ecran-liste" id="int-ecran">' +
       '<div class="int-filtres">' +
       '<input type="search" id="int-q" placeholder="Rechercher (titre, site, texte…)" aria-label="Rechercher (titre, site, texte…)">' +
       '<select id="int-site" aria-label="Site"></select>' +
       '<select id="int-statut" aria-label="Statut"><option value="">Tous statuts</option>' + R.STATUTS.map(function (s) { return '<option value="' + s + '">' + esc(R.LIBELLES[s]) + '</option>'; }).join('') + '</select>' +
       '<select id="int-periode" aria-label="Période"><option value="">Toute période</option><option value="30">30 derniers jours</option><option value="90">3 derniers mois</option><option value="365">12 derniers mois</option></select>' +
-      '</div><div class="int-chiffres" id="int-chiffres"></div><div class="int-liste" id="int-liste"></div></div></div>';
+      '</div><div class="int-chiffres" id="int-chiffres"></div><div class="int-liste" id="int-liste"></div></div>') + '</div>';
 
     // la zone sert aussi aux vues suivantes : les écouteurs vont sur les éléments de CETTE vue
     var racine = zone.querySelector('.vue-interv'), ecran = zone.querySelector('#int-ecran'), $ = function (s) { return racine.querySelector(s); };
     var doc = M.document('interventions', code, projet), lu = !!doc, erreurLecture = '';
     var signature = '', sigProjets = '';
+    var vivante = function () { return ecran.isConnected; };
 
     /* ---- Sélecteur de projet et bandeau « Un seul projet dans l'affaire » (comme le Suivi chantier) ---- */
     function peindreProjets() {
@@ -136,7 +162,7 @@
       if (seul && seul.cle === cle) ctx.aller('intervention/' + seul.cle);   // v19 : archivé, déjà ouvert ou autre affaire depuis → rien
     });
     document.addEventListener('ap2:affaire', function changer() {
-      if (!ecran.isConnected) { document.removeEventListener('ap2:affaire', changer); return; }
+      if (!vivante()) { document.removeEventListener('ap2:affaire', changer); return; }
       peindreProjets();
     });
     peindreProjets();
@@ -155,13 +181,13 @@
       if (premiere) premiere.focus();
     });
     function horsMenu(e) {
-      if (!ecran.isConnected) { document.removeEventListener('keydown', echap); document.removeEventListener('click', horsMenu); document.removeEventListener('focusin', horsMenu); return; }
+      if (!vivante()) { document.removeEventListener('keydown', echap); document.removeEventListener('click', horsMenu); document.removeEventListener('focusin', horsMenu); return; }
       // v19 : tout clic hors de ⋯ ferme, y compris sur une action du menu ; le focus, lui, peut parcourir le menu
       if (menuPlus.hidden || bPlus.contains(e.target) || (e.type === 'focusin' && menuPlus.contains(e.target))) return;
       fermerPlus(false);
     }
     function echap(e) {
-      if (!ecran.isConnected) return horsMenu(e);
+      if (!vivante()) return horsMenu(e);
       if (e.key === 'Escape' && !menuPlus.hidden) { e.preventDefault(); e.stopPropagation(); fermerPlus(true); }
     }
     document.addEventListener('keydown', echap);
@@ -183,85 +209,374 @@
       ui.toast('Arrive avec la tranche ' + t.dataset.tranche, 'info');
     });
     racine.addEventListener('keydown', function (e) {
-      var t = e.target.closest('.int-carte[data-tranche]');
+      var t = e.target.closest('[role=button][data-tranche]');
       if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ui.toast('Arrive avec la tranche ' + t.dataset.tranche, 'info'); }
     });
     var bProjet = $('#int-nouveau-projet');
     if (bProjet) bProjet.addEventListener('click', function () { nouveauProjet(ctx); });
 
-    /* ---- Filtres (v19 : la recherche filtre à chaque frappe ; le site est une égalité stricte) ---- */
-    $('#int-q').value = FILTRES.q; $('#int-statut').value = FILTRES.statut; $('#int-periode').value = FILTRES.periode;
-    $('#int-q').addEventListener('input', function (e) { FILTRES.q = e.target.value; peindreListe(); });
-    $('#int-site').addEventListener('change', function (e) { FILTRES.site = e.target.value; peindreListe(); });
-    $('#int-statut').addEventListener('change', function (e) { FILTRES.statut = e.target.value; peindreListe(); });
-    $('#int-periode').addEventListener('change', function (e) { FILTRES.periode = e.target.value; peindreListe(); });
-
     function fiches() { return (doc && doc.fiches) || []; }
-    function peindreSites() {
-      var sel = $('#int-site');
-      if (document.activeElement === sel) return;   // liste ouverte : on ne la referme pas sous le doigt
-      var l = R.sites(fiches());
-      // un site filtré absent de ce projet reste affiché (sinon « Tous les sites » à l'écran et une liste vide)
-      if (FILTRES.site && l.indexOf(FILTRES.site) < 0) l.push(FILTRES.site);
-      sel.innerHTML = '<option value="">Tous les sites</option>' + l.map(function (s) { return '<option value="' + esc(s) + '">' + esc(s) + '</option>'; }).join('');
-      sel.value = FILTRES.site;
-    }
     function peindreEntete() {
       var n = fiches().length, c = $('#int-compte');
       c.textContent = n ? '· ' + n : '';
       if (n) c.title = n + ' fiche' + (n > 1 ? 's' : '') + ' dans ce projet, sans filtre'; else c.removeAttribute('title');
     }
 
-    /** Avis en tête de liste (v19 avisDoublonsListe_) : n° portés par plusieurs fiches du projet. */
-    function avisDoublons(dbl) {
-      var k = Object.keys(dbl);
-      if (!k.length) return '';
-      return '<div class="int-avis-dbl" role="alert">⚠ ' + (k.length > 1 ? k.length + ' n° d’intervention sont portés' : '1 n° d’intervention est porté') + ' par plusieurs fiches : ' +
-        k.map(function (x) { return esc(dbl[x].numero); }).join(', ') + '. Ouvre une fiche marquée « N° en double » : l’écran propose de la renuméroter (rien ne change sans ton accord).</div>';
+    /* ---- Ouvrir une fiche, revenir à la liste (Retour du navigateur et d'Android compris) ---- */
+    var hashListe = 'intervention/' + cleP;
+    /** La fiche est une page à part (#…/<id>) : marquée comme ouverte depuis la liste, « ← Retour à la liste » y revient par l'historique. */
+    function ouvrirFiche(id, remplacer) {
+      var h = hashListe + '/' + id;
+      // remplacer (copie, nouvelle fiche depuis une fiche) : la marque n'est gardée que si la fiche remplacée venait de la liste
+      var marque = !remplacer || (history.state && history.state.ap2Liste === cleP) ? { ap2Liste: cleP } : null;
+      try { history[remplacer ? 'replaceState' : 'pushState'](marque, '', '#' + h); } catch (e) { /* historique refusé : simple changement d'adresse */ }
+      ctx.aller(h);
     }
-    function carte(f, dbl) {
-      var drapeaux = (R.doublonDe(f, dbl) ? '<span class="int-drapeau f-doublon" title="Ce n° est aussi porté par une autre fiche">⚠ N° en double</span>' : '') +
-        (String(f.alerte || '').trim() ? '<span class="int-drapeau f-alerte">⚠ Alerte</span>' : '') +
-        (String(f.rex || '').trim() ? '<span class="int-drapeau f-rex">💡 REX</span>' : '') +
-        (String(f.programmation || '').trim() ? '<span class="int-drapeau f-prog">⌨ Prog.</span>' : '');
-      var sous = R.extrait(f);
-      return '<div class="int-carte s-' + esc(f.statut) + '" data-id="' + esc(f.id) + '" role="button" tabindex="0"' + plusTard('T3') + '>' +
-        '<div class="int-carte-haut"><span class="int-date">' + esc(R.fmtDate(f.date)) + '</span>' +
-        (f.site ? '<span class="int-site">' + esc(f.site) + '</span>' : '') +
-        '<span class="int-carte-titre">' + esc(f.titre || 'Sans titre') + (f._local ? ' <span class="attenue">· en attente de synchronisation</span>' : '') + '</span>' +
-        '<span class="int-duree">' + esc(R.fmtDuree(f.duree)) + '</span>' +
-        '<span class="int-pill p-' + esc(f.statut) + '">' + esc(R.LIBELLES[f.statut] || f.statut) + '</span></div>' +
-        (sous ? '<div class="int-extrait">' + esc(sous) + '</div>' : '') +
-        (drapeaux ? '<div class="int-drapeaux">' + drapeaux + '</div>' : '') + '</div>';
+    function retourListe() {
+      if (history.state && history.state.ap2Liste === cleP) history.back(); else ctx.remplacer(hashListe);
     }
-    /** Quatre chiffres (v19 renderStatsBar) et liste (v19 renderListe), sur la liste filtrée. */
-    function peindreListe() {
-      if (!lu) {
-        // C30 : un document illisible n'est pas un document vide (ni « Aucune intervention », ni chiffres à 0)
-        $('#int-chiffres').innerHTML = '';
-        $('#int-liste').innerHTML = erreurLecture ? '<div class="int-vide" role="status">Interventions non lues ' + esc(erreurLecture) + '</div>' : '<div class="chargement" role="status">Chargement…</div>';
-        return;
+
+    /* ---- + Intervention (v19 btnNew : datée du jour, « En cours », n° suivant, toast, la fiche s'ouvre) ---- */
+    var bNouvelle = $('#int-nouvelle');
+    if (bNouvelle) bNouvelle.addEventListener('click', function () {
+      if (!lu) { ui.toast('Interventions non lues : réessaie quand elles seront chargées.', 'nok'); return; }
+      var j = M.aujourdhui(), n = R.numeroSuivant(doc, j, j), cree = new Date().toISOString();
+      bNouvelle.disabled = true;
+      ecrire(code, projet, { operation: 'creerFiche', date: j, statut: 'en-cours', numero: n, creeLe: cree }, 'Intervention créée').then(function (d) {
+        bNouvelle.disabled = false;
+        var f = creee(d, n, cree);
+        if (f && vivante()) ouvrirFiche(f.id, !!idFiche);
+      }, function (e) { bNouvelle.disabled = false; ui.toast(e.message, 'nok'); });
+    });
+
+    /* ---- 🗑 Archiver le projet (choix 2 : l'archivage de projet commun, Affaires E4 ; archiver, c'est archiver partout) ---- */
+    var bArchiver = $('#int-archiver');
+    if (bArchiver) bArchiver.addEventListener('click', function () {
+      if (!AP2.affaires) { ui.toast('Chargement en cours : réessaie dans un instant.', 'info'); return; }
+      AP2.affaires.archiverProjet(code, projet, function () { ctx.aller('interventions'); }, { outil: 'interventions', n: fiches().length });
+    });
+
+    var peindreDoc;
+    if (idFiche) peindreDoc = ecranFiche(); else peindreDoc = ecranListe();
+
+    /* ======================= Écran Liste ======================= */
+    function ecranListe() {
+      /* Filtres (v19 : la recherche filtre à chaque frappe ; le site est une égalité stricte) */
+      $('#int-q').value = FILTRES.q; $('#int-statut').value = FILTRES.statut; $('#int-periode').value = FILTRES.periode;
+      $('#int-q').addEventListener('input', function (e) { FILTRES.q = e.target.value; peindreListe(); });
+      $('#int-site').addEventListener('change', function (e) { FILTRES.site = e.target.value; peindreListe(); });
+      $('#int-statut').addEventListener('change', function (e) { FILTRES.statut = e.target.value; peindreListe(); });
+      $('#int-periode').addEventListener('change', function (e) { FILTRES.periode = e.target.value; peindreListe(); });
+      /* Toucher une carte ouvre la fiche, en haut de page (v19 ouvrir) */
+      var liste = $('#int-liste');
+      liste.addEventListener('click', function (e) { var c = e.target.closest('.int-carte'); if (c) ouvrirFiche(c.dataset.id); });
+      liste.addEventListener('keydown', function (e) {
+        var c = e.target.closest('.int-carte');
+        if (c && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ouvrirFiche(c.dataset.id); }
+      });
+
+      function peindreSites() {
+        var sel = $('#int-site');
+        if (document.activeElement === sel) return;   // liste ouverte : on ne la referme pas sous le doigt
+        var l = R.sites(fiches());
+        // un site filtré absent de ce projet reste affiché (sinon « Tous les sites » à l'écran et une liste vide)
+        if (FILTRES.site && l.indexOf(FILTRES.site) < 0) l.push(FILTRES.site);
+        sel.innerHTML = '<option value="">Tous les sites</option>' + l.map(function (s) { return '<option value="' + esc(s) + '">' + esc(s) + '</option>'; }).join('');
+        sel.value = FILTRES.site;
       }
-      var l = R.filtrer(fiches(), { q: FILTRES.q, site: FILTRES.site, statut: FILTRES.statut, periode: FILTRES.periode }, M.aujourdhui());
-      var c = R.chiffres(l), rouge = function (n) { return n ? ' class="int-rouge"' : ''; };
-      $('#int-chiffres').innerHTML = '<div class="int-tuile"><b>' + c.n + '</b><span>Interventions</span></div>' +
-        '<div class="int-tuile"><b>' + esc(R.fmtDuree(c.minutes)) + '</b><span>Temps cumulé</span></div>' +
-        '<div class="int-tuile"><b' + rouge(c.aSuivre) + '>' + c.aSuivre + '</b><span>À suivre</span></div>' +
-        '<div class="int-tuile"><b' + rouge(c.alertes) + '>' + c.alertes + '</b><span>Alertes</span></div>';
-      var z = $('#int-liste');
-      if (!l.length) {
-        // v19 : « …, ou colle un JSON depuis ton Gem (📥 IA) » ; l'import IA est reporté (E-T2)
-        z.innerHTML = fiches().length ? '<div class="int-vide">Aucune intervention ne correspond à ces filtres.</div>' : '<div class="int-vide"><b>Aucune intervention</b>Ajoute la première.</div>';
-        return;
+      /** Avis en tête de liste (v19 avisDoublonsListe_) : n° portés par plusieurs fiches du projet. */
+      function avisDoublons(dbl) {
+        var k = Object.keys(dbl);
+        if (!k.length) return '';
+        return '<div class="int-avis-dbl" role="alert">⚠ ' + (k.length > 1 ? k.length + ' n° d’intervention sont portés' : '1 n° d’intervention est porté') + ' par plusieurs fiches : ' +
+          k.map(function (x) { return esc(dbl[x].numero); }).join(', ') + '. Ouvre une fiche marquée « N° en double » : l’écran propose de la renuméroter (rien ne change sans ton accord).</div>';
       }
-      var dbl = R.numerosEnDouble(fiches());
-      z.innerHTML = avisDoublons(dbl) + l.map(function (f) { return carte(f, dbl); }).join('');
+      function carte(f, dbl) {
+        var drapeaux = (R.doublonDe(f, dbl) ? '<span class="int-drapeau f-doublon" title="Ce n° est aussi porté par une autre fiche">⚠ N° en double</span>' : '') +
+          (String(f.alerte || '').trim() ? '<span class="int-drapeau f-alerte">⚠ Alerte</span>' : '') +
+          (String(f.rex || '').trim() ? '<span class="int-drapeau f-rex">💡 REX</span>' : '') +
+          (String(f.programmation || '').trim() ? '<span class="int-drapeau f-prog">⌨ Prog.</span>' : '');
+        var sous = R.extrait(f);
+        return '<div class="int-carte s-' + esc(f.statut) + '" data-id="' + esc(f.id) + '" role="button" tabindex="0">' +
+          '<div class="int-carte-haut"><span class="int-date">' + esc(R.fmtDate(f.date)) + '</span>' +
+          (f.site ? '<span class="int-site">' + esc(f.site) + '</span>' : '') +
+          '<span class="int-carte-titre">' + esc(f.titre || 'Sans titre') + (f._local ? ' <span class="attenue">· en attente de synchronisation</span>' : '') + '</span>' +
+          '<span class="int-duree">' + esc(R.fmtDuree(f.duree)) + '</span>' +
+          '<span class="int-pill p-' + esc(f.statut) + '">' + esc(R.LIBELLES[f.statut] || f.statut) + '</span></div>' +
+          (sous ? '<div class="int-extrait">' + esc(sous) + '</div>' : '') +
+          (drapeaux ? '<div class="int-drapeaux">' + drapeaux + '</div>' : '') + '</div>';
+      }
+      /** Quatre chiffres (v19 renderStatsBar) et liste (v19 renderListe), sur la liste filtrée. */
+      function peindreListe() {
+        if (!lu) {
+          // C30 : un document illisible n'est pas un document vide (ni « Aucune intervention », ni chiffres à 0)
+          $('#int-chiffres').innerHTML = '';
+          $('#int-liste').innerHTML = erreurLecture ? '<div class="int-vide" role="status">Interventions non lues ' + esc(erreurLecture) + '</div>' : '<div class="chargement" role="status">Chargement…</div>';
+          return;
+        }
+        var l = R.filtrer(fiches(), { q: FILTRES.q, site: FILTRES.site, statut: FILTRES.statut, periode: FILTRES.periode }, M.aujourdhui());
+        var c = R.chiffres(l), rouge = function (n) { return n ? ' class="int-rouge"' : ''; };
+        $('#int-chiffres').innerHTML = '<div class="int-tuile"><b>' + c.n + '</b><span>Interventions</span></div>' +
+          '<div class="int-tuile"><b>' + esc(R.fmtDuree(c.minutes)) + '</b><span>Temps cumulé</span></div>' +
+          '<div class="int-tuile"><b' + rouge(c.aSuivre) + '>' + c.aSuivre + '</b><span>À suivre</span></div>' +
+          '<div class="int-tuile"><b' + rouge(c.alertes) + '>' + c.alertes + '</b><span>Alertes</span></div>';
+        var z = $('#int-liste');
+        if (!l.length) {
+          // v19 : « …, ou colle un JSON depuis ton Gem (📥 IA) » ; l'import IA est reporté (E-T2)
+          z.innerHTML = fiches().length ? '<div class="int-vide">Aucune intervention ne correspond à ces filtres.</div>' : '<div class="int-vide"><b>Aucune intervention</b>Ajoute la première.</div>';
+          return;
+        }
+        var dbl = R.numerosEnDouble(fiches());
+        z.innerHTML = avisDoublons(dbl) + l.map(function (f) { return carte(f, dbl); }).join('');
+      }
+      return function () { peindreEntete(); peindreSites(); peindreListe(); };
     }
-    function peindreDoc() { peindreEntete(); peindreSites(); peindreListe(); }
+
+    /* ======================= Écran Fiche (v19 renderDetail, I:1270-1324) ======================= */
+    function ecranFiche() {
+      var modele = null;      // la fiche telle qu'affichée, tenue à jour à chaque frappe
+      var vus = {};           // champ → valeur vue avant la frappe (fusion par champ : « avant » de l'op)
+      var attendue = false;   // repeinture attendue à la sortie du champ (relecture venue d'ailleurs pendant une saisie)
+      var enGeste = false;    // un geste (statut, renuméroter, délier…) repeint lui-même la fiche
+
+      var dis = ecr ? '' : ' disabled';
+      var champ = function (f, k, libelle, attrs, classe) {
+        return '<div class="int-fld' + (classe ? ' ' + classe : '') + '"><label for="int-f-' + k + '">' + libelle + '</label><input id="int-f-' + k + '" data-f="' + k + '" value="' + esc(f[k] === null || f[k] === undefined ? '' : f[k]) + '"' + (attrs || '') + dis + '></div>';
+      };
+      var bloc = function (f, k, titre, aide, indice, classe) {
+        return '<div class="int-sect' + (classe ? ' ' + classe : '') + '"><label class="int-sect-t" for="int-f-' + k + '">' + titre + ' <small>' + aide + '</small></label>' +
+          '<textarea id="int-f-' + k + '" data-f="' + k + '" maxlength="' + R.MAX.rubrique + '" placeholder="' + esc(indice) + '"' + dis + '>' + esc(f[k] || '') + '</textarea></div>';
+      };
+      var options = function (liste, libelles, choisi) { return liste.map(function (k) { return '<option value="' + esc(k) + '"' + (k === (choisi || '') ? ' selected' : '') + '>' + esc(libelles[k]) + '</option>'; }).join(''); };
+
+      /** Avis du n° en double (v19 avisNumeroHtml_, C15) ; « Renuméroter » masqué en lecture. */
+      function avisNumero(f) {
+        var info = R.doublonDe(f, R.numerosEnDouble(fiches()));
+        if (!info) return '';
+        var autres = info.fiches.filter(function (x) { return x.id !== f.id; }).map(function (x) { return esc(libelleFiche(x)); }).join(', ');
+        var recente = info.recente.id === f.id;
+        return '<div class="int-avis-dbl" role="alert">⚠ Le n° <b>' + esc(f.numero) + '</b> est aussi porté par ' + autres +
+          ' — deux appareils l’ont attribué sans s’être échangé leurs fiches (ou il a été saisi à la main). ' +
+          (recente ? 'Cette fiche est la <b>plus récente</b> : c’est elle qu’il faut renuméroter avant de l’imprimer.' : 'Cette fiche n’est pas la plus récente : garde plutôt son n°, et renumérote la plus récente.') +
+          ' Rien ne change tant que tu ne le demandes pas.' +
+          (ecr ? '<br><button type="button" class="btn petit" data-renum="' + esc(f.id) + '">Renuméroter celle-ci en ' + esc(R.numeroRenumerotation(doc, f, M.aujourdhui())) + '</button>' : '') + '</div>';
+      }
+      /** Lien vers l'action du Suivi (v19 lienActionHtml_) : texte actuel de l'action, sinon celui gardé et « (supprimée du Suivi) » (E16). */
+      function lienAction(f) {
+        var l = R.lien(f);
+        if (!l) return '';
+        var ch = M.document('chantier', code, projet), act = ch && (ch.actions || []).filter(function (a) { return a.id === l.id; })[0];
+        var texte = act ? act.texte : l.description, absente = ch && !act;
+        return '<div class="int-lien-act"><span>↳ Action du Suivi Chantier : « ' + esc(texte) + ' »' + (absente ? ' (supprimée du Suivi)' : '') + '</span>' +
+          (ecr ? '<button type="button" class="btn petit" data-delier>✂ Délier</button>' : '') + '</div>';
+      }
+      function texteLien(f) {
+        var l = R.lien(f), ch = M.document('chantier', code, projet), act = l && ch && (ch.actions || []).filter(function (a) { return a.id === l.id; })[0];
+        return act ? act.texte : l ? l.description : '';
+      }
+      function html(f) {
+        var nPh = (f.photos || []).length;
+        return '<div class="int-fiche" data-id="' + esc(f.id) + '">' +
+          '<a class="int-retour" href="#' + esc(hashListe) + '" id="int-retour">← Retour à la liste</a>' +
+          '<div class="int-fiche-tete"><input class="int-fiche-titre" id="int-f-titre" data-f="titre" maxlength="' + R.MAX.titre + '" value="' + esc(f.titre) + '" placeholder="Objet de l\'intervention" aria-label="Objet de l\'intervention"' + dis + '>' +
+          '<div class="int-fiche-gestes">' +
+          (ecr ? '<button class="btn petit" type="button" id="int-photo" aria-label="Prendre une photo"' + plusTard('T4') + '>📷 Photo</button>' +
+            '<button class="btn petit" type="button" id="int-galerie" aria-label="Choisir une photo du telephone"' + plusTard('T4') + '>🖼️ Galerie</button>' : '') +
+          '<button class="btn petit" type="button" id="int-imprimer" aria-label="Imprimer (ou enregistrer en PDF) le rapport de CETTE intervention, pour le client"' + plusTard('T5') + '>🖨 Imprimer</button>' +
+          (ecr ? '<button class="btn petit" type="button" id="int-dupliquer">⎘ Dupliquer</button>' +
+            '<button class="btn petit danger" type="button" id="int-supprimer">🗑 Supprimer</button>' : '') +
+          '</div></div>' +
+          '<div class="int-meta">' +
+          champ(f, 'date', 'Date', ' type="date"') +
+          champ(f, 'site', 'Site / client', ' list="int-sites" maxlength="' + R.MAX.court + '" placeholder="Ex : nom du site"') +
+          champ(f, 'projetLigne', 'Projet / ligne', ' maxlength="' + R.MAX.court + '" placeholder="Ex : Ligne 2"') +
+          champ(f, 'duree', 'Durée (min)', ' type="number" min="0" step="15" placeholder="120" inputmode="numeric"') +
+          '<div class="int-fld"><label for="int-f-statut">Statut</label><select id="int-f-statut" data-f="statut"' + dis + '>' + options(R.STATUTS, R.LIBELLES, f.statut) + '</select></div>' +
+          '</div>' +
+          '<div id="int-avis-num">' + avisNumero(f) + '</div>' +
+          lienAction(f) +
+          '<div class="int-meta">' +
+          champ(f, 'numero', 'N° d’intervention', ' maxlength="' + R.MAX.numero + '" placeholder="INT-AAAA-NNN"') +
+          champ(f, 'intervenant', 'Intervenant', ' maxlength="' + R.MAX.court + '" placeholder="Nom (société)"') +
+          champ(f, 'heureAppel', 'Heure d’appel', ' type="time"', 'heure') +
+          champ(f, 'heureArrivee', 'Arrivée', ' type="time"', 'heure') +
+          champ(f, 'heureFin', 'Fin', ' type="time"', 'heure') +
+          champ(f, 'equipement', 'Équipement / référence', ' maxlength="' + R.MAX.equipement + '" placeholder="Ex : variateur M12, armoire A3"') +
+          '</div>' +
+          '<datalist id="int-sites">' + R.sites(fiches()).map(function (s) { return '<option value="' + esc(s) + '">'; }).join('') + '</datalist>' +
+          '<div class="int-sect"><div class="int-sect-t">📷 Photos <small>' + (nPh || 'aucune') + '</small></div>' +
+          (ecr ? '<div class="int-depot" role="button" tabindex="0"' + plusTard('T4') + '>Toucher pour choisir une photo, glisser-déposer ici, ou <kbd>Ctrl</kbd>+<kbd>V</kbd> pour coller une capture</div>' : '') + '</div>' +
+          bloc(f, 'etat', 'État observé', 'à l\'arrivée', 'Ce que tu as trouvé en arrivant : symptôme, message, comportement…') +
+          bloc(f, 'objectif', 'Objectif', 'ce qu\'il fallait obtenir', 'Résultat attendu à la fin de l\'intervention…') +
+          bloc(f, 'technique', 'Cas technique', 'ce qui a été fait', 'Diagnostic, manipulations, câblage, mesures, remise en service…') +
+          bloc(f, 'programmation', 'Programmation', 'modifications logicielles', 'Blocs modifiés, variables ajoutées, version sauvegardée, où et sous quel nom…') +
+          bloc(f, 'alerte', '⚠ Point d\'attention', 'à surveiller / à reprendre', 'Provisoire en place, risque identifié, pièce à commander, retour à prévoir…', 'alerte') +
+          '<div class="int-sect fin"><div class="int-sect-t">État final et suite <small>ce que le client doit savoir en partant (imprimé sur la fiche)</small></div><div class="int-meta">' +
+          '<div class="int-fld"><label for="int-f-etatFinal">État final</label><select id="int-f-etatFinal" data-f="etatFinal"' + dis + '>' + options(R.ORDRE_ETATS_FINAUX, R.ETATS_FINAUX, f.etatFinal) + '</select></div>' +
+          champ(f, 'suiteQuoi', 'Suite : quoi', ' maxlength="' + R.MAX.suiteQuoi + '" placeholder="Ex : remplacer le relais K4"') +
+          champ(f, 'suiteQui', 'Par qui', ' maxlength="' + R.MAX.court + '" placeholder="Ex : Élec Ouest"') +
+          champ(f, 'suiteQuand', 'Pour quand', ' type="date"') +
+          '</div></div>' +
+          bloc(f, 'rex', '💡 Retour d\'expérience', 'capitalisable', 'Ce que tu retiens et qui resservira ailleurs. C\'est ce champ qui construit ton corpus.', 'rex') +
+          '</div>';
+      }
+
+      /** Valeur d'un champ telle que les règles la gardent (texte court rogné, durée en nombre) : pour comparer sans repeindre. */
+      function norme(k, v) {
+        if (k === 'duree') return v === '' || v === null || v === undefined ? '' : String(Number(v));
+        if (CHAMPS_RUBRIQUES[k] || k === 'statut' || k === 'etatFinal') return String(v === null || v === undefined ? '' : v);
+        return String(v === null || v === undefined ? '' : v).trim();
+      }
+      var signer = function (f) { return JSON.stringify([R.CHAMPS.map(function (k) { return norme(k, f[k]); }), (f.photos || []).map(function (q) { return [q.id, q.legende]; }), R.lien(f), texteLien(f)]); };
+
+      function peindreFiche(f) {
+        modele = JSON.parse(JSON.stringify(f)); vus = {}; attendue = false;
+        R.CHAMPS.forEach(function (k) { vus[k] = f[k] === null || f[k] === undefined ? '' : f[k]; });
+        var actif = document.activeElement && ecran.contains(document.activeElement) ? document.activeElement.id : '';
+        ecran.innerHTML = html(f);
+        if (actif) { var el = ecran.querySelector('#' + actif); if (el) el.focus({ preventScroll: true }); }
+      }
+      function enSaisie() {
+        var a = document.activeElement;
+        return !!(a && ecran.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+      }
+
+      /* ---- Enregistrement continu ---- */
+      function envoyer() { return M.envoyer('interventions', code, projet).catch(function () { /* la file réessaiera */ }); }
+      function saisir(k, valeur, immediat) {
+        if (!modele) return;
+        var avant = {}; avant[k] = vus[k];
+        var champs = {}; champs[k] = valeur;
+        var ancien = vus[k];
+        vus[k] = valeur; modele[k] = valeur;
+        return M.appliquer('interventions', code, projet, { operation: 'modifierFiche', id: modele.id, champs: champs, avant: avant }, immediat ? null : { retenir: RETENIR_MS }).then(function (d) {
+          if (d) { doc = d; signature = JSON.stringify(d); }
+          return d;
+        }, function (e) {
+          vus[k] = ancien; modele[k] = ancien;
+          if (vivante()) ui.toast(e.message, 'nok');
+          throw e;
+        });
+      }
+      ecran.addEventListener('input', function (e) {
+        var el = e.target, k = el.dataset && el.dataset.f;
+        if (!k || el.tagName === 'SELECT' || !ecr) return;
+        if (el.type === 'number' && el.validity && el.validity.badInput) return;   // nombre pas fini : rien n'est écrit
+        saisir(k, el.value).then(function () {
+          if (k === 'numero' && vivante()) majAvis();   // v19 majAvisNumero_
+        }, function () {});
+      });
+      ecran.addEventListener('change', function (e) {
+        var el = e.target, k = el.dataset && el.dataset.f;
+        if (!k || !ecr) return;
+        if (el.tagName !== 'SELECT') { envoyer(); return; }   // sortie d'un champ modifié : l'envoi part
+        // liste (statut, état final) : un geste, envoyé tout de suite ; le statut repeint la fiche (v19 renderDetail)
+        enGeste = true;
+        saisir(k, el.value, true).then(function () {
+          enGeste = false;
+          if (k === 'statut' && vivante()) repeindre();
+        }, function () { enGeste = false; if (vivante()) repeindre(); });
+      });
+      ecran.addEventListener('focusout', function (e) {
+        if (!e.target.dataset || !e.target.dataset.f) return;
+        envoyer();
+        // relecture venue d'ailleurs pendant la saisie : repeinte une fois sorti des champs de la fiche (v19 apExterneInterv)
+        if (attendue) setTimeout(function () { if (vivante() && attendue && !enSaisie()) repeindre(); }, 0);
+      });
+
+      /* ---- Gestes de la fiche ---- */
+      ecran.addEventListener('click', function (e) {
+        var t = e.target;
+        if (t.closest('#int-retour')) { e.preventDefault(); retourListe(); return; }
+        if (t.closest('#int-dupliquer')) { dupliquer(); return; }
+        if (t.closest('#int-supprimer')) { supprimer(); return; }
+        if (t.closest('[data-renum]')) { renumeroter(); return; }
+        if (t.closest('[data-delier]')) { delier(); }
+      });
+      function courante() { return modele && R.trouverFiche(doc, modele.id); }
+      function dupliquer() {
+        var f = courante(); if (!f) return;
+        var j = M.aujourdhui(), n = R.numeroSuivant(doc, j, j), cree = new Date().toISOString();
+        ecrire(code, projet, { operation: 'dupliquerFiche', id: f.id, date: j, numero: n, creeLe: cree }, 'Dupliquée').then(function (d) {
+          var c = creee(d, n, cree);
+          if (c && vivante()) ouvrirFiche(c.id, true);
+        }, function (err) { ui.toast(err.message, 'nok'); });
+      }
+      function supprimer() {
+        var f = courante(); if (!f) return;
+        ui.modale({ titre: 'Supprimer l’intervention', corps: paragraphes('Supprimer cette intervention ? Action irréversible.'),
+          actions: [{ libelle: 'Annuler' }, { libelle: '🗑 Supprimer', danger: true, fn: function () {
+            enGeste = true;   // la fiche disparaît du document : on revient à la liste par Retour, pas par la repeinture
+            return ecrire(code, projet, { operation: 'supprimerFiche', id: f.id }, 'Supprimée').then(function () { if (vivante()) retourListe(); }, function (err) { enGeste = false; throw err; });
+          } }] });
+      }
+      function renumeroter() {
+        var f = courante(); if (!f) return;
+        var propose = R.numeroRenumerotation(doc, f, M.aujourdhui());
+        ui.modale({ titre: 'Renuméroter', corps: paragraphes('Renuméroter ' + libelleFiche(f) + ' : ' + (f.numero || '(sans n°)') + ' → ' + propose + ' ?\n\nSi cette fiche a déjà été imprimée ou remise au client, il a l’ancien n° : garde-le sur celle-là, et renumérote plutôt la plus récente.'),
+          actions: [{ libelle: 'Annuler' }, { libelle: 'Renuméroter', prim: true, fn: function () {
+            enGeste = true;
+            return M.appliquer('interventions', code, projet, { operation: 'renumeroterFiche', id: f.id, numero: propose }).then(function (d) {
+              enGeste = false;
+              ui.toast('Renumérotée : ' + propose + (d && d._local ? ' (sur cet appareil, ' + M.quandEnvoi() + ')' : ''), d && d._local ? 'info' : 'ok');
+              if (vivante()) { doc = d || doc; repeindre(); }
+            }, function (err) { enGeste = false; throw err; });
+          } }] });
+      }
+      function delier() {
+        var f = courante(); if (!f || !R.lien(f)) return;
+        ui.modale({ titre: 'Délier la fiche', corps: paragraphes('Délier cette fiche de l’action du Suivi Chantier ?\n« ' + texteLien(f) + ' »\nLa fiche reste ; l’action n’en tiendra plus compte.'),
+          actions: [{ libelle: 'Annuler' }, { libelle: '✂ Délier', prim: true, fn: function () {
+            enGeste = true;
+            return ecrire(code, projet, { operation: 'delierAction', id: f.id }).then(function (d) {
+              enGeste = false;
+              if (vivante()) { doc = d || doc; repeindre(); }
+            }, function (err) { enGeste = false; throw err; });
+          } }] });
+      }
+
+      /** Avis du n° redessiné seul (la fiche n'est pas repeinte : le curseur reste dans « N° d'intervention »). */
+      function majAvis() {
+        var f = R.trouverFiche(doc, modele.id), z = ecran.querySelector('#int-avis-num');
+        if (!f || !z) return;
+        var h = avisNumero(f);
+        if (z.innerHTML !== h && !z.contains(document.activeElement)) z.innerHTML = h;
+      }
+      /** La fiche a disparu (supprimée ailleurs, ou d'ici) : retour à la liste (v19 render : la fiche absente montre la liste). */
+      function repeindre() {
+        var f = R.trouverFiche(doc, idFiche);
+        if (!f) { if (lu) ctx.remplacer(hashListe); return; }
+        peindreFiche(f);
+      }
+      /** Le document a changé (relecture, synchro, saisie de l'appareil) : repeint seulement si la fiche affichée en diffère. */
+      function suivreFiche() {
+        if (!lu) {
+          ecran.innerHTML = erreurLecture ? '<div class="int-vide" role="status">Interventions non lues ' + esc(erreurLecture) + '</div>' : '<div class="chargement" role="status">Chargement…</div>';
+          return;
+        }
+        var f = R.trouverFiche(doc, idFiche);
+        if (!modele) { if (!f) { ctx.remplacer(hashListe); return; } peindreFiche(f); return; }
+        if (enGeste) return;
+        if (f && signer(f) === signer(modele)) { majAvis(); return; }
+        if (enSaisie()) { attendue = true; return; }   // une frappe ne repeint jamais la fiche (C32)
+        repeindre();
+      }
+
+      /* ---- Avant de quitter (autre page, Retour, onglet masqué ou fermé) : ce qui est retenu part ---- */
+      ctx.avantDeQuitter(function () { envoyer(); return true; });
+      function masque(e) {
+        if (!vivante()) { document.removeEventListener('visibilitychange', masque); window.removeEventListener('pagehide', masque); return; }
+        if (e.type === 'pagehide' || document.visibilityState !== 'visible') envoyer();   // la saisie est déjà sur l'appareil ; elle part si le réseau le permet
+      }
+      document.addEventListener('visibilitychange', masque);
+      window.addEventListener('pagehide', masque);
+
+      return function () { peindreEntete(); suivreFiche(); };
+    }
 
     /* ---- Le document du projet : copie de l'appareil, suivie à chaque relecture ou saisie ---- */
     function suivre() {
-      if (!ecran.isConnected) { if (arret) arret(); return; }
+      if (!vivante()) { if (arret) arret(); return; }
       var sp = JSON.stringify([ctx.affaire(), projets().map(function (x) { return [x.cle, x.nom, x.nomAffaire]; })]);
       if (sp !== sigProjets) { sigProjets = sp; peindreProjets(); }
       var d = M.document('interventions', code, projet);
@@ -285,13 +600,13 @@
       enLecture = true;
       M.lireDocument('interventions', code, projet, true).then(function (d) {
         enLecture = false;
-        if (!ecran.isConnected) return;
+        if (!vivante()) return;
         doc = d; lu = true; erreurLecture = ''; signature = JSON.stringify(d); annoncerDoublons(code, projet, d); peindreDoc();
       }, function (err) {
         enLecture = false;
-        if (!ecran.isConnected) return;
+        if (!vivante()) return;
         erreurLecture = err.code === 'HORS_LIGNE' || err.code === 'RESEAU' ? '(hors ligne : pas chargées avant la coupure).' : ': ' + err.message;
-        peindreListe();
+        peindreDoc();
       });
     }
     var arret = M.sur(suivre);

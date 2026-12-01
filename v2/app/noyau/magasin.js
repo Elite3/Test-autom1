@@ -31,6 +31,9 @@
      CONFLIT ou refus, elle est abandonnée sans bruit et le document relu (la règle sera recalculée sur la version lue).
    - Saisie continue d'une fiche (modifierFiche) : tant que la précédente attend dans la file sans avoir été tentée,
      la suivante s'y fond (mêmes fiche et op) au lieu d'ajouter une entrée : une op par champ et par envoi, pas par frappe.
+     Une saisie « retenue » (opts.retenir, en ms) est projetée et rangée dans la file tout de suite (rien n'est perdu si
+     l'onglet se ferme), mais ne part qu'au bout du délai, à M.envoyer (sortie du champ, navigation) ou dès qu'une autre
+     écriture du même document arrive (l'ordre des saisies est gardé) : au plus un envoi toutes les 10 s pendant une frappe.
    - Erreur passagère (serveur occupé, erreur inattendue, fichier momentanément illisible, délai dépassé pour une
      image, IndexedDB momentanément illisible) : l'op reste en attente et repart seule un peu plus tard.
      Après 3 essais en échec (hors serveur occupé et réseau), l'op passe « refusée » pour ne pas tourner sans fin.
@@ -97,6 +100,8 @@
       // envoi interrompu par la fermeture de l'onglet : on renverra (le serveur reconnaît un op déjà appliqué) ;
       // la marque « tente » (envoi peut-être reçu par le serveur) est sauvée avec l'op et donc conservée
       etat.file.forEach(function (o) { if (o.etat === 'envoi') { o.etat = 'attente'; delete o.direct; if (o.a === 'envoyerPhoto') o.expire = true; } });
+      // saisie retenue d'une session précédente : son délai n'a plus de minuterie, elle part avec le reste
+      etat.file.forEach(function (o) { delete o.retenu; });
     } catch (e) { /* copie illisible : on repart du serveur */ }
   }
   function resume() {
@@ -316,7 +321,15 @@
   }
   /** L'op peut partir maintenant : en attente, document ni en pause ni déjà en cours d'envoi. */
   function pret(o) {
-    return o.etat === 'attente' && !(pause[o.cle] > Date.now()) && !etat.file.some(function (v) { return v.cle === o.cle && v.etat === 'envoi'; });
+    return o.etat === 'attente' && !(o.retenu > Date.now()) && !(pause[o.cle] > Date.now()) && !etat.file.some(function (v) { return v.cle === o.cle && v.etat === 'envoi'; });
+  }
+  /** « Synchroniser maintenant », ↻ : les saisies retenues partent aussi. */
+  function libererTout() { etat.file.forEach(function (o) { delete o.retenu; }); }
+  /** Les saisies retenues de ce document peuvent partir ; rend vrai s'il y en avait. */
+  function liberer(cle) {
+    var n = 0;
+    etat.file.forEach(function (o) { if (o.cle === cle && o.retenu) { delete o.retenu; n++; } });
+    return n > 0;
   }
 
   /**
@@ -494,10 +507,17 @@
   /** Une écriture, à son tour dans la série de son document. */
   function ecrireMaintenant(op) {
     var cle = op.cle;
+    // une autre écriture du document : les saisies retenues partent d'abord (l'ordre est gardé)
+    if (!op.retenu && liberer(cle)) sauver();
     if (registre[op.d] && op.x.operation === 'retirerPhoto') { var annule = annulerEnvoiPhoto(op); if (annule) return annule; }
     var der = fondable(op);
-    if (der) return fondre(der, op);
+    if (der) return fondre(der, op);   // une saisie retenue fondue garde le délai de la première (au plus un envoi par délai)
     op.x.rev = revSuivie(cle, op.x.rev);
+    if (op.retenu) {
+      // saisie continue : rangée tout de suite, envoyée au bout du délai (ou plus tôt : M.envoyer, autre écriture)
+      setTimeout(function () { if (enLigne) synchroniser(); }, Math.max(0, op.retenu - Date.now()) + 20);
+      return enFile(op);
+    }
     if (!enLigne || enAttente(cle)) return enFile(op);
     op.etat = 'envoi'; op.direct = true; etat.file.push(op); sauver();
     var envoi = copie(op.x), rejouee = false;
@@ -550,10 +570,11 @@
    * temps d'entrer dans la file (« envoi ») : pendant son téléversement, elles sont projetées et rangées derrière elle
    * (enAttente), et partiront avec la révision qu'elle rendra.
    */
-  function ecrireDoc(cle, d, a, x, quoi, opImpose) {
+  function ecrireDoc(cle, d, a, x, quoi, opImpose, retenir) {
     x = copie(x);
     x.op = opImpose || idOp();
     var op = { id: x.op, d: d, a: a, x: x, cle: cle, code: x.code, etat: 'attente', le: new Date().toISOString(), quoi: quoi };
+    if (retenir > 0) op.retenu = Date.now() + retenir;
     var tour = function () { return ecrireMaintenant(op); };
     var prec = chaines[cle] || Promise.resolve();
     var p = prec.then(tour, tour);
@@ -613,15 +634,19 @@
    * Op d'un document « un par projet » (x.operation ∈ règles du domaine) ; rev = celle du document affiché.
    * x.auto (règle écrite par l'appareil) : rien n'est écrit (résolu à null) si une saisie de ce document attend que
    * l'utilisateur choisisse ; refusée ou en conflit, elle est abandonnée sans bruit (résolu à null).
+   * opts.retenir (ms, saisie continue d'une op qui se fond : modifierFiche) : projetée et rangée tout de suite, envoyée
+   * au bout de ce délai, à M.envoyer, ou avant la prochaine autre écriture du document. Rend le document projeté.
    */
-  function appliquerDoc(d, code, projet, x) {
+  function appliquerDoc(d, code, projet, x, opts) {
     var def = registre[d];
     if (!def) return Promise.reject(new Error('Domaine inconnu : ' + d));
     var cle = cleDoc(d, code, projet), doc = etat.docs[cle];
     x = copie(x); x.code = code; x.projet = projet; x.rev = doc ? doc.rev : 0;
     if (def.completer) def.completer(x);
     if (x.auto && aResoudre(cle)) return Promise.resolve(null);
-    return ecrireDoc(cle, d, 'appliquer', x, libelle(d, x));
+    // retenir : seulement une op qui se fond (saisie continue) ; une autre part tout de suite
+    var retenir = opts && opts.retenir > 0 && def.coalescer === x.operation && !x.auto ? opts.retenir : 0;
+    return ecrireDoc(cle, d, 'appliquer', x, libelle(d, x), null, retenir);
   }
   /**
    * Ajoute une photo (data URL déjà réduite) à un élément (action, fiche…). L'image est d'abord rangée sur l'appareil,
@@ -672,7 +697,7 @@
     chantier: function (code, projet) { return copie(etat.docs[cleChantier(code, projet)]); },
     rafraichir: rafraichir, passerHorsLigne: passerHorsLigne, sonder: sonder, appel: appel,
     /** « Synchroniser maintenant » : retente aussi tout de suite les documents en attente d'un nouvel essai. */
-    synchroniser: function () { pause = {}; return synchroniser(); },
+    synchroniser: function () { pause = {}; libererTout(); return synchroniser(); },
     /**
      * Bouton ↻ (v19 _syncForcer) : envoie tout de suite ce qui attend ; s'il n'y a rien à envoyer, relit le serveur.
      * Rend { horsLigne } (rien n'est parti), { enCours } (un envoi tourne déjà), ou { envoyees, reste } après la
@@ -681,7 +706,7 @@
     forcer: function () {
       if (!enLigne) { sonder(); return Promise.resolve({ horsLigne: true }); }
       if (synchro) return Promise.resolve({ enCours: true });
-      pause = {};
+      pause = {}; libererTout();
       var avant = etat.file.filter(pret).length;
       var suite = avant ? synchroniser() : rafraichir();
       return suite.then(function () {
@@ -714,6 +739,11 @@
     },
     /** Applique une opération d'un document « un par projet » (voir appliquerDoc). */
     appliquer: appliquerDoc,
+    /** Envoie tout de suite les saisies retenues d'un document (sortie du champ, navigation, onglet masqué). */
+    envoyer: function (d, code, projet) {
+      if (liberer(cleDoc(d, code, projet))) { sauver(); signaler(); }
+      return enLigne ? synchroniser() : Promise.resolve();
+    },
     /** Applique une opération du Suivi chantier (x.operation ∈ CHANTIER_.OPERATIONS) ; rev = celle du document affiché. */
     chantierAppliquer: function (code, projet, x) { return appliquerDoc('chantier', code, projet, x); },
     /** Ajoute une photo à un élément d'un document « un par projet » (voir photoDoc). */
