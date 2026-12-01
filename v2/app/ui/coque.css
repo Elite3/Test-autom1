@@ -322,5 +322,22 @@ a.btn{text-decoration:none}
 .saisie-note input{flex:1;min-width:0;min-height:calc(var(--cible) - 4px);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:inherit;font-size:max(16px,var(--corps));padding:0 10px}
 details.archives summary{cursor:pointer;color:var(--discret);font-weight:600;padding:6px 0}
 .apercu-cr .feuille{background:#fff;color:#111;padding:20px;max-height:70vh;overflow:auto;border-top:1px solid var(--bord)}
+/* Onglet CR (v19 export-top, crj) : titre et boutons, aide, bloc de la réunion et « Derniers CR émis » */
+.tete-cr{justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.tete-cr h2{margin:0;font-size:var(--titre)}
+.cr-boutons{flex-wrap:wrap;gap:6px}
+.aide-cr{font-size:var(--second);margin:0;overflow-wrap:anywhere}
+.aide-cr select{font:inherit;font-weight:600;min-height:calc(var(--cible) - 8px);max-width:100%}
+.crj .corps{display:grid;gap:10px}
+.crj-liste summary,.crj-plus summary{cursor:pointer;font-weight:600;padding:4px 0}
+.crj-liste ul,.crj-plus ul{margin:4px 0;padding-left:18px;display:grid;gap:6px;font-size:var(--second);overflow-wrap:anywhere}
+.crj-liste .btn.petit{margin-left:4px}
+.crj-ok{color:var(--ok);font-weight:600}
+.crj-ko{color:var(--nok);font-weight:600}
+.crj-att{color:var(--res);font-weight:600}
+.crj-gris{color:var(--discret);font-size:var(--second)}
+.crj-lien{margin-left:6px;color:var(--lien)}
+.crj-auto{display:flex;gap:8px;align-items:center;font-size:var(--second)}
+.crj-auto input{width:20px;height:20px;accent-color:var(--prim)}
 @media(max-width:600px){.carte-action{grid-template-columns:auto minmax(0,1fr)}.gestes-action{grid-column:2;justify-content:flex-start}.apercu-cr .feuille{padding:10px}}
 @media(pointer:coarse){.icone-btn.petit{width:max(44px,calc(var(--cible) - 4px));height:max(44px,calc(var(--cible) - 4px))}.vignette .retirer,.suppr-note,.lien-repondre,.gestes-action .etat{min-width:36px;min-height:36px}}

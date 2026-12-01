@@ -409,50 +409,83 @@
     return n === 1 ? '⚠ 1 photo n’est pas encore chargée : elle manquera au compte rendu.' : '⚠ ' + n + ' photos ne sont pas encore chargées : elles manqueront au compte rendu.';
   };
 
-  /* ---------- Compte rendu : document imprimable (aperçu, impression, PDF déposé) ---------- */
-  var jour = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }); };
-  var jourHeure = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : jour(iso) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
-  var jj = function (j) { return j ? j.slice(8, 10) + '/' + j.slice(5, 7) : ''; };
-  var LIB = CHANTIER_.LIBELLES;
-
-  /**
-   * Corps HTML du CR. c = CHANTIER_.contenuCR(...) ou l'instantané d'un CR émis ;
-   * m = { affaire, nomAffaire, projet, client, site, controle (bool), emis (bool), images ({ id: dataURL }), taille }.
-   */
-  C.prochaine = function (c) { return c.prochaine || (c.prochaineRdv ? c.prochaineRdv.titre + ' — ' + (c.prochaineRdv.journee ? jour(c.prochaineRdv.debut) : jourHeure(c.prochaineRdv.debut)) : ''); };
-  C.corpsCR = function (c, m) {
-    var marques = function (r) {
-      return (r.nouveau ? ' <span class="cr-m cr-nouveau">● nouveau</span>' : '') + (r.etait ? ' <span class="cr-m">● était le ' + esc(jj(r.etait)) + '</span>' : '') +
-        (r.cloturee && c.precedent ? ' <span class="cr-m cr-clos">● clôturée depuis le CR n°' + c.precedent.numero + '</span>' : '');
-    };
-    var quand = function (r) { return r.echeance ? esc(jj(r.echeance)) + (r.reports ? ' <span class="cr-gris">(reportée ' + r.reports + '×' + (r.echeanceInitiale ? ' depuis le ' + esc(jj(r.echeanceInitiale)) : '') + ')</span>' : '') : '—'; };
-    var statut = function (r) { return r.etat === 'retard' ? '<b class="cr-retard">EN RETARD</b>' : r.statut === 'en-cours' ? '<b class="cr-encours">EN COURS</b>' : esc(LIB[r.statut] || r.statut); };
-    var notes = function (r) { return C.notesCR(r.notes); };
-    var figures = function (r) { return C.figuresCR(r, m); };
-    var ligne = function (r, cellules, n) {
-      var f = figures(r);
-      return '<tr class="' + (r.nouveau ? 'cr-ligne-nouvelle' : '') + (f ? ' cr-has-imgs' : '') + '">' + cellules + '</tr>' + (f ? '<tr class="cr-tr-imgs"><td colspan="' + n + '">' + f + '</td></tr>' : '');
-    };
-    return '<article class="cr-doc">' + (m.controle ? '<div class="cr-controle">DOCUMENT DE CONTRÔLE — NON ÉMIS</div>' : '') +
-      '<header class="cr-tete"><div><div class="cr-affaire">' + esc(m.affaire + ' · ' + m.nomAffaire) + '</div><h1>Compte rendu n°' + c.numero + (c.libelle ? ' — ' + esc(c.libelle) : '') + '</h1>' +
-      '<div class="cr-projet">' + esc(m.projet) + (m.site ? ' · ' + esc(m.site) : '') + (m.client ? ' · client : ' + esc(m.client) : '') + '</div></div>' +
-      '<div class="cr-meta">Édité le ' + esc(jourHeure(c.edite)) + '<br>État du projet à cette heure' + (c.precedent ? '<br>CR précédent : n°' + c.precedent.numero + ' du ' + esc(jour(c.precedent.le)) : '<br>Premier compte rendu') + '</div></header>' +
-      (c.numeroDejaEmis ? '<p class="cr-alerte">Attention : le n°' + c.numero + ' a déjà été émis pour ce projet (numéro repris volontairement).</p>' : '') +
-      (c.precedent && C.aDuNouveau(c, m.images) ? '<p class="cr-legende"><span class="cr-nouveau">●</span> En rouge foncé : nouveau depuis le CR n°' + c.precedent.numero + ' — y compris les actions clôturées et les échéances déplacées depuis ce CR.</p>' : '') +
-      '<section><h2>Présents</h2><p>' + (esc(c.presents) || '—') + '</p>' + (C.prochaine(c) ? '<p><b>Prochaine réunion :</b> ' + esc(C.prochaine(c)) + '</p>' : '') + '</section>' +
-      (c.forcages.length ? '<section><h2>Forçages actifs</h2><table><thead><tr><th>Adresse</th><th>Automate / zone</th><th>Motif et risque</th><th>Posé le</th></tr></thead><tbody>' +
-        c.forcages.map(function (f) { return '<tr><td><b>' + esc(f.adresse) + '</b></td><td>' + esc([f.automate, f.zone].filter(Boolean).join(' · ')) + '</td><td>' + esc(f.motif) + '</td><td>' + esc(jour(f.pose)) + '</td></tr>'; }).join('') + '</tbody></table></section>' : '') +
-      '<section><h2>Actions requises (' + c.requises.length + ')</h2>' + (c.requises.length ? '<table><thead><tr><th>Qui</th><th>Quoi</th><th>Quand</th><th>Statut</th></tr></thead><tbody>' +
-        c.requises.map(function (r) { return ligne(r, '<td>' + (esc(r.responsable) || '—') + '</td><td>' + esc(r.texte) + marques(r) + notes(r) + '</td><td>' + quand(r) + '</td><td>' + statut(r) + '</td>', 4); }).join('') + '</tbody></table>' : '<p>Aucune action ouverte.</p>') + '</section>' +
-      (c.terminees.length ? '<section><h2>Actions terminées (' + c.terminees.length + ')</h2><table><thead><tr><th>Qui</th><th>Quoi</th><th>Terminée le</th></tr></thead><tbody>' +
-        c.terminees.map(function (r) { return ligne(r, '<td>' + (esc(r.responsable) || '—') + '</td><td>' + esc(r.texte) + marques(r) + notes(r) + '</td><td>' + esc(jour(r.termine)) + (r.echeance ? ' <span class="cr-gris">éch. ' + esc(jj(r.echeance)) + '</span>' : '') + '</td>', 3); }).join('') + '</tbody></table></section>' : '') +
-      (c.journal.length ? '<section><h2>Journal de bord — décisions et notes</h2>' + c.journal.map(function (j) { return '<div class="cr-info-item">' + (j.nouveau ? '<span class="cr-m cr-nouveau">●</span> ' : '') + '<b>' + esc(jour(j.le)) + '</b> — <span' + (j.nouveau ? ' class="cr-nouveau"' : '') + '>' + esc(j.texte) + '</span> <span class="cr-gris">(' + esc(String(j.par || '').split('@')[0]) + ')</span>' + notes(j) + figures(j) + '</div>'; }).join('') + '</section>' : '') +
-      (c.rdv.length ? '<section><h2>Réunions et rendez-vous</h2><ul>' + c.rdv.map(function (r) { return '<li><b>' + esc(r.journee ? jour(r.debut) : jourHeure(r.debut)) + '</b> — ' + esc(r.titre) + (r.lieu ? ' · ' + esc(r.lieu) : '') + (r.avenir ? ' <span class="cr-gris">(à venir)</span>' : '') + '</li>'; }).join('') + '</ul></section>' : '') +
-      '<footer class="cr-pied">' + esc(m.affaire + ' · ' + m.projet) + ' — Compte rendu n°' + c.numero + (m.emis ? '' : m.controle ? ' — contrôle, non émis' : ' — aperçu') + '</footer></article>';
+  /* ---------- Compte rendu : document imprimable (aperçu, impression, PDF déposé), mise en page v19 ---------- */
+  var deux = function (n) { return ('0' + n).slice(-2); };
+  /** jj/mm/aaaa (heure locale) ; une date seule 'AAAA-MM-JJ' est lue telle quelle (v19 fmtDate). */
+  var jour = function (iso) {
+    var s = String(iso || ''), m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (m) return m[3] + '/' + m[2] + '/' + m[1];
+    var d = new Date(s); return isNaN(d) ? '' : deux(d.getDate()) + '/' + deux(d.getMonth() + 1) + '/' + d.getFullYear();
+  };
+  /** v19 crJourHeure_ : « jj/mm/aaaa à hh:mm ». */
+  var jourHeure = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : jour(iso) + ' à ' + deux(d.getHours()) + ':' + deux(d.getMinutes()); };
+  var jourLong = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
+  var jourMois = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' }); };
+  C.jourMois = jourMois; C.jourHeure = jourHeure;
+  /** v19 crRdvQuand_ : « jj/mm/aaaa (journée) » ou « jj/mm/aaaa à hh:mm ». */
+  var quandRdv = function (r) { var d = new Date(r.debut || ''); return jour(r.debut) + (r.journee || isNaN(d) || /^\d{4}-\d{2}-\d{2}$/.test(String(r.debut)) ? ' (journée)' : ' à ' + deux(d.getHours()) + ':' + deux(d.getMinutes())); };
+  /** « Prochaine réunion » du CR : la saisie, sinon le prochain rendez-vous rattaché (v19 crRdvTexte_). */
+  C.prochaine = function (c) {
+    var r = c.prochaineRdv;
+    return c.prochaine || (r ? quandRdv(r) + ' — ' + (String(r.titre || '').trim() || '(sans titre)') + (String(r.lieu || '').trim() ? ', ' + String(r.lieu).trim() : '') : '');
+  };
+  /** v19 echeanceCR_ : « reportée n× depuis le jj/mm/aaaa ». */
+  var reportee = function (r) { return r.reports && r.echeance ? ' <span class="cr-ech">reportée ' + r.reports + '×' + (r.echeanceInitiale ? ' depuis le ' + esc(jour(r.echeanceInitiale)) : '') + '</span>' : ''; };
+  /** v19 finCR_ : la date de fin ; à défaut, l'échéance pour ce qu'elle est. */
+  var finCR = function (r) { return r.termine ? esc(jour(r.termine)) : r.echeance ? '<span class="cr-ech">éch. ' + esc(jour(r.echeance)) + '</span>' : '—'; };
+  /** Statut v19 : EN RETARD, EN COURS, PLANIFIÉ, À VALIDER, À FAIRE ; classe late / encours sur Quand et Statut. */
+  var statutCR = function (r) { return r.etat === 'retard' ? 'EN RETARD' : r.statut === 'en-cours' ? 'EN COURS' : r.statut === 'planifie' ? 'PLANIFIÉ' : r.statut === 'a-valider' ? 'À VALIDER' : 'À FAIRE'; };
+  var classeCR = function (r) { return r.etat === 'retard' ? ' class="late"' : r.statut === 'en-cours' ? ' class="encours"' : ''; };
+  /** Ligne d'un tableau, suivie de la ligne des photos (pleine largeur) s'il y en a d'imprimées. */
+  var ligneCR = function (r, m, classe, cellules, n) {
+    var f = C.figuresCR(r, m), cl = (classe ? [classe] : []).concat(f ? ['cr-has-imgs'] : []).join(' ');
+    return '<tr' + (cl ? ' class="' + cl + '"' : '') + '>' + cellules + '</tr>' + (f ? '<tr class="cr-tr-imgs"><td colspan="' + n + '">' + f + '</td></tr>' : '');
   };
 
-  var jourMois = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' }); };
-  C.jourMois = jourMois;
+  /**
+   * Corps HTML du CR (v19 renderExport) : ce que montre l'aperçu et ce qui est imprimé et déposé (avec le pied de page
+   * et, pour un contrôle, le bandeau : voir documentCR). c = CHANTIER_.contenuCR(...) ou l'instantané d'un CR émis ;
+   * m = { affaire, nomAffaire, projet, images ({ id: dataURL }), taille }.
+   */
+  C.corpsCR = function (c, m) {
+    var prec = c.precedent ? c.precedent.numero : c.numero - 1, marquer = !!c.precedent;
+    var pt = function (x) { return marquer && x.nouveau ? '● ' : ''; };
+    var nouv = function (x) { return marquer && x.nouveau ? ' class="cr-new"' : ''; };
+    var notes = function (r) { return C.notesCR(r.notes); };
+    var h = '<article class="cr-doc"><div class="cr-header">' + (m.affaire ? '<div class="cr-affaire">' + esc(m.affaire + (m.nomAffaire ? ' · ' + m.nomAffaire : '')) + '</div>' : '') +
+      '<div class="cr-title">Compte Rendu — ' + esc(m.projet) + '</div><div class="cr-subtitle">' + esc(jourLong(c.edite)) + '</div>' +
+      (c.libelle ? '<div class="cr-crsubtitle">Compte rendu ' + esc(c.libelle) + ' - Projet ' + esc(m.projet) + '</div>' : '') +
+      '<div class="cr-crnum">CR n°' + c.numero + '</div>' +
+      '<div class="cr-edite">Édité le ' + esc(jourHeure(c.edite)) + ' — état du projet à cette heure' + (c.precedent ? ' · CR précédent : n°' + c.precedent.numero + ' du ' + esc(jour(c.precedent.le)) : '') + '</div></div>';
+    if (String(c.presents || '').trim()) h += '<div class="cr-presents"><b>Présents :</b> ' + esc(String(c.presents).trim()) + '</div>';
+    if (marquer && C.aDuNouveau(c)) h += '<div class="cr-legende"><b>●</b> <span class="cr-new">En rouge foncé</span> : nouveau depuis le CR n°' + prec + ' — y compris les actions clôturées et les échéances déplacées depuis ce CR.</div>';
+    // Forçages actifs : ajout v2 (absents en v19, question ouverte à l'utilisateur)
+    if ((c.forcages || []).length) h += '<div class="cr-section"><div class="cr-section-title">Forçages actifs (' + c.forcages.length + ')</div><table class="cr-table"><thead><tr><th>Adresse</th><th>Automate / zone</th><th>Motif et risque</th><th style="width:16%">Posé le</th></tr></thead><tbody>' +
+      c.forcages.map(function (f) { return '<tr><td><b>' + esc(f.adresse) + '</b></td><td>' + esc([f.automate, f.zone].filter(Boolean).join(' · ')) + '</td><td>' + esc(f.motif) + '</td><td>' + esc(jour(f.pose)) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    if (c.requises.length) h += '<div class="cr-section"><div class="cr-section-title red">Actions requises (' + c.requises.length + ')</div><table class="cr-table"><thead><tr><th style="width:12%">Qui</th><th>Quoi</th><th style="width:16%">Quand</th><th style="width:14%">Statut</th></tr></thead><tbody>' +
+      c.requises.map(function (r) {
+        var quand = (esc(jour(r.echeance)) || '—') + (marquer && r.etait ? ' <span class="cr-tag">● était le ' + esc(jour(r.etait)) + '</span>' : '') + reportee(r);
+        return ligneCR(r, m, '', '<td' + nouv(r) + '>' + esc(r.responsable || '—') + '</td><td' + nouv(r) + '>' + pt(r) + esc(r.texte) + notes(r) + '</td><td' + classeCR(r) + '>' + quand + '</td><td' + classeCR(r) + '>' + statutCR(r) + '</td>', 4);
+      }).join('') + '</tbody></table></div>';
+    if (c.terminees.length) h += '<div class="cr-section"><div class="cr-section-title green">Actions terminées (' + c.terminees.length + ')</div><table class="cr-table"><thead><tr><th style="width:12%">Qui</th><th>Quoi</th><th style="width:16%">Terminée le</th></tr></thead><tbody>' +
+      c.terminees.map(function (r) {
+        return ligneCR(r, m, 'done-text', '<td>' + esc(r.responsable || '—') + '</td><td>' + (marquer && r.cloturee ? '<span class="cr-tag">● clôturée depuis le CR n°' + prec + '</span> ' : '') + esc(r.texte) + notes(r) + '</td><td>' + finCR(r) + '</td>', 3);
+      }).join('') + '</tbody></table></div>';
+    if (c.journal.length) h += '<div class="cr-section"><div class="cr-section-title">Journal de bord — décisions et notes</div>' + c.journal.map(function (j) {
+      return '<div class="cr-info-item' + (marquer && j.nouveau ? ' cr-new' : '') + '">' + pt(j) + esc(j.texte) + (j.responsable ? ' — @' + esc(j.responsable) : '') + '<span class="cr-info-date">' + esc(jourMois(j.le)) + '</span>' + notes(j) + C.figuresCR(j, m) + '</div>';
+    }).join('') + '</div>';
+    var passes = (c.rdv || []).filter(function (r) { return !r.avenir; }), avenir = (c.rdv || []).filter(function (r) { return r.avenir; });
+    if (passes.length || avenir.length) {
+      var lg = function (r) { return '<div class="cr-info-item"><b>' + esc(quandRdv(r)) + '</b> — ' + esc(String(r.titre || '').trim() || '(sans titre)') + (String(r.lieu || '').trim() ? ' — 📍 ' + esc(String(r.lieu).trim()) : '') + '</div>'; };
+      var grp = function (t, l) { return l.length ? '<div class="cr-rdv-groupe">' + t + ' (' + l.length + ')</div>' + l.map(lg).join('') : ''; };
+      h += '<div class="cr-section"><div class="cr-section-title">📅 Réunions et rendez-vous</div>' + grp(c.precedent ? 'Depuis le CR n°' + c.precedent.numero : 'Passés', passes) + grp('À venir', avenir) + '</div>';
+    }
+    if (!c.requises.length && !c.terminees.length && !c.journal.length && !passes.length && !avenir.length) h += '<div class="cr-vide">Aucun item à inclure dans le compte rendu.</div>';
+    var proch = C.prochaine(c);
+    if (proch) h += '<div class="cr-prochaine"><b>Prochaine réunion :</b> ' + esc(proch) + '</div>';
+    return h + '</article>';
+  };
+
   /**
    * Notes d'un élément dans le CR, dans l'ordre du fil (« ↳ texte 05 oct. », réponses décalées) ; nouvelle = rouge foncé,
    * précédée de « ● » dans le CR par projet (sansPoint : CR par responsable, comme en v19).
@@ -460,88 +493,165 @@
   C.notesCR = function (liste, sansPoint) {
     if (!liste || !liste.length) return '';
     return '<div class="cr-notes">' + liste.map(function (n) {
-      return '<div class="cr-note' + (n.nouveau ? ' is-new' : '') + (n.reponseA ? ' cr-reply' : '') + '">↳ ' + (n.nouveau && !sansPoint ? '● ' : '') + esc(String(n.texte).replace(/^(\s*↳\s*)+/, '')) +
-        '<span class="cr-note-date">' + esc(jourMois(n.le)) + '</span></div>';
+      return '<div class="' + (n.reponseA ? 'cr-reply' : 'cr-note') + (n.nouveau ? ' is-new' : '') + '">↳ ' + (n.nouveau && !sansPoint ? '● ' : '') + esc(String(n.texte).replace(/^(\s*↳\s*)+/, '')) +
+        ' <span class="cr-note-date">' + esc(jourMois(n.le)) + '</span></div>';
     }).join('') + '</div>';
   };
-  /** Vrai si le CR marque quelque chose en rouge (élément, note, photo, clôture ou report depuis le CR précédent). */
-  C.aDuNouveau = function (c, images) {
-    // une photo nouvelle ne compte que si son image est imprimée (sinon la légende annoncerait un rouge absent)
-    var n = function (l) { return l.nouveau || l.cloturee || l.etait || (l.notes || []).some(function (x) { return x.nouveau; }) ||
-      (l.photos || []).some(function (p) { return p.nouveau && images && images[p.id]; }); };
+  /** Vrai si le CR marque quelque chose en rouge (élément, note, clôture ou report depuis le CR précédent) ; v19 aNouveau. */
+  C.aDuNouveau = function (c) {
+    var n = function (l) { return l.nouveau || l.cloturee || l.etait || (l.notes || []).some(function (x) { return x.nouveau; }); };
     return [].concat(c.requises || [], c.terminees || [], c.journal || []).some(n);
   };
 
   /* ---------- CR par responsable : tous projets confondus, non numéroté (v19 AT-F68) ---------- */
-  var jourLong = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
   /** Toutes les photos d'un CR par responsable : [{ id, code, projet }]. */
   C.photosDuCRResp = function (c) {
     return C.photosDuCR({ requises: [].concat.apply([], c.projets.map(function (p) { return p.requises; })), terminees: [].concat.apply([], c.projets.map(function (p) { return p.terminees; })), journal: [] });
   };
   C.corpsCRResponsable = function (c, m) {
-    var STATUTS = { retard: 'EN RETARD', encours: 'EN COURS', debloquer: 'À VALIDER' };
-    var statut = function (l) { var t = STATUTS[l.etat] || (l.statut === 'planifie' ? 'PLANIFIÉ' : 'À FAIRE'); return l.etat === 'retard' ? '<b class="cr-retard">' + t + '</b>' : l.etat === 'encours' ? '<b class="cr-encours">' + t + '</b>' : t; };
-    var quand = function (l) { return l.echeance ? esc(jour(l.echeance + 'T12:00:00')) + (l.reports ? ' <span class="cr-gris">reportée ' + l.reports + '×' + (l.echeanceInitiale ? ' depuis le ' + esc(jour(l.echeanceInitiale + 'T12:00:00')) : '') + '</span>' : '') : '—'; };
-    var ligne = function (l, cellules, n) {
-      var f = C.figuresCR(l, m);
-      return '<tr class="' + (l.nouveau ? 'cr-ligne-nouvelle' : '') + (f ? ' cr-has-imgs' : '') + '">' + cellules + '</tr>' + (f ? '<tr class="cr-tr-imgs"><td colspan="' + n + '">' + f + '</td></tr>' : '');
-    };
-    var quoi = function (l) { return (l.nouveau ? '<span class="cr-nouveau">● ' + esc(l.texte) + '</span>' : esc(l.texte)) + C.notesCR(l.notes, true); };
     var noms = c.projets.map(function (p) { return p.nom; });
-    return '<article class="cr-doc">' +
-      '<header class="cr-tete"><div><h1>Compte rendu — ' + esc(c.responsable) + '</h1><div class="cr-projet">' + esc(jourLong(c.edite)) + '</div>' +
-      (c.projets.length ? '<div class="cr-projet">Tous projets confondus — ' + c.projets.length + ' projet' + (c.projets.length > 1 ? 's' : '') + ' : ' + esc(noms.join(' · ')) + '</div>' : '') + '</div>' +
-      '<div class="cr-meta">Édité le ' + esc(jourHeure(c.edite)) + '<br>état à cette heure</div></header>' +
-      (c.rouge ? '<p class="cr-legende"><span class="cr-nouveau">●</span> En rouge foncé : ' + (c.premier ? 'nouveau (premier compte rendu de ' + esc(c.responsable) + ').' : 'nouveau depuis le dernier compte rendu de ' + esc(c.responsable) + '.') + '</p>' : '') +
-      (c.projets.length ? '' : '<p>Aucune action attribuée à ' + esc(c.responsable) + '.</p>') +
+    var quoi = function (l) { return (l.nouveau ? '● ' : '') + esc(l.texte) + C.notesCR(l.notes, true); };
+    return '<article class="cr-doc"><div class="cr-header"><div class="cr-title">Compte Rendu — ' + esc(c.responsable) + '</div><div class="cr-subtitle">' + esc(jourLong(c.edite)) + '</div>' +
+      (c.projets.length ? '<div class="cr-crnum">Tous projets confondus — ' + c.projets.length + ' projet' + (c.projets.length > 1 ? 's' : '') + ' : ' + esc(noms.join(' · ')) + '</div>' : '') +
+      '<div class="cr-edite">Édité le ' + esc(jourHeure(c.edite)) + ' — état à cette heure</div></div>' +
+      (c.rouge ? '<div class="cr-legende"><b>●</b> <span class="cr-new">En rouge foncé</span> : ' + (c.premier ? 'nouveau (premier compte rendu de ' + esc(c.responsable) + ').' : 'nouveau depuis le dernier compte rendu de ' + esc(c.responsable) + '.') + '</div>' : '') +
+      (c.projets.length ? '' : '<div class="cr-vide">Aucune action attribuée à ' + esc(c.responsable) + '.</div>') +
       c.projets.map(function (p) {
-        return '<section><h2>Projet ' + esc(p.nom) + '</h2><p class="cr-ref">' + (p.reference ? 'Référence : dernier CR du projet, n°' + p.reference.numero + ' du ' + esc(jour(p.reference.le)) + '.' : 'Référence : aucun CR du projet émis.') + '</p>' +
-          (p.requises.length ? '<table><thead><tr><th>Quoi</th><th style="width:16%">Quand</th><th style="width:16%">Statut</th></tr></thead><tbody>' +
-            p.requises.map(function (l) { return ligne(l, '<td>' + quoi(l) + '</td><td>' + quand(l) + '</td><td>' + statut(l) + '</td>', 3); }).join('') + '</tbody></table>' : '') +
-          (p.terminees.length ? '<table class="cr-terminees"><thead><tr><th>Quoi (terminé)</th><th style="width:16%">Terminée le</th></tr></thead><tbody>' +
-            p.terminees.map(function (l) { return ligne(l, '<td>' + esc(l.texte) + C.notesCR(l.notes, true) + '</td><td>' + (l.termine ? esc(jour(l.termine)) : l.echeance ? '<span class="cr-gris">éch. ' + esc(jour(l.echeance + 'T12:00:00')) + '</span>' : '—') + '</td>', 2); }).join('') + '</tbody></table>' : '') +
-          (p.journal.length ? '<h3>Journal de bord du projet (30 derniers jours)</h3><ul>' + p.journal.map(function (j) { return '<li>' + esc(j.texte) + (j.responsable ? ' — @' + esc(j.responsable) : '') + ' <span class="cr-gris">' + esc(jourMois(j.le)) + '</span></li>'; }).join('') + '</ul>' : '') +
-          '</section>';
-      }).join('') +
-      '<footer class="cr-pied">Compte rendu — ' + esc(c.responsable) + ' — ' + esc(jourLong(c.edite)) + '</footer></article>';
-  };
-  C.documentCRResponsable = function (c, m) {
-    return '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>CR ' + esc(c.responsable) + ' - ' + esc(jourLong(c.edite)) + '</title><style>' + STYLE_CR + 'body{margin:0;padding:12px}</style></head><body>' + C.corpsCRResponsable(c, m) + '</body></html>';
+        return '<div class="cr-section"><div class="cr-section-title">Projet ' + esc(p.nom) + '</div><div class="cr-ref">Référence : ' + (p.reference ? 'dernier CR du projet, n°' + p.reference.numero + ' du ' + esc(jour(p.reference.le)) : 'aucun CR du projet émis') + '.</div>' +
+          (p.requises.length ? '<table class="cr-table"><thead><tr><th>Quoi</th><th style="width:16%">Quand</th><th style="width:16%">Statut</th></tr></thead><tbody>' +
+            p.requises.map(function (l) { return ligneCR(l, m, '', '<td' + (l.nouveau ? ' class="cr-new"' : '') + '>' + quoi(l) + '</td><td' + classeCR(l) + '>' + (esc(jour(l.echeance)) || '—') + reportee(l) + '</td><td' + classeCR(l) + '>' + statutCR(l) + '</td>', 3); }).join('') + '</tbody></table>' : '') +
+          (p.terminees.length ? '<table class="cr-table cr-terminees"><thead><tr><th>Quoi (terminé)</th><th style="width:16%">Terminée le</th></tr></thead><tbody>' +
+            p.terminees.map(function (l) { return ligneCR(l, m, 'done-text', '<td>' + esc(l.texte) + C.notesCR(l.notes, true) + '</td><td>' + finCR(l) + '</td>', 2); }).join('') + '</tbody></table>' : '') +
+          (p.journal.length ? '<div class="cr-section-title cr-sous-titre">Journal de bord du projet (30 derniers jours)</div>' + p.journal.map(function (j) { return '<div class="cr-info-item">' + esc(j.texte) + (j.responsable ? ' — @' + esc(j.responsable) : '') + '<span class="cr-info-date">' + esc(jourMois(j.le)) + '</span></div>'; }).join('') : '') +
+          '</div>';
+      }).join('') + '</article>';
   };
 
   var DATA_IMAGE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/;
-  /** Photos d'un élément dans le CR (seulement celles chargées ; m.images = { id: dataURL }). En « Grand », l'action est rappelée au-dessus. */
+  /** Photos d'un élément dans le CR (seulement celles chargées ; m.images = { id: dataURL }), légende seule (v19 imgCR). En « Grand », l'action est rappelée au-dessus. */
   C.figuresCR = function (r, m) {
     var imgs = (r.photos || []).filter(function (p) { return m.images && DATA_IMAGE.test(m.images[p.id] || ''); });
     if (!imgs.length) return '';
     return '<div class="cr-imgs t-' + esc(m.taille || 'normal') + '">' + imgs.map(function (p) {
-      // Photo ajoutée depuis le CR précédent : légende en rouge foncé, précédée de « ● nouvelle ».
-      var leg = p.nouveau ? '<span class="cr-nouveau">● nouvelle' + (p.legende ? ' — ' + esc(p.legende) : '') + '</span>' : esc(p.legende || '');
-      return '<figure><div class="cr-img-ctx">' + esc(r.texte) + '</div><img alt="" src="' + m.images[p.id] + '">' + (leg ? '<figcaption>' + leg + '</figcaption>' : '') + '</figure>';
+      return '<figure><div class="cr-img-ctx">' + esc(r.texte) + '</div><img alt="" src="' + m.images[p.id] + '">' + (p.legende ? '<figcaption>' + esc(p.legende) + '</figcaption>' : '') + '</figure>';
     }).join('') + '</div>';
   };
 
-  var STYLE_CR = '.cr-doc{font:12px/1.45 Arial,Helvetica,sans-serif;color:#111;max-width:780px;margin:0 auto}' +
-    '.cr-doc h1{font-size:19px;margin:2px 0}.cr-doc h2{font-size:13px;margin:16px 0 6px;padding-bottom:3px;border-bottom:1.5px solid #111;text-transform:uppercase;letter-spacing:.03em}' +
-    '.cr-tete{display:flex;justify-content:space-between;gap:16px;border-bottom:3px solid #111;padding-bottom:8px}.cr-affaire{font-weight:700}.cr-projet{color:#444}.cr-meta{text-align:right;color:#444;font-size:11px}' +
-    '.cr-doc table{width:100%;border-collapse:collapse}.cr-doc th{text-align:left;font-size:11px;font-weight:700;color:#111;background:#eee;padding:4px 6px;border:1px solid #bbb;height:auto}.cr-doc td{padding:4px 6px;border:1px solid #bbb;vertical-align:top;height:auto;color:#111}.cr-doc tr:hover td{background:none}' +
-    '.cr-m{font-size:11px;font-weight:700;white-space:nowrap}.cr-nouveau{color:#8b0000}.cr-clos{color:#14632e}.cr-gris{color:#666;font-size:11px}.cr-retard{color:#b00020}.cr-encours{color:#8a5a00}' +
-    '.cr-ligne-nouvelle td{background:#fff1f1}.cr-controle{border:3px solid #b00020;color:#b00020;font-weight:700;text-align:center;padding:6px;margin-bottom:10px;letter-spacing:.08em}' +
-    '.cr-alerte{color:#b00020;font-weight:700}.cr-pied{margin-top:20px;border-top:1px solid #999;padding-top:4px;color:#666;font-size:10px}.cr-doc ul{margin:0;padding-left:18px}' +
-    '.cr-notes{padding:3px 0 3px 10px;border-left:2px solid #ddd;margin-top:4px}.cr-note{font-size:11px;color:#555;padding:1px 0}.cr-note.is-new{color:#8b0000;font-weight:600}.cr-note-date{color:#999;font-size:10px;margin-left:6px;font-weight:400}.cr-reply{margin-left:14px}' +
-    '.cr-info-item{padding:5px 0;border-bottom:1px solid #eee}.cr-legende{font-size:11px;color:#555;margin:6px 0}.cr-ref{font-size:11.5px;color:#555;margin:-2px 0 8px}.cr-doc h3{font-size:12px;margin:10px 0 4px}.cr-terminees td{color:#14632e}.cr-doc table+table{margin-top:8px}' +
-    '.cr-imgs{display:flex;flex-wrap:wrap;gap:14px 16px;margin-top:8px;align-items:flex-start;--iw:320px;--ih:340px}.cr-imgs.t-compact{--iw:205px;--ih:210px}.cr-imgs.t-grand{--iw:660px;--ih:880px;justify-content:center}' +
-    '.cr-img-ctx{display:none}.t-grand .cr-img-ctx{display:block;font-size:10.5px;font-weight:600;color:#777;text-transform:uppercase;letter-spacing:.4px;padding-bottom:4px}' +
-    '.cr-imgs figure{margin:0;max-width:min(var(--iw),100%);page-break-inside:avoid;break-inside:avoid}.cr-imgs img{display:block;max-width:min(var(--iw),100%);max-height:var(--ih);width:auto;height:auto;border:1px solid #d8d8d6;border-radius:4px;background:#fff}' +
-    '.cr-imgs figcaption{font-size:10.5px;color:#555;font-style:italic;padding-top:4px;line-height:1.35}.cr-doc tr.cr-has-imgs>td{border-bottom:none;padding-bottom:2px}.cr-doc .cr-tr-imgs>td{padding:0 6px 12px}' +
-    '@media print{.cr-doc thead{display:table-header-group}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}' +
-    '@page{size:A4;margin:14mm 12mm 16mm}';
+  /* Feuille de style du document (v19 CR_CSS_DOC), limitée à .cr-doc : l'aperçu est posé dans la page de l'application. */
+  var D = '.cr-doc';
+  var STYLE_CR = D + '{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a;line-height:1.6;font-size:13px;max-width:820px;margin:0 auto}' +
+    D + ' *{box-sizing:border-box}' + D + ' .cr-header{border-bottom:3px solid #1a1a1a;padding-bottom:16px;margin-bottom:32px}' + D + ' .cr-affaire{font-size:11px;color:#888}' +
+    D + ' .cr-title{font-size:22px;font-weight:700;line-height:1.3}' + D + ' .cr-subtitle{font-size:13px;color:#666;margin-top:4px}' + D + ' .cr-crsubtitle{font-size:14px;font-weight:600;color:#E53E3E;margin-top:6px}' +
+    D + ' .cr-crnum{font-size:12px;font-weight:600;color:#888;margin-top:2px}' + D + ' .cr-edite{font-size:11px;color:#666;margin-top:2px}' +
+    D + ' .cr-section{margin-bottom:28px}' + D + ' .cr-section-title{font-size:14px;font-weight:700;text-transform:uppercase;letter-spacing:1px;margin-bottom:12px;padding-bottom:6px;border-bottom:1px solid #ddd}' +
+    D + ' .cr-section-title.red{color:#E53E3E;border-color:#E53E3E}' + D + ' .cr-section-title.green{color:#22854a;border-color:#22854a}' + D + ' .cr-sous-titre{margin-top:12px;font-size:12px}' +
+    D + ' .cr-table{width:100%;border-collapse:collapse;font-size:13px}' + D + ' .cr-table th{text-align:left;font-weight:600;padding:8px 10px;background:#f5f5f5;border:0;border-bottom:1px solid #ddd;color:#1a1a1a;height:auto}' +
+    D + ' .cr-table td{padding:8px 10px;border:0;border-bottom:1px solid #eee;vertical-align:top;height:auto}' + D + ' .cr-table tr:hover td{background:none}' + D + ' .cr-table+.cr-table{margin-top:8px}' +
+    D + ' .late{color:#E53E3E;font-weight:600}' + D + ' .encours{color:#7A5200;font-weight:600}' + D + ' .done-text td{color:#22854a}' + D + ' .cr-new,' + D + ' .done-text td.cr-new{color:#9B1C1C;font-weight:600}' +
+    D + ' .cr-tag{font-size:10.5px;font-weight:600;color:#9B1C1C;white-space:nowrap}' + D + ' .cr-ech{color:#999;font-size:11px;white-space:nowrap}' +
+    D + ' .cr-notes{padding:4px 0 4px 12px;border-left:2px solid #E8E8E6;margin-top:4px}' + D + ' .cr-note{font-size:11px;color:#666;padding:2px 0;font-weight:400}' + D + ' .cr-note.is-new{color:#9B1C1C;font-weight:500}' +
+    D + ' .cr-note-date{color:#aaa;font-size:10px;margin-left:6px;font-weight:400}' + D + ' .cr-reply{margin-left:16px;font-size:10px;color:#888;padding:1px 0;font-weight:400}' + D + ' .cr-reply.is-new{color:#9B1C1C;font-weight:500}' +
+    D + ' .cr-info-item{padding:6px 0;border-bottom:1px solid #f0f0f0;font-size:13px}' + D + ' .cr-info-date{color:#888;font-size:11px;margin-left:8px;font-weight:400}' + D + ' .cr-rdv-groupe{font-weight:600;font-size:13px;margin-top:6px}' +
+    D + ' .cr-legende{font-size:11px;color:#666;margin:-20px 0 24px}' + D + ' .cr-presents{font-size:12.5px;margin:-18px 0 22px}' + D + ' .cr-prochaine{font-size:12.5px;margin-top:18px;padding-top:8px;border-top:1px solid #ddd}' +
+    D + ' .cr-ref{font-size:11.5px;color:#666;margin:-4px 0 8px}' + D + ' .cr-vide{text-align:center;padding:40px;color:#aaa;font-size:14px}' +
+    D + ' .cr-imgs{display:flex;flex-wrap:wrap;gap:14px 16px;margin-top:10px;align-items:flex-start;--iw:320px;--ih:340px}' + D + ' .cr-imgs.t-compact{--iw:205px;--ih:210px}' + D + ' .cr-imgs.t-grand{--iw:660px;--ih:880px;justify-content:center}' +
+    D + ' .cr-img-ctx{display:none}' + D + ' .t-grand .cr-img-ctx{display:block;font-size:10.5px;font-weight:600;color:#8a8a86;text-transform:uppercase;letter-spacing:.4px;padding-bottom:4px}' +
+    D + ' .cr-imgs figure{margin:0;max-width:min(var(--iw),100%);page-break-inside:avoid;break-inside:avoid}' + D + ' .cr-imgs img{display:block;max-width:min(var(--iw),100%);max-height:var(--ih);width:auto;height:auto;border:1px solid #d8d8d6;border-radius:4px;background:#fff}' +
+    D + ' .cr-imgs figcaption{font-size:10.5px;color:#555;font-style:italic;padding-top:4px;line-height:1.35}' + D + ' .cr-table tr.cr-has-imgs>td{border-bottom:none;padding-bottom:2px}' + D + ' .cr-tr-imgs>td{padding:0 10px 14px;border-bottom:1px solid #eee}' +
+    '.cr-controle{border:2px dashed #B42318;color:#B42318;text-align:center;font-weight:700;font-size:12px;letter-spacing:.06em;padding:6px 10px;margin:0 0 18px}' +
+    '.cr-pied{margin-top:40px;padding-top:12px;border-top:1px solid #ddd;font-size:11px;color:#aaa;text-align:center;break-before:avoid;page-break-before:avoid}' +
+    '@media print{' + D + ' .cr-table thead{display:table-header-group}}';
   C.STYLE_CR = STYLE_CR;
 
-  /** Document HTML complet (impression et PDF). */
-  C.documentCR = function (c, m) {
-    return '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>CR n°' + c.numero + ' — ' + esc(m.affaire) + '</title><style>' + STYLE_CR + 'body{margin:0;padding:12px}</style></head><body>' + C.corpsCR(c, m) + '</body></html>';
+  /** Pages : A4 ; pied répété sur chaque feuille avec « page n / N » là où le navigateur sait le faire (v19 crDocument_). */
+  var chaineCss = function (s) { return '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ') + '"'; };
+  /** Document HTML complet (impression, PDF) : titre, contenu, pied (v19 crDocument_). */
+  C.documentImprimable = function (titre, contenu, pied) {
+    return '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>' + esc(titre) + '</title>' +
+      '<script>if(typeof CSSMarginRule!=="undefined")document.documentElement.className="mb";<\/script>' +
+      '<style>' + STYLE_CR + 'body{margin:0;padding:40px;-webkit-print-color-adjust:exact;print-color-adjust:exact}@media print{body{padding:0}}' +
+      '@page{size:A4;margin:14mm 12mm 16mm;@bottom-center{content:' + chaineCss(pied) + ' " · page " counter(page) " / " counter(pages);font:9px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#9a9a9a}}' +
+      '@media print{html.mb .cr-pied{display:none}}</style></head><body>' + contenu + '<div class="cr-pied">' + esc(pied) + '</div></body></html>';
   };
+  /**
+   * Document d'un CR par projet. m.controle : bandeau « DOCUMENT DE CONTRÔLE — NON ÉMIS » sur la première page et pied
+   * « CONTRÔLE, NON ÉMIS — … » sur chaque feuille (v19 printCRControle). Titre « CR<n> <projet> - <date longue> ».
+   */
+  C.documentCR = function (c, m) {
+    var j = jourLong(c.edite);
+    if (m.controle) {
+      return C.documentImprimable('CR' + c.numero + ' (contrôle) ' + m.projet + ' - ' + j,
+        '<div class="cr-controle">DOCUMENT DE CONTRÔLE — NON ÉMIS · le n°' + c.numero + ' n’est pas consommé, rien n’est enregistré ni déposé</div>' + C.corpsCR(c, m),
+        'CONTRÔLE, NON ÉMIS — CR n°' + c.numero + ' — ' + m.projet + ' — ' + j);
+    }
+    return C.documentImprimable('CR' + c.numero + ' ' + m.projet + ' - ' + j, C.corpsCR(c, m), 'CR n°' + c.numero + ' — ' + m.projet + ' — ' + j);
+  };
+  C.documentCRResponsable = function (c, m) {
+    var j = jourLong(c.edite);
+    return C.documentImprimable('CR ' + c.responsable + ' - ' + j, C.corpsCRResponsable(c, m), 'Compte rendu — ' + c.responsable + ' — ' + j);
+  };
+
+  /* ---------- CR émis : document remis, dépôt dans le Drive du projet (v19 crEmettre_, crDeposer_) ---------- */
+  var moi = ((window.AP2_AMORCE || {}).moi || {}).email || '';
+  var htmlSession = {}, depotsEnCours = {}, depotsEchoues = {};
+  /** Garde, pour la session, le document imprimé d'un CR émis : c'est lui qui est déposé (v19 _crHtmlSession). */
+  C.garderDocumentEmis = function (id, html) { htmlSession[id] = html; };
+  /**
+   * Méta d'un CR émis : figée dans l'instantané à l'émission (affaire, projet, client, site, taille des photos), pour que
+   * le document refait soit celui qui a été remis ; à défaut (ancien CR), celle d'aujourd'hui.
+   */
+  C.metaEmis = function (code, projet, inst) {
+    var f = inst.document || {}, aff = M.affaire(code) || {}, prj = (aff.projets || []).filter(function (p) { return p.id === projet; })[0];
+    return { affaire: f.affaire || code, nomAffaire: f.nomAffaire || aff.nom || '', projet: f.projet || (prj ? prj.nom : projet), client: f.client || aff.client || '', site: f.site || aff.site || '',
+      taille: TAILLES[f.taille] ? f.taille : C.tailleCR() };
+  };
+  /** Document d'un CR émis, refait depuis son instantané (photos rechargées) : réimpression sans PDF déposé, dépôt différé. */
+  C.documentEmis = function (code, projet, e) {
+    var inst = e.instantane, m = C.metaEmis(code, projet, inst);
+    return C.imagesCR(C.photosDuCR(inst, code, projet), m.taille).then(function (r) { m.images = r.images; return C.documentCR(inst, m); });
+  };
+  /** État du dépôt d'un CR pour « Derniers CR émis » : 'envoi', le message d'un échec, ou ''. */
+  C.etatDepot = function (id) { return depotsEnCours[id] ? 'envoi' : depotsEchoues[id] || ''; };
+  /**
+   * Dépose le document d'un CR émis : celui imprimé pendant la session, sinon refait depuis l'instantané. remplacer :
+   * « Réessayer » d'un dépôt fait en HTML. Un refus est retenu (pas de nouvel essai automatique) ; une coupure non.
+   */
+  C.deposerCR = function (code, projet, e, remplacer) {
+    if (depotsEnCours[e.id]) return depotsEnCours[e.id];
+    delete depotsEchoues[e.id];
+    var p = (htmlSession[e.id] ? Promise.resolve(htmlSession[e.id]) : C.documentEmis(code, projet, e)).then(function (html) {
+      return M.deposerCR(code, projet, e.id, html, remplacer);
+    }).then(function (d) {
+      delete depotsEnCours[e.id];
+      var n = ((d.cr && d.cr.emis) || []).filter(function (x) { return x.id === e.id; })[0], html = n && n.pdf && n.pdf.voie === 'html';
+      if (n && n.pdf && !html) delete htmlSession[e.id];
+      if (d.avertissement) ui.toast(d.avertissement, 'info');
+      else ui.toast(html ? '⚠ CR n°' + e.numero + ' déposé en HTML, pas en PDF' : '✓ PDF du CR n°' + e.numero + ' déposé dans Suivi chantier/CR', html ? 'info' : 'ok');
+      return d;
+    }, function (err) {
+      delete depotsEnCours[e.id];
+      if (err.code !== 'RESEAU') depotsEchoues[e.id] = err.message;
+      throw err;
+    });
+    depotsEnCours[e.id] = p;
+    return p;
+  };
+  /**
+   * Au retour du réseau (après la synchronisation) et au démarrage : dépose les CR émis sur cet appareil qui attendent
+   * leur PDF (case « Déposer chaque CR émis » cochée à l'émission) — v19 : file locale, « renvoyé tout seul au retour du réseau ».
+   */
+  C.deposerEnAttente = function () {
+    if (!M.etat().enLigne) return;
+    M.chantiers().forEach(function (c) {
+      var d = c.doc;
+      if (!d || d._local || !d.cr) return;
+      (d.cr.emis || []).forEach(function (e) {
+        if (e.pdf || e.depot === false || (moi && e.par !== moi) || depotsEnCours[e.id] || depotsEchoues[e.id] || !e.instantane) return;
+        C.deposerCR(c.code, c.projet, e).catch(function () { /* état affiché dans « Derniers CR émis » */ });
+      });
+    });
+  };
+  if (M.apresSynchro) M.apresSynchro(function () { C.deposerEnAttente(); });
 
   /**
    * Imprime un document HTML (cadre caché) → Promise, résolue une fois le dialogue d'impression rendu, rejetée si le

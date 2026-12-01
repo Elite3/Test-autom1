@@ -44,15 +44,20 @@
   g.PropertiesService = { getScriptProperties: function () { return script; }, getUserProperties: function () { return utilisateur; } };
   g.LockService = { getScriptLock: function () { return { tryLock: function () { return true; }, releaseLock: function () {} }; } };
   g.CacheService = { getScriptCache: function () { return { get: function (k) { return cache[k] === undefined ? null : cache[k]; }, put: function (k, v) { cache[k] = v; } }; } };
-  g.Session = { getActiveUser: function () { return { getEmail: function () { return g.FAUX_GAS.email; } }; }, getEffectiveUser: function () { return { getEmail: function () { return g.FAUX_GAS.email; } }; } };
+  g.Session = { getActiveUser: function () { return { getEmail: function () { return g.FAUX_GAS.email; } }; }, getEffectiveUser: function () { return { getEmail: function () { return g.FAUX_GAS.email; } }; }, getScriptTimeZone: function () { return 'Europe/Paris'; } };
   g.Utilities = {
     getUuid: function () { return (g.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2) + String(Date.now()); },
     base64Decode: function (b) { return new Octets(String(b)); },
     base64Encode: function (o) { return o instanceof Octets ? o.b64 : btoa(String(o)); },
-    newBlob: function (o, type, nom) { return { contenu: o, type: type, nom: nom, getBytes: function () { return o; }, getContentType: function () { return type; }, setName: function (x) { this.nom = x; return this; } }; }
+    newBlob: function (o, type, nom) { return { contenu: o, type: type, nom: nom, getBytes: function () { return o; }, getContentType: function () { return type; }, setName: function (x) { this.nom = x; return this; } }; },
+    // démo : heure locale du navigateur (motifs du serveur : yyyy MM dd HH mm et texte entre apostrophes)
+    formatDate: function (d, tz, motif) {
+      var z = function (n) { return ('0' + n).slice(-2); }, v = { yyyy: String(d.getFullYear()), MM: z(d.getMonth() + 1), dd: z(d.getDate()), HH: z(d.getHours()), mm: z(d.getMinutes()) };
+      return motif.replace(/'([^']*)'|yyyy|MM|dd|HH|mm/g, function (m, lit) { return lit !== undefined ? lit : v[m]; });
+    }
   };
   g.Logger = { log: function () {} };
-  g.HtmlService = { createHtmlOutput: function (h) { return { getAs: function (mime) { return { contenu: h, type: mime, nom: '', setName: function (n) { this.nom = n; return this; } }; } }; } };
+  g.HtmlService = { createHtmlOutput: function (h) { return { getAs: function (mime) { if (g.FAUX_GAS.pdfRefuse) throw new Error('Conversion refusée'); return { contenu: h, type: mime, nom: '', setName: function (n) { this.nom = n; return this; } }; } }; } };
   g.FAUX_GAS.evenements = []; g.FAUX_GAS.fils = [];
   g.CalendarApp = { getDefaultCalendar: function () { return { getEvents: function (debut, fin) {
     return g.FAUX_GAS.evenements.filter(function (e) { return e.debut < fin && e.fin > debut; }).map(function (e) {

@@ -88,14 +88,20 @@ export function environnement(fichiersGs) {
     },
     LockService: { getScriptLock: () => ({ tryLock: () => { if (etat.verrouLibre) etat.verrouTenu = true; return etat.verrouLibre; }, releaseLock() { etat.verrouTenu = false; } }) },
     CacheService: { getScriptCache: () => ({ get: k => (cache.has(k) ? cache.get(k) : null), put: (k, v) => cache.set(k, v) }) },
-    Session: { getActiveUser: () => ({ getEmail: () => etat.email }), getEffectiveUser: () => ({ getEmail: () => etat.email }) },
+    Session: { getActiveUser: () => ({ getEmail: () => etat.email }), getEffectiveUser: () => ({ getEmail: () => etat.email }), getScriptTimeZone: () => 'Europe/Paris' },
     Utilities: {
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
       computeDigest: (algo, texte) => Array.from(createHash('sha256').update(texte, 'utf8').digest()).map(o => (o > 127 ? o - 256 : o)),
       getUuid: () => randomUUID(),
       base64Decode: b => Array.from(Buffer.from(String(b), 'base64')).map(o => (o > 127 ? o - 256 : o)),
       base64Encode: octets => Buffer.from(Array.from(octets, o => o & 255)).toString('base64'),
-      newBlob: (octets, type, nom) => ({ contenu: Buffer.from(Array.from(octets, o => o & 255)), type, nom, getBytes() { return Array.from(this.contenu); }, getContentType() { return type; }, setName(n) { this.nom = n; return this; } })
+      newBlob: (octets, type, nom) => ({ contenu: typeof octets === 'string' ? octets : Buffer.from(Array.from(octets, o => o & 255)), type, nom, getBytes() { return Array.from(Buffer.from(this.contenu)); }, getContentType() { return type; }, setName(n) { this.nom = n; return this; } }),
+      // motifs utilisés par le serveur : yyyy MM dd HH mm et texte entre apostrophes
+      formatDate: (d, tz, motif) => {
+        const p = Object.fromEntries(new Intl.DateTimeFormat('fr-FR', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+          .formatToParts(d).map(x => [x.type, x.value]));
+        return motif.replace(/'([^']*)'|yyyy|MM|dd|HH|mm/g, (m, lit) => lit !== undefined ? lit : { yyyy: p.year, MM: p.month, dd: p.day, HH: p.hour, mm: p.minute }[m]);
+      }
     },
     CalendarApp: {
       getDefaultCalendar() {
@@ -112,7 +118,7 @@ export function environnement(fichiersGs) {
       }
     },
     HtmlService: { createHtmlOutput: h => ({ contenu: h, setTitle() { return this; }, addMetaTag() { return this; },
-      getAs: mime => ({ contenu: '%PDF ' + h, type: mime, nom: '', setName(n) { this.nom = n; return this; } }) }) }
+      getAs: mime => { if (etat.pdfRefuse) throw new Error('Conversion refusée'); return { contenu: '%PDF ' + h, type: mime, nom: '', setName(n) { this.nom = n; return this; } }; } }) }
   };
   vm.createContext(ctx);
   for (const f of fichiersGs) vm.runInContext(readFileSync(f, 'utf8'), ctx, { filename: path.basename(f) });

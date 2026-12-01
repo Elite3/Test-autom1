@@ -11,7 +11,7 @@ var CHANTIER_ = (function () {
   var LIBELLES_FORCAGE = { forcage: 'Forçage', shunt: 'Shunt', pontage: 'Pontage', simulation: 'Simulation', inhibition: 'Défaut inhibé', autre: 'Autre' };
   /** Au-delà de ce nombre de jours sans écriture, un projet qui a des actions ouvertes « dort » (v19 OUBLI_JOURS_DORMANT). */
   var JOURS_DORMANT = 30;
-  var MAX = { texte: 2000, responsable: 40, note: 2000, champ: 200, photos: 100, supprimees: 30, import: 500, notesImport: 50 };
+  var MAX = { texte: 2000, responsable: 40, note: 2000, champ: 200, photos: 100, supprimees: 30, import: 500, notesImport: 50, instantane: 1000000 };
 
   function Refus(message) { var e = new Error(message); e.saisie = true; return e; }
   function a(o, k) { return o !== null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k); }
@@ -77,8 +77,8 @@ var CHANTIER_ = (function () {
     });
     return r;
   }
-  /** Photos d'un élément pour un CR ; `depuis` (date du CR précédent, '' si aucun) marque celles ajoutées après. */
-  var photosDe = function (el, depuis) { return (el.photos || []).map(function (p) { return { id: p.id, legende: p.legende || '', fichier: p.fichier || null, nouveau: !!depuis && String(p.le || '') > depuis }; }); };
+  /** Photos d'un élément pour un CR : légende seule, sans marque de nouveauté (v19 imgCR). */
+  var photosDe = function (el) { return (el.photos || []).map(function (p) { return { id: p.id, legende: p.legende || '', fichier: p.fichier || null }; }); };
 
   function vide(code, projet) {
     return { format: 'autopilot2-chantier', version: 1, rev: 0, affaire: code, projet: projet, actions: [], forcages: [], notes: [], rdv: [], mails: [],
@@ -101,6 +101,33 @@ var CHANTIER_ = (function () {
   }
 
   var HORO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/;
+  function plusMinutes(iso, n) { var t = Date.parse(iso); return isNaN(t) ? iso : new Date(t + n * 60000).toISOString(); }
+  /**
+   * Instantané d'un CR calculé par l'appareil (ce qui a été imprimé), relu avant d'être gardé : taille bornée, listes
+   * attendues, n° et heure de l'émission, comptes recalculés. Les fichiers Drive des photos viennent du document, jamais
+   * de la copie envoyée (une photo ne peut citer que les fichiers du projet). null si absent.
+   */
+  function instantaneRecu(v, doc, numero, le) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+    var brut = JSON.stringify(v);
+    if (brut.length > MAX.instantane) throw Refus('Compte rendu trop volumineux pour être enregistré.');
+    var c = JSON.parse(brut);
+    ['requises', 'terminees', 'journal', 'rdv', 'forcages'].forEach(function (k) { c[k] = Array.isArray(c[k]) ? c[k].filter(function (o) { return o && typeof o === 'object' && !Array.isArray(o); }) : []; });
+    c.numero = numero; c.edite = le;
+    [].concat(c.requises, c.terminees, c.journal).forEach(function (l) {
+      l.photos = (Array.isArray(l.photos) ? l.photos : []).filter(function (p) { return p && typeof p.id === 'string'; }).slice(0, MAX.photos).map(function (p) {
+        var t = trouverPhoto(doc, p.id);
+        return { id: p.id.slice(0, 200), legende: String(p.legende || '').slice(0, MAX.champ), fichier: (t && t.photo.fichier) || null };
+      });
+    });
+    c.compte = compteCR(c.requises, c.terminees, c.journal);
+    return c;
+  }
+  function compteCR(requises, terminees, journal) {
+    return { requises: requises.length, terminees: terminees.length, notes: journal.length, clotures: terminees.filter(function (z) { return z.cloturee; }).length,
+      reports: requises.filter(function (z) { return z.etait; }).length, nouvelles: requises.filter(function (z) { return z.nouveau; }).length,
+      photos: [].concat(requises, terminees, journal).reduce(function (n, z) { return n + (z.photos || []).length; }, 0) };
+  }
   /** Trace { par, le } relue d'une copie venue du navigateur ; illisible : celle du geste en cours. */
   function trace(t, ctx) {
     return t && typeof t === 'object' && HORO.test(String(t.le || '')) ? { par: String(t.par || '').slice(0, 200), le: String(t.le) } : { par: ctx.par, le: ctx.le };
@@ -323,12 +350,16 @@ var CHANTIER_ = (function () {
       doc.mails.push({ id: ctx.id('mel'), threadId: id, sujet: txt(m.sujet, 'sujet', MAX.champ), de: txt(m.de, 'expéditeur', MAX.champ), date: String(m.date || ''),
         extrait: txt(String(m.extrait || '').slice(0, 300), 'extrait', 300), lien: /^https:\/\/mail\.google\.com\//.test(String(m.lien || '')) ? String(m.lien) : '', rattache: { par: ctx.par, le: ctx.le } });
     },
-    /** Préparation de la réunion : présents (gardés d'un CR à l'autre), prochaine réunion, libellé du CR. */
+    /**
+     * Préparation de la réunion : présents (gardés d'un CR à l'autre), prochaine réunion, libellé du CR (☰ Gestion des
+     * projets), et la case « Déposer chaque CR émis dans le Drive du projet » (v19 archiverAuto, cochée par défaut).
+     */
     majReunion: function (doc, x) {
       var cr = blocCR(doc);
       if (a(x, 'presents')) cr.presents = txt(x.presents, 'présents', MAX.note);
       if (a(x, 'prochaine')) cr.prochaine = txt(x.prochaine, 'prochaine réunion', MAX.champ);
       if (a(x, 'libelle')) cr.libelle = txt(x.libelle, 'libellé du CR', MAX.champ);
+      if (a(x, 'depotAuto')) cr.depotAuto = x.depotAuto !== false;
     },
     /** ✎ n° : fixe le numéro du prochain CR (un numéro déjà émis est accepté mais signalé dans le contenu du CR). */
     fixerNumeroCR: function (doc, x) {
@@ -337,21 +368,37 @@ var CHANTIER_ = (function () {
       blocCR(doc).prochainNumero = n;
     },
     /**
-     * Émet le CR n°N : fige un instantané (contenu du CR à cet instant), consomme le numéro, vide « prochaine réunion ».
-     * Ce qui était « nouveau depuis le dernier CR » ne l'est plus après l'émission.
+     * Émet le CR n°N et garde ce qui a été imprimé (v19 crEmettre_ : le n° et l'heure sont fixés au clic, sur l'appareil).
+     * x.numero, x.le (heure de l'appareil), x.aujourdhui et x.instantane (contenu calculé par l'appareil) sont enregistrés
+     * tels quels, même si l'op part plus tard (hors ligne) ou est rejouée après un CONFLIT : le PDF déposé et la
+     * réimpression restent le document remis en réunion. Sans instantané (ancien appel), le contenu est calculé ici.
+     * Un numéro pris entre-temps est gardé (jamais renuméroté) ; « Derniers CR émis » signale le doublon. Ce qui était
+     * « nouveau depuis le dernier CR » ne l'est plus après l'émission ; « prochaine réunion » est vidée.
      */
     emettreCR: function (doc, x, ctx) {
-      var cr = blocCR(doc), jour = /^\d{4}-\d{2}-\d{2}$/.test(String(x.aujourdhui || '')) ? x.aujourdhui : ctx.le.slice(0, 10);
-      var contenu = contenuCR(doc, jour, ctx.le);
-      cr.emis.push({ id: ctx.id('cr'), numero: cr.prochainNumero, le: ctx.le, par: ctx.par, libelle: cr.libelle, presents: cr.presents, prochaine: cr.prochaine,
-        compte: contenu.compte, instantane: contenu, pdf: null });
-      cr.prochainNumero = cr.prochainNumero + 1;
+      var cr = blocCR(doc);
+      var le = HORO.test(String(x.le || '')) && String(x.le) <= plusMinutes(ctx.le, 10) ? String(x.le) : ctx.le;
+      var jour = /^\d{4}-\d{2}-\d{2}$/.test(String(x.aujourdhui || '')) ? x.aujourdhui : le.slice(0, 10);
+      var n = parseInt(x.numero, 10), numero = n >= 1 && n <= 9999 ? n : cr.prochainNumero;
+      var deja = cr.emis.some(function (e) { return e.numero === numero; });
+      var contenu = instantaneRecu(x.instantane, doc, numero, le) || contenuCR(doc, jour, le);
+      var e = { id: ctx.id('cr'), numero: numero, le: le, par: ctx.par, libelle: String(contenu.libelle || ''), presents: String(contenu.presents || ''), prochaine: String(contenu.prochaine || ''),
+        compte: contenu.compte, instantane: contenu, pdf: null };
+      // v19 « (n° repris volontairement) » : numéro déjà émis, repris par « ✎ n° » avant d'imprimer
+      if (deja && x.reprise === true) e.reprise = true;
+      if (cr.depotAuto === false) e.depot = false;   // case « Déposer chaque CR émis » décochée : pas de dépôt automatique
+      cr.emis.push(e);
+      cr.prochainNumero = Math.max(cr.prochainNumero, numero + 1);
       cr.prochaine = '';
     },
-    /** Le serveur note le PDF déposé sur Drive pour un CR émis. */
+    /**
+     * Le serveur note le fichier déposé sur Drive pour un CR émis : voie 'direct' (PDF) ou 'html' (conversion refusée
+     * par Google, document déposé en HTML ; « Réessayer » le remplace par un PDF).
+     */
     noterPdfCR: function (doc, x) {
       var e = trouver(blocCR(doc).emis, x.id, 'CR');
-      e.pdf = { fichier: txt(x.fichier, 'fichier', 200, true), nom: txt(x.nom, 'nom', MAX.champ), lien: /^https:\/\/(drive|docs)\.google\.com\//.test(String(x.lien || '')) ? String(x.lien) : '' };
+      e.pdf = { fichier: txt(x.fichier, 'fichier', 200, true), nom: txt(x.nom, 'nom', MAX.champ), lien: /^https:\/\/(drive|docs)\.google\.com\//.test(String(x.lien || '')) ? String(x.lien) : '',
+        voie: x.voie === 'html' ? 'html' : 'direct' };
     },
     detacherMail: function (doc, x) { trouver(doc.mails, x.id, 'Mail'); doc.mails = doc.mails.filter(function (r) { return r.id !== x.id; }); },
     /**
@@ -442,44 +489,48 @@ var CHANTIER_ = (function () {
       }
     };
   }
-  /** Contenu du CR à cet instant : ce que montrent l'aperçu, le document imprimé et l'instantané figé à l'émission. */
+  /** Instant (ms) d'un début de rendez-vous ; une date seule ('AAAA-MM-JJ', journée entière) = minuit à l'heure locale. */
+  function instantRdv(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : Date.parse(String(s || ''));
+  }
+  /**
+   * Contenu du CR à cet instant : ce que montrent l'aperçu, le document imprimé et l'instantané figé à l'émission
+   * (v19 renderExport). Actions requises dans l'ordre v19 : en retard, en cours, à valider, à faire, planifié, puis
+   * échéance ; terminées puis journal de bord (toutes les infos non archivées), des plus récentes aux plus anciennes ;
+   * rendez-vous passés depuis le CR précédent (début entre son émission et maintenant) puis à venir.
+   */
   function contenuCR(doc, aujourdhui, maintenant) {
     var cr = doc.cr || { presents: '', prochaine: '', libelle: '', prochainNumero: 1, emis: [] }, m = depuisCR(doc), premier = !m.dernier;
-    var marque = function (act) { return premier ? '' : m.nouveau(act) ? 'nouveau' : ''; };
-    var depuisLe = m.dernier ? m.dernier.le : '';
-    // Notes (fil de commentaires) et photos de chaque élément, reprises sous la ligne dans le CR.
-    var notesDe = function (el) { return filNotes(el.notes).map(function (n) { return { texte: n.texte, par: n.par, le: n.le, reponseA: n.reponseA || null, nouveau: !premier && String(n.le) > depuisLe }; }); };
-    var ligne = function (act) {
-      var e = etat(act, aujourdhui);
-      return { id: act.id, texte: act.texte, responsable: act.responsable || '', echeance: act.echeance || null, statut: act.statut, etat: e,
-        reports: (act.reports || []).filter(function (r) { return r.a > r.de; }).length, echeanceInitiale: act.echeanceInitiale || null,
-        nouveau: marque(act) === 'nouveau', etait: premier ? null : m.etait(act), cloturee: premier ? false : m.cloturee(act), termine: act.termine ? act.termine.le : null,
-        notes: notesDe(act), photos: photosDe(act, depuisLe) };
-    };
-    var actives = trier(doc.actions, aujourdhui).filter(function (z) { return z.type !== 'info'; });
-    var requises = actives.filter(function (z) { return z.statut !== 'termine'; }).map(ligne);
-    var terminees = actives.filter(function (z) { return z.statut === 'termine'; }).map(ligne);
     var depuis = m.dernier ? m.dernier.le : '';
-    // Une info plus ancienne que le dernier CR y revient si une note ou une photo lui a été ajoutée depuis (comme dans le Suivi).
-    var recente = function (z) { return [].concat(z.notes || [], z.photos || []).some(function (n) { return String(n.le || '') > depuis; }); };
+    // Notes (fil de commentaires) et photos de chaque élément, reprises sous la ligne dans le CR.
+    var notesDe = function (el) { return filNotes(el.notes).map(function (n) { return { texte: n.texte, par: n.par, le: n.le, reponseA: n.reponseA || null, nouveau: !premier && String(n.le) > depuis }; }); };
+    var ligne = function (act) {
+      return { id: act.id, texte: act.texte, responsable: act.responsable || '', echeance: act.echeance || null, statut: act.statut, etat: etat(act, aujourdhui),
+        reports: (act.reports || []).filter(function (r) { return r.a > r.de; }).length, echeanceInitiale: act.echeanceInitiale || null,
+        nouveau: !premier && m.nouveau(act), etait: premier ? null : m.etait(act), cloturee: premier ? false : m.cloturee(act), termine: act.termine ? act.termine.le : null,
+        notes: notesDe(act), photos: photosDe(act) };
+    };
+    var tri = trierSuivi(doc.actions, aujourdhui);
+    var requises = tri.ouvertes.map(ligne), terminees = tri.terminees.map(ligne);
     // Journal de bord = les infos seulement, comme en v19 : les notes du journal du Cockpit n'entrent jamais dans le CR.
-    var journal = doc.actions.filter(function (z) { return z.type === 'info' && !z.archive; }).map(function (z) { return { id: z.id, le: z.cree.le, texte: z.texte, par: z.cree.par, nouveau: !premier && m.nouveau(z), notes: notesDe(z), photos: photosDe(z, depuisLe), recent: recente(z) }; })
-      .filter(function (j) { var garder = !depuis || j.le > depuis || j.recent; delete j.recent; return garder; })
+    var journal = doc.actions.filter(function (z) { return z.type === 'info' && !z.archive; })
+      .map(function (z) { return { id: z.id, le: z.cree.le, texte: z.texte, responsable: z.responsable || '', par: z.cree.par, nouveau: !premier && m.nouveau(z), notes: notesDe(z), photos: photosDe(z) }; })
       .sort(function (p, q) { return String(q.le).localeCompare(String(p.le)); });
-    var rdv = doc.rdv.filter(function (r) { return !depuis || r.debut > depuis || r.debut.slice(0, 10) >= aujourdhui; })
-      .map(function (r) { return { titre: r.titre, debut: r.debut, journee: r.journee, lieu: r.lieu, avenir: r.debut.slice(0, 10) >= aujourdhui }; })
-      .sort(function (p, q) { return p.debut.localeCompare(q.debut); });
+    var t = Date.parse(maintenant || ''), tDepuis = depuis ? Date.parse(depuis) : -Infinity;
+    if (isNaN(t)) t = Date.parse(aujourdhui + 'T12:00:00Z');
+    var rdv = doc.rdv.filter(function (r) { var d = instantRdv(r.debut); return !isNaN(d) && (d > t || (d > tDepuis && d <= t)); })
+      .map(function (r) { return { titre: r.titre, debut: r.debut, journee: r.journee, lieu: r.lieu, avenir: instantRdv(r.debut) > t }; })
+      .sort(function (p, q) { return String(p.debut).localeCompare(String(q.debut)); });
     // « Prochaine réunion » : la saisie l'emporte ; sinon le prochain rendez-vous rattaché (mis en forme par l'affichage, à l'heure locale).
     var prochaine = cr.prochaine || '', r1 = rdv.filter(function (r) { return r.avenir; })[0];
     return {
       numero: cr.prochainNumero, numeroDejaEmis: (cr.emis || []).some(function (e) { return e.numero === cr.prochainNumero; }),
       precedent: m.dernier ? { numero: m.dernier.numero, le: m.dernier.le } : null, edite: maintenant || '', libelle: cr.libelle, presents: cr.presents, prochaine: prochaine,
-      prochaineRdv: !prochaine && r1 ? { titre: r1.titre, debut: r1.debut, journee: r1.journee } : null,
+      prochaineRdv: !prochaine && r1 ? { titre: r1.titre, debut: r1.debut, journee: r1.journee, lieu: r1.lieu } : null,
       requises: requises, terminees: terminees, journal: journal, rdv: rdv,
       forcages: doc.forcages.filter(function (f) { return !f.leve; }).map(function (f) { return { adresse: f.adresse, automate: f.automate, zone: f.zone, motif: f.motif, pose: f.pose.le }; }),
-      compte: { requises: requises.length, terminees: terminees.length, notes: journal.length, clotures: terminees.filter(function (z) { return z.cloturee; }).length,
-        reports: requises.filter(function (z) { return z.etait; }).length, nouvelles: requises.filter(function (z) { return z.nouveau; }).length,
-        photos: [].concat(requises, terminees, journal).reduce(function (n, z) { return n + (z.photos || []).length; }, 0) }
+      compte: compteCR(requises, terminees, journal)
     };
   }
 

@@ -303,7 +303,8 @@
     }
     function enSaisie() {
       var a = document.activeElement;
-      return contenu.contains(a) && estTexte(a) && !!a.value && !a.closest('[data-envoi]');
+      // « Prochaine réunion » pré-remplie par le prochain rendez-vous (v19) et pas touchée : pas une saisie en cours
+      return contenu.contains(a) && estTexte(a) && !!a.value && !a.closest('[data-envoi]') && !(a.hasAttribute('data-propose') && a.value === a.defaultValue);
     }
     function garderSaisies() {
       var g = { champs: {}, focus: '' }, actif = document.activeElement;
@@ -669,10 +670,14 @@
     function documentAvecPhotos(c, controle, emis) {
       return CU.imagesCR(CU.photosDuCR(c, code, projet), CU.tailleCR()).then(function (r) { return CU.documentCR(c, meta(controle, emis, r.images)); });
     }
-    function deposer(e) {
-      return documentAvecPhotos(e.instantane, false, true).then(function (html) { return M.deposerCR(code, projet, e.id, html); })
-        .then(function (d) { doc = d; ui.toast('PDF du CR n°' + e.numero + ' déposé dans Drive (Suivi chantier / CR)'); peindre(); },
-          function (err) { ui.toast(err.code === 'RESEAU' ? 'PDF du CR n°' + e.numero + ' à déposer au retour du réseau' : err.message, err.code === 'RESEAU' ? 'info' : 'nok'); });
+    /** Dépôt (ou nouvel essai) du document d'un CR émis ; la liste « Derniers CR émis » montre l'état. */
+    function deposer(e, remplacer) {
+      var p = CU.deposerCR(code, projet, e, remplacer).then(function (d) { doc = d; peindre(); }, function (err) {
+        ui.toast(err.code === 'RESEAU' ? 'CR n°' + e.numero + ' : pas encore déposé (hors ligne) — renvoyé tout seul au retour du réseau' : err.message, err.code === 'RESEAU' ? 'info' : 'nok');
+        peindre();
+      });
+      peindre();   // « dépôt en cours… »
+      return p;
     }
     /** Bascule « Par projet » / « Par responsable » de l'onglet CR. */
     function basculeCR() {
@@ -750,17 +755,15 @@
     function referenceImprimee(d) { return (d.modifie && d.modifie.le) || M.etat().le || '2000-01-01T00:00:00Z'; }
 
     /* ---- CR par responsable (v19 AT-F68) : tous projets confondus, non numéroté ---- */
-    function peindreCRResp(z, j) {
+    function peindreCRResp(z, j, boutons) {
       var tous = chantiersConnus(), liste = CHANTIER_.responsables(tous), ecr = ctx.peut('ecriture'), nonLues = nonLus();
       if (respChoisi && !liste.some(function (r) { return r.cle === respChoisi; })) respChoisi = '';
-      var tete = ui.el('<section class="carte"><header>Compte rendu par responsable</header><div class="corps"><div class="rang" style="align-items:flex-end">' +
-        '<label class="champ" style="min-width:240px">Responsable<select id="cr-resp"><option value="">— choisir —</option>' +
-        liste.map(function (r) { return '<option value="' + esc(r.cle) + '"' + (r.cle === respChoisi ? ' selected' : '') + '>' + esc(r.libelle) + '</option>'; }).join('') + '</select></label>' +
-        '<span class="attenue">toutes ses actions, tous projets confondus</span>' +
-        (ecr ? '<button class="btn prim" type="button" data-generer-resp' + (respChoisi ? '' : ' disabled') + '>Générer</button>' : '') + '</div>' +
-        '<p class="attenue">Non numéroté. « Générer » relit les chantiers (en ligne) et imprime le compte rendu ; une fois l\'impression confirmée, le rouge de cette personne est effacé dans chacun de ses projets, pour ce qui a été imprimé ; le CR par projet n\'est pas touché.</p></div></section>');
-      tete.querySelector('#cr-resp').addEventListener('change', function (e) { respChoisi = e.target.value; peindre(); });
-      z.appendChild(tete);
+      // v19 : « Générer » dans l'en-tête ; « Choisis un responsable : … toutes ses actions, tous projets confondus »
+      if (ecr) boutons.appendChild(ui.el('<button class="btn prim" type="button" data-generer-resp' + (respChoisi ? '' : ' disabled') + '>' + AP2.icone('documents') + ' Générer</button>'));
+      var aide = ui.el('<p class="aide-cr">Choisis un responsable : <select id="cr-resp" aria-label="Responsable"><option value="">— choisir —</option>' +
+        liste.map(function (r) { return '<option value="' + esc(r.cle) + '"' + (r.cle === respChoisi ? ' selected' : '') + '>' + esc(r.libelle) + '</option>'; }).join('') + '</select> <span class="attenue">toutes ses actions, tous projets confondus</span></p>');
+      aide.querySelector('#cr-resp').addEventListener('change', function (e) { respChoisi = e.target.value; peindre(); });
+      z.appendChild(aide);
       // Affaires non chargées : signalées, avec « Réessayer » (lecture en ligne)
       var avertLus = ui.el('<div class="avert-photos avert-non-lus" role="status"' + (nonLues.n ? '' : ' hidden') + '><span></span> <button class="btn petit" type="button">Réessayer</button></div>');
       avertLus.querySelector('span').textContent = nonLues.n ? '⚠ ' + texteNonLues(nonLues) + ' : leurs actions manquent à ce compte rendu.' : '';
@@ -770,12 +773,13 @@
         lireNonLues().then(peindre);
       });
       z.appendChild(avertLus);
+      z.appendChild(reglagePhotos());   // v19 : le choix Photos est toujours affiché, dans les deux vues
       if (!respChoisi) { z.appendChild(ui.el('<div>' + ui.vide(liste.length ? 'Choisissez un responsable ci-dessus.' : 'Aucun responsable pour le moment (aucune action ne porte de responsable).') + '</div>')); return; }
       var c = CHANTIER_.contenuCRResponsable(tous, respChoisi, j, new Date().toISOString());
       var refs = CU.photosDuCRResp(c), taille = CU.tailleCR();
       var avert = ui.el('<div class="avert-photos" role="status" hidden><span></span> <button class="btn petit" type="button">Recharger les photos</button></div>');
       var apercu = ui.el('<section class="carte apercu-cr"><header>Aperçu — ' + esc(c.responsable) + ' <span class="attenue">' + c.compte.projets + ' projet' + (c.compte.projets > 1 ? 's' : '') + ' · ' + c.compte.requises + ' à faire · ' + c.compte.terminees + ' terminées · ' + c.compte.nouvelles + ' nouvelles</span></header><div class="feuille"></div></section>');
-      var feuille = apercu.querySelector('.feuille'), style = '<style>' + CU.STYLE_CR.replace(/@page\{[^}]*\}/, '') + '</style>';
+      var feuille = apercu.querySelector('.feuille'), style = '<style>' + CU.STYLE_CR + '</style>';
       var peindreApercu = function (images) { feuille.innerHTML = style + CU.corpsCRResponsable(c, { images: images || {}, taille: taille }); };
       var chargerPhotos = function () {
         if (!refs.length) return Promise.resolve();
@@ -790,100 +794,144 @@
         var b = this; b.disabled = true; b.textContent = 'Chargement…';
         chargerPhotos().then(function () { b.disabled = false; b.textContent = 'Recharger les photos'; });
       });
-      if (c.compte.photos) z.appendChild(reglagePhotos());
       z.appendChild(avert);
       z.appendChild(apercu);
       peindreApercu({}); chargerPhotos();
-      var bg = tete.querySelector('[data-generer-resp]');
-      if (bg) bg.addEventListener('click', function () { genererCRResp(c.responsable, respChoisi); });
+      var bg = boutons.querySelector('[data-generer-resp]');
+      if (bg) bg.addEventListener('click', function () { genererCRResp(c.responsable, respChoisi, bg); });
     }
 
     /**
-     * « Générer » le CR d'une personne : (1) en ligne, relire les chantiers et les affaires non chargées ; (2) composer
-     * et imprimer ; (3) demander si l'impression a réussi ; (4) seulement alors effacer son rouge, projet par projet,
-     * avec pour référence la date serveur de la copie imprimée.
+     * « Générer » le CR d'une personne, comme en v19 (printCRResponsable) : un clic, sans fenêtre de confirmation.
+     * (1) En ligne, relire les chantiers et les affaires non chargées ; s'il en reste d'illisibles, « Imprimer quand
+     * même ? » ; (2) composer et imprimer ; (3) dès l'impression lancée, effacer son rouge projet par projet, avec pour
+     * référence la date serveur de la copie imprimée. Impression refusée : rien n'est remis à zéro.
      */
-    function genererCRResp(nom, cle) {
-      var nl = nonLus(), enLigne = M.etat().enLigne;
-      ui.modale({ titre: 'Générer le compte rendu de ' + nom + ' ?', corps: '<p>Les chantiers sont relus' + (enLigne ? '' : ' (sans réseau : copie de cet appareil)') + ', puis le compte rendu est imprimé. Une fois l\'impression confirmée, ce qui y figurait en rouge pour ' + esc(nom) + ' ne le sera plus au prochain compte rendu par responsable.</p>' +
-        (nl.n ? '<p class="avert-photos">⚠ ' + esc(texteNonLues(nl)) + (enLigne ? ' : lecture avant l\'impression.' : ' : sans réseau, leurs actions ne figureront pas dans ce compte rendu.') + '</p>' : '') +
-        '<p class="attenue">Le CR par projet et son rouge ne changent pas.</p>',
-        actions: [{ libelle: 'Annuler' }, { libelle: 'Générer', prim: true, fn: function () {
-          return relireTout().then(function () {
-            var tous2 = chantiersConnus(), c2 = CHANTIER_.contenuCRResponsable(tous2, cle, M.aujourdhui(), new Date().toISOString());
-            if (!c2.projets.length) throw new Error('Aucune action attribuée à ' + nom + ' : rien à imprimer.');
-            var refsRouge = {};
-            tous2.forEach(function (t) { refsRouge[t.code + '/' + t.projet] = referenceImprimee(t.doc); });
-            var restent = nonLus();
-            return CU.imagesCR(CU.photosDuCRResp(c2), CU.tailleCR()).then(function (r) {
-              return CU.imprimerPuis(CU.documentCRResponsable(c2, { images: r.images, taille: CU.tailleCR() }));
-            }).then(function () {
-              setTimeout(function () { confirmerImpression(c2, refsRouge, restent); }, 0);   // une fois cette fenêtre fermée
-            }, function (e) { throw new Error(e.message + ' Le rouge n\'a pas été effacé.'); });
-          });
-        } }] });
+    function genererCRResp(nom, cle, b) {
+      if (b.disabled) return;
+      b.disabled = true;
+      relireTout().then(function () {
+        var restent = nonLus();
+        if (!restent.n) return true;
+        return new Promise(function (ok) {
+          ui.modale({ titre: 'Imprimer quand même ?', corps: '<p>⚠ ' + esc(texteNonLues(restent)) + ' : leurs actions manqueront à ce compte rendu.</p>', surFermeture: function () { ok(false); },
+            actions: [{ libelle: 'Annuler', fn: function () { ok(false); } }, { libelle: 'Imprimer quand même', prim: true, fn: function () { ok(true); } }] });
+        });
+      }).then(function (go) {
+        if (!go) return;
+        var tous2 = chantiersConnus(), c2 = CHANTIER_.contenuCRResponsable(tous2, cle, M.aujourdhui(), new Date().toISOString());
+        if (!c2.projets.length) throw new Error('Aucune action attribuée à ' + nom + ' : rien à imprimer.');
+        var refsRouge = {};
+        tous2.forEach(function (t) { refsRouge[t.code + '/' + t.projet] = referenceImprimee(t.doc); });
+        return CU.imagesCR(CU.photosDuCRResp(c2), CU.tailleCR()).then(function (r) {
+          return CU.imprimerPuis(CU.documentCRResponsable(c2, { images: r.images, taille: CU.tailleCR() }));
+        }).then(function () { return effacerRouge(c2, refsRouge); }, function (e) {
+          throw new Error(e.message + ' Le compte rendu n’a pas été remis à zéro : le rouge de ' + c2.responsable + ' est gardé.');
+        });
+      }).catch(function (err) { ui.toast(err.message, 'nok'); }).then(function () { b.disabled = false; });
     }
-    function confirmerImpression(c2, refsRouge, restent) {
-      ui.modale({ titre: 'Le compte rendu de ' + c2.responsable + ' est-il imprimé ?', corps: '<p>Si oui, ce qui y figure en rouge ne le sera plus au prochain compte rendu de ' + esc(c2.responsable) + ' (' + c2.projets.length + ' projet' + (c2.projets.length > 1 ? 's' : '') + '). Ce qui a été noté après l\'impression reste en rouge.</p>' +
-        (restent.n ? '<p class="attenue">⚠ ' + esc(texteNonLues(restent)) + ' : hors de ce compte rendu, leur rouge n\'est pas touché.</p>' : '') +
-        '<p class="attenue">Impression annulée ou ratée : gardez le rouge, puis générez à nouveau.</p>',
-        actions: [{ libelle: 'Non, garder le rouge' }, { libelle: 'Oui, effacer le rouge', prim: true, fn: function () {
-          var une = function (pr, encore) {
-            var x = { operation: 'noterCRResponsable', responsable: c2.cle, libelle: c2.responsable, le: refsRouge[pr.code + '/' + pr.projet] };
-            return M.chantierAppliquer(pr.code, pr.projet, x).catch(function (e) {
-              // Révision dépassée (un collègue a écrit depuis) : on relit et on renvoie la MÊME référence, celle de la copie
-              // imprimée ; ce qui a été écrit depuis porte une date serveur postérieure et reste donc rouge.
-              if (e.code === 'CONFLIT' && encore) return M.rafraichir().then(function () { return une(pr, false); });
-              throw e;
-            });
-          };
-          return c2.projets.reduce(function (p, pr) { return p.then(function () { return une(pr, true); }); }, Promise.resolve()).then(function () {
-            var local = M.etat().attente > 0;
-            ui.toast('Compte rendu de ' + c2.responsable + ' : rouge effacé dans ' + c2.projets.length + ' projet' + (c2.projets.length > 1 ? 's' : '') + (local ? ' (' + M.quandEnvoi() + ')' : ''), local ? 'info' : 'ok');
-            doc = M.chantier(code, projet) || doc; peindre();
-          });
-        } }] });
+    /** Efface le rouge de la personne dans chaque projet imprimé (référence : la copie imprimée). */
+    function effacerRouge(c2, refsRouge) {
+      var une = function (pr, encore) {
+        var x = { operation: 'noterCRResponsable', responsable: c2.cle, libelle: c2.responsable, le: refsRouge[pr.code + '/' + pr.projet] };
+        return M.chantierAppliquer(pr.code, pr.projet, x).catch(function (e) {
+          // Révision dépassée (un collègue a écrit depuis) : on relit et on renvoie la MÊME référence, celle de la copie
+          // imprimée ; ce qui a été écrit depuis porte une date serveur postérieure et reste donc rouge.
+          if (e.code === 'CONFLIT' && encore) return M.rafraichir().then(function () { return une(pr, false); });
+          throw e;
+        });
+      };
+      return c2.projets.reduce(function (p, pr) { return p.then(function () { return une(pr, true); }); }, Promise.resolve()).then(function () {
+        var local = M.etat().attente > 0;
+        ui.toast('Compte rendu de ' + c2.responsable + ' imprimé : rouge remis à zéro dans ' + c2.projets.length + ' projet' + (c2.projets.length > 1 ? 's' : '') + (local ? ' (' + M.quandEnvoi() + ')' : ''), local ? 'info' : 'ok');
+        doc = M.chantier(code, projet) || doc; peindre();
+      });
     }
 
+    var jourHeureCR = function (iso) { return CU.jourHeure(iso); };
+    /** v19 crDoublons_ : n° émis plusieurs fois sans reprise volontaire → { n: [CR…] } (traces gardées, rien n'est renuméroté). */
+    function doublons(emis) {
+      var par = {}, r = {};
+      emis.forEach(function (e) { if (e.reprise !== true) (par[e.numero] = par[e.numero] || []).push(e); });
+      Object.keys(par).forEach(function (n) { if (par[n].length > 1) r[n] = par[n].slice().sort(function (a, b) { return String(a.le).localeCompare(String(b.le)); }); });
+      return r;
+    }
+    /** Ligne d'un CR émis (v19 renderJournalCR_) : n°, date et heure, comptes, puis l'état du dépôt dans le Drive. */
+    function ligneEmis(e, dbl, ecr) {
+      var c = e.compte || {}, p = e.pdf, etat = CU.etatDepot(e.id), pl = function (n, m) { return n + ' ' + m + (n > 1 ? 's' : ''); };
+      var comptes = [pl(c.requises || 0, 'requise'), pl(c.terminees || 0, 'terminée'), pl(c.notes || 0, 'note')];
+      if (c.clotures) comptes.push(pl(c.clotures, 'clôture'));
+      if (c.reports) comptes.push(pl(c.reports, 'report'));
+      var enDouble = (dbl[e.numero] || []).some(function (x) { return x.id === e.id; });
+      var lien = function (t) { return p && /^https:\/\//.test(p.lien || '') ? ' <a class="crj-lien" href="' + esc(p.lien) + '" target="_blank" rel="noopener">' + t + '</a>' : ''; };
+      var arch;
+      if (p && p.voie !== 'html') arch = '<span class="crj-ok">✓ PDF déposé dans Suivi chantier/CR</span>' + lien('📄 Réimprimer (PDF du Drive)');
+      else if (p) arch = '<span class="crj-ko">⚠ déposé en HTML, pas en PDF</span>' + lien('ouvrir') + (ecr && !doc._local ? ' <button class="btn petit" type="button" data-reessayer="' + esc(e.id) + '"' + (etat === 'envoi' ? ' disabled' : '') + '>Réessayer</button>' : '');
+      else if (etat === 'envoi') arch = '<span class="crj-att">dépôt en cours…</span>';
+      else if (etat) arch = '<span class="crj-ko">⚠ pas déposé : ' + esc(etat) + '</span>' + (ecr ? ' <button class="btn petit" type="button" data-deposer="' + esc(e.id) + '">Réessayer</button>' : '');
+      else if (e.depot !== false && e.par === ctx.moi.email && (doc._local || !M.etat().enLigne)) arch = '<span class="crj-ko">⚠ pas encore déposé (hors ligne)</span> <span class="crj-gris">— gardé sur cet appareil, renvoyé tout seul au retour du réseau</span>';
+      else arch = '<span class="crj-gris">non déposé</span>' + (ecr && !doc._local ? ' <button class="btn petit" type="button" data-deposer="' + esc(e.id) + '">Déposer le PDF</button>' : '');
+      // Sans PDF déposé, « Réimprimer » refait le document depuis ce qui a été figé à l'émission
+      if (!p || p.voie === 'html') arch += ' <button class="btn petit" type="button" data-reimprimer="' + esc(e.id) + '">Réimprimer</button>';
+      return '<li><b>CR n°' + e.numero + '</b>' + (enDouble ? ' <span class="crj-ko">⚠ n° en double</span>' : e.reprise === true ? ' <span class="crj-gris">(n° repris volontairement)</span>' : '') +
+        ' — émis le ' + esc(jourHeureCR(e.le)) + ' · ' + comptes.join(' · ') + '<br>' + arch + '</li>';
+    }
+
+    /**
+     * Onglet CR, disposition v19 : titre « Compte rendu » et boutons à droite, bascule Par projet / Par responsable,
+     * phrase d'aide, bloc de la réunion (Présents, Prochaine réunion, « Derniers CR émis », case de dépôt), Photos, aperçu.
+     */
     function peindreCR(z, j) {
+      var tete = ui.el('<div class="rang tete-cr"><h2>Compte rendu</h2><span class="rang cr-boutons"></span></div>');
+      var boutons = tete.querySelector('.cr-boutons');
+      z.appendChild(tete);
       z.appendChild(basculeCR());
-      if (vueCR === 'resp') { peindreCRResp(z, j); return; }
+      if (vueCR === 'resp') { peindreCRResp(z, j, boutons); return; }
       var cr = doc.cr || CHANTIER_.vide(code, projet).cr;
       var contenu = CHANTIER_.contenuCR(doc, j, new Date().toISOString());
       var ecr = ctx.peut('ecriture');
-      var form = ui.el('<section class="carte"><header>Réunion</header><div class="corps formulaire">' +
-        ui.champ('presents', 'Présents (gardés d\'un CR à l\'autre)', cr.presents, { long: true, max: 2000, indice: 'Damien (AutoPilot), Thomas (électricien), M. Martin (exploitant)' }) +
-        '<div class="deux-col">' + ui.champ('prochaine', 'Prochaine réunion (vidée à chaque CR)', cr.prochaine, { max: 200, indice: CU.prochaine(contenu) || 'ex. jeudi 15/10 à 9 h, sur site' }) +
-        ui.champ('libelle', 'Libellé du CR', cr.libelle, { max: 200, indice: 'ex. Réunion de chantier' }) + '</div>' +
-        (ecr ? '<div class="rang"><button class="btn" type="button" data-controle>' + AP2.icone('documents') + ' Contrôle</button><button class="btn prim" type="button" data-generer>Générer le CR n°' + contenu.numero + '</button>' +
-          '<button class="btn discret" type="button" data-numero>✎ n°</button><span class="attenue">Contrôle imprime le même document marqué « non émis », sans consommer de numéro.</span></div>' : '') + '</div></section>');
-      if (ecr) {
-        form.addEventListener('change', function (e) {
-          var c = e.target.closest('#ch-presents,#ch-prochaine,#ch-libelle'); if (!c) return;
-          var x = { operation: 'majReunion' }; x[c.name] = c.value;
-          ecrire(x).catch(function (err) { ui.toast(err.message, 'nok'); });
-        });
-        form.addEventListener('click', function (e) {
-          if (e.target.closest('[data-controle]')) documentAvecPhotos(CHANTIER_.contenuCR(doc, j, new Date().toISOString()), true, false).then(CU.imprimer);
-          if (e.target.closest('[data-numero]')) ui.modale({ titre: 'Numéro du prochain CR', corps: '<div class="formulaire">' + ui.champ('numero', 'Prochain numéro', String(cr.prochainNumero), { type: 'number' }) + '</div><p class="attenue">Un numéro déjà émis est accepté et signalé sur le CR (« numéro repris volontairement »).</p>',
-            actions: [{ libelle: 'Annuler' }, { libelle: 'Fixer', prim: true, fn: function (mo) { return ecrire({ operation: 'fixerNumeroCR', numero: mo.racine.querySelector('#ch-numero').value }, 'Numéro fixé'); } }] });
-          if (e.target.closest('[data-generer]')) ui.modale({ titre: 'Générer le CR n°' + contenu.numero + ' ?', corps: '<p>Le compte rendu fige l\'état du projet à cette minute : il est numéroté, imprimé et déposé en PDF dans Drive.</p><p>Ce qui est « nouveau depuis le dernier CR » ne le sera plus, et la prochaine réunion est vidée.</p>',
-            actions: [{ libelle: 'Annuler' }, { libelle: 'Générer le CR n°' + contenu.numero, prim: true, fn: function () {
-              return ecrire({ operation: 'emettreCR' }).then(function () {
-                var e2 = CHANTIER_.dernierCR(doc);
-                documentAvecPhotos(e2.instantane, false, true).then(CU.imprimer);
-                if (doc._local) { ui.toast('CR n°' + e2.numero + ' émis sur cet appareil : PDF déposé au retour du réseau', 'info'); return; }
-                return deposer(e2);
-              });
-            } }] });
-        });
-      }
-      z.appendChild(form);
-      // Taille des photos (réglage de l'appareil, comme en v19) et avertissement « photo(s) pas encore chargée(s) »
-      var taille = CU.tailleCR(), reglage = reglagePhotos();
+      boutons.innerHTML = '<button class="btn" type="button" data-controle title="Imprimer l’aperçu pour relecture : ne consomme pas de numéro, ne dépose rien, garde le rouge « nouveau »">🖨 Contrôle</button>' +
+        (ecr ? '<button class="btn prim" type="button" data-generer title="Impression effective : émet le CR (numéro consommé, journal, dépôt dans le Drive)">' + AP2.icone('documents') + ' Générer CR n°' + contenu.numero + '</button>' +
+          '<button class="btn" type="button" data-numero title="Changer le numéro du prochain CR">✎ n°</button>' : '');
+      z.appendChild(ui.el('<p class="aide-cr attenue">Aperçu du compte rendu. « Générer » émet le CR : numéroté, daté à la minute, listé dans « Derniers CR émis » et déposé dans le Drive du projet. « Contrôle » imprime le même document marqué « non émis », sans consommer de numéro. « ✎ n° » change le numéro du prochain CR.</p>'));
+      // Bloc de la réunion (v19 renderJournalCR_)
+      var proposee = cr.prochaine ? '' : CU.prochaine(contenu), emis = (cr.emis || []).slice().reverse(), dbl = doublons(cr.emis || []);
+      var nsDbl = Object.keys(dbl).sort(function (a, b) { return a - b; });
+      var bloc = ui.el('<section class="carte crj"><div class="corps"><div class="deux-col">' +
+        ui.champ('presents', 'Présents', cr.presents, { max: 2000, indice: 'Noms et sociétés — gardés d’un CR à l’autre' }) +
+        '<div>' + ui.champ('prochaine', 'Prochaine réunion', proposee || cr.prochaine, { max: 200, indice: 'ex. jeudi 15/10 à 9 h, sur site' }) +
+        (proposee ? '<span class="crj-gris">📅 proposée par le prochain rendez-vous rattaché — modifiable</span>' : '') + '</div></div>' +
+        (nsDbl.length ? '<div class="crj-ko" role="alert">⚠ ' + nsDbl.map(function (n) { return 'Le CR n°' + n + ' a été émis ' + dbl[n].length + ' fois (' + dbl[n].map(function (e) { return esc(jourHeureCR(e.le)); }).join(' et ') + ')'; }).join(' ; ') +
+          ' : en général, deux appareils l’ont numéroté sans s’être échangé leurs données (un n° repris volontairement avec « ✎ n° » n’est pas compté). Les traces sont gardées ; aucun CR émis n’est renuméroté (il est déjà remis). Le prochain CR portera le n°' + contenu.numero + ' — préviens les destinataires si deux documents portent le même numéro.</div>' : '') +
+        '<details class="crj-liste"' + (emis.length ? ' open' : '') + '><summary>Derniers CR émis (' + emis.length + ')</summary>' +
+        (emis.length ? '<ul>' + emis.slice(0, 6).map(function (e) { return ligneEmis(e, dbl, ecr); }).join('') + '</ul>' +
+          (emis.length > 6 ? '<details class="crj-plus"><summary>+ ' + (emis.length - 6) + ' plus anciens</summary><ul>' + emis.slice(6).map(function (e) { return ligneEmis(e, dbl, ecr); }).join('') + '</ul></details>' : '')
+          : '<p class="crj-gris">Aucun CR émis pour ce projet. Chaque CR généré sera listé ici, avec sa date, son heure et son PDF.</p>') + '</details>' +
+        '<label class="crj-auto"><input type="checkbox" id="cr-depot-auto"' + (cr.depotAuto !== false ? ' checked' : '') + (ecr ? '' : ' disabled') + '> Déposer chaque CR émis dans le Drive du projet (Affaires/' + esc(code) + '/Suivi chantier/CR/)</label></div></section>');
+      if (proposee) bloc.querySelector('#ch-prochaine').setAttribute('data-propose', '');
+      if (!ecr) bloc.querySelectorAll('#ch-presents,#ch-prochaine').forEach(function (c) { c.disabled = true; });
+      var cible = function (id) { return (cr.emis || []).filter(function (x) { return x.id === id; })[0]; };
+      bloc.addEventListener('change', function (e) {
+        if (!ecr) return;
+        if (e.target.id === 'cr-depot-auto') { ecrire({ operation: 'majReunion', depotAuto: e.target.checked }).catch(function (err) { ui.toast(err.message, 'nok'); }); return; }
+        var c = e.target.closest('#ch-presents,#ch-prochaine'); if (!c) return;
+        var x = { operation: 'majReunion' }; x[c.name] = c.value;
+        ecrire(x).catch(function (err) { ui.toast(err.message, 'nok'); });
+      });
+      bloc.addEventListener('click', function (e) {
+        var r = e.target.closest('[data-reimprimer]'), d = e.target.closest('[data-deposer]'), re = e.target.closest('[data-reessayer]');
+        if (r) CU.documentEmis(code, projet, cible(r.dataset.reimprimer)).then(CU.imprimer);
+        if (d && !d.disabled) { d.disabled = true; deposer(cible(d.dataset.deposer)); }
+        if (re && !re.disabled) { re.disabled = true; deposer(cible(re.dataset.reessayer), true); }
+      });
+      z.appendChild(bloc);
+      // Numéro déjà émis (repris avec ✎ n°) : dit à l'écran, jamais imprimé (v19)
+      if (contenu.numeroDejaEmis) z.appendChild(ui.el('<div class="avert-photos" role="status">⚠ Le CR n°' + contenu.numero + ' a déjà été émis pour ce projet : il sera marqué « n° repris volontairement » dans « Derniers CR émis ».</div>'));
+      // Taille des photos (réglage de l'appareil, toujours affiché comme en v19) et « photo(s) pas encore chargée(s) »
+      var taille = CU.tailleCR();
       var avert = ui.el('<div class="avert-photos" role="status" hidden><span></span> <button class="btn petit" type="button">Recharger les photos</button></div>');
       var apercu = ui.el('<section class="carte apercu-cr"><header>Aperçu du CR n°' + contenu.numero + ' <span class="attenue">' + contenu.compte.requises + ' à faire · ' + contenu.compte.terminees + ' terminées · ' + contenu.compte.nouvelles + ' nouvelles' + (contenu.compte.photos ? ' · ' + contenu.compte.photos + ' photo' + (contenu.compte.photos > 1 ? 's' : '') : '') + '</span></header><div class="feuille"></div></section>');
-      var feuille = apercu.querySelector('.feuille'), styleApercu = '<style>' + CU.STYLE_CR.replace(/@page\{[^}]*\}/, '') + '</style>';
+      var feuille = apercu.querySelector('.feuille'), styleApercu = '<style>' + CU.STYLE_CR + '</style>';
       function peindreApercu(images) { feuille.innerHTML = styleApercu + CU.corpsCR(contenu, meta(false, false, images)); }
       function chargerPhotos() {
         var refs = CU.photosDuCR(contenu, code, projet);
@@ -900,30 +948,73 @@
         chargerPhotos().then(function () { b.disabled = false; b.textContent = 'Recharger les photos'; });
       });
       peindreApercu({});
-      if (contenu.compte.photos) z.appendChild(reglage);
+      z.appendChild(reglagePhotos());
       z.appendChild(avert);
       z.appendChild(apercu);
       chargerPhotos();
-      var emis = (cr.emis || []).slice().reverse();
-      var ge = ui.groupe({ titre: 'Derniers CR émis', icone: 'documents', compteur: emis.length, vide: 'Aucun CR émis pour ce projet.', lignes: emis.map(function (e) {
-        var c = e.compte || {};
-        return { code: 'n°' + e.numero, libelle: (e.libelle || 'Compte rendu') + ' — ' + ui.date(e.le), detail: [c.requises + ' requises', c.terminees + ' terminées', c.clotures + ' clôtures', c.reports + ' reports', e.par].join(' · '),
-          valeur: '<span class="rang">' + (e.pdf && e.pdf.lien ? '<a class="btn petit discret" href="' + esc(e.pdf.lien) + '" target="_blank" rel="noopener">PDF ✓</a>' : (ecr && !doc._local ? '<button class="btn petit" type="button" data-deposer="' + esc(e.id) + '">Déposer le PDF</button>' : '<span class="attenue">PDF à déposer</span>')) +
-            '<button class="btn petit" type="button" data-reimprimer="' + esc(e.id) + '">Réimprimer</button></span>' };
-      }) });
-      ge.addEventListener('click', function (e) {
-        var r = e.target.closest('[data-reimprimer]'), d = e.target.closest('[data-deposer]');
-        var cible = function (id) { return (cr.emis || []).filter(function (x) { return x.id === id; })[0]; };
-        if (r) documentAvecPhotos(cible(r.dataset.reimprimer).instantane, false, true).then(CU.imprimer);
-        if (d) { d.disabled = true; deposer(cible(d.dataset.deposer)); }
+      boutons.addEventListener('click', function (e) {
+        if (e.target.closest('[data-controle]')) {
+          documentAvecPhotos(CHANTIER_.contenuCR(doc, M.aujourdhui(), new Date().toISOString()), true, false).then(function (html) {
+            return CU.imprimerPuis(html).then(function () { ui.toast('Impression de contrôle — aucun numéro consommé, rien de déposé'); }, function (err) { ui.toast(err.message, 'nok'); });
+          });
+        }
+        var g = e.target.closest('[data-generer]'); if (g) generer(g);
+        if (e.target.closest('[data-numero]')) changerNumero();
       });
-      z.appendChild(ge);
+    }
+
+    /**
+     * « Générer CR n°N » (v19 printCR) : un clic, sans confirmation. Le contenu est figé à la minute (n°, heure de
+     * l'appareil, état du projet, taille des photos), imprimé, émis avec ce qui a été imprimé, puis déposé dans le Drive
+     * (case cochée) ; hors ligne, le dépôt part tout seul au retour du réseau.
+     */
+    function generer(b) {
+      if (b.disabled) return;
+      b.disabled = true;
+      var maintenant = new Date().toISOString(), j2 = M.aujourdhui(), taille = CU.tailleCR();
+      var c = CHANTIER_.contenuCR(doc, j2, maintenant), depot = !doc.cr || doc.cr.depotAuto !== false;
+      c.document = { affaire: code, nomAffaire: aff.nom || '', projet: nomProjet, client: aff.client || '', site: aff.site || '', taille: taille };
+      CU.imagesCR(CU.photosDuCR(c, code, projet), taille).then(function (r) {
+        var html = CU.documentCR(c, meta(false, true, r.images));
+        return ecrire({ operation: 'emettreCR', numero: c.numero, le: maintenant, aujourdhui: j2, instantane: c, reprise: !!c.numeroDejaEmis }).then(function (d) {
+          var e = ((d.cr && d.cr.emis) || []).filter(function (x) { return x.le === maintenant && x.numero === c.numero; }).pop() || CHANTIER_.dernierCR(d);
+          CU.garderDocumentEmis(e.id, html);
+          return CU.imprimerPuis(html).then(function () { return true; }, function () { return false; }).then(function (imprime) {
+            var attente = !!d._local;
+            ui.toast('CR n°' + e.numero + ' émis le ' + jourHeureCR(e.le) + (depot ? ' — dépôt dans le Drive ' + (!attente ? 'en cours' : M.etat().enLigne ? 'après l’envoi' : 'au retour du réseau') : '') +
+              (imprime ? '' : ' — fenêtre d’impression bloquée : réimprime-le depuis « Derniers CR émis »'), imprime ? 'ok' : 'info');
+            if (depot && !attente) deposer(e);
+          });
+        });
+      }).catch(function (err) { ui.toast(err.message, 'nok'); }).then(function () { b.disabled = false; });
+    }
+
+    /** « ✎ n° » (v19 changerNumeroCR) : numéro du prochain CR ; un n° déjà émis, ou des n° suivants déjà émis, demandent confirmation. */
+    function changerNumero() {
+      var actuel = (doc.cr && doc.cr.prochainNumero) || 1;
+      ui.modale({ titre: 'Numéro du prochain CR', corps: '<div class="formulaire">' + ui.champ('numero', 'Numéro du prochain compte rendu pour « ' + nomProjet + ' » :', String(actuel), { type: 'number' }) + '</div><p class="attenue">(les suivants continueront à partir de lui)</p>',
+        actions: [{ libelle: 'Annuler' }, { libelle: 'OK', prim: true, fn: function (mo) {
+          var n = Number(String(mo.racine.querySelector('#ch-numero').value).trim());
+          if (!Number.isInteger(n) || n < 1 || n > 9999) throw new Error('Un nombre entier, de 1 à 9999.');
+          if (n === actuel) return;
+          var emisCR = (doc.cr && doc.cr.emis) || [], deja = emisCR.filter(function (e) { return e.numero === n; });
+          var apres = emisCR.map(function (e) { return e.numero; }).filter(function (k, i, l) { return k > n && l.indexOf(k) === i; }).sort(function (a, b) { return a - b; });
+          var fixer = function () { return ecrire({ operation: 'fixerNumeroCR', numero: n }, 'Prochain CR : n°' + n); };
+          if (!deja.length && !apres.length) return fixer();
+          var plus = apres.length > 1, lesSuivants = plus ? 'Les CR n°' + apres.join(', ') : 'Le CR n°' + apres[0], reprendront = 'les CR suivants reprendront ' + (plus ? 'ces numéros' : 'ce numéro');
+          var texte = (deja.length ? 'Le CR n°' + n + ' a déjà été émis le ' + jourHeureCR(deja[deja.length - 1].le) + '.' : '') +
+            (!apres.length ? '' : deja.length ? ' (' + lesSuivants + ' aussi : ' + reprendront + '.)' : lesSuivants + (plus ? ' ont' : ' a') + ' déjà été émis : ' + reprendront + '.');
+          setTimeout(function () {
+            ui.modale({ titre: 'Numéroter quand même ?', corps: '<p>' + esc(texte) + '</p><p>Numéroter quand même le prochain n°' + n + ' ?</p>', actions: [{ libelle: 'Annuler' }, { libelle: 'OK', prim: true, fn: fixer }] });
+          }, 0);
+        } }] });
     }
 
     var vuLe = M.etat().le;
     arreter = M.sur(function (r) {
       if (!contenu.isConnected) { arreter(); return; }
       if (r.le !== vuLe) { vuLe = r.le; recharger(); }   // recharger attend la fin d'une saisie en cours
+      else if (M.revChantier(code, projet) !== null && M.revChantier(code, projet) !== doc.rev && !doc._local) recharger();   // dépôt d'un CR fait en arrière-plan
     });
     peindre();
     // « Ouvrir » du Cockpit (#chantier/<code>/<projet>/suivi/<id>) : montrer la carte de l'action, centrée et entourée

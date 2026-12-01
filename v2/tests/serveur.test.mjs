@@ -225,7 +225,10 @@ test('compte rendu : émission puis dépôt du PDF sur Drive, rejouable sans dou
   assert.equal(cr.numero, 1);
   const d1 = appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: cr.id, html: '<h1>CR n°1</h1><script>alert(1)</script>' });
   assert.equal(d1.ok, true);
-  assert.match(d1.r.cr.emis[0].pdf.nom, /^CR1 24-117 prj-projet-traitement \d{4}-\d{2}-\d{2}\.pdf$/);
+  // E51 : nom v19 « chantier-CR<n>-<Projet>-AAAA-MM-JJ-HHhMM », à l'heure locale du script
+  const local = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(cr.le)).replace(' ', '-').replace(':', 'h');
+  assert.equal(d1.r.cr.emis[0].pdf.nom, 'chantier-CR1-TRAITEMENT-' + local + '.pdf');
+  assert.equal(d1.r.cr.emis[0].pdf.voie, 'direct');
   const racine = env.ctx.DriveApp.getFolderById(env.script.getProperty('AP2_RACINE_ID'));
   const dossierCR = racine.getFoldersByName('Affaires').next().getFoldersByName('24-117').next().getFoldersByName('Suivi chantier').next().getFoldersByName('CR').next();
   assert.equal(dossierCR.fichiers.length, 1);
@@ -233,6 +236,33 @@ test('compte rendu : émission puis dépôt du PDF sur Drive, rejouable sans dou
   appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: cr.id, html: '<h1>CR n°1</h1>' });
   assert.equal(dossierCR.fichiers.length, 1, 'pas de second PDF');
   assert.equal(appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: 'cr-inconnu', html: '<p>x</p>' }).code, 'ABSENT');
+});
+
+test('E50 deposerCR : conversion PDF refusée → document déposé en HTML ; « Réessayer » le remplace par le PDF', () => {
+  const env = installe();
+  const prj = avecProjet(env);
+  let r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-ht-action01', operation: 'ajouterAction', texte: 'Câblage' }).r;
+  r = appel(env, 'chantier', 'appliquer', { code: '24-117', projet: prj, rev: r.rev, op: 'op-ht-emis0001', operation: 'emettreCR' }).r;
+  const cr = r.cr.emis[0];
+  env.etat.pdfRefuse = true;
+  const d1 = appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: cr.id, html: '<h1>CR n°1</h1>' });
+  assert.equal(d1.ok, true);
+  const p1 = d1.r.cr.emis[0].pdf;
+  assert.equal(p1.voie, 'html');
+  assert.match(p1.nom, /^chantier-CR1-TRAITEMENT-.*\.html$/);
+  assert.match(d1.r.avertissement, /déposé en HTML/);
+  const dossierCR = dossierAffaire(env, 'Suivi chantier', 'CR');
+  assert.equal(vivants(dossierCR).length, 1);
+  appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: cr.id, html: '<h1>CR n°1</h1>' });
+  assert.equal(vivants(dossierCR).length, 1, 'sans « Réessayer », le dépôt HTML est gardé');
+  const d2 = appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: cr.id, html: '<h1>CR n°1</h1>', remplacer: true });
+  assert.equal(d2.r.cr.emis[0].pdf.fichier, p1.fichier, 'toujours refusé : l\'ancien dépôt reste');
+  env.etat.pdfRefuse = false;
+  const d3 = appel(env, 'chantier', 'deposerCR', { code: '24-117', projet: prj, id: cr.id, html: '<h1>CR n°1</h1>', remplacer: true });
+  assert.equal(d3.r.cr.emis[0].pdf.voie, 'direct');
+  assert.match(d3.r.cr.emis[0].pdf.nom, /\.pdf$/);
+  assert.equal(vivants(dossierCR).length, 1, 'le fichier HTML part à la corbeille');
+  assert.equal(dossierCR.fichiers.find(f => f.id === p1.fichier).corbeille, true);
 });
 
 test('photos : dépôt Drive avec l\'image, renvoi sans doublon, relecture, légende = nom du fichier, corbeille', () => {

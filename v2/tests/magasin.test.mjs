@@ -292,6 +292,31 @@ test('C3 saisies hors ligne pendant qu\'un collègue écrit sur le même projet 
   assert.equal(o.reseau.journal.filter(x => x.code === 'CONFLIT').length, 1, 'un seul conflit, résolu par la relecture');
 });
 
+test('C1 CR émis hors ligne pendant qu\'un collègue écrit : renvoyé avec ses propres valeurs (n°, heure, contenu imprimé), jamais renuméroté ; E38 rappel après la synchro', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  let rappels = 0;
+  o.M.apresSynchro(() => { rappels++; });
+  couper(o);
+  const d0 = o.M.chantier('24-117', PRJ(srv));
+  const le = new Date(Date.now() - 60000).toISOString();
+  const imprime = o.ctx.CHANTIER_.contenuCR(d0, o.M.aujourdhui(), le);
+  const local = await o.M.chantierAppliquer('24-117', PRJ(srv), { operation: 'emettreCR', numero: imprime.numero, le, aujourdhui: o.M.aujourdhui(), instantane: imprime });
+  assert.equal(local._local, true);
+  const idCR = local.cr.emis[0].id;
+  // le collègue ajoute une action et émet le n°1 avant le retour du réseau
+  let rev = srv.doc().rev;
+  rev = srv.appel('chantier', 'appliquer', { code: '24-117', projet: PRJ(srv), rev, op: 'op-collegue-cr1', operation: 'ajouterAction', texte: 'Ajout du collègue' }).r.rev;
+  srv.appel('chantier', 'appliquer', { code: '24-117', projet: PRJ(srv), rev, op: 'op-collegue-cr2', operation: 'emettreCR' });
+  await retablir(o); await vider();
+  assert.deepEqual(etatsFile(o), [], 'pas de fenêtre « Réappliquer » : l\'émission est renvoyée telle quelle');
+  const e = srv.doc().cr.emis.find(x => x.id === idCR);
+  assert.equal(e.numero, 1, 'n° imprimé gardé (doublon signalé, pas renuméroté)');
+  assert.equal(e.le, le, 'heure de l\'appareil');
+  assert.equal(e.instantane.requises.length, imprime.requises.length, 'contenu imprimé, sans l\'ajout du collègue');
+  assert.ok(rappels >= 1, 'le noyau est rappelé après la synchronisation (dépôt des CR en attente)');
+});
+
 test('C3 geste en ligne sur une version dépassée : rejoué sur la version actuelle, sans perte ni message de conflit', async () => {
   const srv = serveur();
   const o = await ouvert(srv);

@@ -172,7 +172,7 @@ test('photos : id dérivé de l\'op, légende, retrait, plafond ; reprises avec 
   op({ operation: 'commenterAction', id: 'act-act1', texte: 'Borniers repris à 50 %' }, 'op-com1', '2026-11-26T08:00:00.000Z');
   op({ operation: 'emettreCR', aujourdhui: '2026-11-26' }, 'op-cr1', '2026-11-26T10:00:00.000Z');
   const l1 = d.cr.emis[0].instantane.requises[0];
-  assert.deepEqual(J(l1.photos), [{ id: 'pho-photo1', legende: 'Avant reprise', fichier: null, nouveau: false }]);
+  assert.deepEqual(J(l1.photos), [{ id: 'pho-photo1', legende: 'Avant reprise', fichier: null }], 'légende seule, sans marque de nouveauté (v19 imgCR)');
   assert.equal(l1.notes[0].texte, 'Borniers repris à 50 %');
   assert.equal(l1.notes[0].nouveau, false, 'rien n\'est marqué au CR n°1');
   op({ operation: 'commenterAction', id: 'act-act1', texte: 'Terminé côté armoire' }, 'op-com2', '2026-11-27T08:00:00.000Z');
@@ -259,35 +259,97 @@ test('CR par responsable : une op d\'impression plus ancienne (rejouée après c
   assert.equal(d.crResp.ERIC.le, '2026-11-30T21:00:00.000Z', 'une impression plus récente avance la date');
 });
 
-test('CR du projet : une note ou une photo récente sur une info ancienne paraît au CR suivant', () => {
+test('E37 CR du projet : le journal de bord garde toutes les infos non archivées, d\'un CR à l\'autre (v19 renderExport)', () => {
   const d = C.vide('24-117', 'prj-a');
   const op = (x, o, le) => C.appliquer(d, x, { par: 'tech@x.fr', le, op: o });
-  op({ operation: 'ajouterAction', type: 'info', texte: 'Livraison armoire' }, 'op-inf1', '2026-11-01T08:00:00.000Z');
+  op({ operation: 'ajouterAction', type: 'info', texte: 'Livraison armoire', responsable: 'Thomas' }, 'op-inf1', '2026-11-01T08:00:00.000Z');
   op({ operation: 'ajouterAction', type: 'info', texte: 'Info sans suite' }, 'op-inf2', '2026-11-02T08:00:00.000Z');
   op({ operation: 'emettreCR', aujourdhui: '2026-11-05' }, 'op-cr1', '2026-11-05T10:00:00.000Z');
   op({ operation: 'commenterAction', id: 'act-inf1', texte: 'Porte abîmée' }, 'op-com1', '2026-11-10T08:00:00.000Z');
+  op({ operation: 'ajouterAction', type: 'info', texte: 'Décision du 11' }, 'op-inf3', '2026-11-11T08:00:00.000Z');
   let c = C.contenuCR(d, '2026-11-12', '2026-11-12T10:00:00.000Z');
-  assert.deepEqual(J(c.journal.map(j => j.texte)), ['Livraison armoire'], 'info ancienne reprise pour sa note récente, l\'autre non');
-  assert.deepEqual(J(c.journal[0].notes.map(n => n.nouveau)), [true], 'la note est marquée nouvelle');
+  assert.deepEqual(J(c.journal.map(j => j.texte)), ['Décision du 11', 'Info sans suite', 'Livraison armoire'], 'toutes les infos, de la plus récente à la plus ancienne');
+  assert.deepEqual(J(c.journal.map(j => j.nouveau)), [true, false, false], 'seule l\'info d\'après le CR n°1 est marquée');
+  assert.equal(c.journal[2].responsable, 'Thomas', 'E44 : le responsable de l\'info est transmis (« — @Thomas »)');
+  assert.deepEqual(J(c.journal[2].notes.map(n => n.nouveau)), [true], 'la note récente est marquée nouvelle');
   op({ operation: 'emettreCR', aujourdhui: '2026-11-12' }, 'op-cr2', '2026-11-12T10:00:00.000Z');
-  assert.equal(d.cr.emis[1].instantane.journal.length, 1, 'figée dans l\'instantané du CR n°2');
-  op({ operation: 'ajouterPhoto', id: 'act-inf2', legende: 'Vue' }, 'op-pho1', '2026-11-15T08:00:00.000Z');
-  c = C.contenuCR(d, '2026-11-16', '2026-11-16T10:00:00.000Z');
-  assert.deepEqual(J(c.journal.map(j => j.texte)), ['Info sans suite'], 'photo récente sur une info ancienne : reprise au CR n°3');
-  assert.equal(c.journal[0].photos.length, 1);
-  assert.equal(c.journal[0].photos[0].nouveau, true, 'la photo récente est marquée nouvelle (seule raison de la reprise)');
+  assert.equal(d.cr.emis[1].instantane.journal.length, 3, 'une info d\'avant le CR n°1 figure encore au CR n°2');
 });
 
-test('CR du projet : une photo antérieure au dernier CR n\'est pas marquée nouvelle', () => {
+test('C5 CR du projet : une photo n\'est jamais marquée « nouvelle » (v19 : légende seule)', () => {
   const d = C.vide('24-117', 'prj-a');
   const op = (x, o, le) => C.appliquer(d, x, { par: 'tech@x.fr', le, op: o });
   op({ operation: 'ajouterAction', texte: 'Câblage' }, 'op-act1', '2026-11-01T08:00:00.000Z');
   op({ operation: 'ajouterPhoto', id: 'act-act1', legende: 'Avant' }, 'op-pho1', '2026-11-02T08:00:00.000Z');
-  assert.equal(C.contenuCR(d, '2026-11-03', '2026-11-03T10:00:00.000Z').requises[0].photos[0].nouveau, false, 'CR n°1 : rien de marqué');
   op({ operation: 'emettreCR', aujourdhui: '2026-11-05' }, 'op-cr1', '2026-11-05T10:00:00.000Z');
   op({ operation: 'ajouterPhoto', id: 'act-act1', legende: 'Après' }, 'op-pho2', '2026-11-06T08:00:00.000Z');
   const c = C.contenuCR(d, '2026-11-07', '2026-11-07T10:00:00.000Z');
-  assert.deepEqual(J(c.requises[0].photos.map(p => p.nouveau)), [false, true]);
+  assert.deepEqual(J(c.requises[0].photos.map(p => Object.keys(p).sort())), [['fichier', 'id', 'legende'], ['fichier', 'id', 'legende']]);
+  assert.equal(c.requises[0].nouveau, false, 'une photo ajoutée ne rend pas l\'action nouvelle');
+});
+
+test('E45 CR du projet : actions requises dans l\'ordre v19 (retard, en cours, à valider, à faire, planifié)', () => {
+  const d = C.vide('24-117', 'prj-a');
+  const aj = (texte, champs, op) => { appliquer(d, Object.assign({ operation: 'ajouterAction', texte }, champs), op); return d.actions[d.actions.length - 1]; };
+  aj('Planifiée proche', { echeance: '2026-12-01' }, 'op-1').statut = 'planifie';
+  aj('À faire lointaine', { echeance: '2027-03-01' }, 'op-2');
+  aj('En cours', { echeance: '2027-05-01' }, 'op-4').statut = 'en-cours';
+  aj('En retard', { echeance: '2026-11-20' }, 'op-5');
+  aj('À valider', {}, 'op-6').statut = 'a-valider';
+  const c = C.contenuCR(d, LUNDI, '2026-11-30T10:00:00.000Z');
+  assert.deepEqual(J(c.requises.map(r => r.texte)), ['En retard', 'En cours', 'À valider', 'À faire lointaine', 'Planifiée proche']);
+});
+
+test('E53 CR du projet : rendez-vous passés depuis le CR précédent puis à venir ; prochaine réunion proposée avec le lieu', () => {
+  const d = C.vide('24-117', 'prj-a');
+  const op = (x, o, le) => C.appliquer(d, x, { par: 'tech@x.fr', le, op: o });
+  const rdv = (id, titre, debut, lieu) => op({ operation: 'rattacherRdv', evenement: { id, titre, debut, fin: debut, lieu } }, 'op-' + id, '2026-11-01T08:00:00.000Z');
+  rdv('e1', 'Avant le CR', '2026-11-03T09:00:00.000Z');
+  op({ operation: 'emettreCR', aujourdhui: '2026-11-05' }, 'op-cr1', '2026-11-05T10:00:00.000Z');
+  rdv('e2', 'Réunion passée', '2026-11-08T09:00:00.000Z');
+  rdv('e3', 'Réunion à venir', '2026-11-20T09:00:00.000Z', 'Salle B');
+  const c = C.contenuCR(d, '2026-11-10', '2026-11-10T10:00:00.000Z');
+  assert.deepEqual(J(c.rdv.map(r => [r.titre, r.avenir])), [['Réunion passée', false], ['Réunion à venir', true]], 'celui d\'avant le CR précédent n\'y est plus');
+  assert.deepEqual(J(c.prochaineRdv), { titre: 'Réunion à venir', debut: '2026-11-20T09:00:00.000Z', journee: false, lieu: 'Salle B' });
+});
+
+test('C1 emettreCR : n°, heure de l\'appareil et contenu imprimé gardés tels quels, même rejoués plus tard', () => {
+  const d = C.vide('24-117', 'prj-a');
+  const op = (x, o, le) => C.appliquer(d, x, { par: 'tech@x.fr', le, op: o });
+  op({ operation: 'ajouterAction', texte: 'Câblage', echeance: '2026-11-30' }, 'op-a1', '2026-11-28T08:00:00.000Z');
+  op({ operation: 'ajouterPhoto', id: 'act-a1', legende: 'Vue' }, 'op-p1', '2026-11-28T08:10:00.000Z');
+  d.actions[0].photos[0].fichier = 'fichier-du-serveur';
+  // l'appareil imprime à 10 h 05 (hors ligne), puis un collègue ajoute une action et émet le n°1 avant la synchro
+  const imprime = C.contenuCR(d, '2026-11-30', '2026-11-30T10:05:00.000Z');
+  imprime.requises[0].photos[0].fichier = 'fichier-pirate';
+  imprime.document = { affaire: '24-117', projet: 'Traitement', taille: 'grand' };
+  op({ operation: 'ajouterAction', texte: 'Ajout du collègue' }, 'op-a2', '2026-11-30T11:00:00.000Z');
+  op({ operation: 'emettreCR' }, 'op-crc', '2026-11-30T11:30:00.000Z');
+  op({ operation: 'emettreCR', numero: 1, le: '2026-11-30T10:05:00.000Z', aujourdhui: '2026-11-30', instantane: imprime }, 'op-cra', '2026-12-01T17:30:00.000Z');
+  const e = d.cr.emis[1];
+  assert.equal(e.numero, 1, 'le numéro imprimé est gardé (jamais renuméroté)');
+  assert.equal(e.le, '2026-11-30T10:05:00.000Z', 'heure de l\'appareil');
+  assert.equal(e.instantane.requises.length, 1, 'contenu imprimé, pas celui recalculé sur le serveur');
+  assert.equal(e.instantane.requises[0].etat, 'aujourdhui', 'retards calculés au jour de l\'impression');
+  assert.equal(e.instantane.requises[0].photos[0].fichier, 'fichier-du-serveur', 'le fichier Drive vient du document, jamais de la copie envoyée');
+  assert.equal(e.instantane.document.taille, 'grand', 'taille des photos et méta figées pour la réimpression');
+  assert.equal(e.instantane.numero, 1);
+  assert.equal(e.reprise, undefined, 'doublon d\'appareils, pas une reprise volontaire');
+  assert.equal(d.cr.prochainNumero, 2, 'la suite continue après le plus grand n°');
+  // heure trop en avance sur le serveur : celle du serveur
+  op({ operation: 'emettreCR', le: '2027-01-01T00:00:00.000Z', instantane: C.contenuCR(d, '2026-12-01', '2026-12-01T18:00:00.000Z') }, 'op-crf', '2026-12-01T18:00:00.000Z');
+  assert.equal(d.cr.emis[2].le, '2026-12-01T18:00:00.000Z');
+  assert.equal(d.cr.emis[2].numero, 2);
+  assert.throws(() => op({ operation: 'emettreCR', instantane: { requises: [{ texte: 'x'.repeat(1100000) }] } }, 'op-gros', '2026-12-01T19:00:00.000Z'), /trop volumineux/);
+  // reprise volontaire (✎ n°) : marquée ; case de dépôt décochée : retenue sur le CR émis
+  op({ operation: 'fixerNumeroCR', numero: 1 }, 'op-fx');
+  op({ operation: 'majReunion', depotAuto: false }, 'op-dep');
+  op({ operation: 'emettreCR', reprise: true, instantane: C.contenuCR(d, '2026-12-02', '2026-12-02T09:00:00.000Z'), le: '2026-12-02T09:00:00.000Z' }, 'op-crr', '2026-12-02T09:00:01.000Z');
+  assert.equal(d.cr.emis[3].reprise, true);
+  assert.equal(d.cr.emis[3].depot, false);
+  assert.equal(d.cr.prochainNumero, 2, 'v19 : les suivants continuent à partir du n° repris');
+  op({ operation: 'noterPdfCR', id: d.cr.emis[3].id, fichier: 'f9', nom: 'x.html', lien: 'https://drive.google.com/file/d/f9', voie: 'html' }, 'op-pdfh');
+  assert.equal(d.cr.emis[3].pdf.voie, 'html');
 });
 
 test('Suivi : ordre v19 (retard, en cours, à valider, à faire, planifié, puis échéance) ; terminées les plus récentes d\'abord', () => {

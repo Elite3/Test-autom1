@@ -524,10 +524,34 @@ await k.waitForSelector('.apercu-cr .cr-imgs.t-grand img');
 await shot(k, '10b-cr-photos-grand');
 await k.click('.reglage-photos [data-taille="normal"]');
 await k.waitForSelector('.apercu-cr .cr-imgs.t-normal img');
+// Disposition v19 : titre et boutons, bascule, aide, bloc de la réunion (Derniers CR émis, case de dépôt), Photos, aperçu
+assert.deepEqual((await k.locator('.tete-cr .cr-boutons .btn').allTextContents()).map(t => t.trim()), ['🖨 Contrôle', 'Générer CR n°1', '✎ n°']);
+assert.equal(await k.locator('#ch-libelle').count(), 0, 'E46 : le libellé du CR se règle dans ☰ Gestion des projets');
+assert.equal(await k.isChecked('#cr-depot-auto'), true, 'E49 : « Déposer chaque CR émis dans le Drive du projet », cochée par défaut');
+assert.match(await k.textContent('.apercu-cr .cr-doc .cr-title'), /^Compte Rendu — /);
+// Contrôle : même document, bandeau et pied « CONTRÔLE, NON ÉMIS », aucun numéro consommé
+await k.evaluate(() => { window.__imprime = []; AP2.chantierUI.imprimerPuis = h => { window.__imprime.push(h); return Promise.resolve(); }; });
+await k.click('[data-controle]');
+await k.waitForFunction(() => window.__imprime.length === 1);
+const ctl = await k.evaluate(() => window.__imprime[0]);
+assert.match(ctl, /DOCUMENT DE CONTRÔLE — NON ÉMIS · le n°1 n’est pas consommé, rien n’est enregistré ni déposé/);
+assert.match(ctl, /@bottom-center\{content:"CONTRÔLE, NON ÉMIS — CR n°1 — [^"]+" " · page " counter\(page\) " \/ " counter\(pages\)/, 'E41 : pied répété avec « page n / N »');
+await k.waitForSelector('.toast:has-text("Impression de contrôle — aucun numéro consommé, rien de déposé")');
+// E47 : « Générer CR n°1 » d'un clic, sans fenêtre ; imprimé, émis, déposé ; toast v19
 await k.click('[data-generer]');
-await k.click('.modale button:text-is("Générer le CR n°1")');
-await k.waitForSelector('.groupe:has-text("Derniers CR émis") >> text=PDF ✓', { timeout: 10000 });
+await k.waitForSelector('.toast:has-text("CR n°1 émis le")');
+assert.equal(await k.locator('.modale').count(), 0, 'aucune fenêtre de confirmation');
+await k.waitForSelector('.crj-liste >> text=📄 Réimprimer (PDF du Drive)', { timeout: 10000 });
 await k.waitForSelector('#pastille-cr >> text=CR n°2');
+const emisHtml = await k.evaluate(() => window.__imprime[1]);
+assert.match(emisHtml, /<title>CR1 [^<]+ - [a-z]+ \d{1,2} [a-zéû]+ \d{4}<\/title>/, 'E51 : titre « CR1 <projet> - <date longue> »');
+assert.match(emisHtml, /<div class="cr-crnum">CR n°1<\/div><div class="cr-edite">Édité le \d\d\/\d\d\/\d{4} à \d\d:\d\d — état du projet à cette heure<\/div>/, 'E40 : en-tête v19');
+assert.match(emisHtml, /<div class="cr-presents"><b>Présents :<\/b> Damien, Thomas, M. Martin<\/div>/, 'E42');
+assert.match(emisHtml, /<div class="cr-pied">CR n°1 — [^<]+<\/div><\/body>/);
+const ligneCR = await k.textContent('.crj-liste li');
+assert.match(ligneCR, /^CR n°1 — émis le \d\d\/\d\d\/\d{4} à \d\d:\d\d · \d+ requises? · \d+ terminées? · \d+ notes?/);
+assert.match(ligneCR, /✓ PDF déposé dans Suivi chantier\/CR/);
+assert.match(await k.evaluate(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); return c.cr.emis[0].pdf.nom; }), /^chantier-CR1-TRAITEMENT-EAUX-\d{4}-\d\d-\d\d-\d\dh\d\d\.pdf$/);
 await shot(k, '11-cr-emis');
 // CR par responsable : tous projets confondus, non numéroté ; « Générer » efface le rouge de la personne seulement
 await k.click('[data-vue-cr="resp"]');
@@ -536,9 +560,7 @@ await k.waitForSelector('.apercu-cr >> text=Compte rendu — Thomas');
 assert.match(await k.textContent('.apercu-cr .cr-doc'), /Tous projets confondus — 2 projets/);
 assert.match(await k.textContent('.apercu-cr .cr-legende'), /premier compte rendu de Thomas/);
 await shot(k, '11b-cr-responsable');
-await k.click('[data-generer-resp]');
-await k.click('.modale button:text-is("Générer")');
-await k.click('.modale button:text-is("Oui, effacer le rouge")');   // après l'impression, confirmation avant d'effacer le rouge
+await k.click('[data-generer-resp]');   // E54 : un clic, imprimé puis rouge remis à zéro, sans fenêtre (v19)
 await k.waitForFunction(() => { const a = Affaires_.lire({ code: '24-117' }); return [0, 1].every(i => { const c = Chantier_.lire({ code: '24-117', projet: a.projets[i].id }); return c.crResp && c.crResp.THOMAS; }); });
 await k.waitForFunction(() => document.querySelector('.apercu-cr .cr-doc') && !document.querySelector('.apercu-cr .cr-legende'));
 assert.equal(await k.evaluate(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); return c.cr.emis.length; }), 1, 'le CR par projet n\'est pas touché');
@@ -547,6 +569,31 @@ const crSrv = await k.evaluate(() => {
   return { n: c.cr.emis.length, numero: c.cr.emis[0].numero, presents: c.cr.emis[0].presents, pdf: !!c.cr.emis[0].pdf, prochain: c.cr.prochainNumero };
 });
 assert.deepEqual(crSrv, { n: 1, numero: 1, presents: 'Damien, Thomas, M. Martin', pdf: true, prochain: 2 });
+// C4 : « ✎ n° » vers un n° déjà émis : contrôle 1 à 9999, seconde confirmation (date d'émission), puis « Prochain CR : n°1 »
+await k.click('[data-vue-cr="projet"]');
+await k.click('[data-numero]');
+assert.match(await k.textContent('.modale'), /Numéro du prochain compte rendu pour « TRAITEMENT EAUX » :.*\(les suivants continueront à partir de lui\)/s);
+await k.fill('.modale #ch-numero', '0');
+await k.click('.modale button:text-is("OK")');
+await k.waitForSelector('.modale .message-erreur:has-text("Un nombre entier, de 1 à 9999.")');
+await k.fill('.modale #ch-numero', '1');
+await k.click('.modale button:text-is("OK")');
+await k.waitForSelector('.modale:has-text("Numéroter quand même ?")');
+assert.match(await k.textContent('.modale:has-text("Numéroter quand même ?")'), /Le CR n°1 a déjà été émis le \d\d\/\d\d\/\d{4} à \d\d:\d\d\..*Numéroter quand même le prochain n°1 \?/s);
+await k.click('.modale:has-text("Numéroter quand même ?") button:text-is("OK")');
+await k.waitForSelector('.toast:has-text("Prochain CR : n°1")');
+await k.waitForSelector('.avert-photos:has-text("a déjà été émis pour ce projet")');   // E52 : dit à l'écran, jamais imprimé
+assert.doesNotMatch(await k.textContent('.apercu-cr .cr-doc'), /déjà été émis/);
+// E38 et C1 : CR émis hors ligne → déposé tout seul au retour du réseau, avec ses valeurs ; « (n° repris volontairement) »
+await k.evaluate(() => window.AP2_DEMO.reseau(true));
+await k.click('[data-generer]');
+await k.waitForSelector('.toast:has-text("dépôt dans le Drive au retour du réseau")');
+await k.waitForSelector('.crj-liste >> text=gardé sur cet appareil, renvoyé tout seul au retour du réseau');
+await k.evaluate(() => window.AP2_DEMO.reseau(false));
+await k.waitForFunction(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); return c.cr.emis.length === 2 && !!c.cr.emis[1].pdf; }, null, { timeout: 10000 });
+assert.deepEqual(await k.evaluate(() => { const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id }); return [c.cr.emis[1].numero, c.cr.emis[1].reprise, c.cr.prochainNumero, c.cr.emis[1].pdf.fichier === c.cr.emis[0].pdf.fichier]; }), [1, true, 2, false]);
+await k.waitForSelector('.crj-liste li >> text=(n° repris volontairement)');
+await k.waitForFunction(() => document.querySelectorAll('.crj-liste a.crj-lien').length === 2, null, { timeout: 5000 });
 await k.click('[data-onglet="suivi"]');
 assert.equal(await k.locator('.carte-action.nouveau').count(), 0, 'après le CR, plus rien n\'est nouveau');
 await k.click('[data-onglet="saisie"]');
@@ -654,38 +701,29 @@ await r.waitForFunction(s => { eval(s); return lire(1).actions.find(x => /LT-101
 await r.waitForSelector('.carte-action:has-text("Autre action du collègue")', { timeout: 5000 });
 assert.equal(await r.locator('.toast.nok').count(), 0, 'aucun message de refus');
 await r.fill(noteLT, '');
-// Constats 7, 21, 22 : CR par responsable. En ligne, on relit avant de composer ; le rouge ne s'efface qu'après une impression
-// confirmée, et seulement pour ce qui a été imprimé (référence = date serveur de la copie imprimée, pas l'heure de l'appareil).
+// Constats 7, 21, 22 et E54 : CR par responsable. En ligne, on relit avant de composer ; comme en v19, « Générer » imprime
+// d'un clic et le rouge est remis à zéro dès l'impression lancée, pour ce qui a été imprimé seulement (référence = date
+// serveur de la copie imprimée, pas l'heure de l'appareil) ; impression refusée : rien n'est remis à zéro.
 await r.click('[data-onglet="cr"]');
 await r.click('[data-vue-cr="resp"]');
 await r.selectOption('#cr-resp', { label: 'Thomas' });
 await r.waitForSelector('.apercu-cr >> text=Compte rendu — Thomas');
 await collegue('Action du collègue avant impression');          // la copie de l'appareil est maintenant périmée
-await r.evaluate(() => { window.__imprime = []; window.__echec = false; AP2.chantierUI.imprimerPuis = h => { window.__imprime.push(h); return window.__echec ? Promise.reject(new Error('Impression refusée par le navigateur.')) : Promise.resolve(); }; });
+await r.evaluate(() => { window.__imprime = []; window.__echec = false; window.__pendant = null; AP2.chantierUI.imprimerPuis = h => { window.__imprime.push(h); const f = window.__pendant; window.__pendant = null; return (f ? f() : Promise.resolve()).then(() => window.__echec ? Promise.reject(new Error('Impression refusée par le navigateur.')) : undefined); }; });
 const crResp = () => r.evaluate(s => { eval(s); return [0, 1].map(i => (lire(i).crResp || {}).THOMAS || null); }, SRV);
-// impression en échec : rien n'est effacé
+// impression en échec : rien n'est remis à zéro, et c'est dit
 await r.evaluate(() => { window.__echec = true; });
 await r.click('[data-generer-resp]');
-await r.click('.modale button:text-is("Générer")');
-await r.waitForSelector('.modale .message-erreur:not([hidden])');
-assert.match(await r.textContent('.modale .message-erreur'), /rouge n.a pas été effacé/);
-await r.click('.modale button:text-is("Annuler")');
+await r.waitForSelector('.toast:has-text("pas été remis à zéro")');
+assert.equal(await r.locator('.modale').count(), 0, 'aucune fenêtre autour de « Générer » (v19)');
 assert.deepEqual(await crResp(), [null, null], 'impression en échec : rouge gardé');
 assert.match(await r.evaluate(() => window.__imprime[0] || ''), /Action du collègue avant impression/, 'en ligne, la copie est relue avant de composer');
-// impression faite mais non confirmée : rien n'est effacé
+assert.match(await r.evaluate(() => window.__imprime[0] || ''), /@bottom-center\{content:"Compte rendu — Thomas — [^"]+" " · page "/, 'E41 : pied du CR par responsable');
+// impression lancée ; pendant ce temps un collègue ajoute une action (CONFLIT au premier envoi) : elle reste rouge
 await r.evaluate(() => { window.__echec = false; });
+await r.evaluate(s => { eval(s); window.__pendant = () => { const d = lire(1); Chantier_.appliquer({ code: '24-117', projet: prj(1), rev: d.rev, op: 'op-tardif-0001', operation: 'ajouterAction', texte: 'Ajout tardif non imprimé', responsable: 'Thomas' }, { email: 'collegue@exemple.fr' }); return Promise.resolve(); }; }, SRV);
 await r.click('[data-generer-resp]');
-await r.click('.modale button:text-is("Générer")');
-await r.waitForSelector('.modale button:text-is("Non, garder le rouge")');
-await r.click('.modale button:text-is("Non, garder le rouge")');
-assert.deepEqual(await crResp(), [null, null], 'impression non confirmée : rouge gardé');
-// impression confirmée ; entre-temps un collègue ajoute une action (CONFLIT au premier envoi) : elle reste rouge
-await r.click('[data-generer-resp]');
-await r.click('.modale button:text-is("Générer")');
-await r.waitForSelector('.modale button:text-is("Oui, effacer le rouge")');
-await collegue('Ajout tardif non imprimé');
-await r.click('.modale button:text-is("Oui, effacer le rouge")');
-await r.waitForFunction(() => !document.querySelector('.modale'), null, { timeout: 8000 });
+await r.waitForSelector('.toast:has-text("rouge remis à zéro")', { timeout: 8000 });
 const apres = await r.evaluate(s => {
   eval(s);
   const chantiers = [0, 1].map(i => ({ code: '24-117', projet: prj(i), nom: String(i), doc: lire(i) }));
@@ -695,7 +733,7 @@ const apres = await r.evaluate(s => {
   return { crResp: chantiers.map(x => !!(x.doc.crResp && x.doc.crResp.THOMAS)), imprime: rouge('Action du collègue avant impression'), tardif: rouge('Ajout tardif non imprimé') };
 }, SRV);
 assert.deepEqual(apres, { crResp: [true, true], imprime: false, tardif: true }, 'seul ce qui a été imprimé perd son rouge');
-// Constat 10 : une affaire en cours non préchargée (au-delà de 60) est signalée, puis lue avant « Générer »
+// Constat 10 : une affaire en cours non préchargée (au-delà de 60) est signalée, puis lue avant l'impression
 await r.evaluate(() => {
   const u = { email: 'collegue@exemple.fr' };
   let d = Affaires_.creer({ code: '25-300', nom: 'Hors préchargement', op: 'op-hors-pre-1' }, u);
@@ -711,17 +749,22 @@ await r.click('[data-vue-cr="resp"]');
 await r.selectOption('#cr-resp', { label: 'Thomas' });
 await r.waitForSelector('.avert-non-lus:not([hidden])');
 assert.match(await r.textContent('.avert-non-lus'), /25-300/);
-await r.evaluate(() => window.AP2_DEMO.reseau(false));
-await r.waitForSelector('#statut:has-text("Synchronisé")', { timeout: 10000 });
+// hors ligne, l'affaire ne peut pas être lue : « Imprimer quand même ? » (v19), Annuler → rien d'imprimé
 await r.evaluate(() => { window.__imprime = []; });
 await r.click('[data-generer-resp]');
-await r.click('.modale button:text-is("Générer")');
-await r.waitForSelector('.modale button:text-is("Oui, effacer le rouge")');
+await r.waitForSelector('.modale:has-text("Imprimer quand même ?")');
+assert.match(await r.textContent('.modale'), /25-300.*leurs actions manqueront à ce compte rendu/s);
+await r.click('.modale button:text-is("Annuler")');
+assert.equal(await r.evaluate(() => window.__imprime.length), 0);
+await r.evaluate(() => window.AP2_DEMO.reseau(false));
+await r.waitForSelector('#statut:has-text("Synchronisé")', { timeout: 10000 });
+await r.click('[data-generer-resp]');
+await r.waitForFunction(() => window.__imprime.length === 1, null, { timeout: 8000 });
 assert.match(await r.evaluate(() => window.__imprime[0] || ''), /affaire non préchargée/, 'l\'affaire non préchargée est lue avant de composer');
-await r.click('.modale button:text-is("Non, garder le rouge")');
+assert.equal(await r.locator('.modale').count(), 0, 'tout a été lu : pas de question');
 
 // U1 : affaire dont le document est chargé mais pas un de ses chantiers (lecture en échec, fiche ouverte seule) :
-// le projet est nommé dans le bandeau et la fenêtre, puis son chantier est lu (sans relire l'affaire) avant l'impression
+// le projet est nommé dans le bandeau, puis son chantier est lu (sans relire l'affaire) avant l'impression
 await r.evaluate(() => {
   const u = { email: 'collegue@exemple.fr' };
   let d = Affaires_.creer({ code: '25-301', nom: 'Chantier non lu', op: 'op-non-lu-1' }, u);
@@ -742,12 +785,9 @@ await r.evaluate(() => window.AP2_DEMO.reseau(false));
 await r.waitForSelector('#statut:has-text("Synchronisé")', { timeout: 10000 });
 await r.evaluate(() => { window.__imprime = []; window.__lectures = []; });
 await r.click('[data-generer-resp]');
-assert.match(await r.textContent('.modale'), /25-301 · RÉGULATION/, 'le projet non lu est nommé dans la fenêtre');
-await r.click('.modale button:text-is("Générer")');
-await r.waitForSelector('.modale button:text-is("Oui, effacer le rouge")');
+await r.waitForFunction(() => window.__imprime.length === 1, null, { timeout: 8000 });
 assert.match(await r.evaluate(() => window.__imprime[0] || ''), /chantier non lu/, 'le chantier manquant est lu avant de composer');
 assert.equal(await r.evaluate(() => window.__lectures.filter(l => l === 'affaires.lire:25-301').length), 0, 'l\'affaire déjà chargée n\'est pas relue');
-await r.click('.modale button:text-is("Non, garder le rouge")');
 // U2 : suppression d'une photo encore citée par un CR émis : la fenêtre ne promet pas la corbeille, et l'avertissement
 // du serveur (fichier laissé dans Drive) est affiché
 await r.click('[data-vue-cr="projet"]');

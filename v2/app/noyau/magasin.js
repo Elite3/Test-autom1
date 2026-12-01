@@ -18,7 +18,8 @@
    - Synchronisation dans l'ordre ; révision contrôlée par le serveur. Conflit sur une op du Suivi chantier (un
      collègue a écrit sur le même projet) : comme la v19 (fusion, AT-F04/F06), le document est relu et l'op — une
      intention, avec son id idempotent — est rejouée une fois sur la version actuelle ; elle n'est refusée que si
-     elle ne s'y applique plus (élément supprimé…). Sinon (affaires, émission d'un CR, conflit qui persiste) →
+     elle ne s'y applique plus (élément supprimé…) ; l'émission d'un CR repart avec ses propres valeurs (n°, heure,
+     contenu imprimé), sans renumérotation. Sinon (affaires, conflit qui persiste) →
      l'utilisateur choisit (réappliquer sur la version actuelle, ou abandonner). Rien n'est écrasé en silence.
    - Erreur passagère (serveur occupé, erreur inattendue, fichier momentanément illisible, délai dépassé pour une
      image, IndexedDB momentanément illisible) : l'op reste en attente et repart seule un peu plus tard.
@@ -45,6 +46,7 @@
   var suiteRev = {};     // clé → { révision envoyée : révision rendue } par nos propres écritures acceptées
   var chaines = {};      // clé → promesse de la dernière écriture lancée (mise en série)
   var photosEnCours = {};
+  var apres = [];        // rappels après une synchronisation réussie (dépôt des CR émis hors ligne)
   var rien = function () {};
 
   var copie = function (o) { return o === undefined || o === null ? null : JSON.parse(JSON.stringify(o)); };
@@ -172,7 +174,7 @@
   function passerEnLigne() {
     clearInterval(ping); ping = null;
     if (enLigne) return;
-    enLigne = true; pause = {}; signaler(); synchroniser();
+    enLigne = true; pause = {}; signaler(); synchroniser().then(apresSynchro);
   }
   function sonder() { AP2.rpcBrut('session', 'moi').then(passerEnLigne, function () { /* toujours hors ligne */ }); }
 
@@ -270,9 +272,15 @@
   /**
    * Op rejouable sur la version actuelle après un CONFLIT (C3, v19 AT-F04/F06 : fusion plutôt que perte) : toute op du
    * Suivi chantier est une intention (cocher telle action, ajouter telle note…) que le serveur applique ou refuse sur
-   * le document du moment. Pas l'émission d'un CR : son contenu est celui de l'aperçu que l'utilisateur a contrôlé.
+   * le document du moment. L'émission d'un CR aussi : elle porte ce qui a été imprimé (n°, heure, contenu), enregistré
+   * tel quel (v19 : un CR remis n'est jamais renuméroté).
    */
-  function rejouable(op) { return op.d === 'chantier' && op.x.operation !== 'emettreCR'; }
+  function rejouable(op) { return op.d === 'chantier'; }
+  /** Après une synchronisation réussie (en ligne, rien en cours) : rappels du noyau (dépôt des CR émis hors ligne). */
+  function apresSynchro() {
+    if (!enLigne || synchro) return;
+    apres.slice().forEach(function (f) { try { f(); } catch (e) { console.error(e); } });
+  }
   /**
    * Relit le document d'une op en conflit, le pose (la vue suit l'écriture du collègue) et cale sur sa révision l'op et
    * celles qui attendent derrière elle ; l'op reste visible (projetée) le temps de son nouvel envoi. Rend le document lu.
@@ -336,7 +344,7 @@
       if (coupure) { passerHorsLigne(); sauver(); signaler(); return; }
       sauver(); signaler();
       if (encore && etat.file.some(pret)) return synchroniser();
-      return rafraichir().catch(function () { /* la prochaine connexion rafraîchira */ });
+      return rafraichir().then(apresSynchro, function () { /* la prochaine connexion rafraîchira */ });
     });
   }
 
@@ -565,11 +573,25 @@
     },
     idPhoto: idPhoto,
 
-    /** Dépose le PDF d'un CR émis (réseau requis). */
-    deposerCR: function (code, projet, id, html) {
+    /**
+     * Dépose le document d'un CR émis (réseau requis) ; remplacer : « Réessayer » d'un dépôt fait en HTML. Comme pour
+     * une écriture, l'avertissement du serveur (déposé en HTML) n'est pas gardé : il est rendu à l'appelant seulement.
+     */
+    deposerCR: function (code, projet, id, html, remplacer) {
       var cle = cleChantier(code, projet);
-      return appel('chantier', 'deposerCR', { code: code, projet: projet, id: id, html: html }).then(function (doc) { poser(cle, doc); reprojeter([cle]); sauver(); signaler(); return copie(etat.docs[cle]); });
+      return appel('chantier', 'deposerCR', { code: code, projet: projet, id: id, html: html, remplacer: !!remplacer }).then(function (doc) {
+        var avert = doc.avertissement;
+        delete doc.avertissement;
+        poser(cle, doc); reprojeter([cle]); sauver(); signaler();
+        var rendu = copie(etat.docs[cle]);
+        if (avert) rendu.avertissement = avert;
+        return rendu;
+      });
     },
+    /** Rappel après chaque synchronisation réussie (et au démarrage, une fois le serveur relu). */
+    apresSynchro: function (fn) { apres.push(fn); },
+    /** Révision du document d'un chantier gardé (sans le copier), ou null. */
+    revChantier: function (code, projet) { var d = etat.docs[cleChantier(code, projet)]; return d ? d.rev : null; },
 
     /** Copie de lecture seule (agenda, mails) : en ligne on relit, hors ligne on rend la dernière copie avec sa date. */
     copieLue: function (nom, d, a, x) {
@@ -619,6 +641,7 @@
       window.addEventListener('offline', passerHorsLigne);
       etat.aOublier.slice().forEach(function (idPh) { oublierImage(idPh); });
       return synchroniser().then(rafraichir).then(function () {
+        apresSynchro();
         reprendreOrphelines();
         AP2.photos.nettoyer();
       }).catch(function (e) { if (e.code !== 'RESEAU') console.error(e); });

@@ -216,8 +216,33 @@ var Chantier_ = {
   HTML_MAX: 25 * 1024 * 1024,   // photos embarquées (comme en v19 : au-delà, retirer des photos)
 
   /**
-   * Dépose le PDF d'un CR émis dans Affaires/<code>/Suivi chantier/CR/ et le note dans le document.
-   * x = { code, projet, id (du CR émis), html (le document imprimable) }. Rejouable : un CR qui a déjà son PDF le garde.
+   * Nom du fichier déposé, comme en v19 (crEmettre_) : « chantier-CR<n>-<Projet-avec-tirets>-AAAA-MM-JJ-HHhMM », à l'heure
+   * locale du script (heure de l'émission).
+   */
+  nomCR_: function (cr, nomProjet) {
+    var p = String(nomProjet || '').trim().replace(/\s+/g, '-').replace(/[\\/:*?"<>|]+/g, '').slice(0, 40);
+    var d = new Date(cr.le);
+    return 'chantier-CR' + cr.numero + '-' + p + '-' + Utilities.formatDate(d, Session.getScriptTimeZone(), "yyyy-MM-dd-HH'h'mm");
+  },
+
+  /**
+   * Conversion du document (v19 convertirCr_) : PDF par Google ; s'il refuse, le document est déposé en HTML (il s'ouvre
+   * dans un navigateur et s'imprime de là) et la voie est notée (« ⚠ déposé en HTML, pas en PDF », « Réessayer »).
+   */
+  convertirCR_: function (html, nom) {
+    try {
+      return { blob: HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(nom + '.pdf'), voie: 'direct', nom: nom + '.pdf' };
+    } catch (e) {
+      return { blob: Utilities.newBlob(html, 'text/html', nom + '.html'), voie: 'html', nom: nom + '.html',
+        avertissement: 'La conversion en PDF a échoué (' + (e && e.message || e) + '). Le compte rendu est déposé en HTML : il s\'ouvre dans un navigateur et s\'imprime de là. Réessayer plus tard pour obtenir le PDF.' };
+    }
+  },
+
+  /**
+   * Dépose le document d'un CR émis dans Affaires/<code>/Suivi chantier/CR/ et le note dans le document.
+   * x = { code, projet, id (du CR émis), html (le document imprimé), remplacer (« Réessayer » d'un dépôt fait en HTML) }.
+   * Rejouable : un CR qui a déjà son PDF le garde. Un dépôt en HTML n'est remplacé que sur « Réessayer », et seulement
+   * par un PDF (le fichier HTML part alors à la corbeille).
    */
   deposerCR: function (x, u) {
     var c = Chantier_.cible_(x);
@@ -227,22 +252,25 @@ var Chantier_ = {
     var doc = Chantier_.lire(x);
     var cr = (doc.cr && doc.cr.emis || []).filter(function (e) { return e.id === x.id; })[0];
     if (!cr) throw erreur_('ABSENT', 'Compte rendu introuvable (pas encore synchronisé ?).');
-    if (cr.pdf) return doc;
+    var ancien = cr.pdf && cr.pdf.voie === 'html' && x.remplacer ? cr.pdf.fichier : '';
+    if (cr.pdf && !ancien) return doc;
+    var aff = Stockage_.lireJson(c.dossier, 'affaire.json').doc, prj = aff.projets.filter(function (p) { return p.id === c.projet; })[0];
+    var conv = Chantier_.convertirCR_(html, Chantier_.nomCR_(cr, prj ? prj.nom : c.projet));
+    if (ancien && conv.voie === 'html') { doc.avertissement = conv.avertissement; return doc; }   // toujours refusé : l'ancien dépôt reste
     var suivi = Stockage_.dossier(Stockage_.dossier(c.dossier, 'Suivi chantier', true), 'CR', true);
-    var jour = cr.le.slice(0, 10), nom = 'CR' + cr.numero + ' ' + c.code + ' ' + c.projet + ' ' + jour + '.pdf';
-    var pdf = HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(nom);
-    var f = suivi.createFile(pdf);
-    var op = 'op-pdf-' + String(x.id).replace(/[^A-Za-z0-9_-]/g, '').slice(-40);
+    var f = suivi.createFile(conv.blob);
+    var op = 'op-pdf-' + String(x.id).replace(/[^A-Za-z0-9_-]/g, '').slice(-40) + (ancien ? '-' + String(ancien).replace(/[^A-Za-z0-9_-]/g, '').slice(-12) : '');
     var DEJA = {};
+    var dejaNote = function (e) { return e && e.pdf && !(ancien && e.pdf.fichier === ancien); };
     // La conversion est longue et ne dépend pas de la révision : une saisie faite pendant ce temps (présents, collègue)
     // ne doit ni refuser le dépôt ni laisser un PDF en double. Après un CONFLIT, on relit et on réessaie.
     for (var essai = 0; ; essai++) {
       try {
         doc = Stockage_.modifier(c.dossier, Chantier_.fichier(c.projet), doc.rev, function (d, maintenant) {
           var e = (d.cr && d.cr.emis || []).filter(function (z) { return z.id === x.id; })[0];
-          if (e && e.pdf) throw DEJA;   // déposé entre-temps par un autre appel : rien à écrire
-          CHANTIER_.appliquer(d, { operation: 'noterPdfCR', id: x.id, fichier: f.getId(), nom: nom, lien: f.getUrl() }, { par: u.email, le: maintenant, op: op });
-        }, 'Chantier ' + c.projet + ' · PDF du CR n°' + cr.numero + ' déposé', u, op);
+          if (dejaNote(e)) throw DEJA;   // déposé entre-temps par un autre appel : rien à écrire
+          CHANTIER_.appliquer(d, { operation: 'noterPdfCR', id: x.id, fichier: f.getId(), nom: conv.nom, lien: f.getUrl(), voie: conv.voie }, { par: u.email, le: maintenant, op: op });
+        }, 'Chantier ' + c.projet + ' · ' + (conv.voie === 'html' ? 'CR n°' + cr.numero + ' déposé en HTML' : 'PDF du CR n°' + cr.numero + ' déposé'), u, op);
         break;
       } catch (e) {
         if (e === DEJA) { doc = Chantier_.lire(x); break; }
@@ -261,6 +289,8 @@ var Chantier_ = {
     // Op déjà au journal ou dépôt concurrent : le CR garde le PDF déjà noté, celui-ci part à la corbeille.
     var note = (doc.cr && doc.cr.emis || []).filter(function (z) { return z.id === x.id; })[0];
     if (!note || !note.pdf || note.pdf.fichier !== f.getId()) Chantier_.corbeille_(f.getId());
+    else if (ancien) Chantier_.corbeille_(ancien);   // remplacé par le PDF : l'ancien dépôt HTML part à la corbeille
+    if (conv.avertissement && note && note.pdf && note.pdf.fichier === f.getId()) doc.avertissement = conv.avertissement;
     return doc;
   }
 };
