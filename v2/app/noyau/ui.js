@@ -133,7 +133,10 @@
       if (ui.modaleOuverte() !== m) return;   // seule la modale du dessus répond au clavier
       if (e.key === 'Escape') { if (fermerSimple) fermerSimple(); else m.quitter(); }
       if (e.key === 'Tab') {
-        var f = v.querySelectorAll('button:not([disabled]),input,select,textarea,[tabindex]:not([tabindex="-1"])');
+        // liens compris (lignes de l'aperçu « Ma journée », F9) ; un élément masqué (hidden, display:none) n'est pas un bord
+        var f = [].filter.call(v.querySelectorAll('button:not([disabled]),a[href],input:not([type="hidden"]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'), function (x) {
+          return !x.getClientRects || x.getClientRects().length > 0;
+        });
         if (!f.length) return;
         if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
         else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }

@@ -864,6 +864,64 @@ assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/
   await mv.waitForSelector('.mj-vue');
   await mv.click('.mj-vue footer button:text-is("Fermer")');
   await mv.waitForSelector('.mj-vue', { state: 'detached' });
+  // F9 au clavier : le piège à focus de l'aperçu compte ses liens ; depuis « 🖨 Imprimer » (focus d'ouverture), Maj+Tab
+  // atteint la dernière ligne, Tab tourne par les lignes ; Entrée sur une ligne ouvre sa carte (l'aperçu se ferme)
+  await ouvrir();
+  await mv.click('#mj-voir');
+  await mv.waitForSelector('.mj-vue');
+  const focus = () => mv.evaluate(() => { const a = document.activeElement; return a.matches('a.rangee-ligne') ? 'ligne:' + a.getAttribute('data-aller') : a.tagName + ':' + a.textContent.trim(); });
+  const lignesVue = await mv.$$eval('.mj-vue a.rangee-ligne', l => l.map(a => 'ligne:' + a.getAttribute('data-aller')));
+  assert.ok(lignesVue.length >= 5, JSON.stringify(lignesVue));
+  assert.equal(await focus(), 'BUTTON:🖨 Imprimer');
+  await mv.keyboard.press('Shift+Tab');
+  assert.equal(await focus(), lignesVue[lignesVue.length - 1], 'Maj+Tab depuis « Imprimer » : la dernière ligne');
+  await mv.keyboard.press('Tab');
+  assert.equal(await focus(), 'BUTTON:🖨 Imprimer');
+  await mv.keyboard.press('Tab');
+  assert.equal(await focus(), 'BUTTON:Fermer');
+  await mv.keyboard.press('Tab');
+  assert.equal(await focus(), lignesVue[0], 'Tab depuis « Fermer » : la première ligne, pas « Imprimer »');
+  await mv.keyboard.press('Tab');
+  assert.equal(await focus(), lignesVue[1]);
+  assert.equal(await mv.evaluate(() => { const a = document.activeElement, c = document.querySelector('.mj-vue .corps').getBoundingClientRect(), b = a.getBoundingClientRect(); return b.top >= c.top - 0.5 && b.bottom <= c.bottom + 0.5; }), true, 'la ligne prise au clavier est dans le corps visible');
+  await mv.keyboard.press('Enter');
+  await mv.waitForSelector('.mj-vue', { state: 'detached' });
+  assert.equal(await mv.evaluate(() => location.hash), '#' + lignesVue[1].slice(6));
+  assert.equal(await mv.locator('.modale').count(), 0);
+  await mv.evaluate(() => { location.hash = 'cockpit'; });
+  await mv.waitForSelector('[data-journee]');
+  // aperçu et feuille imprimée identiques dans les autres états du papier : un projet illisible (document du Suivi absent),
+  // une affaire non lue (« Rien à signaler… incomplète »), aucune ligne (« ✓ Rien… »), plus de 30 lignes à venir (« … et N
+  // autre(s) : voir le Cockpit. ») ; AP2.journee.projets est la source commune de l'impression et de l'aperçu
+  const comparer = async (cas, transformer) => {
+    await mv.evaluate((src) => { const f = window.__projetsOrig = window.__projetsOrig || AP2.journee.projets; AP2.journee.projets = (ctx) => (0, eval)('(' + src + ')')(f(ctx)); }, transformer.toString());
+    const n = await mv.evaluate(() => window.__imprimes.length);
+    await ouvrir(); await mv.click('#mj-imp');
+    await mv.waitForFunction((n) => window.__imprimes.length === n + 1, n);
+    const p = await lirePapier(await mv.evaluate(() => window.__imprimes[window.__imprimes.length - 1]));
+    await ouvrir(); await mv.click('#mj-voir'); await mv.waitForSelector('.mj-vue');
+    const v = await lireVue();
+    await mv.click('.mj-vue footer button:text-is("Fermer")');
+    await mv.waitForSelector('.mj-vue', { state: 'detached' });
+    await mv.evaluate(() => { AP2.journee.projets = window.__projetsOrig; });
+    delete p.quand; delete v.quand;
+    assert.deepEqual(v, p, cas);
+    return p;
+  };
+  const deso = '24-117 · DÉSODORISATION';
+  const c1 = await comparer('projet illisible', (t) => t.map(x => x.libelle === '24-117 · DÉSODORISATION' ? Object.assign({}, x, { chantier: null }) : x));
+  assert.ok(c1.blocs.length >= 2, JSON.stringify(c1.blocs));
+  assert.deepEqual(c1.rien, ['⚠ Illisible, donc absent de cette feuille : ' + deso + ' (Suivi Chantier) — vérifier dans l’application.']);
+  const c2 = await comparer('affaire non lue', (t) => [{ cle: '24-117', code: '24-117', projet: '', libelle: '24-117 · Station d\'épuration Lyon-Sud', affaireNonLue: true, chantier: null, interventions: null }]);
+  assert.deepEqual(c2.blocs, []);
+  assert.deepEqual(c2.rien, ['Rien à signaler dans ce qui a pu être lu — mais certaines lectures ont échoué (voir l’avertissement plus bas) : cette feuille est incomplète.',
+    '⚠ Illisible, donc absent de cette feuille : 24-117 · Station d\'épuration Lyon-Sud (projets non lus) (Suivi Chantier, Interventions) — vérifier dans l’application.']);
+  const c3 = await comparer('aucune ligne', () => []);
+  assert.deepEqual(c3.blocs, []);
+  assert.deepEqual(c3.rien, ['✓ Rien en retard, rien qui tombe d’ici après-demain, rien à valider, aucune intervention à suivre.']);
+  const c4 = await comparer('plus de 30 lignes à venir', (t) => [].concat.apply([], Array.from({ length: 40 }, (_, i) => i).map(i => t.map(x => Object.assign({}, x, { cle: x.cle + '#' + i, libelle: x.libelle + ' ' + i })))));
+  assert.ok(c4.rien.some(x => /^… et \d+ autre\(s\) : voir le Cockpit\.$/.test(x)), JSON.stringify(c4.rien) + ' ' + c4.plus.length);
+  assert.equal(c4.plus.filter(x => / \| /.test(x)).length, 30, 'aperçu de la semaine : 30 lignes au plus');
   // F10 : préparation du matin pas activée → « voir l’aide, Administration » (texte inchangé) mène à la section d'aide
   await mv.evaluate(() => { const d = Stockage_.dossier(Stockage_.racine(), 'Feuilles de route', true); Stockage_.fichier_(d, 'journee.json').setContent(JSON.stringify({ format: 'autopilot2-journee', version: 1, rev: 9, dernier: null, erreur: null, installation: null })); });
   await ouvrir();
