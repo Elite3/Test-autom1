@@ -715,6 +715,87 @@ assert.match(await g.textContent('#chiffres'), /^\s*1\s*Projets/);
 assert.equal(await g.inputValue('#choix-affaire-liste'), '25-031');
 await g.close();
 
+// E20 (v19 prjCreerProjet_(…, lier), AT_Aide « lié d'office ») : « ＋ Nouveau chantier… » avec une affaire choisie la propose.
+// N2 (v19 relireProjets_, ckAvantChangement_) : créé puis « Rester » → le sélecteur le montre, « créé, mais non ouvert » ;
+// une question posée est refermée (Rester) par un AUTRE geste ; une repeinture par le code (synchronisation) est gardée.
+const n = await page('bureau', 1280, 'chantiers');
+await n.waitForSelector('#choix-chantier');
+const cleB = await n.inputValue('#choix-chantier');
+assert.match(await n.$eval('#choix-chantier', s => s.selectedOptions[0].textContent), /BOUES/);
+await n.selectOption('#choix-affaire-liste', '25-031');
+await n.selectOption('#choix-chantier', '__nouveau');
+await n.waitForSelector('.modale header:text-is("＋ Nouveau chantier")');
+assert.equal(await n.inputValue('#ch-affaire'), '25-031', 'l’affaire choisie sous la barre est proposée');
+assert.equal(await n.isVisible('.modale .nouvelle-affaire'), false);
+assert.notEqual(await n.inputValue('#ch-projet'), '', 'nom de projet proposé depuis cette affaire');
+await n.click('.modale button:text-is("Fermer")');
+await n.selectOption('#choix-affaire-liste', '');
+await n.waitForFunction(() => document.querySelectorAll('#choix-chantier option').length === 5);
+// créé pendant un « Modifier » modifié, puis « Rester »
+await n.click('[data-onglet="suivi"]');
+const EDN = carteM + ' .panneau-edition input[id^="ed-desc-"]';
+await n.click(carteM + ' [data-geste="modifier"]');
+await n.fill(EDN, 'Agitateur M-502 (brouillon)');
+await n.selectOption('#choix-chantier', '__nouveau');
+await n.waitForSelector('.modale header:text-is("＋ Nouveau chantier")');
+await n.selectOption('#ch-affaire', '25-044');
+await n.fill('#ch-projet', 'NOUVEAU-P');
+await n.click('.modale button:text-is("Créer le chantier")');
+await n.waitForSelector(QN2);
+assert.match(await n.textContent('.modale .corps'), /Avant d’ouvrir « NOUVEAU-P » :/);
+await n.click('.modale button:text-is("Rester")');
+await n.waitForSelector('.toast:has-text("Projet « NOUVEAU-P » créé, mais non ouvert : tu restes sur « BOUES »")');
+assert.ok((await n.$$eval('#choix-chantier option', l => l.map(x => x.textContent))).includes('25-044 · NOUVEAU-P'), 'le sélecteur montre le projet créé');
+assert.equal(await n.inputValue('#choix-chantier'), cleB);
+assert.equal(await n.inputValue(EDN), 'Agitateur M-502 (brouillon)', 'la saisie est intacte');
+// question de l'import JSON IA ouverte, puis retour arrière : elle est refermée (rien d'importé), la question du départ la remplace
+await n.click('#reglages');
+await n.fill('#ia-json', JSON.stringify({ type: 'chantier_actions', project: '', actions: [{ description: 'Action IA remplacée', responsible: '', deadline: '', status: 'todo' }] }));
+await n.click('#ia-importer');
+await n.waitForSelector('.modale .corps:has-text("Avant d’importer la réponse de l’IA :")');
+await n.goBack({ waitUntil: 'commit' });
+await n.waitForSelector('.modale .corps:has-text("Avant d’ouvrir une autre page :")');
+assert.equal(await n.locator('.modale').count(), 1, 'une seule question : celle du départ');
+assert.equal(await n.textContent('#ia-message'), 'Import annulé — rien n’a été importé : ton « ✏ Modifier » reste ouvert.');
+await n.click('.modale button:text-is("Rester")');
+assert.equal(await n.locator('.modale').count(), 0);
+assert.equal(await n.locator('.carte-action:has-text("Action IA remplacée")').count(), 0, 'rien n’est importé');
+assert.equal(await n.inputValue(EDN), 'Agitateur M-502 (brouillon)');
+// conflit résolu dans « Synchronisation » pendant ce « Modifier » : la repeinture demande d'abord
+const conflit = async () => {
+  await n.evaluate(() => window.AP2_DEMO.reseau(true));
+  await n.evaluate(() => { const d = AP2.magasin.affaire('24-117'); return AP2.magasin.ecrire('modifier', { code: '24-117', rev: d.rev, champs: { client: 'Moi hors ligne' } }).catch(e => e.message); });
+  await n.evaluate(() => window.AP2_DEMO.collegue('24-117'));
+  await n.evaluate(() => window.AP2_DEMO.reseau(false));
+  await n.waitForFunction(() => AP2.magasin.file().some(o => o.etat === 'conflit'), null, { timeout: 10000 });
+};
+await conflit();
+const hashSuivi = await n.evaluate(() => location.hash);
+assert.match(hashSuivi, /\/suivi$/);                               // onglet changé sans repeindre : l'adresse d'ouverture était /saisie
+await n.click('#statut');
+await n.click('.modale [data-choix="abandonner"]');
+await n.waitForSelector('.modale .corps:has-text("Avant de recharger « BOUES » :")');
+await n.click('.modale button:text-is("Rester")');
+assert.equal(await n.inputValue(EDN), 'Agitateur M-502 (brouillon)', 'rien n’est repeint sous la saisie');
+assert.equal(await n.evaluate(() => location.hash), hashSuivi, '« Rester » garde l’adresse de l’onglet affiché');
+assert.equal(await n.getAttribute('[data-onglet="suivi"]', 'aria-selected'), 'true');
+// même adresse que la page peinte (ouverte directement sur /suivi) : la question vient aussi ; « Abandonner » repeint
+await n.click(carteM + ' [data-edition-annuler]');
+await n.evaluate(h => { location.hash = h.replace(/\/suivi$/, '/cr'); }, hashSuivi);
+await n.waitForSelector('[data-onglet="cr"][aria-selected="true"]');
+await n.evaluate(h => { location.hash = h; }, hashSuivi);
+await n.waitForSelector(carteM);
+await conflit();
+await n.click(carteM + ' [data-geste="modifier"]');
+await n.fill(EDN, 'Agitateur M-502 (perdu ?)');
+await n.click('#statut');
+await n.click('.modale [data-choix="reappliquer"]');
+await n.waitForSelector('.modale .corps:has-text("Avant de recharger « BOUES » :")');
+await n.click('.modale button:text-is("Abandonner")');
+await n.waitForFunction(() => !document.querySelector('.panneau-edition'));
+assert.equal(await n.evaluate(() => location.hash), hashSuivi);
+await n.close();
+
 // Écran Suivi chantier avec un réseau lent (Apps Script répond en une à deux secondes) : réponses tardives, saisies en cours
 const r = await page('bureau', 1280, 'chantiers');
 await r.waitForSelector('#choix-chantier');

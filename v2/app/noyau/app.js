@@ -239,16 +239,18 @@
    * modifiée, les fenêtres ouvertes sont fermées avant de repeindre. Rend vrai si la page peut être repeinte.
    */
   var hashAffiche = null;
-  function quitterLesModales() {
+  /** « événement » d'un départ repris après une question (la page visée est déjà à l'adresse) : un départ, pas une repeinture. */
+  var SUITE = { type: 'suite' };
+  function quitterLesModales(ev) {
     var m = ui.modaleOuverte();
     if (!m) return true;
     var vise = location.hash;
-    if (m.modifiee() && vise !== hashAffiche) {
-      history.replaceState(null, '', hashAffiche || location.pathname + location.search);
+    if (m.modifiee() && ev && vise !== hashAffiche) {   // sans événement : repeinture de la même page (voir plus bas)
+      history.replaceState(null, '', ev.oldURL || hashAffiche || location.pathname + location.search);
       m.quitter('d\'ouvrir une autre page').then(function (ok) {
         if (!ok) return;
         while (ui.modaleOuverte()) ui.modaleOuverte().fermer();
-        if (location.hash === vise) afficher(); else location.hash = vise;
+        if (location.hash === vise) afficher(SUITE); else location.hash = vise;
       });
       return false;
     }
@@ -260,31 +262,35 @@
   /**
    * Changement de page pendant une saisie de la vue (crochet ctx.avantDeQuitter, v19 ckAvantChangement_) : l'adresse
    * d'avant est remise tout de suite ; si la vue répond « on part », la page visée est ouverte. Rend vrai si on peut repeindre.
+   * Sans événement (repeinture demandée par le code : synchronisation, ctx.aller vers la même adresse), la vue serait
+   * détruite tout autant : même crochet, même à adresse égale ; l'adresse, inchangée, n'est pas touchée (c'est celle de
+   * l'onglet affiché, qu'une vue peut avoir changée sans repeindre).
    */
   function garderLaVue(ev) {
     var vise = location.hash;
-    if (vise === hashAffiche || hashAffiche === null) return true;
-    // l'adresse d'avant : celle que l'événement donne (une vue peut l'avoir changée sans repeindre : onglets du Suivi)
-    var avant = ev && ev.oldURL ? ev.oldURL : hashAffiche || location.pathname + location.search;
-    if (gardeEnCours) { history.replaceState(null, '', avant); return false; }   // une question est déjà posée
+    if (hashAffiche === null) return true;
+    if (ev && vise === hashAffiche) return true;
+    var remettre = function () { if (ev) history.replaceState(null, '', ev.oldURL || hashAffiche || location.pathname + location.search); };
+    if (gardeEnCours) { remettre(); return false; }   // une question est déjà posée
     if (!avantQuitter) return true;
     var r;
     try { r = avantQuitter(vise); } catch (e) { r = true; }
     if (r === true || r === undefined || r === null) return true;
-    history.replaceState(null, '', avant);
+    remettre();
     gardeEnCours = true;
     Promise.resolve(r).then(function (ok) { return ok; }, function () { return false; }).then(function (ok) {
       gardeEnCours = false;
       if (!ok) return;
       avantQuitter = null;
-      if (location.hash === vise) afficher(); else location.hash = vise;
+      if (location.hash === vise) afficher(SUITE); else location.hash = vise;
     });
     return false;
   }
 
   function afficher(ev) {
-    if (!garderLaVue(ev && ev.type === 'hashchange' ? ev : null)) return;
-    if (!quitterLesModales()) return;
+    ev = ev && (ev.type === 'hashchange' || ev === SUITE) ? ev : null;   // null : repeinture demandée par le code
+    if (!garderLaVue(ev)) return;
+    if (!quitterLesModales(ev)) return;
     hashAffiche = location.hash;
     avantQuitter = null;   // la vue qui va être peinte pose sa propre garde
     peindreAffaire();

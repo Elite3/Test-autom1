@@ -96,9 +96,12 @@
     opts = opts || {};
     var aff = M.liste().slice().sort(function (a, b) { return a.code < b.code ? -1 : a.code > b.code ? 1 : 0; });
     var nomTouche = false;
+    // affaire choisie sous la barre : le projet lui est lié d'office (v19 prjCreerProjet_(…, lier), L1-AT-74)
+    var choisie = ctx && ctx.affaire ? ctx.affaire() : '';
+    if (!aff.some(function (a) { return a.code === choisie; })) choisie = '';
     var m = ui.modale({ titre: '＋ Nouveau chantier', corps: '<div class="formulaire">' +
       '<p class="attenue">L’affaire et le projet, déjà liés.</p>' +
-      ui.champ('affaire', 'Affaire', '', { choix: [['', '＋ Nouvelle affaire']].concat(aff.map(function (a) { return [a.code, a.code + (a.nom ? ' — ' + a.nom : '')]; })) }) +
+      ui.champ('affaire', 'Affaire', choisie, { choix: [['', '＋ Nouvelle affaire']].concat(aff.map(function (a) { return [a.code, a.code + (a.nom ? ' — ' + a.nom : '')]; })) }) +
       '<div class="nouvelle-affaire formulaire">' + champCode('code', 'ex. A2099-042') + ui.champ('nomAffaire', 'Nom', '', { max: 120 }) +
       '<div class="deux-col">' + ui.champ('client', 'Client', '', { max: 120 }) + ui.champ('site', 'Site', '', { max: 120 }) + '</div></div>' +
       ui.champ('projet', 'Nom du projet', '', { max: A.NOM_MAX }) +

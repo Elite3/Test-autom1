@@ -136,7 +136,7 @@
 
     zone.querySelector('#choix-chantier').addEventListener('change', function (e) {
       var v = e.target.value;
-      if (v === '__nouveau') { e.target.value = code + '/' + projet; nouveauChantier(ctx, function (c, prj) { ctx.aller('chantier/' + c + '/' + prj + '/saisie'); }); return; }
+      if (v === '__nouveau') { e.target.value = code + '/' + projet; nouveauChantier(ctx, ouvrirCree); return; }
       ctx.aller('chantier/' + v + '/' + onglet);   // la garde (ctx.avantDeQuitter) protège un « Modifier » modifié
     });
 
@@ -169,43 +169,70 @@
     /* ---- « Modification non enregistrée » (v19 ckAvantChangement_, L1-AT-68/70/73) ----
        Avant de changer de projet ou de page, et avant un import : si un « Modifier » déplié a un champ modifié, fenêtre
        Enregistrer / Abandonner / Rester. Rester (ou Enregistrer refusé) : rien ne change, le sélecteur revient au projet affiché. */
-    var question = null;
+    var question = null;   // { avantDe, p, fin } : la question posée (v19 _ckQuitter)
     function editionsModifiees() {
       return [].filter.call(contenu.querySelectorAll('.panneau-edition'), function (p) {
         return [].some.call(p.querySelectorAll('input,textarea'), function (i) { return String(i.value) !== String(i.defaultValue); });
       });
     }
+    /**
+     * Pose la question avant le geste `avantDe` → promesse : vrai = on y va, faux = on reste. Le même geste redemandé
+     * reprend la question posée ; un AUTRE geste la referme à « Rester » (son geste n'a pas lieu) et pose la sienne
+     * (v19 ckAvantChangement_ : « if(_ckQuitter){if(_ckQuitter.cible===cle)return _ckQuitter.p;_ckQuitter.fin(false);} »).
+     */
     function garde(avantDe, apresRefus) {
-      if (question) return question;
+      if (question) { if (question.avantDe === avantDe) return question.p; question.fin(false); }
       if (!contenu.isConnected || !editionsModifiees().length) return Promise.resolve(true);
-      question = new Promise(function (fin) {
-        ui.modale({ titre: 'Modification non enregistrée sur « ' + nomProjet + ' »', corps: '<p>Un « ✏ Modifier » est ouvert avec des changements. Avant ' + esc(avantDe) + ' :</p>',
-          surFermeture: function () { fin(false); },
-          actions: [
-            { libelle: 'Enregistrer', prim: true, fn: function () {
-              var liste = editionsModifiees(), suite = Promise.resolve(true);
-              liste.forEach(function (p) { suite = suite.then(function (ok) { return ok && enregistrerEdition(p); }); });
-              suite.then(function (ok) { return ok ? '' : 'description vide'; }, function (err) { return err.message; }).then(function (pourquoi) {
-                if (pourquoi) ui.toast('« ✏ Modifier » non enregistré (' + pourquoi + ') : ' + apresRefus, 'nok');
-                fin(!pourquoi);
-              });
-            } },
-            { libelle: 'Abandonner', fn: function () { fin(true); } },
-            { libelle: 'Rester', fn: function () { fin(false); } }
-          ] });
-      });
-      question.then(function () { question = null; });
-      return question;
+      var q = { avantDe: avantDe }, fenetre = null, resoudre;
+      q.p = new Promise(function (r) { resoudre = r; });
+      q.fin = function (ok) { if (question === q) question = null; if (fenetre) fenetre.fermer(); resoudre(ok); };
+      question = q;
+      fenetre = ui.modale({ titre: 'Modification non enregistrée sur « ' + nomProjet + ' »', corps: '<p>Un « ✏ Modifier » est ouvert avec des changements. Avant ' + esc(avantDe) + ' :</p>',
+        surFermeture: function () { q.fin(false); },
+        actions: [
+          { libelle: 'Enregistrer', prim: true, fn: function () {
+            if (question === q) question = null;   // la fenêtre se ferme : un autre geste ne la reprend plus
+            var liste = editionsModifiees(), suite = Promise.resolve(true);
+            liste.forEach(function (p) { suite = suite.then(function (ok) { return ok && enregistrerEdition(p); }); });
+            suite.then(function (ok) { return ok ? '' : 'description vide'; }, function (err) { return err.message; }).then(function (pourquoi) {
+              if (pourquoi) ui.toast('« ✏ Modifier » non enregistré (' + pourquoi + ') : ' + apresRefus, 'nok');
+              q.fin(!pourquoi);
+            });
+          } },
+          { libelle: 'Abandonner', fn: function () { q.fin(true); } },
+          { libelle: 'Rester', fn: function () { q.fin(false); } }
+        ] });
+      return q.p;
+    }
+    /** Texte du geste d'après l'adresse visée : un autre projet, une autre page, ou ce projet repeint (synchronisation). */
+    function gesteVers(vise) {
+      var k = decodeURIComponent(vise || '').replace(/^#\/?/, '').split('/'), cle = k[1] + '/' + k[2];
+      if (k[0] === 'chantier' && cle === cleP) return 'de recharger « ' + nomProjet + ' »';
+      var cible = k[0] === 'chantier' && projets().filter(function (x) { return x.cle === cle; })[0];
+      return cible ? 'd’ouvrir « ' + cible.nom + ' »' : 'd’ouvrir une autre page';
     }
     ctx.avantDeQuitter(function (vise) {
       if (!question && !editionsModifiees().length) return true;
-      var k = decodeURIComponent(vise).replace(/^#\/?/, '').split('/'), cible = k[0] === 'chantier' && k[1] + '/' + k[2] !== cleP && projets().filter(function (x) { return x.cle === k[1] + '/' + k[2]; })[0];
-      return garde(cible ? 'd’ouvrir « ' + cible.nom + ' »' : 'd’ouvrir une autre page', 'tu restes sur « ' + nomProjet + ' »').then(function (ok) {
+      return garde(gesteVers(vise), 'tu restes sur « ' + nomProjet + ' »').then(function (ok) {
         var sel = zone.querySelector('#choix-chantier');
         if (!ok && sel) sel.value = cleP;
         return ok;
       });
     });
+    /**
+     * « ＋ Nouveau chantier » créé (v19 relireProjets_) : le sélecteur est refait avec lui ; il s'ouvre après la question
+     * (✏ modifié). Rester : créé, non ouvert, et on le dit.
+     */
+    function ouvrirCree(c, prj) {
+      var cle = c + '/' + prj, p = projets().filter(function (x) { return x.cle === cle; })[0], nom = p ? p.nom : prj;
+      var sel = zone.querySelector('#choix-chantier');
+      if (sel && contenu.isConnected) { sel.innerHTML = optionsChantiers(cleP, ctx); sel.value = cleP; }
+      garde('d’ouvrir « ' + nom + ' »', 'tu restes sur « ' + nomProjet + ' »').then(function (ok) {
+        if (ok || !contenu.isConnected) { ctx.avantDeQuitter(null); ctx.aller('chantier/' + cle + '/saisie'); return; }   // la question a déjà été posée
+        if (sel) sel.value = cleP;
+        ui.toast('Projet « ' + nom + ' » créé, mais non ouvert : tu restes sur « ' + nomProjet + ' »', 'info');
+      });
+    }
     var bArch = zone.querySelector('#archiver-projet');
     if (bArch) bArch.addEventListener('click', function () { AP2.affaires.archiverProjet(code, projet, function () { ctx.aller('chantiers'); }); });
     zone.querySelector('.onglets-etapes').addEventListener('click', function (e) {
