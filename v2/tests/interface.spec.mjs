@@ -1963,6 +1963,21 @@ const depot = await ph.evaluate(b64 => {
 }, IMG64);
 assert.deepEqual(depot, { surligne: true, pris: true });
 await ph.waitForFunction(() => document.querySelectorAll('.int-gitem img[src^="data:image/jpeg"]').length === 4);
+// un fichier qui n'est pas une image (déposé ou choisi) est ignoré sans message (v19 ajouterImages : continue, return 0)
+const nonImage = await ph.evaluate(async () => {
+  const z = document.querySelector('#int-depot'), dt = new DataTransfer();
+  dt.items.add(new File(['note'], 'note.txt', { type: 'text/plain' }));
+  z.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  const pris = !z.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  await new Promise(ok => setTimeout(ok, 400));
+  return { pris, toast: [...document.querySelectorAll('.toast')].some(t => /pas une image/.test(t.textContent)) };
+});
+assert.deepEqual(nonImage, { pris: true, toast: false }, 'fichier texte déposé : ignoré sans toast');
+const [galTxt] = await Promise.all([ph.waitForEvent('filechooser'), ph.click('#int-galerie')]);
+await galTxt.setFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('note') });
+await ph.waitForTimeout(400);
+assert.equal(await ph.evaluate(() => [...document.querySelectorAll('.toast')].some(t => /pas une image/.test(t.textContent))), false, 'fichier texte choisi : ignoré sans toast');
+assert.equal(await ph.locator('.int-gitem').count(), 4);
 // Ctrl+V sur la fiche (v19 : écouteur du document) : la capture est ajoutée ; du texte collé dans un champ reste au champ
 const colle4 = await ph.evaluate(b64 => {
   const f = () => new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'capture.png', { type: 'image/png' });
@@ -1993,10 +2008,31 @@ await ph.waitForSelector('.int-gitem');
 await ph.fill('.int-gitem >> nth=2 >> .int-gcap', 'Bornier X12');
 await ph.evaluate(() => window.dispatchEvent(new Event('pagehide')));
 await ph.waitForFunction(([p, id]) => Interventions_.lire({ code: '24-117', projet: p }).fiches.find(f => /Défaut capteur/.test(f.titre)).photos.find(x => x.id === id).legende === 'Bornier X12', [PRJ4, phs[2].id]);
-// visionneuse : toucher la vignette l'agrandit (légende dessous), un toucher ou Échap ferme
+// deux légendes de suite, puis un autre champ : la réponse à la première arrive pendant la seconde ; la seconde, quittée
+// pendant que son envoi est en vol, reste affichée pendant la frappe dans le champ suivant (pas de repeinture à vide)
+const legendesVues = () => ph.$$eval('.int-gcap', l => l.slice(3, 5).map(x => x.value));
+await ph.click('.int-gitem >> nth=3 >> .int-gcap');
+await ph.keyboard.type('Capteur LT-101');
+await ph.click('.int-gitem >> nth=4 >> .int-gcap');
+await ph.waitForFunction(([p, id]) => Interventions_.lire({ code: '24-117', projet: p }).fiches.find(f => /Défaut capteur/.test(f.titre)).photos.find(x => x.id === id).legende === 'Capteur LT-101', [PRJ4, phs[3].id]);
+await ph.waitForTimeout(300);
+await ph.keyboard.type('Câblage repris');
+await ph.click('#int-f-equipement');
+assert.deepEqual(await legendesVues(), ['Capteur LT-101', 'Câblage repris'], 'seconde légende gardée à la sortie du champ');
+await ph.waitForFunction(([p, id]) => Interventions_.lire({ code: '24-117', projet: p }).fiches.find(f => /Défaut capteur/.test(f.titre)).photos.find(x => x.id === id).legende === 'Câblage repris', [PRJ4, phs[4].id]);
+await ph.keyboard.type('X');
+await ph.waitForTimeout(600);
+assert.deepEqual(await legendesVues(), ['Capteur LT-101', 'Câblage repris'], 'seconde légende affichée pendant la frappe dans Équipement');
+assert.equal(await ph.evaluate(() => document.activeElement.id), 'int-f-equipement');
+await ph.keyboard.press('Backspace');
+await ph.evaluate(() => document.activeElement.blur());
+await ph.waitForFunction(() => !AP2.magasin.file().length);
+assert.deepEqual(await legendesVues(), ['Capteur LT-101', 'Câblage repris']);
+// visionneuse : toucher la vignette l'agrandit (image seule, sans légende : v19 ouvrirImage), un toucher ou Échap ferme
 await ph.click('.int-gitem >> nth=0 >> .int-gthumb');
 await ph.waitForSelector('.visionneuse img[src^="data:image/jpeg"]');
-assert.equal(await ph.textContent('.visionneuse .vis-legende'), 'Armoire A3 avant reprise');
+assert.equal(await ph.locator('.visionneuse .vis-legende').count(), 0, 'pas de légende dans la visionneuse');
+assert.equal((await ph.textContent('.visionneuse')).trim(), '');
 await ph.keyboard.press('Escape');
 assert.equal(await ph.locator('.visionneuse').count(), 0);
 await ph.click('.int-gitem >> nth=0 >> .int-gthumb');

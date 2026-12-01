@@ -357,6 +357,7 @@
       var enGeste = false;    // un geste (statut, renuméroter, délier…) repeint lui-même la fiche
       var entree = null;      // { k, v } : champ où l'on est entré et sa valeur enregistrée à l'entrée
       var signale = {};       // champ → refus déjà annoncé (un seul toast par champ, jusqu'à la sortie)
+      var legendes = {};      // photo → { v : légende quittée, n : envois en vol } : écrite en direct, pas encore dans le document
 
       var dis = ecr ? '' : ' disabled';
       var champ = function (f, k, libelle, attrs, classe) {
@@ -465,6 +466,13 @@
       }
       var signer = function (f) { return JSON.stringify([R.CHAMPS.map(function (k) { return norme(k, f[k]); }), (f.photos || []).map(function (q) { return [q.id, q.legende, !!q.fichier]; }), R.lien(f), texteLien(f)]); };
 
+      /** La fiche avec les légendes quittées dont l'envoi est en vol : une repeinture garde ce qui vient d'être saisi. */
+      function avecLegendes(f) {
+        if (!f || !Object.keys(legendes).length) return f;
+        var g = JSON.parse(JSON.stringify(f));
+        (g.photos || []).forEach(function (q) { if (legendes[q.id]) q.legende = legendes[q.id].v; });
+        return g;
+      }
       function peindreFiche(f) {
         modele = JSON.parse(JSON.stringify(f)); vus = {}; attendue = false;
         R.CHAMPS.forEach(function (k) { vus[k] = f[k] === null || f[k] === undefined ? '' : f[k]; });
@@ -547,6 +555,15 @@
           if (k === 'statut' && vivante()) repeindre();
         }, function () { enGeste = false; if (vivante()) repeindre(); });
       });
+      // légende quittée (son envoi part par AP2.chantierUI) : gardée par la fiche affichée jusqu'à la réponse, pour que la
+      // repeinture de la sortie du champ (relecture attendue) ne la remette pas à sa valeur d'avant
+      ecran.addEventListener('change', function (e) {
+        var c = e.target.closest && e.target.closest('[data-legende]'), v = c && c.closest('.vignette');
+        if (!v || !ecr) return;
+        var id = v.dataset.photo, l = legendes[id] || (legendes[id] = { v: '', n: 0 });
+        l.v = c.value; l.n++;
+        (modele && modele.photos || []).forEach(function (q) { if (q.id === id) q.legende = c.value; });
+      });
       ecran.addEventListener('focusout', function (e) {
         var k = e.target.dataset && e.target.dataset.f;
         // relecture venue d'ailleurs pendant la saisie : repeinte dès la sortie du champ (une légende comprise), même vers
@@ -577,7 +594,13 @@
       CU.brancherPhotos(racine, { code: code, projet: projet, ecr: ecr, domaine: 'interventions',
         // v19 : confirm('Supprimer cette photo ?') ; puis ce que fait la v2 du fichier Drive
         suppression: { titre: 'Supprimer la photo', corps: '<p>Supprimer cette photo ?</p><p>Son fichier part à la corbeille de Drive (récupérable 30 jours), sauf s\'il appartient à un collègue : il reste alors dans Drive, et un message le précise.</p>' },
-        discret: function () { var d = M.document('interventions', code, projet), f = d && R.trouverFiche(d, idFiche); if (f && modele) modele.photos = JSON.parse(JSON.stringify(f.photos || [])); } });
+        // légende écrite (ou refusée) : la fiche affichée reprend les photos du document ; refusée, elle y revient
+        discret: function (idPh, err) {
+          if (legendes[idPh] && --legendes[idPh].n <= 0) delete legendes[idPh];
+          var d = M.document('interventions', code, projet), f = avecLegendes(d && R.trouverFiche(d, idFiche));
+          if (f && modele) modele.photos = JSON.parse(JSON.stringify(f.photos || []));
+          if (err && vivante() && !enGeste) { if (enSaisie()) attendue = true; else repeindre(); }
+        } });
       if (ecr) {
         // la zone de dépôt est un bouton : Entrée ou Espace choisit une photo, comme le toucher
         ecran.addEventListener('keydown', function (e) {
@@ -651,7 +674,7 @@
       function repeindre() {
         var f = R.trouverFiche(doc, idFiche);
         if (!f) { if (lu) ctx.remplacer(hashListe); return; }
-        peindreFiche(f);
+        peindreFiche(avecLegendes(f));
       }
       /** Le document a changé (relecture, synchro, saisie de l'appareil) : repeint seulement si la fiche affichée en diffère. */
       function suivreFiche() {
@@ -662,7 +685,7 @@
         var f = R.trouverFiche(doc, idFiche);
         if (!modele) { if (!f) { ctx.remplacer(hashListe); return; } peindreFiche(f); return; }
         if (enGeste) return;
-        if (f && signer(f) === signer(modele)) { majAvis(); return; }
+        if (f && signer(avecLegendes(f)) === signer(modele)) { majAvis(); return; }
         if (enSaisie()) { attendue = true; return; }   // une frappe ne repeint jamais la fiche (C32)
         repeindre();
       }

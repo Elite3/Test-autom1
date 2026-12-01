@@ -244,6 +244,10 @@
      Les mêmes gestes servent à la fiche d'intervention (domaine « interventions ») : seuls le document visé et la
      présentation des vignettes changent. */
   var COCHE = { chantier: ' ✓' };   // v19 : « N photos ajoutées ✓ » au Suivi, « N photos ajoutées » aux Interventions
+  // v19 Interventions (ajouterImages) : un fichier qui n'est pas une image est ignoré sans message ; au Suivi, la v2 le dit
+  var NON_IMAGE_DITE = { chantier: true };
+  // v19 Interventions (ouvrirImage) : la visionneuse montre l'image seule, sans sa légende
+  var LEGENDE_VISIONNEUSE = { chantier: true };
   C.boutonsPhoto = function () {
     return '<button class="icone-btn petit" type="button" data-photo-prendre="camera" aria-label="Prendre une photo" title="Prendre une photo">' + AP2.icone('photo') + '</button>' +
       '<button class="icone-btn petit" type="button" data-photo-prendre="galerie" aria-label="Choisir une photo du téléphone" title="Choisir une photo du téléphone">' + AP2.icone('galerie') + '</button>';
@@ -280,9 +284,9 @@
   /** Visionneuse plein écran : toucher n'importe où (ou Échap) ferme. */
   C.visionneuse = function (src, legende) {
     var avant = document.activeElement;
-    var v = ui.el('<div class="visionneuse" role="dialog" aria-modal="true" aria-label="Photo"><img alt=""><div class="vis-legende"></div><button class="icone-btn" type="button" aria-label="Fermer">' + AP2.icone('fermer') + '</button></div>');
+    var v = ui.el('<div class="visionneuse" role="dialog" aria-modal="true" aria-label="Photo"><img alt="">' + (legende ? '<div class="vis-legende"></div>' : '') + '<button class="icone-btn" type="button" aria-label="Fermer">' + AP2.icone('fermer') + '</button></div>');
     v.querySelector('img').src = src;
-    v.querySelector('.vis-legende').textContent = legende || '';
+    if (legende) v.querySelector('.vis-legende').textContent = legende;
     function fermer() { v.remove(); document.removeEventListener('keydown', clavier); if (avant && document.body.contains(avant)) avant.focus({ preventScroll: true }); }
     function clavier(e) { if (e.key === 'Escape') fermer(); }
     v.addEventListener('click', fermer);
@@ -302,7 +306,7 @@
     domaine = domaine || 'chantier';
     var liste = Array.prototype.slice.call(fichiers || []);
     var images = liste.filter(function (f) { return /^image\//.test(f.type || ''); });
-    if (liste.length && !images.length) { ui.toast('Ce fichier n\'est pas une image : rien n\'a été ajouté.', 'nok'); return Promise.resolve(0); }
+    if (liste.length && !images.length) { if (NON_IMAGE_DITE[domaine]) ui.toast('Ce fichier n\'est pas une image : rien n\'a été ajouté.', 'nok'); return Promise.resolve(0); }
     var n = 0;
     return images.reduce(function (p, f) {
       return p.then(function () {
@@ -322,7 +326,7 @@
   /**
    * Gestes photo d'un conteneur (cartes du Suivi, fiche d'intervention) : prendre / choisir (bouton
    * [data-photo-prendre] dans un élément [data-id]), agrandir, légender, supprimer, glisser-déposer une image sur une
-   * cible [data-carte-el]. opts = { code, projet, ecr, apres (après ajout ou suppression), discret (après légende),
+   * cible [data-carte-el]. opts = { code, projet, ecr, apres (après ajout ou suppression), discret (légende écrite ou refusée : id de la photo, erreur),
    * domaine (« chantier » par défaut), suppression ({ titre, corps, succes } de la fenêtre de confirmation) }.
    */
   var SUPPRESSION = { titre: 'Supprimer cette photo ?', corps: '<p>La photo est retirée de l\'élément. Son fichier part à la corbeille de Drive (récupérable 30 jours), sauf s\'il est cité par un compte rendu émis ou s\'il appartient à un collègue : il reste alors dans Drive, et un message le précise.</p>', succes: 'Photo supprimée' };
@@ -345,7 +349,7 @@
         return;
       }
       var f = e.target.closest('.vignette'); if (!f) return;
-      if (e.target.closest('[data-voir]')) { var img = f.querySelector('img'); if (img.getAttribute('src')) C.visionneuse(img.src, (f.querySelector('[data-legende]') || f.querySelector('figcaption') || {}).value || (f.querySelector('figcaption') || {}).textContent || ''); return; }
+      if (e.target.closest('[data-voir]')) { var img = f.querySelector('img'); if (img.getAttribute('src')) C.visionneuse(img.src, LEGENDE_VISIONNEUSE[dom] ? (f.querySelector('[data-legende]') || f.querySelector('figcaption') || {}).value || (f.querySelector('figcaption') || {}).textContent || '' : ''); return; }
       if (e.target.closest('[data-retirer]')) {
         var idPh = f.dataset.photo, idEl = f.dataset.el;
         ui.modale({ titre: sup.titre, corps: sup.corps,
@@ -358,9 +362,9 @@
     });
     racine.addEventListener('change', function (e) {
       var c = e.target.closest('[data-legende]'); if (!c) return;
-      var f = c.closest('.vignette');
-      appliquer(opts.code, opts.projet, { operation: 'legenderPhoto', id: f.dataset.el, photo: f.dataset.photo, legende: c.value }, null, dom)
-        .then(function () { if (opts.discret) opts.discret(); }, function (err) { ui.toast(err.message, 'nok'); });
+      var f = c.closest('.vignette'), idPh = f.dataset.photo;
+      appliquer(opts.code, opts.projet, { operation: 'legenderPhoto', id: f.dataset.el, photo: idPh, legende: c.value }, null, dom)
+        .then(function () { if (opts.discret) opts.discret(idPh); }, function (err) { ui.toast(err.message, 'nok'); if (opts.discret) opts.discret(idPh, err); });
     });
     // Glisser-déposer une image sur une carte (ordinateur).
     var carte = function (e) { return opts.ecr && e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0 ? e.target.closest('[data-carte-el]') : null; };
