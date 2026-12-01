@@ -300,6 +300,16 @@ test('A1 CR par responsable : ce qui a été imprimé pour la personne n\'est pl
   assert.ok(!d.crResp.ERIC.vus.includes('inconnu'));
   op({ operation: 'noterCRResponsable', responsable: 'Éric', libelle: 'Éric', le: '2026-11-30T09:00:00.000Z', vus: ['inconnu', 42] }, 'op-cr3', '2026-11-30T18:41:00.000Z');
   assert.ok(!d.crResp.ERIC.vus.includes('inconnu'), 'seuls les ids du projet sont gardés');
+  // Aller-retour : déjà imprimée pour Éric, passée à Paul puis rendue à Éric → de nouveau rouge (v19 isNewResp:true)
+  op({ operation: 'noterCRResponsable', responsable: 'Éric', libelle: 'Éric', le: '2026-11-30T18:51:00.000Z', vus: ['act-0', 'act-1', 'act-p'] }, 'op-cr4', '2026-11-30T18:51:00.000Z');
+  c = C.contenuCRResponsable(ch(), 'ERIC', '2026-11-30', '2026-11-30T18:52:00.000Z');
+  assert.equal(c.projets[0].requises.find(l => l.texte === 'Saisie hors ligne').nouveau, false);
+  op({ operation: 'modifierAction', id: 'act-1', champs: { responsable: 'Paul' } }, 'op-ab1', '2026-11-30T18:53:00.000Z');
+  op({ operation: 'modifierAction', id: 'act-1', champs: { responsable: 'Éric' } }, 'op-ab2', '2026-11-30T18:54:00.000Z');
+  c = C.contenuCRResponsable(ch(), 'ERIC', '2026-11-30', '2026-11-30T18:55:00.000Z');
+  assert.equal(c.projets[0].requises.find(l => l.texte === 'Saisie hors ligne').nouveau, true, 'Éric → Paul → Éric : nouvelle pour Éric');
+  assert.equal(c.projets[0].requises.find(l => l.texte === 'Chez Paul').nouveau, false, 'les autres lignes imprimées restent vues');
+  assert.equal(c.rouge, true);
 });
 
 test('CR par responsable : une op d\'impression plus ancienne (rejouée après conflit) ne recule pas la date', () => {

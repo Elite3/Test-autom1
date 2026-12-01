@@ -211,7 +211,15 @@ var CHANTIER_ = (function () {
       if (a(c, 'responsable')) {
         var nouveauResp = txt(c.responsable, 'responsable', MAX.responsable).replace(/^@/, '');
         // Attribuée à quelqu'un d'autre : elle redevient « nouvelle » pour ce responsable (CR par responsable).
-        if (nouveauResp && cleResp(nouveauResp) !== cleResp(act.responsable)) act.attribue = { par: ctx.par, le: ctx.le };
+        // Comme v19 (saveEditAction : isNewResp:true à chaque changement) : elle n'est plus « vue » par personne, même par
+        // quelqu'un qui l'avait déjà reçue imprimée et à qui elle revient (Éric → Paul → Éric).
+        if (nouveauResp && cleResp(nouveauResp) !== cleResp(act.responsable)) {
+          act.attribue = { par: ctx.par, le: ctx.le };
+          Object.keys(doc.crResp || {}).forEach(function (k) {
+            var e = doc.crResp[k];
+            if (e && Array.isArray(e.vus)) e.vus = e.vus.filter(function (v) { return v !== act.id; });
+          });
+        }
         act.responsable = nouveauResp;
       }
       if (a(c, 'echeance')) changerEcheance(act, date(c.echeance, 'échéance'), ctx);

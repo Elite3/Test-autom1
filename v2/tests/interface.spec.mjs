@@ -1169,6 +1169,17 @@ await t.waitForSelector('#bandeau .puce:has-text("📅")');
 const largeCk = await t.evaluate(() => [document.documentElement.scrollWidth, document.querySelector('.cockpit').scrollWidth, [...document.querySelectorAll('#bandeau .puce')].map(x => [getComputedStyle(x).textOverflow, Math.round(x.getBoundingClientRect().right)])]);
 assert.deepEqual(largeCk.slice(0, 2), [390, Math.min(largeCk[1], 390)], 'Cockpit : rien ne déborde à 390 px : ' + JSON.stringify(largeCk));
 assert.ok(largeCk[2].every(([o, r]) => o === 'ellipsis' && r <= 390), 'puces du bandeau coupées par « … » : ' + JSON.stringify(largeCk[2]));
+// Rien de coupé non plus : aucun élément ne dépasse le bord droit d'un ancêtre qui le rogne (overflow:hidden), ex. le bouton
+// « ＋ 24-117 · … ? » de l'Agenda, qui passe à la ligne comme les .ck-b de la v19 (AT_Suivi.html, overflow-wrap:anywhere)
+await t.waitForSelector('#agenda .ag-c .rang .btn');
+const coupes = await t.evaluate(() => [...document.querySelectorAll('.cockpit *')].filter(x => x.getClientRects().length).map(x => {
+  let a = x.parentElement;
+  while (a && !/hidden|clip|auto|scroll/.test(getComputedStyle(a).overflowX)) a = a.parentElement;
+  if (a && /auto|scroll/.test(getComputedStyle(a).overflowX)) return null; // défilable : rien n'est perdu
+  const r = x.getBoundingClientRect().right, b = a ? a.getBoundingClientRect().right : 390;
+  return r > Math.min(b, 390) + 0.5 && getComputedStyle(x).textOverflow !== 'ellipsis' ? [x.tagName + '.' + x.className, (x.textContent || '').trim().slice(0, 40), Math.round(r), Math.round(b)] : null;
+}).filter(Boolean));
+assert.deepEqual(coupes, [], 'Cockpit à 390 px : contenu coupé : ' + JSON.stringify(coupes));
 // Suivi chantier sur téléphone : carte avec photo et fil de notes, puis CR ; rien ne déborde à 390 px
 await t.click('#onglets >> text=Chantier');
 await t.waitForSelector('#choix-chantier');
