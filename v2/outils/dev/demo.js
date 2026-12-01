@@ -67,7 +67,7 @@
       try {
         PropertiesService.getScriptProperties().setProperty('AP2_ROLES', JSON.stringify({ 'collegue@exemple.fr': 'ecriture' }));
         var d = Affaires_.lire({ code: code });
-        Affaires_.modifier({ code: code, rev: d.rev, champs: { client: 'Modifié par un collègue à ' + new Date().toLocaleTimeString('fr-FR') } }, { email: 'collegue@exemple.fr' });
+        Affaires_.modifier({ code: code, rev: d.rev, champs: { client: 'Modifié par un collègue à ' + new Date().toLocaleTimeString('fr-FR') + (d.client && d.client.indexOf(new Date().toLocaleTimeString('fr-FR')) >= 0 ? ' (bis ' + Date.now() + ')' : '') } }, { email: 'collegue@exemple.fr' });
       } finally { FAUX_GAS.email = avant; }
     }
   };

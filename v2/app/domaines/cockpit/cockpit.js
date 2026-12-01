@@ -50,6 +50,7 @@
     var f = lireFiltres(), jour = M.aujourdhui(), ecr = ctx.peut('ecriture');
     var saisie = {}, etats = {};                // formulaires : texte tapé (gardé d'une repeinture à l'autre), messages
     var formShunt = false, origine = null, rdvOuvert = '', survDeplie = false;
+    var reporter = { cle: '' };                  // panneau « Reporter » ouvert, gardé d'une repeinture à l'autre (v19 _ckReport)
     var agenda = null, agendaErreur = '', mails = null, mailsErreur = '';
     var projets = [], vus = [], parEtat = {}, gestesRdv = [];
     zone.innerHTML = '<div class="cockpit">' + ui.entete({ surtitre: jourLong(jour), titre: 'Cockpit', accent: '— quoi faire maintenant', actions: '<span class="pile" id="bandeau"></span>' }) +
@@ -113,6 +114,7 @@
     function peindre() {
       if (!racine.isConnected) return;
       var actif = document.activeElement, fc = actif && racine.contains(actif) && actif.getAttribute('data-ckc'), sel = null;
+      var dateRep = !!actif && racine.contains(actif) && actif.classList.contains('ck-date');
       try { if (fc) sel = [actif.selectionStart, actif.selectionEnd]; } catch (e) { /* pas de sélection pour ce champ */ }
       projets = projetsSuivis();
       affaire = ctx.affaire();   // relue : une affaire archivée entre-temps vaut « Toutes »
@@ -170,6 +172,8 @@
       peindreJournal();
       peindreAgenda();
       peindreMails();
+      CU.redeplierReporter($('#gauche'), reporter, peindre);
+      if (dateRep && $('.ck-rep .ck-date')) $('.ck-rep .ck-date').focus({ preventScroll: true });
       var n = fc ? racine.querySelector('[data-ckc="' + fc + '"]') : null;
       if (n) { n.focus({ preventScroll: true }); try { if (sel) n.setSelectionRange(sel[0], sel[1]); } catch (e) { /* idem */ } }
     }
@@ -481,7 +485,7 @@
       }
       if (/^rdv-/.test(quoi)) gesteRdv(quoi, gestesRdv[+b.dataset.i]);
     });
-    CU.brancher($('#gauche'), peindre, { reporterSurPlace: true });
+    CU.brancher($('#gauche'), peindre, reporter);
 
     // Repeindre quand les données changent (synchronisation, retour du réseau…), tant que la vue est affichée.
     var vuLe = M.etat().le;

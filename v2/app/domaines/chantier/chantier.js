@@ -7,7 +7,7 @@
    - Suivi, en une colonne comme en v19 : compteurs, forçages et notes du journal à traiter (lecture), actions actives,
      rendez-vous (✎ Noter, → Action, ✕), journal de bord, archives. Le texte de ce qui est nouveau depuis le dernier CR
      est en rouge foncé ; Modifier se déplie sous la carte ; supprimer ne demande rien (↩ rattrape).
-   - CR : présents, prochaine réunion, aperçu ; « Contrôle » imprime sans émettre ; « Générer le CR n°N » fige l'état,
+   - CR : présents, prochaine réunion, aperçu ; « Contrôle » imprime sans émettre ; « Générer CR n°N » fige l'état,
      efface le rouge, imprime et dépose le PDF sur Drive.
    Toutes les écritures passent par le magasin (hors ligne compris) et les règles partagées CHANTIER_. */
 (function () {
@@ -291,10 +291,10 @@
     function peindreReglages() {
       var ecr = ctx.peut('ecriture');
       panneau.innerHTML = '<div class="corps"><h3>Sauvegarde / Restauration</h3>' +
-        '<div class="rang ligne-reglage"><span class="attenue">Revenir à un état précédent de ce projet (versions gardées par le serveur, et chaque nuit) :</span><a class="btn petit" id="historique" href="#affaire/' + esc(code) + '/journal">🕓 Historique des versions</a></div>' +
-        '<div class="rang ligne-reglage"><span class="attenue">Exporter toutes les données (projets, items, compteurs CR) :</span><button class="btn petit" type="button" id="exporter">⬇ Télécharger la sauvegarde (.json)</button></div>' +
+        '<div class="rang ligne-reglage"><span class="attenue">Historique : le journal de l\'affaire (revenir à une version précédente : plus tard) :</span><a class="btn petit" id="historique" href="#affaire/' + esc(code) + '/journal">🕓 Historique des versions</a></div>' +
+        '<div class="rang ligne-reglage"><span class="attenue">Exporter ce projet (items, compteurs CR ; photos : référence seulement, l\'image reste dans Drive) :</span><button class="btn petit" type="button" id="exporter">⬇ Télécharger la sauvegarde (.json)</button></div>' +
         (ecr ? '<div class="rang ligne-reglage"><span class="attenue">Restaurer depuis un fichier de sauvegarde :</span><button class="btn petit" type="button" id="importer">⬆ Importer un fichier .json</button><input type="file" id="fichier-import" accept=".json" hidden></div>' : '') +
-        '<p class="attenue">La sauvegarde contient tous tes projets et items. En cas de perte du navigateur, importe le dernier fichier .json pour tout récupérer. L\'import fusionne avec les données existantes (pas d\'écrasement des items déjà présents).</p>' +
+        '<p class="attenue">La sauvegarde contient le projet ouvert ; tout est déjà gardé sur le Drive, elle sert de copie à part. L\'import ajoute ses éléments au projet ouvert (pas d\'écrasement des items déjà présents) ; les photos n\'en sont pas reprises.</p>' +
         (ecr ? '<hr><h3>Import JSON IA (Gemini)</h3><div class="import-ia"><span class="attenue">Colle ici le JSON produit par un Gem Gemini (« Note Nebo », « Quick Intervention »…) — types <code>quick_intervention</code> et <code>chantier_actions</code> pris en charge directement sur tablette.</span>' +
           '<textarea id="ia-json" rows="4" placeholder=\'{"type": "quick_intervention", "site": "...", ...}\'></textarea>' +
           '<button class="btn petit discret" type="button" id="ia-format">📋 Copier le format pour l\'IA</button><textarea id="ia-format-texte" rows="6" readonly hidden></textarea>' +

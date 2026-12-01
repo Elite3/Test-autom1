@@ -327,6 +327,18 @@ await k.waitForSelector('#rub-retard .ck-rep');
 assert.equal(await k.locator('.modale').count(), 0);
 await k.click('#rub-retard .ck-rep [data-vers="date"]');
 await k.waitForSelector('.ck-rep:has-text("Choisis une date.")');
+// N6 (v19 _ckReport) : une nouvelle copie du serveur repeint le Cockpit, le panneau reste ouvert avec la date choisie
+await k.fill('#rub-retard .ck-rep .ck-date', '2031-01-15');
+await k.evaluate(() => {
+  const a = Affaires_.lire({ code: '24-117' }), c = Chantier_.lire({ code: '24-117', projet: a.projets[1].id });
+  Chantier_.appliquer({ code: '24-117', projet: a.projets[1].id, rev: c.rev, op: 'op-n6-collegue', operation: 'ajouterAction', texte: 'Ajout du collègue pendant le report', responsable: 'Thomas', echeance: AP2.magasin.aujourdhui() }, { email: 'collegue@exemple.fr' });
+  return AP2.magasin.rafraichir();
+});
+await k.waitForSelector('#gauche :text("Ajout du collègue pendant le report")');
+assert.equal(await k.locator('#rub-retard .ck-rep').count(), 1, 'panneau Reporter gardé après repeinture');
+assert.equal(await k.inputValue('#rub-retard .ck-rep .ck-date'), '2031-01-15');
+assert.equal(await k.getAttribute('#rub-retard .rangee:has-text("P-301.DF") [data-geste="reporter"]', 'aria-expanded'), 'true');
+await k.fill('#rub-retard .ck-rep .ck-date', '');
 await k.click('.ck-rep button:text-is("Demain")');
 await k.waitForSelector('#chiffres:has-text("0 En retard")');
 assert.match(await k.textContent('#bandeau'), /✓ Rien en retard/);
@@ -1079,6 +1091,12 @@ await s.waitForSelector('.rdv-chantier >> text=Réunion de chantier');
 // Menu ☰ : sauvegarde .json, import JSON IA (validé en entier avant d'écrire)
 await s.click('#reglages');
 assert.match(await s.textContent('#panneau-reglages'), /Sauvegarde \/ Restauration.*Import JSON IA \(Gemini\).*Gestion des projets/s);
+// N5 : les textes disent ce que fait la v2 (projet ouvert, photos en référence, journal de l'affaire), pas la v19
+const reglages = await s.textContent('#panneau-reglages');
+assert.match(reglages, /Exporter ce projet .*photos : référence seulement/);
+assert.match(reglages, /Historique : le journal de l'affaire \(revenir à une version précédente : plus tard\)/);
+assert.match(reglages, /La sauvegarde contient le projet ouvert/);
+assert.doesNotMatch(reglages, /Exporter toutes les données|tous tes projets|pour tout récupérer|versions gardées par le serveur/);
 const [telech] = await Promise.all([s.waitForEvent('download'), s.click('#exporter')]);
 assert.match(telech.suggestedFilename(), /^suivi-chantier-24-117-.*\.json$/);
 await s.fill('#ia-json', '{"type":"chantier_actions","actions":[]}');

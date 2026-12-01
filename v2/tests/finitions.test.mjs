@@ -1,0 +1,59 @@
+// Lot « finitions » de l'audit 2 : aide à jour des écrans (N3), code mort retiré de chantier-ui.js (N8).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'app');
+const lire = f => readFileSync(path.join(app, f), 'utf8');
+
+/** Chapitres de l'aide : aide.js exécuté avec un AP2 minimal, le texte de chaque chapitre sans balises. */
+function chapitres() {
+  let vue = null;
+  const ctx = { window: {} };
+  ctx.window.AP2 = { ui: { esc: t => String(t), entete: () => '', recherche: () => '' }, domaine: d => { vue = d.vues.aide; } };
+  vm.runInNewContext(lire('domaines/aide/aide.js'), ctx);
+  const sections = {};
+  const zone = {
+    set innerHTML(h) {
+      for (const m of h.matchAll(/<section class="groupe aide-chapitre[^"]*" id="aide-([^"]+)">([\s\S]*?)<\/section>/g)) sections[m[1]] = m[2].replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    },
+    querySelector: () => ({ addEventListener() {} })
+  };
+  vue(zone, [''], { fil() {} });
+  return sections;
+}
+
+test('N3 : aide, chapitre Cockpit à jour (shunt, À surveiller, indicateurs, bandeau, ✎ Noter)', () => {
+  const t = chapitres().cockpit;
+  for (const m of ['＋ Poser un shunt', '⚠ À surveiller', 'Projets, En retard, Sous 3 j, À valider, En cours, À traiter, Terminées', 'bandeau', '✎ Noter', '→ Action', '🗂 Affaire', 'Semaine prochaine', '↻ Mettre à jour la copie'])
+    assert.ok(t.includes(m), 'Cockpit : « ' + m + ' » manque');
+});
+
+test('N3 : aide, chapitre Suivi chantier à jour (Générer CR n°N, ↩ / Ctrl+Z, ☰ Réglages, /action et /info)', () => {
+  const t = chapitres().chantier;
+  assert.ok(t.includes('Générer CR n°N'));
+  assert.ok(!t.includes('Générer le CR'), 'le bouton dit « Générer CR n°N »');
+  for (const m of ['Ctrl+Z', '☰', '/action', '/info', '⬇ Télécharger la sauvegarde (.json)', 'Import JSON IA', 'Gestion des projets', '🕓 Historique des versions', 'Modification non enregistrée'])
+    assert.ok(t.includes(m), 'Suivi : « ' + m + ' » manque');
+  assert.match(t, /exporte le projet ouvert \(photos : référence seulement/);
+});
+
+test('N3 : aide, chapitre Affaires sans le « statut » retiré (E5)', () => {
+  const t = chapitres().affaires;
+  assert.ok(!/statut/i.test(t), 'plus de statut d’affaire');
+  for (const m of ['en cours', '✎ Corriger', '🗄 Archiver…', '＋ Nouveau chantier']) assert.ok(t.includes(m), 'Affaires : « ' + m + ' » manque');
+});
+
+test('N8 : chantier-ui.js sans les fenêtres retirées (forçage, statut, modifier, commenter, supprimer)', () => {
+  const s = lire('noyau/chantier-ui.js');
+  for (const mort of ['C.poserForcage', 'C.leverForcage', "geste === 'statut'", "geste === 'supprimer'", "geste === 'modifier'", "geste === 'commenter'", 'opts.complet', 'opts.statut', 'reporterSurPlace', "'Reporter l\\'échéance'"])
+    assert.ok(!s.includes(mort), 'code mort encore présent : ' + mort);
+  // aucun appelant ne reste dans l'interface
+  const fichiers = [];
+  const parcourir = d => { for (const f of readdirSync(d)) { const p = path.join(d, f); if (statSync(p).isDirectory()) parcourir(p); else if (/\.(js|html)$/.test(f)) fichiers.push(p); } };
+  parcourir(app);
+  for (const f of fichiers) assert.doesNotMatch(readFileSync(f, 'utf8'), /\.(poserForcage|leverForcage)\s*\(|complet\s*:\s*true|reporterSurPlace/, f);
+});

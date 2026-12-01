@@ -1,5 +1,5 @@
-/* Éléments du Suivi chantier partagés par le Cockpit et l'écran Suivi chantier : ligne d'action, gestes
-   (fait, reporter, modifier, commenter, supprimer), saisie rapide, pose d'un forçage. Toute écriture passe par
+/* Éléments du Suivi chantier partagés par le Cockpit et l'écran Suivi chantier : ligne d'action du Cockpit et ses gestes
+   (fait, rouvrir, reporter déplié sous la ligne), saisie rapide, choix d'un projet, photos. Toute écriture passe par
    AP2.magasin.chantierAppliquer : elle marche en ligne comme hors ligne (file d'attente). */
 (function () {
   var AP2 = window.AP2, ui = AP2.ui, esc = ui.esc, M = AP2.magasin;
@@ -35,14 +35,12 @@
    */
   C.ligne = function (it, opts) {
     opts = opts || {};
-    var a = it.action, e = CHANTIER_.etat(a, M.aujourdhui());
+    var a = it.action;
     var detail = opts.cockpit ? [a.responsable ? '@' + a.responsable : '', C.quandCockpit(a, M.aujourdhui())].filter(Boolean).join(' · ')
       : [opts.contexte ? it.nomProjet : '', a.responsable ? '@' + a.responsable : 'sans responsable', C.echeance(a), (a.notes || []).length ? a.notes.length + ' commentaire' + (a.notes.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · ');
     var termine = a.statut === 'termine';
     var gestes = '<span class="rang gestes" data-code="' + esc(it.code) + '" data-projet="' + esc(it.projet) + '" data-id="' + esc(a.id) + '">' +
-      (opts.statut ? '<button class="etat e-' + ETATS[e][0] + '" type="button" data-geste="statut" title="Changer le statut">' + esc(termine ? 'Terminé' : CHANTIER_.LIBELLES[a.statut]) + '</button>' : '') +
       (termine ? bouton('rouvrir', 'reporter', 'Rouvrir') : bouton('fait', 'fait', 'Fait') + bouton('reporter', 'reporter', 'Reporter')) +
-      (opts.complet ? bouton('modifier', 'note', 'Modifier') + bouton('commenter', 'commentaire', 'Commenter') + bouton('supprimer', 'corbeille', 'Supprimer') : '') +
       (opts.ouvrir ? '<a class="btn petit discret" aria-label="Ouvrir le Suivi chantier" title="Ouvrir le Suivi chantier" href="#chantier/' + esc(it.code) + '/' + esc(it.projet) + '/suivi/' + esc(a.id) + '">' + AP2.icone('fleche') + '<span class="txt">Ouvrir</span></a>' : '') +
       '</span>';
     return { code: opts.contexte ? it.code : '', libelle: a.texte, detail: detail + (a._local ? ' · en attente de synchronisation' : ''), valeur: gestes };
@@ -73,38 +71,62 @@
     return d && d.actions.filter(function (a) { return a.id === id; })[0];
   }
 
-  var CYCLE = { 'a-faire': 'planifie', planifie: 'en-cours', 'en-cours': 'a-valider', 'a-valider': 'a-faire' };
-
   /**
    * Panneau « Reporter » déplié sous la ligne (Cockpit, v19 ckLigneHtml_) : Demain, Dans 1 semaine, une date (pas avant
-   * aujourd'hui) et OK ; un seul ouvert à la fois. fin(promesse) termine le geste.
+   * aujourd'hui) et OK ; un seul ouvert à la fois. fin(promesse) termine le geste. etat = { cle, date, erreur } : la ligne
+   * ouverte, gardée d'une repeinture à l'autre (v19 _ckReport, vidé quand la demande part) ; voir C.redeplierReporter.
    */
-  function panneauReporter(racine, b, code, projet, id, fin) {
+  function panneauReporter(racine, b, code, projet, id, fin, etat, rouvrir) {
     var rangee = b.closest('.rangee'), ouvert = rangee.querySelector('.ck-rep');
     racine.querySelectorAll('.ck-rep').forEach(function (p) { p.remove(); });
     racine.querySelectorAll('[data-geste="reporter"][aria-expanded="true"]').forEach(function (x) { x.setAttribute('aria-expanded', 'false'); });
-    if (ouvert) return;
+    if (ouvert && !rouvrir) { etat.cle = ''; return; }
+    if (!rouvrir) { etat.date = ''; etat.erreur = ''; }
+    etat.cle = code + '/' + projet + '/' + id;
     b.setAttribute('aria-expanded', 'true');
     var p = ui.el('<div class="ck-rep rang"><button class="btn petit" type="button" data-vers="demain">Demain</button><button class="btn petit" type="button" data-vers="semaine">Dans 1 semaine</button>' +
       '<input type="date" class="ck-date" aria-label="Nouvelle échéance" min="' + esc(M.aujourdhui()) + '"><button class="btn petit" type="button" data-vers="date">OK</button><span class="erreur-ligne" role="status"></span></div>');
     rangee.appendChild(p);
+    var date = p.querySelector('.ck-date');
+    date.value = etat.date || ''; p.querySelector('.erreur-ligne').textContent = etat.erreur || '';
+    date.addEventListener('input', function () { etat.date = date.value; });
     p.addEventListener('click', function (ev) {
       var v = ev.target.closest('[data-vers]'); if (!v) return;
       ev.stopPropagation();
       var vers = v.dataset.vers;
-      if (vers === 'date') { vers = p.querySelector('.ck-date').value; if (!vers) { p.querySelector('.erreur-ligne').textContent = '⚠ Choisis une date.'; return; } }
+      if (vers === 'date') { vers = date.value; if (!vers) { p.querySelector('.erreur-ligne').textContent = etat.erreur = '⚠ Choisis une date.'; return; } }
       p.querySelectorAll('button').forEach(function (x) { x.disabled = true; });
+      etat.cle = '';   // v19 ckDemander_ : « _ckReport = '' » quand la demande part
       fin(appliquer(code, projet, { operation: 'reporterAction', id: id, vers: vers, aujourdhui: M.aujourdhui() },
         vers === 'demain' ? 'Reportée à demain' : vers === 'semaine' ? 'Reportée d\'une semaine' : 'Échéance reportée au ' + ui.jourCourt(vers)));
     });
   }
 
+  function finGeste(apres) {
+    return function (p) { return p.then(function (r) { if (apres) apres(); return r; }).catch(function (err) { ui.toast(err.message, 'nok'); }); };
+  }
+
   /**
-   * Branche les gestes sur un conteneur ; apres() est appelé après chaque écriture réussie.
-   * opts.reporterSurPlace : « Reporter » déplie un panneau sous la ligne (Cockpit) au lieu d'ouvrir une fenêtre (Suivi).
+   * Après une repeinture du conteneur : redéplie le panneau « Reporter » resté ouvert (v19 : _ckReport gardé d'un ckPoser_
+   * à l'autre), avec la date choisie. La ligne a disparu (action faite, reportée ailleurs…) : le panneau est oublié.
    */
-  C.brancher = function (racine, apres, opts) {
-    opts = opts || {};
+  C.redeplierReporter = function (racine, etat, apres) {
+    if (!etat || !etat.cle) return;
+    var k = etat.cle.split('/'), b = null;
+    [].some.call(racine.querySelectorAll('.gestes'), function (g) {
+      if (g.dataset.code !== k[0] || g.dataset.projet !== k[1] || g.dataset.id !== k.slice(2).join('/')) return false;
+      b = g.querySelector('[data-geste="reporter"]'); return !!b;
+    });
+    if (!b) { etat.cle = ''; return; }
+    panneauReporter(racine, b, k[0], k[1], k.slice(2).join('/'), finGeste(apres), etat, true);
+  };
+
+  /**
+   * Branche les gestes des lignes du Cockpit sur un conteneur ; apres() est appelé après chaque écriture réussie.
+   * etat : objet gardé par l'appelant pour le panneau « Reporter » ouvert (C.redeplierReporter après chaque repeinture).
+   */
+  C.brancher = function (racine, apres, etat) {
+    etat = etat || {};
     racine.addEventListener('click', function (e) {
       var b = e.target.closest('[data-geste]');
       if (!b || !racine.contains(b)) return;
@@ -112,49 +134,10 @@
       var code = g.dataset.code, projet = g.dataset.projet, id = g.dataset.id, geste = b.dataset.geste;
       var act = trouver(code, projet, id);
       if (!act) { ui.toast('Action introuvable : rechargez.', 'nok'); return; }
-      var fin = function (p) { return p.then(function (r) { if (apres) apres(); return r; }).catch(function (err) { ui.toast(err.message, 'nok'); }); };
+      var fin = finGeste(apres);
       if (geste === 'fait') fin(appliquer(code, projet, { operation: 'terminerAction', id: id }, 'Action terminée'));
       else if (geste === 'rouvrir') fin(appliquer(code, projet, { operation: 'terminerAction', id: id, fait: false }, 'Action rouverte'));
-      else if (geste === 'statut') { if (act.statut !== 'termine') fin(appliquer(code, projet, { operation: 'modifierAction', id: id, champs: { statut: CYCLE[act.statut] || 'a-faire' } })); }
-      else if (geste === 'supprimer') ui.modale({ titre: 'Supprimer cette action ?', corps: '<p>« ' + esc(act.texte) + ' »</p><p class="attenue">Elle disparaît du suivi (le journal de l\'affaire garde la trace de la suppression).</p>',
-        actions: [{ libelle: 'Annuler' }, { libelle: 'Supprimer', danger: true, fn: function () { return appliquer(code, projet, { operation: 'supprimerAction', id: id }, 'Action supprimée').then(function (r) { if (apres) apres(); return r; }); } }] });
-      else if (geste === 'reporter' && opts.reporterSurPlace) panneauReporter(racine, b, code, projet, id, fin);
-      else if (geste === 'reporter') { var mr = ui.modale({ titre: 'Reporter l\'échéance', corps: '<p>' + esc(act.texte) + '</p><div class="rang">' +
-        '<button class="btn" type="button" data-vers="demain">Demain</button><button class="btn" type="button" data-vers="semaine">Dans une semaine</button></div>' +
-        '<div class="formulaire" style="margin-top:12px">' + ui.champ('vers', 'Ou une date précise', act.echeance || '', { type: 'date' }) + '</div>',
-        actions: [{ libelle: 'Annuler' }, { libelle: 'Reporter à cette date', prim: true, fn: function (m) {
-          var v = m.racine.querySelector('#ch-vers').value;
-          if (!v) throw new Error('Choisissez une date.');
-          return appliquer(code, projet, { operation: 'reporterAction', id: id, vers: v }, 'Échéance reportée au ' + ui.jourCourt(v)).then(function (r) { if (apres) apres(); return r; });
-        } }] });
-        mr.racine.addEventListener('click', function (ev) {
-          var v = ev.target.closest('[data-vers]'); if (!v) return;
-          mr.fermer();
-          fin(appliquer(code, projet, { operation: 'reporterAction', id: id, vers: v.dataset.vers }, v.dataset.vers === 'demain' ? 'Reportée à demain' : 'Reportée d\'une semaine'));
-        }); }
-      else if (geste === 'modifier') {
-        var info = act.type === 'info';
-        var mm = ui.modale({ titre: info ? 'Modifier l\'info' : 'Modifier l\'action', corps: '<div class="formulaire">' + ui.champ('texte', info ? 'Info' : 'Action', act.texte, { requis: true, long: true, max: 2000 }) +
-          '<div class="deux-col">' + ui.champ('responsable', 'Responsable', act.responsable, { max: 40, indice: 'ex. Thomas' }) + (info ? '' : ui.champ('echeance', 'Échéance', act.echeance || '', { type: 'date' })) + '</div>' +
-          (info ? '' : ui.champ('statut', 'Statut', act.statut === 'termine' ? 'a-faire' : act.statut, { choix: ['a-faire', 'planifie', 'en-cours', 'a-valider'].map(function (s) { return [s, CHANTIER_.LIBELLES[s]]; }) })) + '</div>' +
-          '<p class="attenue zone-coller">Photo : collez une image (Ctrl+V) ou déposez-la dans cette fenêtre.</p>',
-          actions: [{ libelle: 'Annuler' }, { libelle: 'Enregistrer', prim: true, fn: function (m) {
-            var v = ui.valeurs(m.racine), champs = {};
-            (info ? ['texte', 'responsable'] : ['texte', 'responsable', 'echeance']).forEach(function (k) { if (String(v[k] || '') !== String(act[k] || '')) champs[k] = v[k] || null; });
-            if (!info && act.statut !== 'termine' && v.statut !== act.statut) champs.statut = v.statut;
-            if (!Object.keys(champs).length) { ui.toast('Aucune modification', 'info'); return true; }
-            return appliquer(code, projet, { operation: 'modifierAction', id: id, champs: champs }, info ? 'Info enregistrée' : 'Action enregistrée').then(function (r) { if (apres) apres(); return r; });
-          } }] });
-        C.accepterPhotos(mm.racine, mm.racine.querySelector('.modale'), code, projet, id, apres);
-      }
-      else if (geste === 'commenter') ui.modale({ titre: 'Notes', corps: '<p><b>' + esc(act.texte) + '</b></p>' +
-        ((act.notes || []).length ? '<div style="display:grid;gap:8px;margin:10px 0">' + CHANTIER_.filNotes(act.notes).map(function (n) { return '<div class="ligne' + (n.reponseA ? ' reponse' : '') + '"><span>' + (n.reponseA ? '↳ ' : '') + esc(n.texte) + '</span><span class="attenue">' + esc(String(n.par).split('@')[0]) + ' · ' + esc(ui.date(n.le)) + '</span></div>'; }).join('') + '</div>' : '<p class="attenue">Aucune note.</p>') +
-        '<div class="formulaire">' + ui.champ('texte', 'Nouvelle note', '', { long: true, max: 2000 }) + '</div>',
-        actions: [{ libelle: 'Fermer' }, { libelle: 'Ajouter', prim: true, fn: function (m) {
-          var t = m.racine.querySelector('#ch-texte').value;
-          if (!t.trim()) throw new Error('Écrivez la note.');
-          return appliquer(code, projet, { operation: 'commenterAction', id: id, texte: t }, 'Note ajoutée').then(function (r) { if (apres) apres(); return r; });
-        } }] });
+      else if (geste === 'reporter') panneauReporter(racine, b, code, projet, id, fin, etat);
     });
   };
 
@@ -191,24 +174,6 @@
 
   /** Choix du type de forçage (ordre et libellés de la v19). */
   C.choixTypesForcage = function () { return CHANTIER_.TYPES_FORCAGE.map(function (t) { return [t, CHANTIER_.LIBELLES_FORCAGE[t]]; }); };
-
-  /** Fenêtre « Poser un shunt » : champs et libellés du formulaire de la v19 (seule l'adresse / mnémonique est obligatoire). */
-  C.poserForcage = function (code, projet, apres) {
-    ui.modale({ titre: 'Poser un shunt', corps: '<div class="formulaire"><div class="deux-col">' + ui.champ('zone', 'Zone / équipement', '', { max: 200 }) + ui.champ('automate', 'Automate / CPU', '', { max: 200, indice: 'ex. API-02' }) + '</div>' +
-      '<div class="deux-col">' + ui.champ('adresse', 'Adresse / mnémonique', '', { requis: true, max: 200, indice: 'ex. %I0.4' }) + ui.champ('type', 'Type', 'forcage', { choix: C.choixTypesForcage() }) + '</div>' +
-      ui.champ('valeur', 'Valeur forcée', '', { max: 200 }) + ui.champ('motif', 'Motif / risque', '', { long: true, max: 2000 }) + ui.champ('posePar', 'Posé par', '', { max: 80 }) + '</div>',
-      actions: [{ libelle: 'Annuler' }, { libelle: 'Poser', prim: true, danger: false, fn: function (m) {
-        var v = ui.valeurs(m.racine); v.operation = 'poserForcage';
-        return appliquer(code, projet, v, 'Forçage posé').then(function (r) { if (apres) apres(); return r; });
-      } }] });
-  };
-
-  C.leverForcage = function (code, projet, f, apres) {
-    ui.modale({ titre: 'Lever le forçage ' + f.adresse, corps: '<p>' + esc(f.motif) + '</p><div class="formulaire">' + ui.champ('commentaire', 'Commentaire (facultatif)', '', { long: true, max: 2000 }) + '</div><p class="attenue">Le forçage reste au registre, marqué levé.</p>',
-      actions: [{ libelle: 'Annuler' }, { libelle: 'Lever', prim: true, fn: function (m) {
-        return appliquer(code, projet, { operation: 'leverForcage', id: f.id, commentaire: m.racine.querySelector('#ch-commentaire').value }, 'Forçage levé').then(function (r) { if (apres) apres(); return r; });
-      } }] });
-  };
 
   /** Choix d'un projet (rattachement d'un rendez-vous ou d'un mail). projets = [{ code, projet, libelle }]. */
   C.choisirProjet = function (titre, projets, suggere, valider) {
