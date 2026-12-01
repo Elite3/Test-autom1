@@ -435,6 +435,70 @@ test('N1 « nouveau » après un CR imprimé hors ligne ou à une horloge décal
   assert.equal(cv.requises.find(x => x.texte === 'Imprimée'), undefined);
 });
 
+test('N1 réparé : archivé ou supprimé à l\'émission puis remis par ↩, ancien instantané sans id de note, action créée après le CR', () => {
+  const op = (doc, x, o, le) => C.appliquer(doc, x, { par: 'tech@x.fr', le, op: o });
+  const cr = (doc, n, le, o) => op(doc, { operation: 'emettreCR', numero: n, le, instantane: C.contenuCR(doc, le.slice(0, 10), le) }, o, le);
+  // Archivage → CR → ↩ (v19 : isNew remis à zéro sur tout le projet à l'émission, archivés compris)
+  const d = C.vide('24-117', 'prj-a');
+  op(d, { operation: 'ajouterAction', texte: 'Faite', echeance: '2026-11-25' }, 'op-a0', '2026-11-20T08:00:00.000Z');
+  op(d, { operation: 'commenterAction', id: 'act-a0', texte: 'Note ancienne' }, 'op-a0n', '2026-11-20T08:05:00.000Z');
+  op(d, { operation: 'emettreCR' }, 'op-cr1', '2026-11-21T09:00:00.000Z');
+  op(d, { operation: 'terminerAction', id: 'act-a0' }, 'op-t', '2026-11-22T08:00:00.000Z');
+  const avant = J(d.actions[0]);
+  op(d, { operation: 'archiverTermines' }, 'op-ar', '2026-11-30T08:00:00.000Z');
+  cr(d, 2, '2026-12-01T10:00:00.000Z', 'op-cr2');
+  assert.deepEqual(J(C.dernierCR(d).vus['act-a0']), ['archive', ''], 'archivée à l\'émission : notée');
+  op(d, { operation: 'remettre', actions: [avant], retirer: [], rdv: [] }, 'op-un', '2026-12-01T10:01:00.000Z');
+  assert.equal(d.actions[0].archive, undefined);
+  const m = C.depuisCR(d);
+  assert.equal(m.nouveau(d.actions[0]), false, 'archivage annulé après le CR : pas rouge dans le Suivi');
+  assert.equal(m.noteNouvelle(d.actions[0].notes[0], d.actions[0]), false, 'sa note d\'avant le CR non plus');
+  const c3 = C.contenuCR(d, '2026-12-02', '2026-12-02T09:00:00.000Z');
+  assert.deepEqual(J(c3.terminees.map(l => [l.texte, l.nouveau, l.cloturee, l.notes[0].nouveau])), [['Faite', false, false, false]], 'ni NOUVEAU ni ● clôturée au CR suivant (v19 : absente de etat)');
+
+  // Suppression → CR → ↩
+  const s = C.vide('24-117', 'prj-s');
+  op(s, { operation: 'ajouterAction', texte: 'Supprimée', echeance: '2026-12-05' }, 'op-s0', '2026-11-20T08:00:00.000Z');
+  op(s, { operation: 'commenterAction', id: 'act-s0', texte: 'Note' }, 'op-s0n', '2026-11-20T08:05:00.000Z');
+  op(s, { operation: 'emettreCR' }, 'op-scr1', '2026-11-21T09:00:00.000Z');
+  const copie = J(s.actions[0]);
+  op(s, { operation: 'supprimerAction', id: 'act-s0' }, 'op-sup', '2026-11-30T08:00:00.000Z');
+  cr(s, 2, '2026-12-01T10:00:00.000Z', 'op-scr2');
+  op(s, { operation: 'remettre', actions: [copie], retirer: [], rdv: [] }, 'op-sun', '2026-12-01T10:01:00.000Z');
+  assert.equal(s.actions.length, 1);
+  assert.equal(C.depuisCR(s).nouveau(s.actions[0]), false, 'suppression annulée après le CR : pas nouvelle');
+  const cs = C.contenuCR(s, '2026-12-02', '2026-12-02T09:00:00.000Z').requises[0];
+  assert.deepEqual(J([cs.nouveau, cs.notes[0].nouveau]), [false, false]);
+
+  // Émission rejouée depuis la file d'un client plus ancien : instantané sans id de note
+  const o = C.vide('24-117', 'prj-o');
+  op(o, { operation: 'ajouterAction', texte: 'Imprimée', echeance: '2026-12-05' }, 'op-o0', '2026-11-20T08:00:00.000Z');
+  op(o, { operation: 'emettreCR' }, 'op-ocr1', '2026-11-21T09:00:00.000Z');
+  op(o, { operation: 'commenterAction', id: 'act-o0', texte: 'Notée avant le CR n°2' }, 'op-on1', '2026-11-30T08:00:00.000Z');
+  const ancien = C.contenuCR(o, '2026-12-01', '2026-12-01T10:00:00.000Z');
+  ancien.requises.forEach(l => l.notes.forEach(n => { delete n.id; }));
+  op(o, { operation: 'emettreCR', numero: 2, le: '2026-12-01T10:00:00.000Z', instantane: ancien }, 'op-ocr2', '2026-12-01T10:00:02.000Z');
+  assert.equal(C.dernierCR(o).vusNotes, false);
+  op(o, { operation: 'commenterAction', id: 'act-o0', texte: 'Après le CR n°2' }, 'op-on2', '2026-12-01T11:00:00.000Z');
+  const mo = C.depuisCR(o), ao = o.actions[0];
+  assert.deepEqual(J(ao.notes.map(n => mo.noteNouvelle(n, ao))), [false, true], 'note imprimée sans id : jugée à l\'heure du serveur, pas « nouvelle »');
+  assert.deepEqual(J(C.contenuCR(o, '2026-12-02', '2026-12-02T09:00:00.000Z').requises[0].notes.map(n => n.nouveau)), [false, true]);
+
+  // Actions créées après le CR n°2, puis closes ou reportées : ni « ● clôturée » ni « ● était le » (v19 crChangements_)
+  const n = C.vide('24-117', 'prj-n');
+  op(n, { operation: 'ajouterAction', texte: 'Imprimée', echeance: '2026-12-03' }, 'op-n0', '2026-11-20T08:00:00.000Z');
+  op(n, { operation: 'emettreCR' }, 'op-ncr1', '2026-11-21T09:00:00.000Z');
+  cr(n, 2, '2026-12-01T09:00:00.000Z', 'op-ncr2');
+  op(n, { operation: 'ajouterAction', texte: 'Créée puis close', echeance: '2026-12-03' }, 'op-n1', '2026-12-01T10:00:00.000Z');
+  op(n, { operation: 'terminerAction', id: 'act-n1' }, 'op-n1t', '2026-12-01T10:10:00.000Z');
+  op(n, { operation: 'ajouterAction', texte: 'Créée puis reportée', echeance: '2026-12-04' }, 'op-n2', '2026-12-01T10:20:00.000Z');
+  op(n, { operation: 'reporterAction', id: 'act-n2', vers: '2026-12-09' }, 'op-n2r', '2026-12-01T10:30:00.000Z');
+  const cn = C.contenuCR(n, '2026-12-02', '2026-12-02T09:00:00.000Z');
+  const close = cn.terminees.find(l => l.texte === 'Créée puis close'), rep = cn.requises.find(l => l.texte === 'Créée puis reportée');
+  assert.deepEqual(J([close.nouveau, close.cloturee, rep.nouveau, rep.etait]), [true, false, true, null]);
+  assert.deepEqual(J([cn.compte.clotures, cn.compte.reports]), [0, 0]);
+});
+
 test('Suivi : ordre v19 (retard, en cours, à valider, à faire, planifié, puis échéance) ; terminées les plus récentes d\'abord', () => {
   const d = C.vide('24-117', 'prj-a');
   const aj = (texte, champs, op) => { appliquer(d, Object.assign({ operation: 'ajouterAction', texte }, champs), op); return d.actions[d.actions.length - 1]; };

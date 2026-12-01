@@ -127,19 +127,27 @@ var CHANTIER_ = (function () {
    * État imprimé d'un CR (v19 crEmettre_ etat) : { id: [statut, échéance] } pour chaque action, info ('info') et note
    * ('note') du contenu imprimé. Lu par depuisCR : ce qui était imprimé n'est plus « nouveau », quelle que soit l'heure
    * que le serveur a posée en recevant la saisie (hors ligne, horloge de l'appareil décalée).
+   * Avec doc (serveur, à l'émission), les actions archivées et les éléments supprimés y sont aussi notés ('archive') :
+   * v19 remet isNew à zéro sur TOUT le projet à l'émission ; remis par ↩ après le CR, ils ne redeviennent pas nouveaux.
+   * notesSures : toutes les notes imprimées portent leur id (un instantané d'un client plus ancien n'en a pas).
    */
-  function vusDe(c) {
-    var vus = {}, n = 0;
+  function vusDe(c, doc) {
+    var vus = {}, n = 0, notesSures = true;
     var noter = function (id, v) { if (typeof id === 'string' && id && n < 20000 && !a(vus, id.slice(0, 200))) { vus[id.slice(0, 200)] = v; n++; } };
     var lignes = function (l, info) {
       (Array.isArray(l) ? l : []).forEach(function (z) {
         if (!z || typeof z !== 'object') return;
         noter(z.id, info ? ['info', ''] : [String(z.statut || '').slice(0, 20), /^\d{4}-\d{2}-\d{2}$/.test(String(z.echeance || '')) ? String(z.echeance) : '']);
-        (Array.isArray(z.notes) ? z.notes : []).forEach(function (nt) { if (nt && typeof nt === 'object') noter(nt.id, ['note', '']); });
+        (Array.isArray(z.notes) ? z.notes : []).forEach(function (nt) {
+          if (!nt || typeof nt !== 'object') return;
+          if (typeof nt.id !== 'string' || !nt.id) notesSures = false;
+          noter(nt.id, ['note', '']);
+        });
       });
     };
     lignes(c.requises); lignes(c.terminees); lignes(c.journal, true);
-    return vus;
+    if (doc) (doc.actions || []).filter(function (z) { return z.archive; }).concat(doc.supprimees || []).forEach(function (z) { if (z) noter(z.id, ['archive', '']); });
+    return { vus: vus, notesSures: notesSures };
   }
   function compteCR(requises, terminees, journal) {
     return { requises: requises.length, terminees: terminees.length, notes: journal.length, clotures: terminees.filter(function (z) { return z.cloturee; }).length,
@@ -403,7 +411,9 @@ var CHANTIER_ = (function () {
       var contenu = instantaneRecu(x.instantane, doc, numero, le) || contenuCR(doc, jour, le);
       // le = heure imprimée (affichage, nom du PDF) ; ref = heure du serveur à l'émission ; vus = état imprimé de chaque
       // élément et note (v19 crEmettre_ etat) : le rouge du CR suivant se juge sur eux, jamais sur l'heure de l'appareil.
-      var e = { id: ctx.id('cr'), numero: numero, le: le, ref: ctx.le, vus: vusDe(contenu), par: ctx.par, libelle: String(contenu.libelle || ''), presents: String(contenu.presents || ''), prochaine: String(contenu.prochaine || ''),
+      // vusArchives : archivés et supprimés notés ; vusNotes : chaque note imprimée identifiée (sinon, notes jugées à l'heure).
+      var v = vusDe(contenu, doc);
+      var e = { id: ctx.id('cr'), numero: numero, le: le, ref: ctx.le, vus: v.vus, vusArchives: true, vusNotes: v.notesSures, par: ctx.par, libelle: String(contenu.libelle || ''), presents: String(contenu.presents || ''), prochaine: String(contenu.prochaine || ''),
         compte: contenu.compte, instantane: contenu, pdf: null };
       // v19 « (n° repris volontairement) » : numéro déjà émis, repris par « ✎ n° » avant d'imprimer
       if (deja && x.reprise === true) e.reprise = true;
@@ -497,16 +507,21 @@ var CHANTIER_ = (function () {
   function dernierCR(doc) { var e = (doc.cr && doc.cr.emis) || []; return e.length ? e[e.length - 1] : null; }
   /**
    * Marquages par rapport au dernier CR émis. Sans CR émis, tout est « nouveau » dans le suivi, mais rien n'est marqué au CR n°1.
-   * Comme en v19 (crChangements_, isNew remis à zéro à l'émission), on compare à ce qui a été imprimé (e.vus) : nouveau =
-   * absent du CR imprimé ; clôturée = terminée, et pas terminée au CR ; « était le » = échéance imprimée, changée depuis.
-   * Pour ce qui n'était pas dans le CR (archivé alors, ou créé après), la référence est l'heure du SERVEUR à l'émission
-   * (e.ref), comparable aux dates posées par le serveur ; jamais l'heure de l'appareil (e.le), qui peut être celle d'une
-   * impression hors ligne ou d'une horloge décalée. Un CR sans e.vus (ancien) se juge sur e.le.
+   * Comme en v19 (crChangements_, isNew remis à zéro à l'émission sur tout le projet), on compare à ce qui a été imprimé
+   * (e.vus) : nouveau = absent du CR imprimé (ni imprimé, ni archivé ou supprimé à l'émission) ; clôturée = terminée, et pas
+   * terminée au CR ; « était le » = échéance imprimée, changée depuis. Une action absente du CR imprimé (créée après, ou
+   * archivée alors et remise par ↩) n'est ni « clôturée » ni « était le » (v19 : `if (!e) return;`).
+   * Une note absente du CR est nouvelle si son élément était imprimé ; sinon (élément archivé alors, ou instantané d'un
+   * client plus ancien, sans id de note) elle l'est si elle est postérieure à l'heure du SERVEUR à l'émission (e.ref),
+   * jamais à l'heure de l'appareil (e.le), qui peut être celle d'une impression hors ligne ou d'une horloge décalée.
+   * Un CR sans e.vus (ancien) se juge sur e.le.
    */
   function depuisCR(doc) {
     var d = dernierCR(doc), depuis = d ? d.le : '';
-    var vus = d && d.vus && typeof d.vus === 'object' ? d.vus : null, ref = d ? String(d.ref || d.le) : '', borne = vus ? ref : depuis;
+    var vus = d && d.vus && typeof d.vus === 'object' ? d.vus : null, ref = d ? String(d.ref || d.le) : '';
     var vu = function (id) { return vus && typeof id === 'string' && a(vus, id) && Array.isArray(vus[id]) ? vus[id] : null; };
+    /** État imprimé d'une ligne du CR (pas une marque « archivé / supprimé à l'émission »). */
+    var imprime = function (id) { var s = vu(id); return s && s[0] !== 'archive' ? s : null; };
     return {
       dernier: d,
       nouveau: function (el) {
@@ -514,26 +529,26 @@ var CHANTIER_ = (function () {
         var t = String(el.cree && el.cree.le || el.le || '');
         if (!vus) return t > depuis;
         if (vu(el.id)) return false;
-        return !el.archive || t > ref;   // absent du CR : créé après, ou pas encore connu de l'appareil (v19 : isNew gardé)
+        // absent du CR : créé après, ou pas encore connu de l'appareil (v19 : isNew gardé). CR émis avant que les archivés
+        // et supprimés soient notés (sans vusArchives) : un élément archivé n'est nouveau que créé après l'émission.
+        return d.vusArchives === true || !el.archive || t > ref;
       },
-      /** Note d'un élément : nouvelle si elle n'était pas imprimée (élément imprimé) ou postérieure à l'émission (sinon). */
       noteNouvelle: function (n, el) {
         if (!d) return true;
         if (!vus) return String(n.le || '') > depuis;
         if (vu(n.id)) return false;
-        return el && vu(el.id) ? true : String(n.le || '') > ref;
+        return d.vusNotes === true && el && imprime(el.id) ? true : String(n.le || '') > ref;
       },
       cloturee: function (act) {
         if (!d || !act.termine) return false;
-        var s = vu(act.id);
-        return s ? s[0] !== 'termine' : String(act.termine.le) > borne;
+        if (vus) { var s = imprime(act.id); return !!s && s[0] !== 'termine'; }
+        return String(act.termine.le) > depuis;
       },
       /** Échéance d'avant les reports faits depuis le dernier CR (« était le … »), ou null. */
       etait: function (act) {
         if (!d) return null;
-        var s = vu(act.id);
-        if (s) return s[1] && act.echeance && s[1] !== act.echeance ? s[1] : null;
-        var r = (act.reports || []).filter(function (x) { return x.le > borne; });
+        if (vus) { var s = imprime(act.id); return s && s[1] && act.echeance && s[1] !== act.echeance ? s[1] : null; }
+        var r = (act.reports || []).filter(function (x) { return x.le > depuis; });
         return r.length && r[0].de !== act.echeance ? r[0].de : null;
       }
     };
