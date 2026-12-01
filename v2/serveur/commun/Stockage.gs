@@ -41,9 +41,18 @@ var Stockage_ = {
     return null;
   },
 
+  /** Fichiers vivants d'un dossier, par nom (le premier de chaque nom) : la liste est lue en un seul appel à Drive. */
+  vivantsParNom: function (dossier) {
+    var t = {}, it = dossier.getFiles();
+    while (it.hasNext()) { var f = it.next(); if (!f.isTrashed() && !Object.prototype.hasOwnProperty.call(t, f.getName())) t[f.getName()] = f; }
+    return t;
+  },
+
   /** { existe, doc, fichier } */
-  lireJson: function (dossier, nom) {
-    var f = Stockage_.fichier_(dossier, nom);
+  lireJson: function (dossier, nom) { return Stockage_.lireJsonFichier(Stockage_.fichier_(dossier, nom), nom); },
+
+  /** Comme lireJson, pour un fichier déjà trouvé (ou null). */
+  lireJsonFichier: function (f, nom) {
     if (!f) return { existe: false, doc: null, fichier: null };
     var texte = f.getBlob().getDataAsString('UTF-8');
     try { return { existe: true, doc: JSON.parse(texte), fichier: f }; }
@@ -72,21 +81,24 @@ var Stockage_ = {
    *        portant ce même identifiant est déjà au journal, elle a déjà été appliquée (réponse perdue lors d'une
    *        coupure réseau, puis renvoi par la file d'attente) : on renvoie le document sans rien réappliquer.
    * @param modele document de départ si le fichier n'existe pas encore (création à la première écriture, rev 0).
+   * @param fusion facultatif, function(doc) → vrai si la modification peut s'appliquer sur la version actuelle même si sa
+   *        révision a bougé (fusion par champ des Interventions : elle ne touche rien de ce qui a changé depuis). Le
+   *        contrôle de révision est alors délégué ; la relecture juste avant l'écriture reste (autre projet Apps Script).
    * @return le document enregistré (rev incrémentée).
    */
-  modifier: function (dossier, nom, revAttendue, mutateur, quoi, utilisateur, op, modele) {
+  modifier: function (dossier, nom, revAttendue, mutateur, quoi, utilisateur, op, modele, fusion) {
     return Stockage_.sousVerrou(function () {
       var lu = Stockage_.lireJson(dossier, nom);
       if (!lu.existe && !modele) throw erreur_('ABSENT', 'Document introuvable : ' + nom);
       var doc = lu.existe ? lu.doc : modele;
       if (op && Stockage_.dejaFaite(dossier, op)) return doc;
-      if (doc.rev !== revAttendue) throw Stockage_.conflit(doc);
-      var le = new Date().toISOString();
+      if (doc.rev !== revAttendue && !(fusion && fusion(doc))) throw Stockage_.conflit(doc);
+      var revLue = doc.rev, le = new Date().toISOString();
       mutateur(doc, le);
       // Relecture juste avant l'écriture : l'autre projet Apps Script (Bureau / Terrain) ne partage pas ce verrou.
       var avant = Stockage_.lireJson(dossier, nom);
-      if (avant.existe !== lu.existe || (avant.existe && avant.doc.rev !== revAttendue)) throw Stockage_.conflit(avant.existe ? avant.doc : {});
-      doc.rev = revAttendue + 1;
+      if (avant.existe !== lu.existe || (avant.existe && avant.doc.rev !== revLue)) throw Stockage_.conflit(avant.existe ? avant.doc : {});
+      doc.rev = revLue + 1;
       doc.modifie = { par: utilisateur.email, le: le };
       Stockage_.ecrireJson(dossier, nom, doc, avant.fichier || lu.fichier);
       var entree = { rev: doc.rev, par: utilisateur.email, le: doc.modifie.le, quoi: typeof quoi === 'function' ? quoi() : quoi };

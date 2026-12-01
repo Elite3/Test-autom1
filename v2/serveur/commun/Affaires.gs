@@ -77,26 +77,31 @@ var Affaires_ = {
   PRECHARGE_MAX: 60,
 
   /**
-   * Préchargement à la connexion : la liste complète et le document des affaires en cours les plus récentes,
-   * pour que la navigation continue si le réseau tombe ensuite.
+   * Préchargement à la connexion : la liste complète et, pour les affaires en cours les plus récentes (PRECHARGE_MAX),
+   * le document de l'affaire, le Suivi chantier et les Interventions de chaque projet en cours, pour que la navigation
+   * et la saisie continuent si le réseau tombe ensuite. Les fichiers d'une affaire sont listés en un seul appel à Drive
+   * (au lieu d'une recherche par nom et par document) ; seuls ceux qui existent sont lus.
    */
   tout: function () {
     var liste = Affaires_.liste();
-    var parent = Affaires_.dossierAffaires_(), docs = {}, chantiers = {};
+    var parent = Affaires_.dossierAffaires_(), docs = {}, chantiers = {}, interventions = {};
     var recentes = liste.slice().sort(function (a, b) { return String(b.modifie && b.modifie.le || '').localeCompare(String(a.modifie && a.modifie.le || '')); });
     recentes.slice(0, Affaires_.PRECHARGE_MAX).forEach(function (a) {
       var d = Stockage_.dossier(parent, a.code, false);
-      var lu = d ? Stockage_.lireJson(d, 'affaire.json') : { existe: false };
+      var fichiers = d ? Stockage_.vivantsParNom(d) : {};
+      var lire = function (nom) { return Stockage_.lireJsonFichier(Object.prototype.hasOwnProperty.call(fichiers, nom) ? fichiers[nom] : null, nom); };
+      var lu = lire('affaire.json');
       if (lu.existe) {
         docs[a.code] = lu.doc;
         AFFAIRES_.projetsActifs(lu.doc).forEach(function (p) {
-          var c = Stockage_.lireJson(d, Chantier_.fichier(p.id));
-          // un projet sans aucune saisie n'a pas encore de fichier : on renvoie son suivi vide, pour que l'appareil le sache chargé
+          // un projet sans aucune saisie n'a pas encore de fichier : on renvoie un document vide, pour que l'appareil le sache chargé
+          var c = lire(Chantier_.fichier(p.id)), i = lire(Interventions_.fichier(p.id));
           chantiers[Chantier_.cle(a.code, p.id)] = c.existe ? c.doc : CHANTIER_.vide(a.code, p.id);
+          interventions[Interventions_.cle(a.code, p.id)] = i.existe ? i.doc : INTERVENTIONS_.vide(a.code, p.id);
         });
       }
     });
-    return { liste: liste, docs: docs, chantiers: chantiers, tronque: recentes.length > Affaires_.PRECHARGE_MAX, le: new Date().toISOString() };
+    return { liste: liste, docs: docs, chantiers: chantiers, interventions: interventions, tronque: recentes.length > Affaires_.PRECHARGE_MAX, le: new Date().toISOString() };
   },
 
   /** Dossier d'une affaire en cours ; une affaire archivée est refusée comme en v19 (« la rouvrir d'abord »). */

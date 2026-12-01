@@ -36,6 +36,28 @@
   // une action passée « À valider »
   var c2 = Chantier_.lire({ code: '24-117', projet: p2 });
   Chantier_.appliquer({ code: '24-117', projet: p2, rev: c2.rev, op: 'op-demo-valider', operation: 'modifierAction', id: c2.actions[3].id, champs: { statut: 'a-valider' } }, u);
+  // Interventions d'exemple sur 24-117 · Traitement eaux (5 fiches) : deux portent le même n° (doublon annoncé), une
+  // « À suivre » avec point d'attention et REX, une liée à l'action « Valider l'échelle LT-101 », une sans site ni date de suite.
+  var irev = 0, ni = 0;
+  var fiche = function (date, numero, champs, lien) {
+    var base = 'op-demo-int-' + (++ni);
+    var d = Interventions_.appliquer({ code: '24-117', projet: p2, rev: irev, op: base, operation: 'creerFiche', date: date, numero: 'INT-' + date.slice(0, 4) + '-' + numero, creeLe: date + 'T0' + ni + ':00:00.000Z', titre: champs.titre, actionSuivi: lien || null }, u);
+    var id = d.fiches[0].id;
+    delete champs.titre;
+    irev = Interventions_.appliquer({ code: '24-117', projet: p2, rev: d.rev, op: base + '-m', operation: 'modifierFiche', id: id, champs: champs }, u).rev;
+  };
+  fiche(jour(-12), '001', { titre: 'Mise en service pompes de relevage P-301 / P-302', site: 'Poste de relevage', intervenant: 'Damien', heureArrivee: '08:30', heureFin: '12:00', duree: 210, statut: 'terminee',
+    equipement: 'Pompes P-301, P-302 — armoire AR-03', objectif: 'Mettre en service les deux pompes de relevage.', technique: 'Contrôle du sens de rotation, réglage des relais thermiques, essais en manuel puis en automatique.', etatFinal: 'service' });
+  fiche(jour(-8), '002', { titre: 'Défaut capteur de niveau LT-101', site: 'Bassin d\'aération', intervenant: 'Thomas', heureAppel: '07:45', heureArrivee: '09:10', heureFin: '11:40', duree: 150, statut: 'a-suivre',
+    equipement: 'Sonde radar LT-101', etat: 'Mesure figée à 2,35 m, alarme niveau haut intempestive.', objectif: 'Rétablir une mesure fiable.', technique: 'Nettoyage de la sonde, recalage de l\'échelle 0–4 m.',
+    alerte: 'Échelle à faire valider par l\'exploitant avant la remise en automatique.', etatFinal: 'provisoire', suiteQuoi: 'Valider l\'échelle avec l\'exploitant', suiteQui: 'Damien', suiteQuand: jour(2),
+    rex: 'Prévoir un capot pare-soleil : le rayonnement direct perturbe la mesure en été.' });
+  fiche(jour(-5), '002', { titre: 'Reprise programmation séquence dégrillage', site: 'Prétraitement', intervenant: 'Thomas', duree: 90, statut: 'terminee',
+    programmation: 'Temporisation de relance du dégrilleur portée à 30 s ; bloc FB12 modifié, sauvegarde API-02 du jour.', etatFinal: 'service' });
+  var c2b = Chantier_.lire({ code: '24-117', projet: p2 }), lt101 = c2b.actions[3];
+  fiche(jour(-2), '003', { titre: 'Contrôle échelle LT-101 avec l\'exploitant', site: 'Bassin d\'aération', intervenant: 'Damien', duree: 45, statut: 'terminee',
+    objectif: 'Valider l\'échelle 0–4 m relevée sur site.', etatFinal: 'service' }, { id: lt101.id, description: lt101.texte });
+  fiche(jour(-1), '004', { titre: 'Visite de contrôle armoire AR-01', intervenant: 'Thomas', statut: 'en-cours', objectif: 'Relever les repères et vérifier les serrages.', suiteQuoi: 'Compléter le relevé des repères' });
   chantier(p1, [
     { operation: 'ajouterAction', texte: 'Relevé des repères de l\'armoire AR-01', responsable: 'Thomas', echeance: jour(-6) },
     { operation: 'ajouterAction', texte: 'Mise en service du dégrilleur', responsable: 'Damien', echeance: jour(2) }

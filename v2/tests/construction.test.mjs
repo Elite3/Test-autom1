@@ -20,6 +20,12 @@ for (const cible of ['bureau', 'terrain']) {
     for (const n of [m.coquille, ...m.noyau.css, ...m.noyau.js]) assert.ok(m.fichiers[n], n);
     for (const d of m.domaines) for (const n of [...d.fichiers.js, ...d.fichiers.css]) assert.ok(m.fichiers[n], n);
     assert.ok(readdirSync(r.dossierServeur).includes('Cible.gs'));
+    // règles partagées : le même fichier côté serveur (Partage_*.gs) et dans le noyau du navigateur
+    for (const p of ['chantier', 'interventions']) {
+      assert.ok(readdirSync(r.dossierServeur).includes('Partage_' + p + '.gs'), 'Partage_' + p + '.gs');
+      assert.ok(m.noyau.js.some(n => n.includes(p + '.js')), p + '.js dans le noyau');
+    }
+    for (const g of ['DocProjet.gs', 'Interventions.gs']) assert.ok(readdirSync(r.dossierServeur).includes(g), g);
     assert.match(readFileSync(path.join(r.dossierServeur, 'Cible.gs'), 'utf8'), new RegExp(`id: '${cible}'`));
   });
 }

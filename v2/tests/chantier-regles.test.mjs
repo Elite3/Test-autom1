@@ -627,3 +627,36 @@ test('import : JSON de l\'IA validé en entier (v19 iaValider), sauvegarde .json
   assert.deepEqual(J(d2.actions[0].notes.map(n => !!n.reponseA)), [false, true]);
   assert.equal(C.lireSauvegarde({ items: [], projects: [] }).ok, false, 'pas de migration depuis la v19');
 });
+
+test('validerParInterventions (v19 intAppliquer_) : « À valider » une fois par ensemble de fiches, sans effet sur une action fermée, gardé par ↩', () => {
+  const d = C.vide('24-117', 'prj-a');
+  appliquer(d, { operation: 'ajouterAction', texte: 'Valider LT-101' }, 'op-va-1');
+  appliquer(d, { operation: 'ajouterAction', texte: 'Fermée' }, 'op-va-2');
+  appliquer(d, { operation: 'terminerAction', id: 'act-va-2' });
+  const [act] = d.actions;
+  appliquer(d, { operation: 'modifierAction', id: act.id, champs: { statut: 'en-cours' } });
+  appliquer(d, { operation: 'validerParInterventions', id: act.id, fiches: ['int-b', 'int-a'], auto: true });
+  assert.equal(act.statut, 'a-valider');
+  assert.deepEqual(J(act.intervValidees), ['int-a', 'int-b'], 'ids triés');
+  assert.equal(C.decrire({ operation: 'validerParInterventions' }), 'Action à valider : interventions terminées');
+  // remise « À faire » : le même ensemble ne la reforce pas
+  appliquer(d, { operation: 'modifierAction', id: act.id, champs: { statut: 'a-faire' } });
+  appliquer(d, { operation: 'validerParInterventions', id: act.id, fiches: ['int-a', 'int-b'] });
+  assert.equal(act.statut, 'a-faire');
+  // ↩ d'un autre geste sur l'action : l'ensemble validé est gardé (pas de nouvelle validation forcée)
+  const avant = J(act);
+  appliquer(d, { operation: 'modifierAction', id: act.id, champs: { texte: 'Valider LT-101 avec l\'exploitant' } });
+  appliquer(d, { operation: 'remettre', actions: [avant] });
+  assert.deepEqual(J(d.actions[0].intervValidees), ['int-a', 'int-b']);
+  // ensemble changé (fiche ajoutée) : de nouveau « À valider »
+  appliquer(d, { operation: 'validerParInterventions', id: act.id, fiches: ['int-a', 'int-b', 'int-c'] });
+  assert.equal(d.actions[0].statut, 'a-valider');
+  // terminée, archivée, info ou absente : sans effet, jamais de refus
+  appliquer(d, { operation: 'validerParInterventions', id: 'act-va-2', fiches: ['int-z'] });
+  assert.equal(d.actions[1].statut, 'termine');
+  appliquer(d, { operation: 'validerParInterventions', id: 'act-absente', fiches: ['int-z'] });
+  assert.throws(() => appliquer(d, { operation: 'validerParInterventions', id: act.id, fiches: [] }), /Aucune fiche/);
+  // jamais dans le CR
+  const cr = C.contenuCR(d, '2026-11-30', '2026-11-30T09:00:00.000Z');
+  assert.ok(!JSON.stringify(cr).includes('intervValidees'));
+});

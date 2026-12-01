@@ -18,6 +18,7 @@ class Fichier {
     this.id = nouvelId(); this.nom = nom; this.contenu = contenu; this.type = type || 'text/plain'; this.parent = parent; this.corbeille = false; this.cree = new Date();
     // Exécution « en tant qu'utilisateur accédant » : le fichier appartient à celui qui le crée.
     this.proprietaire = courant ? courant.email : null;
+    this.description = '';
     if (courant) courant.creations.push({ nom, type: this.type, sousVerrou: courant.verrouTenu });
   }
   getId() { return this.id; } getName() { return this.nom; } setName(n) { this.nom = n; return this; } isTrashed() { return this.corbeille; }
@@ -26,11 +27,15 @@ class Fichier {
   setTrashed(b) { if (this.proprietaire && courant && courant.email !== this.proprietaire) throw new Error('Access denied: DriveApp.'); this.corbeille = b; return this; }
   getMimeType() { return this.type; } getSize() { return Buffer.isBuffer(this.contenu) ? this.contenu.length : Buffer.byteLength(String(this.contenu)); }
   getParents() { return new Iter(this.parent ? [this.parent] : []); }
-  getBlob() { const c = this.contenu, t = this.type; if (courant && courant.apresLecture) courant.apresLecture(this); return { getDataAsString: () => (Buffer.isBuffer(c) ? c.toString('utf8') : c), getBytes: () => Array.from(Buffer.isBuffer(c) ? c : Buffer.from(String(c))), getContentType: () => t }; }
+  getBlob() { const c = this.contenu, t = this.type; compter('getBlob'); if (courant && courant.apresLecture) courant.apresLecture(this); return { getDataAsString: () => (Buffer.isBuffer(c) ? c.toString('utf8') : c), getBytes: () => Array.from(Buffer.isBuffer(c) ? c : Buffer.from(String(c))), getContentType: () => t }; }
   setContent(t) { this.contenu = t; return this; }
   getDateCreated() { return this.cree; }
   getUrl() { return 'https://drive.google.com/file/d/' + this.id; }
+  setDescription(d) { this.description = String(d); return this; }
+  getDescription() { return this.description; }
 }
+/** Compte les appels Drive (mesure du préchargement). */
+const compter = (n) => { if (courant) courant.appels[n] = (courant.appels[n] || 0) + 1; };
 
 class Dossier {
   constructor(nom) { this.id = nouvelId(); this.nom = nom; this.dossiers = []; this.fichiers = []; this.corbeille = false; this.cree = new Date(); }
@@ -38,8 +43,8 @@ class Dossier {
   getDateCreated() { return this.cree; }
   getFoldersByName(n) { return new Iter(this.dossiers.filter(d => d.nom === n)); }
   getFolders() { return new Iter(this.dossiers.slice()); }
-  getFilesByName(n) { return new Iter(this.fichiers.filter(f => f.nom === n)); }
-  getFiles() { return new Iter(this.fichiers.slice()); }
+  getFilesByName(n) { compter('getFilesByName'); return new Iter(this.fichiers.filter(f => f.nom === n)); }
+  getFiles() { compter('getFiles'); return new Iter(this.fichiers.slice()); }
   /** Seule forme reconnue : 'title contains "<texte>" and trashed = false' (texte sans guillemet). */
   searchFiles(q) {
     const m = /^title contains "([^"]*)" and trashed = false$/.exec(q);
@@ -71,7 +76,7 @@ export function environnement(fichiersGs) {
   const script = new Proprietes();
   const parUtilisateur = new Map();
   const cache = new Map();
-  const etat = { email: 'damien@exemple.fr', verrouLibre: true, verrouTenu: false, creations: [], apresLecture: null, evenements: [], fils: [], agendaRefuse: false };
+  const etat = { email: 'damien@exemple.fr', verrouLibre: true, verrouTenu: false, creations: [], apresLecture: null, evenements: [], fils: [], agendaRefuse: false, appels: {} };
   courant = etat;
   const ctx = {
     console: { log() {}, warn() {}, error() {} },

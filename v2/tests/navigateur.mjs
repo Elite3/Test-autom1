@@ -7,6 +7,7 @@ import { environnement, fichiersServeur } from './faux-gas.mjs';
 
 const APP = new URL('../app/', import.meta.url);
 const PARTAGE = new URL('../partage/chantier.js', import.meta.url);
+const PARTAGE_INTERV = new URL('../partage/interventions.js', import.meta.url);
 
 export const attendre = (ms = 0) => new Promise(r => setTimeout(r, ms));
 /** Laisse s'écouler les promesses et minuteries courtes en attente. */
@@ -24,11 +25,12 @@ export function serveur() {
   const r = appel('chantier', 'appliquer', { code: '24-117', projet: prj, rev: 0, op: 'op-act-000001', operation: 'ajouterAction', texte: 'Tableau TGBT' }).r;
   const r2 = appel('chantier', 'appliquer', { code: '24-117', projet: prj, rev: r.rev, op: 'op-act-000002', operation: 'ajouterAction', texte: 'Vanne V-410' }).r;
   const doc = () => appel('chantier', 'lire', { code: '24-117', projet: prj }).r;
-  const fichiers = () => {
+  const fichiers = (dossier = 'Suivi chantier') => {
     const racine = env.ctx.DriveApp.getFolderById(env.script.getProperty('AP2_RACINE_ID'));
-    try { return racine.getFoldersByName('Affaires').next().getFoldersByName('24-117').next().getFoldersByName('Suivi chantier').next().getFoldersByName('Photos').next().fichiers.filter(f => !f.corbeille && !(f.isTrashed && f.isTrashed())); } catch (e) { return []; }
+    try { return racine.getFoldersByName('Affaires').next().getFoldersByName('24-117').next().getFoldersByName(dossier).next().getFoldersByName('Photos').next().fichiers.filter(f => !f.corbeille && !(f.isTrashed && f.isTrashed())); } catch (e) { return []; }
   };
-  return { env, appel, prj, act: r.actions[0].id, act2: r2.actions[1].id, doc, fichiers };
+  const interv = () => appel('interventions', 'lire', { code: '24-117', projet: prj }).r;
+  return { env, appel, prj, act: r.actions[0].id, act2: r2.actions[1].id, doc, fichiers, interv };
 }
 
 /**
@@ -92,14 +94,15 @@ export function fauxIDB(stock, o = {}) {
 }
 
 /**
- * Onglet : contexte navigateur avec chantier.js, photos.js, magasin.js.
+ * Onglet : contexte navigateur avec chantier.js, interventions.js, photos.js, magasin.js.
+ * lsPlein(cle, valeur) vrai : cette écriture localStorage lève (QuotaExceededError).
  * reseau = { coupe, delai(d,a,x), avant(d,a,x), perdreReponse(d,a,x), expirer(d,a,x) → 'avant' | 'apres' | falsy, journal: [] }
  *   expirer : simule un délai dépassé (rpc.js : RESEAU avec delai = vrai), la requête atteint le serveur ('apres') ou non ('avant').
  */
-export function onglet(srv, { ls = new Map(), stock = new Map(), idb = {}, reseau = {} } = {}) {
+export function onglet(srv, { ls = new Map(), stock = new Map(), idb = {}, reseau = {}, lsPlein = null } = {}) {
   reseau.journal = reseau.journal || [];
   const fenetre = { AP2_AMORCE: { cible: 'terrain', moi: { email: 'damien@exemple.fr' } }, addEventListener() {} };
-  const localStorage = { getItem: k => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: k => ls.delete(k) };
+  const localStorage = { getItem: k => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => { if (lsPlein && lsPlein(k, String(v))) { const e = new Error('quota'); e.name = 'QuotaExceededError'; throw e; } ls.set(k, String(v)); }, removeItem: k => ls.delete(k) };
   const indexedDB = fauxIDB(stock, idb);
   // minuteries détachées : un onglet oublié (sonde réseau, nouvel essai) ne retient pas le processus de test
   const detache = (f) => (...a) => { const t = f(...a); if (t && t.unref) t.unref(); return t; };
@@ -108,6 +111,8 @@ export function onglet(srv, { ls = new Map(), stock = new Map(), idb = {}, resea
   vm.createContext(ctx);
   vm.runInContext(readFileSync(PARTAGE, 'utf8') + '\nwindow.CHANTIER_ = CHANTIER_;', ctx, { filename: 'chantier.js' });
   ctx.CHANTIER_ = fenetre.CHANTIER_;
+  vm.runInContext(readFileSync(PARTAGE_INTERV, 'utf8') + '\nwindow.INTERVENTIONS_ = INTERVENTIONS_;', ctx, { filename: 'interventions.js' });
+  ctx.INTERVENTIONS_ = fenetre.INTERVENTIONS_;
   vm.runInContext('var AP2 = window.AP2 = {};', ctx);
   fenetre.AP2.rpcBrut = (d, a, x, delai) => new Promise((ok, ko) => {
     const erreur = (code, m, extra) => Object.assign(new Error(m), { code }, extra || {});

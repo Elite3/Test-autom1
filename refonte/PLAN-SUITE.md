@@ -26,6 +26,8 @@ _Mis à jour le 2026-11-30 vers 22 h 30. Dernier commit poussé : voir `git log 
 
 **État 01/12 00 h 12** : lots cockpit (e46c323), suivi (e74c727), documents (a31529e) commités, CI verte, 100 tests verts. Démo republiée (version 1796083741-6940), tableau de suivi à jour. Nouvel audit de conformité en cours (dernier agent du workflow). Audit 2 rendu (`…/sauvegarde/audit/audit2.md`) : 69/76 fermés, 6 reportés acceptables, E20 ouvert, 9 nouveaux écarts N1–N9 (N1 haut). **Passe 3 lancée** (workflow `conformite-passe3`, run `wf_46aa41f4-ba8`) : lots règles (N1, N4, N7, N9), navigation (N2, E20), finitions (N3, N5, N6, N8) en série, 2 vérificateurs par lot, réparation, puis audit 3. Si interrompu : `git log` + `resumeFromRunId`. Passe 3 livrée (16a3cca, bbf2e10, 996a8c9, 39b071a, 63ef5a1, cc04564). Audit 3 (`…/sauvegarde/audit/audit3.md`) : N1–N9 et E20 fermés ; reste A1 (moyen, CR par responsable), A2–A5. **Workflow `passe4-et-interventions` (run `wf_f4284761-676`) lancé** : passe 4 puis Interventions T1→T7 (vérif ×2 + réparation par lot, audits après T3 et T7). Si interrompu : `git log` + `resumeFromRunId`. À valider par l'utilisateur : retrait du filtre « Affaire » propre au Cockpit (E20, §7).
 
+**Interventions T1 livrée (01/12)** : données, règles, serveur, magasin, sans écran (détail et reports au § 7, « Interventions »). Suite : T2 (liste).
+
 **Interventions : conception terminée (wf_90d9caaa-d4c)**, plan corrigé dans `…/sauvegarde/interventions/plan-relu.md` (partie 2 = plan à suivre ; partie 1 = corrections déjà intégrées). Tranches T1 à T7. **Choix provisoires (réversibles, à confirmer par l'utilisateur)** :
 1. Interventions dans Bureau ET Terrain, comme le Suivi chantier (le bouton « 📋 Faire en intervention » existe donc des deux côtés).
 2. « 🗑 Archiver le projet » : réutiliser l'archivage de projet ajouté par la correction de conformité Affaires (E4).
@@ -161,6 +163,27 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 - Pose d'un shunt : « Posé par » (80 caractères) reste vide s'il n'est pas saisi, comme en v19 ; la trace `pose.par` garde l'auteur du geste.
 - « 🗂 Affaire » (E20, v19 #apAffSel) : un seul sélecteur sous la barre, commun au Cockpit et au Suivi chantier (`ctx.affaire` / `ctx.choisirAffaire`, clé `ap2:affaire` gardée sur l'appareil, filtre d'affichage). Il remplace le filtre « Affaire » propre au Cockpit (ajout v2 retiré : deux réglages pour la même chose). Le sélecteur de projet ne montre que les projets de l'affaire, le projet ouvert hors de l'affaire reste marqué « — hors affaire », et le bandeau « Un seul projet dans l'affaire X : « P ». L'ouvrir ? » (Ouvrir / Non, « Non » retenu jusqu'au prochain choix d'affaire) s'affiche dans l'en-tête du Suivi (en v19 : en bas de l'écran).
 - « Modification non enregistrée sur « P » » (N2, v19 ckAvantChangement_) : en v2 un changement d'onglet du menu remplace la vue (en v19, chaque module restait ouvert dans son cadre). La garde (`ctx.avantDeQuitter`, appelée par la coquille avant tout changement de page) protège donc aussi le passage à un autre module (« Avant d'ouvrir une autre page »), en plus du changement de projet (sélecteur, bandeau, « ＋ Nouveau chantier », Ouvrir du Cockpit) et des deux imports. « Rester » remet le sélecteur et l'adresse.
+
+### Interventions (v19 AT_Interventions) — tranche T1 livrée : données, règles, serveur, magasin (aucun écran)
+
+| Fait (T1) | Où |
+|---|---|
+| Règles partagées `INTERVENTIONS_` : document par projet, 13 opérations (créer, modifier par champ, dupliquer, supprimer, renuméroter, lier / délier une action, photos, restaurer), n° INT-AAAA-NNN calculé sur l'appareil et porté par l'op (compteur gravé, jamais renuméroté sans geste, doublons annoncés), `fusionnable` (fusion par champ, v19 trois voies), recherche et filtres, chiffres, temps par site et par mois, noms de fichiers v19, `aValider` (lien Suivi) | `partage/interventions.js` |
+| `DocProjet.gs` : mécanique commune des documents « un par projet », extraite de `Chantier.gs` sans changer le chantier (ses tests passent tels quels) ; fichiers photo retirés par différence, garde d'un fichier encore cité, trace pour le propriétaire | `serveur/commun/DocProjet.gs`, `Chantier.gs` |
+| `Interventions.gs` : `lire`, `appliquer`, `envoyerPhoto`, `lirePhoto`, `deposer` (PDF dans `Interventions/Rapports`, série d'une fiche, projet homonyme et fichier d'un collègue non touchés, refus ARCHIVE / CONVERSION) ; Bureau et Terrain | `serveur/commun/Interventions.gs`, `Rpc.gs` |
+| `Stockage_.modifier` : révision dépassée acceptée quand la fusion le permet (relecture finale sous verrou gardée) | `Stockage.gs` |
+| Préchargement : `affaires.tout` rend les interventions de chaque projet en cours (vides sans fichier), un seul listage Drive par affaire | `Affaires.gs` |
+| Op chantier `validerParInterventions` (`auto: true`) : action « À valider » quand ses fiches liées sont toutes terminées ; sans effet si déjà fait, terminée, archivée ou info ; ↩ garde la liste | `partage/chantier.js` |
+| Magasin : registre par domaine (`declarer`, `document(s)`, `lireDocument`, `appliquer`, `photo`, `rev` ; alias `chantier*` gardés), file dans sa propre clé et « ⚠ stockage plein », coalescence de `modifierFiche`, ops `auto` abandonnées sans bruit, photos d'une fiche (IndexedDB avec domaine et élément, orphelines reprises dans le bon domaine) | `app/noyau/magasin.js`, `photos.js`, `app.js` |
+| `imprimerPuis` attend les polices et le décodage des images (3 s au plus) : profite aussi au CR | `app/noyau/chantier-ui.js` |
+| Démo : 5 fiches sur 24-117 · Traitement eaux (doublon INT-2026-002, « À suivre » avec point d'attention et REX, fiche liée à « Valider l'échelle LT-101 », fiche sans site ni date de suite) | `outils/dev/demo.js` |
+
+**Reporté (tranches suivantes du plan)** :
+- écrans : liste et filtres (T2), fiche et ses gestes (T3), photos de la fiche (T4), documents fiche / rapport, 📤 dépôt et export (T5 : `noyau/depots.js`, `noyau/interventions-docs.js`), « 📋 Faire en intervention » et retour « À valider » (T6), temps passés et export (T7) ;
+- émission de l'op automatique par l'interface (`C.verifierInterventions`, au geste Interventions et à l'affichage du Suivi) et compteur du Cockpit : T6 ;
+- `ui.telecharger` (exports) : T7 ;
+- « 🗑 Archiver le projet » depuis Interventions (réutilise l'archivage de projet Affaires E4) : T3 ;
+- envoi de la saisie continue « à la sortie du champ, à la navigation, au plus toutes les 10 s » : la coalescence est prête dans le magasin, le rythme d'envoi viendra avec l'écran de la fiche (T3).
 
 ## 8. Prochaines étapes, dans l'ordre proposé
 

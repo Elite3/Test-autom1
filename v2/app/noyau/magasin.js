@@ -5,9 +5,13 @@
    « photo » de la file ne contient que la référence, l'image est jointe au moment de l'envoi.
 
    Documents gardés (localStorage, par projet et par compte) :
-     clé '<code>'                    → document d'affaire          (rpc affaires.*)
-     clé 'chantier:<code>/<prj-id>'  → document du Suivi chantier  (rpc chantier.*)
+     clé '<code>'                         → document d'affaire               (rpc affaires.*)
+     clé '<domaine>:<code>/<prj-id>'      → document « un par projet » d'un domaine déclaré (registre) :
+         'chantier:…'       Suivi chantier  (rpc chantier.*, règles CHANTIER_)
+         'interventions:…'  Interventions   (rpc interventions.*, règles INTERVENTIONS_)
    plus des « copies » de lecture seule (agenda, mails) affichées hors ligne avec leur date.
+   La file d'attente est gardée dans sa propre clé, écrite en premier : si le navigateur n'a plus de place pour les
+   documents, les saisies en attente survivent quand même à la fermeture de l'onglet (« ⚠ stockage plein »).
 
    - Les écritures d'un même document partent en série, chacune avec la révision rendue par la précédente (une
      écriture de l'utilisateur ne tombe jamais en conflit avec la sienne).
@@ -19,8 +23,14 @@
      collègue a écrit sur le même projet) : comme la v19 (fusion, AT-F04/F06), le document est relu et l'op — une
      intention, avec son id idempotent — est rejouée une fois sur la version actuelle ; elle n'est refusée que si
      elle ne s'y applique plus (élément supprimé…) ; l'émission d'un CR repart avec ses propres valeurs (n°, heure,
-     contenu imprimé), sans renumérotation. Sinon (affaires, conflit qui persiste) →
-     l'utilisateur choisit (réappliquer sur la version actuelle, ou abandonner). Rien n'est écrasé en silence.
+     contenu imprimé), sans renumérotation. Interventions : la fusion par champ est faite par le serveur (une op qui ne
+     touche rien de ce qui a changé passe d'elle-même) ; un CONFLIT y veut dire « même champ changé des deux côtés ».
+     Sinon (affaires, conflit qui persiste) → l'utilisateur choisit (réappliquer sur la version actuelle, ou
+     abandonner). Rien n'est écrasé en silence.
+   - Op automatique (x.auto : règle « À valider » écrite par l'appareil qui la constate) : jamais de fenêtre ; sur
+     CONFLIT ou refus, elle est abandonnée sans bruit et le document relu (la règle sera recalculée sur la version lue).
+   - Saisie continue d'une fiche (modifierFiche) : tant que la précédente attend dans la file sans avoir été tentée,
+     la suivante s'y fond (mêmes fiche et op) au lieu d'ajouter une entrée : une op par champ et par envoi, pas par frappe.
    - Erreur passagère (serveur occupé, erreur inattendue, fichier momentanément illisible, délai dépassé pour une
      image, IndexedDB momentanément illisible) : l'op reste en attente et repart seule un peu plus tard.
      Après 3 essais en échec (hors serveur occupé et réseau), l'op passe « refusée » pour ne pas tourner sans fin.
@@ -34,7 +44,7 @@
   var AP2 = window.AP2 = window.AP2 || {};
   var A = window.AP2_AMORCE || {};
   var moi = (A.moi && A.moi.email) || '';
-  var CLE = 'ap2:' + (A.cible || 'app') + ':' + (moi || 'anonyme');
+  var CLE = 'ap2:' + (A.cible || 'app') + ':' + (moi || 'anonyme'), CLE_FILE = CLE + ':file';
   var PING_MS = 15000;
   var REESSAI_MS = 30000;                       // nouvel essai après une erreur passagère
   var DELAI_MS = 45000, OCTETS_PAR_S = 4096;    // envoi d'une image : 45 s + 1 s par 4 Ko (liaison montante lente)
@@ -47,19 +57,46 @@
   var chaines = {};      // clé → promesse de la dernière écriture lancée (mise en série)
   var photosEnCours = {};
   var apres = [];        // rappels après une synchronisation réussie (dépôt des CR émis hors ligne)
+  var plein = false;     // la dernière sauvegarde locale a échoué (stockage du navigateur plein)
   var rien = function () {};
 
+  /*
+   * Registre des documents « un par projet » : domaine → { regles() (règles partagées : vide, appliquer, decrire,
+   * trouverPhoto), elements (collections marquées « en attente » par la projection), tout (clé de affaires.tout),
+   * rejouable (op relue et rejouée une fois par le navigateur après un CONFLIT), coalescer (opération fondue dans la
+   * précédente encore en attente), completer(x) (champ ajouté avant l'envoi) }.
+   */
+  var registre = {};
+  function declarer(domaine, def) { registre[domaine] = def; }
+  declarer('chantier', { regles: function () { return CHANTIER_; }, elements: ['actions', 'forcages', 'notes', 'rdv', 'mails'], tout: 'chantiers', rejouable: true,
+    completer: function (x) { if (x.operation === 'reporterAction' && !x.aujourdhui) x.aujourdhui = aujourdhui(); } });
+  declarer('interventions', { regles: function () { return INTERVENTIONS_; }, elements: ['fiches'], tout: 'interventions', coalescer: 'modifierFiche' });
+  var regles = function (d) { return registre[d].regles(); };
+  var cleDoc = function (d, code, projet) { return d + ':' + code + '/' + projet; };
+
   var copie = function (o) { return o === undefined || o === null ? null : JSON.parse(JSON.stringify(o)); };
-  function sauver() { try { localStorage.setItem(CLE, JSON.stringify(etat)); } catch (e) { /* stockage plein ou interdit : la session continue en mémoire */ } }
+  /**
+   * Sauvegarde locale : la file d'abord, dans sa propre clé (petite, vitale), puis les documents. Un échec (stockage
+   * plein ou interdit) n'arrête pas la session (elle continue en mémoire) : il est annoncé (« ⚠ stockage plein »).
+   */
+  function sauver() {
+    var ok = true;
+    try { localStorage.setItem(CLE_FILE, JSON.stringify(etat.file)); } catch (e) { ok = false; }
+    try { localStorage.setItem(CLE, JSON.stringify({ liste: etat.liste, docs: etat.docs, copies: etat.copies, le: etat.le, aOublier: etat.aOublier })); } catch (e) { ok = false; }
+    plein = !ok;
+  }
   function restaurer() {
     try {
-      var s = JSON.parse(localStorage.getItem(CLE) || 'null');
-      if (s && s.docs && Array.isArray(s.file)) {
-        etat = s; etat.copies = etat.copies || {}; etat.aOublier = etat.aOublier || [];
-        // envoi interrompu par la fermeture de l'onglet : on renverra (le serveur reconnaît un op déjà appliqué) ;
-        // la marque « tente » (envoi peut-être reçu par le serveur) est sauvée avec l'op et donc conservée
-        etat.file.forEach(function (o) { if (o.etat === 'envoi') { o.etat = 'attente'; delete o.direct; if (o.a === 'envoyerPhoto') o.expire = true; } });
-      }
+      var s = JSON.parse(localStorage.getItem(CLE) || 'null'), f = null;
+      try { f = JSON.parse(localStorage.getItem(CLE_FILE) || 'null'); } catch (e) { /* file illisible : celle de l'ancienne sauvegarde */ }
+      // ancienne sauvegarde : file dans la clé des documents ; documents jamais enregistrés (stockage plein) : la file seule
+      var file = Array.isArray(f) ? f : s && Array.isArray(s.file) ? s.file : null;
+      if (s && s.docs) { etat = s; delete etat.file; etat.copies = etat.copies || {}; etat.aOublier = etat.aOublier || []; etat.liste = etat.liste || []; }
+      if (file) etat.file = file;
+      etat.file = etat.file || [];
+      // envoi interrompu par la fermeture de l'onglet : on renverra (le serveur reconnaît un op déjà appliqué) ;
+      // la marque « tente » (envoi peut-être reçu par le serveur) est sauvée avec l'op et donc conservée
+      etat.file.forEach(function (o) { if (o.etat === 'envoi') { o.etat = 'attente'; delete o.direct; if (o.a === 'envoyerPhoto') o.expire = true; } });
     } catch (e) { /* copie illisible : on repart du serveur */ }
   }
   function resume() {
@@ -69,7 +106,7 @@
     // ops en attente d'un nouvel essai automatique (erreur passagère alors que l'appli est en ligne)
     var reessai = etat.file.filter(function (o) { return o.etat === 'attente' && pause[o.cle] > Date.now(); }).length;
     return { enLigne: enLigne, synchro: synchro, attente: etat.file.filter(enCours).length, conflits: parEtat('conflit'), refusees: parEtat('refusee'), le: etat.le, reessai: reessai,
-      photos: etat.file.filter(function (o) { return o.a === 'envoyerPhoto' && enCours(o); }).length };
+      photos: etat.file.filter(function (o) { return o.a === 'envoyerPhoto' && enCours(o); }).length, stockagePlein: plein };
   }
   function signaler() { var r = resume(); ecouteurs.slice().forEach(function (f) { try { f(r); } catch (e) { console.error(e); } }); }
   function idOp() { return 'op-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
@@ -101,11 +138,11 @@
    */
   function envoye(op, doc) {
     if (op.a === 'envoyerPhoto') AP2.photos.marquerEnvoyee(idPhoto(op.id));
-    else if (op.d === 'chantier' && op.x.operation === 'retirerPhoto' && !(doc && CHANTIER_.trouverPhoto(doc, op.x.photo))) oublierImage(op.x.photo);
+    else if (registre[op.d] && op.x.operation === 'retirerPhoto' && !(doc && regles(op.d).trouverPhoto(doc, op.x.photo))) oublierImage(op.x.photo);
   }
   function aujourdhui() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 
-  var cleChantier = function (code, projet) { return 'chantier:' + code + '/' + projet; };
+  var cleChantier = function (code, projet) { return cleDoc('chantier', code, projet); };
   function resumeDe(d) { return { code: d.code, nom: d.nom, client: d.client, site: d.site, statut: d.statut, projets: d.projets.length, rev: d.rev, modifie: d.modifie, local: !!d._local }; }
   function poser(cle, d) {
     etat.docs[cle] = d;
@@ -135,18 +172,18 @@
     etat.file.forEach(function (o) { if (o.cle === cle && o.etat === 'attente') o.x.rev = r; });
   }
 
-  /** Projection locale d'une op : d'abord celle déclarée par le domaine, sinon CHANTIER_ pour le chantier. */
+  /** Projection locale d'une op : d'abord celle déclarée par le domaine, sinon les règles du document (registre). */
   function projeter(op, doc) {
-    var p = projections[op.d + '.' + op.a];
+    var p = projections[op.d + '.' + op.a], def = registre[op.d];
     if (p) return p(doc, op.x, moi);
-    if (op.d === 'chantier' && (op.a === 'appliquer' || op.a === 'envoyerPhoto')) {
-      var d = doc || CHANTIER_.vide(op.x.code, op.x.projet);
-      try { CHANTIER_.appliquer(d, op.x, { par: moi, le: op.le, op: op.id }); }
+    if (def && (op.a === 'appliquer' || op.a === 'envoyerPhoto')) {
+      var R = def.regles(), d = doc || R.vide(op.x.code, op.x.projet);
+      try { R.appliquer(d, op.x, { par: moi, le: op.le, op: op.id }); }
       catch (e) { throw new Error(e.message); }
       d._local = true;
       // Marquer les éléments touchés (créés par cette op, ou visés par son id) : « en attente de synchronisation ».
       var base = op.id.replace(/^op-/, '');
-      ['actions', 'forcages', 'notes', 'rdv', 'mails'].forEach(function (k) {
+      def.elements.forEach(function (k) {
         (d[k] || []).forEach(function (el) { if (el.id === op.x.id || String(el.id).indexOf('-' + base) > 0) el._local = true; });
       });
       return d;
@@ -189,15 +226,18 @@
 
   function rafraichir() {
     return appel('affaires', 'tout').then(function (t) {
-      var anciens = etat.docs, connus = {}, relus = Object.keys(t.docs).concat(Object.keys(t.chantiers || {}));
+      var anciens = etat.docs, connus = {}, relus = Object.keys(t.docs);
       t.liste.forEach(function (a) { connus[a.code] = true; });
       etat.liste = t.liste;
       etat.docs = {};
       Object.keys(t.docs).forEach(function (k) { etat.docs[k] = t.docs[k]; });
-      Object.keys(t.chantiers || {}).forEach(function (k) { etat.docs[k] = t.chantiers[k]; });
+      Object.keys(registre).forEach(function (d) {
+        var lus = t[registre[d].tout] || {};
+        Object.keys(lus).forEach(function (k) { etat.docs[k] = lus[k]; relus.push(k); });
+      });
       // documents déjà ouverts mais hors préchargement : gardés tant que l'affaire existe (déjà projetés : on n'y
       // rejoue pas la file, ce qui doublerait les saisies)
-      Object.keys(anciens).forEach(function (k) { var code = k.replace(/^chantier:/, '').split('/')[0]; if (!etat.docs[k] && connus[code]) etat.docs[k] = anciens[k]; });
+      Object.keys(anciens).forEach(function (k) { var code = k.replace(/^[a-z]+:/, '').split('/')[0]; if (!etat.docs[k] && connus[code]) etat.docs[k] = anciens[k]; });
       etat.le = t.le;
       reprojeter(relus); sauver(); signaler();
       return etat.liste;
@@ -259,8 +299,8 @@
   function tenter(op) { if (!op.tente) { op.tente = true; sauver(); } }
   /** Image dont l'envoi a expiré : si le serveur l'a déjà, inutile de la renvoyer (renvoie le document, ou null). */
   function dejaRecue(op) {
-    return AP2.rpcBrut('chantier', 'lire', { code: op.x.code, projet: op.x.projet }).then(function (doc) {
-      var t = CHANTIER_.trouverPhoto(doc, idPhoto(op.id));
+    return AP2.rpcBrut(op.d, 'lire', { code: op.x.code, projet: op.x.projet }).then(function (doc) {
+      var t = regles(op.d).trouverPhoto(doc, idPhoto(op.id));
       return t && t.photo.fichier ? doc : null;
     });
   }
@@ -275,7 +315,7 @@
    * le document du moment. L'émission d'un CR aussi : elle porte ce qui a été imprimé (n°, heure, contenu), enregistré
    * tel quel (v19 : un CR remis n'est jamais renuméroté).
    */
-  function rejouable(op) { return op.d === 'chantier'; }
+  function rejouable(op) { return !!(registre[op.d] && registre[op.d].rejouable && !op.x.auto); }
   /** Après une synchronisation réussie (en ligne, rien en cours) : rappels du noyau (dépôt des CR émis hors ligne). */
   function apresSynchro() {
     if (!enLigne || synchro) return;
@@ -286,7 +326,7 @@
    * celles qui attendent derrière elle ; l'op reste visible (projetée) le temps de son nouvel envoi. Rend le document lu.
    */
   function relirePourRejouer(op, via) {
-    return via('chantier', 'lire', { code: op.x.code, projet: op.x.projet }).then(function (lu) {
+    return via(op.d, 'lire', { code: op.x.code, projet: op.x.projet }).then(function (lu) {
       poser(op.cle, lu);
       etat.file.forEach(function (o) { if (o.cle === op.cle && (o === op || o.etat === 'attente')) o.x.rev = lu.rev; });
       try { poser(op.cle, projeter(op, copie(etat.docs[op.cle]))); } catch (e) { /* ne s'applique plus : le serveur le dira */ }
@@ -326,6 +366,7 @@
           op.etat = 'attente';
           var c = classer(op, e);
           if (c === 'coupure') { coupure = true; return; }
+          if (op.x.auto && (c === 'conflit' || c === 'refusee')) return abandonnerAuto(op, AP2.rpcBrut);
           if (c === 'passager') {
             if (mettreEnPause(op, e)) bloques[op.cle] = true;   // refusée après trop d'essais : n'arrête pas les suivantes
             return;
@@ -370,10 +411,10 @@
     var cle = op.cle, idPh = op.x.photo;
     var envoi = etat.file.filter(function (o) { return o.cle === cle && o.a === 'envoyerPhoto' && idPhoto(o.id) === idPh; })[0];
     if (!envoi || envoi.etat === 'envoi' || envoi.tente || envoi.expire) return null;
-    etat.file = etat.file.filter(function (o) { return o !== envoi && !(o.cle === cle && o.d === 'chantier' && o.x.photo === idPh); });
+    etat.file = etat.file.filter(function (o) { return o !== envoi && !(o.cle === cle && o.d === op.d && o.x.photo === idPh); });
     var doc = copie(etat.docs[cle]);
     if (doc) {
-      try { CHANTIER_.appliquer(doc, { operation: 'retirerPhoto', id: op.x.id, photo: idPh }, { par: moi, le: op.le, op: op.id }); } catch (e) { /* déjà absente de la vue */ }
+      try { regles(op.d).appliquer(doc, { operation: 'retirerPhoto', id: op.x.id, photo: idPh }, { par: moi, le: op.le, op: op.id }); } catch (e) { /* déjà absente de la vue */ }
       doc._local = enAttente(cle) || undefined;
       poser(cle, doc);
     }
@@ -384,10 +425,53 @@
     });
   }
 
+  /** Dernière op de la file pour ce document, ou null. */
+  function derniere(cle) { for (var i = etat.file.length - 1; i >= 0; i--) if (etat.file[i].cle === cle) return etat.file[i]; return null; }
+  /** Une op de ce document attend que l'utilisateur choisisse (conflit ou refus). */
+  function aResoudre(cle) { return etat.file.some(function (o) { return o.cle === cle && (o.etat === 'conflit' || o.etat === 'refusee'); }); }
+  /**
+   * Coalescence (saisie continue) : l'op peut se fondre dans la dernière du document si c'est la même opération sur le
+   * même élément, encore en attente et jamais tentée (une op tentée a peut-être été appliquée : le serveur ignorerait
+   * ce qu'on y ajouterait, puisqu'il reconnaît son id).
+   */
+  function fondable(op) {
+    var def = registre[op.d], der = def && def.coalescer === op.x.operation && !op.x.auto ? derniere(op.cle) : null;
+    return der && der.etat === 'attente' && !der.tente && !der.expire && der.a === op.a && der.x.operation === op.x.operation && der.x.id === op.x.id ? der : null;
+  }
+  /** Fond op dans der : ses champs remplacent ceux de der ; la valeur vue avant (fusion par champ) reste la première. */
+  function fondre(der, op) {
+    var doc;
+    try { doc = projeter(op, copie(etat.docs[op.cle])); } catch (e) { return Promise.reject(e); }
+    var c = op.x.champs || {}, av = op.x.avant || {}, a = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
+    der.x.champs = der.x.champs || {}; der.x.avant = der.x.avant || {};
+    Object.keys(c).forEach(function (k) {
+      if (!a(der.x.champs, k) && a(av, k)) der.x.avant[k] = av[k];
+      der.x.champs[k] = c[k];
+    });
+    der.quoi = libelle(der.d, der.x);
+    poser(op.cle, doc); sauver(); signaler();
+    if (enLigne) synchroniser();
+    return Promise.resolve(copie(doc));
+  }
+  /**
+   * Op automatique refusée ou en conflit : abandonnée sans rien demander, le document relu (la règle sera recalculée
+   * sur la version lue). Rend le document relu, ou null.
+   */
+  function abandonnerAuto(op, via) {
+    retirerDeFile(op); sauver(); signaler();
+    return via(op.d, 'lire', { code: op.x.code, projet: op.x.projet }).then(function (lu) {
+      if (enAttente(op.cle)) return null;   // d'autres saisies attendent : la prochaine relecture les rejouera
+      poser(op.cle, lu); sauver(); signaler();
+      return null;
+    }, function () { return null; });
+  }
+
   /** Une écriture, à son tour dans la série de son document. */
   function ecrireMaintenant(op) {
     var cle = op.cle;
-    if (op.d === 'chantier' && op.x.operation === 'retirerPhoto') { var annule = annulerEnvoiPhoto(op); if (annule) return annule; }
+    if (registre[op.d] && op.x.operation === 'retirerPhoto') { var annule = annulerEnvoiPhoto(op); if (annule) return annule; }
+    var der = fondable(op);
+    if (der) return fondre(der, op);
     op.x.rev = revSuivie(cle, op.x.rev);
     if (!enLigne || enAttente(cle)) return enFile(op);
     op.etat = 'envoi'; op.direct = true; etat.file.push(op); sauver();
@@ -406,6 +490,7 @@
     }, function (e) {
       var c = classer(op, e);
       if (c === 'coupure') return enFile(op);
+      if (op.x.auto && (c === 'conflit' || c === 'refusee')) return abandonnerAuto(op, appel).then(function () { relancerCle(cle); return null; });
       if (c === 'passager') {
         mettreEnPause(op, e);   // premier essai : jamais refusée ici
         return enFile(op).catch(function () { delete pause[cle]; throw e; });
@@ -417,7 +502,7 @@
       if (op.a === 'envoyerPhoto' && c === 'conflit') {
         // ajouter une photo ne contredit pas ce qu'un collègue a écrit : on relit et on la range pour un nouvel envoi
         // la file est rejouée sur la copie relue : les gestes rangés derrière la photo restent visibles
-        return appel('chantier', 'lire', { code: op.x.code, projet: op.x.projet }).then(function (doc) { poser(cle, doc); op.x.rev = doc.rev; reprojeter([cle]); }, rien)
+        return appel(op.d, 'lire', { code: op.x.code, projet: op.x.projet }).then(function (doc) { poser(cle, doc); op.x.rev = doc.rev; reprojeter([cle]); }, rien)
           .then(function () { return enFile(op); });
       }
       if (op.a === 'envoyerPhoto') {
@@ -472,19 +557,70 @@
   function reprendreOrphelines() {
     return AP2.photos.enAttente().then(function (liste) {
       liste.forEach(function (enr) {
-        if (!enr.action || !enr.code || !enr.projet || photosEnCours[enr.id] || etat.aOublier.indexOf(enr.id) >= 0) return;
+        var dom = enr.domaine || 'chantier', el = enr.element || enr.action;   // ancienne forme : photo du chantier, « action »
+        if (!el || !registre[dom] || !enr.code || !enr.projet || photosEnCours[enr.id] || etat.aOublier.indexOf(enr.id) >= 0) return;
         if (etat.file.some(function (o) { return o.a === 'envoyerPhoto' && idPhoto(o.id) === enr.id; })) return;
-        var cle = cleChantier(enr.code, enr.projet), doc = etat.docs[cle], t = doc && CHANTIER_.trouverPhoto(doc, enr.id);
+        var cle = cleDoc(dom, enr.code, enr.projet), doc = etat.docs[cle], t = doc && regles(dom).trouverPhoto(doc, enr.id);
         if (t && t.photo.fichier) { AP2.photos.marquerEnvoyee(enr.id); return; }
         if (t) return;   // déjà dans la vue locale : une op la porte
-        var x = { operation: 'ajouterPhoto', code: enr.code, projet: enr.projet, rev: doc ? doc.rev : 0, id: enr.action, legende: enr.legende || '' };
-        ecrireDoc(cle, 'chantier', 'envoyerPhoto', x, CHANTIER_.decrire(x), 'op-' + enr.id.replace(/^pho-/, '')).catch(rien);
+        var x = { operation: 'ajouterPhoto', code: enr.code, projet: enr.projet, rev: doc ? doc.rev : 0, id: el, legende: enr.legende || '' };
+        ecrireDoc(cle, dom, 'envoyerPhoto', x, regles(dom).decrire(x), 'op-' + enr.id.replace(/^pho-/, '')).catch(rien);
       });
     }).catch(rien);
   }
 
+  /** Libellé d'une op dans la file : « <projet> · <description des règles> ». */
+  function libelle(d, x) {
+    var aff = etat.docs[x.code], prj = aff && aff.projets.filter(function (p) { return p.id === x.projet; })[0];
+    return (prj ? prj.nom + ' · ' : '') + regles(d).decrire(x, etat.docs[cleDoc(d, x.code, x.projet)]);
+  }
+  /** Documents connus d'un domaine : [{ cle, code, projet, doc }]. */
+  function documents(d) {
+    var pre = d + ':';
+    return Object.keys(etat.docs).filter(function (k) { return k.indexOf(pre) === 0; }).map(function (k) {
+      var p = k.slice(pre.length).split('/'); return { cle: k, code: p[0], projet: p[1], doc: copie(etat.docs[k]) };
+    });
+  }
+  /**
+   * Op d'un document « un par projet » (x.operation ∈ règles du domaine) ; rev = celle du document affiché.
+   * x.auto (règle écrite par l'appareil) : rien n'est écrit (résolu à null) si une saisie de ce document attend que
+   * l'utilisateur choisisse ; refusée ou en conflit, elle est abandonnée sans bruit (résolu à null).
+   */
+  function appliquerDoc(d, code, projet, x) {
+    var def = registre[d];
+    if (!def) return Promise.reject(new Error('Domaine inconnu : ' + d));
+    var cle = cleDoc(d, code, projet), doc = etat.docs[cle];
+    x = copie(x); x.code = code; x.projet = projet; x.rev = doc ? doc.rev : 0;
+    if (def.completer) def.completer(x);
+    if (x.auto && aResoudre(cle)) return Promise.resolve(null);
+    return ecrireDoc(cle, d, 'appliquer', x, libelle(d, x));
+  }
+  /**
+   * Ajoute une photo (data URL déjà réduite) à un élément (action, fiche…). L'image est d'abord rangée sur l'appareil,
+   * puis envoyée avec l'op (ou plus tard). Renvoie le document (projeté si l'envoi est différé).
+   * L'image n'est effacée que si la photo n'a pas pu être enregistrée du tout ; une photo refusée par le serveur
+   * reste dans la file (Réessayer, ou Abandonner avec confirmation).
+   */
+  function photoDoc(d, code, projet, idElement, donnees, legende) {
+    if (!registre[d]) return Promise.reject(new Error('Domaine inconnu : ' + d));
+    var cle = cleDoc(d, code, projet), op = idOp(), idPh = idPhoto(op);
+    var x = { operation: 'ajouterPhoto', code: code, projet: projet, id: idElement, legende: legende || '' };
+    photosEnCours[idPh] = true;
+    var fini = function () { delete photosEnCours[idPh]; };
+    return AP2.photos.garder(idPh, code, projet, donnees, false, { domaine: d, element: idElement, legende: x.legende }).then(function () {
+      var doc = etat.docs[cle]; x.rev = doc ? doc.rev : 0;
+      return ecrireDoc(cle, d, 'envoyerPhoto', x, libelle(d, x), op);
+    }).then(function (r) { fini(); return r; }, function (e) {
+      fini();
+      if (!etat.file.some(function (o) { return o.id === op; })) oublierImage(idPh);
+      throw e;
+    });
+  }
+
   AP2.magasin = {
     aujourdhui: aujourdhui,
+    /** Déclare un document « un par projet » d'un nouveau domaine (voir registre). */
+    declarer: declarer,
     /** Projection locale d'une action du domaine affaires : function (doc|null, x, email) → doc (lève si invalide). */
     projeter: function (action, fn, quoi) { projections['affaires.' + action] = fn; fn.quoi = quoi; },
     sur: function (fn) { ecouteurs.push(fn); return function () { ecouteurs = ecouteurs.filter(function (f) { return f !== fn; }); }; },
@@ -499,12 +635,12 @@
     estCharge: function () { return !!etat.le; },
     liste: function () { return copie(etat.liste); },
     affaire: function (code) { return copie(etat.docs[String(code || '').toUpperCase()]); },
+    /** Documents connus d'un domaine (« chantier », « interventions ») : [{ cle, code, projet, doc }]. */
+    documents: documents,
+    /** Document gardé d'un projet (copie), ou null. */
+    document: function (d, code, projet) { return copie(etat.docs[cleDoc(d, code, projet)]); },
     /** Tous les chantiers connus : [{ cle, code, projet, doc }]. */
-    chantiers: function () {
-      return Object.keys(etat.docs).filter(function (k) { return k.indexOf('chantier:') === 0; }).map(function (k) {
-        var p = k.slice(9).split('/'); return { cle: k, code: p[0], projet: p[1], doc: copie(etat.docs[k]) };
-      });
-    },
+    chantiers: function () { return documents('chantier'); },
     chantier: function (code, projet) { return copie(etat.docs[cleChantier(code, projet)]); },
     rafraichir: rafraichir, passerHorsLigne: passerHorsLigne, sonder: sonder, appel: appel,
     /** « Synchroniser maintenant » : retente aussi tout de suite les documents en attente d'un nouvel essai. */
@@ -531,9 +667,11 @@
       code = String(code || '').toUpperCase();
       return lireDoc(code, 'affaires', 'lire', { code: code });
     },
-    lireChantier: function (code, projet) {
-      return lireDoc(cleChantier(code, projet), 'chantier', 'lire', { code: code, projet: projet }, function () { return CHANTIER_.vide(code, projet); });
+    /** Lit le document d'un projet : le serveur en ligne, sinon la copie gardée (ou un document vide). */
+    lireDocument: function (d, code, projet) {
+      return lireDoc(cleDoc(d, code, projet), d, 'lire', { code: code, projet: projet }, function () { return regles(d).vide(code, projet); });
     },
+    lireChantier: function (code, projet) { return AP2.magasin.lireDocument('chantier', code, projet); },
 
     /** Écrit une action du domaine affaires. */
     ecrire: function (action, x) {
@@ -541,36 +679,14 @@
       var p = projections['affaires.' + action];
       return ecrireDoc(x.code, 'affaires', action, x, p && p.quoi ? p.quoi(x) : action);
     },
+    /** Applique une opération d'un document « un par projet » (voir appliquerDoc). */
+    appliquer: appliquerDoc,
     /** Applique une opération du Suivi chantier (x.operation ∈ CHANTIER_.OPERATIONS) ; rev = celle du document affiché. */
-    chantierAppliquer: function (code, projet, x) {
-      var cle = cleChantier(code, projet), doc = etat.docs[cle];
-      x = copie(x); x.code = code; x.projet = projet; x.rev = doc ? doc.rev : 0;
-      if (x.operation === 'reporterAction' && !x.aujourdhui) x.aujourdhui = aujourdhui();
-      var aff = etat.docs[code], prj = aff && aff.projets.filter(function (p) { return p.id === projet; })[0];
-      return ecrireDoc(cle, 'chantier', 'appliquer', x, (prj ? prj.nom + ' · ' : '') + CHANTIER_.decrire(x));
-    },
-
-    /**
-     * Ajoute une photo (data URL déjà réduite) à une action ou une info. L'image est d'abord rangée sur l'appareil,
-     * puis envoyée avec l'op (ou plus tard). Renvoie le document (projeté si l'envoi est différé).
-     * L'image n'est effacée que si la photo n'a pas pu être enregistrée du tout ; une photo refusée par le serveur
-     * reste dans la file (Réessayer, ou Abandonner avec confirmation).
-     */
-    chantierPhoto: function (code, projet, idAction, donnees, legende) {
-      var cle = cleChantier(code, projet), op = idOp(), idPh = idPhoto(op);
-      var x = { operation: 'ajouterPhoto', code: code, projet: projet, id: idAction, legende: legende || '' };
-      var aff = etat.docs[code], prj = aff && aff.projets.filter(function (p) { return p.id === projet; })[0];
-      photosEnCours[idPh] = true;
-      var fini = function () { delete photosEnCours[idPh]; };
-      return AP2.photos.garder(idPh, code, projet, donnees, false, { action: idAction, legende: x.legende }).then(function () {
-        var doc = etat.docs[cle]; x.rev = doc ? doc.rev : 0;
-        return ecrireDoc(cle, 'chantier', 'envoyerPhoto', x, (prj ? prj.nom + ' · ' : '') + CHANTIER_.decrire(x), op);
-      }).then(function (d) { fini(); return d; }, function (e) {
-        fini();
-        if (!etat.file.some(function (o) { return o.id === op; })) oublierImage(idPh);
-        throw e;
-      });
-    },
+    chantierAppliquer: function (code, projet, x) { return appliquerDoc('chantier', code, projet, x); },
+    /** Ajoute une photo à un élément d'un document « un par projet » (voir photoDoc). */
+    photo: photoDoc,
+    /** Ajoute une photo à une action ou une info du Suivi chantier. */
+    chantierPhoto: function (code, projet, idAction, donnees, legende) { return photoDoc('chantier', code, projet, idAction, donnees, legende); },
     idPhoto: idPhoto,
 
     /**
@@ -590,7 +706,8 @@
     },
     /** Rappel après chaque synchronisation réussie (et au démarrage, une fois le serveur relu). */
     apresSynchro: function (fn) { apres.push(fn); },
-    /** Révision du document d'un chantier gardé (sans le copier), ou null. */
+    /** Révision du document gardé d'un projet (sans le copier), ou null. */
+    rev: function (d, code, projet) { var x = etat.docs[cleDoc(d, code, projet)]; return x ? x.rev : null; },
     revChantier: function (code, projet) { var d = etat.docs[cleChantier(code, projet)]; return d ? d.rev : null; },
 
     /** Copie de lecture seule (agenda, mails) : en ligne on relit, hors ligne on rend la dernière copie avec sa date. */
@@ -613,7 +730,7 @@
       if (!op) return Promise.resolve();
       if (choix === 'abandonner') {
         var idPh = op.a === 'envoyerPhoto' ? idPhoto(op.id) : null;
-        etat.file = etat.file.filter(function (o) { return o !== op && !(idPh && o.cle === op.cle && o.d === 'chantier' && o.x.photo === idPh); });
+        etat.file = etat.file.filter(function (o) { return o !== op && !(idPh && o.cle === op.cle && o.d === op.d && o.x.photo === idPh); });
         sauver(); signaler();
         return (idPh ? oublierImage(idPh) : Promise.resolve()).then(function () {
           if (!enLigne) return;
@@ -626,7 +743,7 @@
         sauver(); signaler();
         return synchroniser();
       }
-      var relire = op.d === 'chantier' ? appel('chantier', 'lire', { code: op.x.code, projet: op.x.projet }) : appel('affaires', 'lire', { code: op.x.code });
+      var relire = registre[op.d] ? appel(op.d, 'lire', { code: op.x.code, projet: op.x.projet }) : appel('affaires', 'lire', { code: op.x.code });
       return relire.then(function (d) {
         etat.docs[op.cle] = d;
         etat.file.filter(function (o) { return o.cle === op.cle && (o.etat === 'conflit' || o.id === id); }).forEach(function (o) { o.x.rev = d.rev; o.etat = 'attente'; delete o.message; });

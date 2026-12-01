@@ -31,6 +31,7 @@
   function texteBadge(r) {
     if (r.conflits.length) return ['⚠ conflit — toucher', 'erreur', true];
     if (r.refusees.length) return ['⚠ envoi en échec — toucher', 'erreur', true];
+    if (r.stockagePlein) return ['⚠ stockage plein', 'erreur', true];
     var photos = r.photos ? '  • ' + r.photos + ' photo' + (r.photos > 1 ? 's' : '') : '';
     if (!r.enLigne) return ['○ hors ligne' + (r.attente ? ' · ' + r.attente : '') + photos, 'attente'];
     if (r.synchro) return ['↻ envoi' + photos, 'envoi'];
@@ -49,9 +50,10 @@
 
   /** Indicateurs d'état : bas du menu, badge en bas à droite, bandeaux « Hors ligne » et « Envoi en échec ». */
   function peindreEtat(r) {
-    var classe = r.conflits.length || r.refusees.length ? 'erreur' : !r.enLigne ? 'attente' : '';
+    var classe = r.conflits.length || r.refusees.length || r.stockagePlein ? 'erreur' : !r.enLigne ? 'attente' : '';
     var texte = r.conflits.length ? r.conflits.length + ' conflit' + (r.conflits.length > 1 ? 's' : '') + ' à résoudre'
       : r.refusees.length ? r.refusees.length + ' modification' + (r.refusees.length > 1 ? 's' : '') + ' refusée' + (r.refusees.length > 1 ? 's' : '')
+      : r.stockagePlein ? 'Stockage de l’appareil plein'
       : !r.enLigne ? 'Hors ligne' + (r.attente ? ' · ' + r.attente + ' en attente' : '')
       : r.synchro ? 'Synchronisation…'
       : r.attente ? r.attente + ' en attente' : 'Synchronisé avec le Drive';
@@ -103,6 +105,7 @@
     var LIB = { attente: ['res', 'En attente'], envoi: ['cours', 'Envoi…'], conflit: ['nok', 'Conflit'], refusee: ['nok', 'Refusée'] };
     var corps = '<p>' + (r.enLigne ? 'Connecté au Drive.' : 'Hors ligne : la navigation continue sur les données chargées ; vos saisies partiront au retour du réseau.') +
       (r.le ? ' Dernière copie : ' + esc(ui.date(r.le)) + '.' : '') + '</p>' +
+      (r.stockagePlein ? '<p class="erreur-ligne">⚠ Stockage plein : la copie des projets n’a pas pu être enregistrée sur cet appareil. Les modifications en attente sont gardées à part ; envoyez-les dès que possible et ne videz pas les données du navigateur.</p>' : '') +
       (ops.length ? '<div style="display:grid;gap:8px">' + ops.map(function (o) {
         var l = LIB[o.etat] || ['cours', o.etat];
         return '<div class="ligne" data-op="' + esc(o.id) + '"><div class="rang" style="justify-content:space-between"><b>' + esc(o.code) + ' · ' + esc(o.quoi) + '</b>' + ui.etat(l[0], l[1]) + '</div>' +

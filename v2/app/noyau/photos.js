@@ -57,9 +57,9 @@
       });
     });
   }
-  /** Parcourt les enregistrements sans garder les images en mémoire : [{ id, code, projet, envoyee, le, action, legende }]. */
+  /** Parcourt les enregistrements sans garder les images en mémoire : [{ id, code, projet, envoyee, le, domaine, element, action, legende }]. */
   function inventaire() {
-    var resume = function (e) { return { id: e.id, code: e.code, projet: e.projet, envoyee: !!e.envoyee, le: e.le, action: e.action, legende: e.legende }; };
+    var resume = function (e) { return { id: e.id, code: e.code, projet: e.projet, envoyee: !!e.envoyee, le: e.le, domaine: e.domaine, element: e.element, action: e.action, legende: e.legende }; };
     return transaction('readonly', function (s) {
       var liste = [], c = s.openCursor();
       c.onsuccess = function (ev) { var k = ev.target.result; if (!k) return; liste.push(resume(k.value)); k.continue(); };
@@ -109,13 +109,18 @@
       });
     },
     /**
-     * Range une image sur l'appareil. envoyee = false tant que le serveur ne l'a pas. extra = { action, legende } :
-     * de quoi la renvoyer si son op venait à manquer. Stockage plein : les images déjà envoyées sont libérées, puis
-     * un second essai est fait.
+     * Range une image sur l'appareil. envoyee = false tant que le serveur ne l'a pas. extra = { domaine, element, legende }
+     * (domaine « chantier », « interventions »… ; element = action, fiche…) : de quoi la renvoyer si son op venait à
+     * manquer (ancienne forme : { action }, photo du chantier). Stockage plein : les images déjà envoyées sont libérées,
+     * puis un second essai est fait.
      */
     garder: function (id, code, projet, donnees, envoyee, extra) {
       var enr = { id: id, code: code, projet: projet, donnees: donnees, envoyee: !!envoyee, le: new Date().toISOString() };
-      if (extra && extra.action) { enr.action = extra.action; enr.legende = extra.legende || ''; }
+      var el = extra && (extra.element || extra.action);
+      if (el) {
+        enr.domaine = extra.domaine || 'chantier'; enr.element = el; enr.legende = extra.legende || '';
+        if (enr.domaine === 'chantier') enr.action = el;   // lue par une version précédente de l'application
+      }
       var ranger = function () { return transaction('readwrite', function (s) { return s.put(enr); }, function () { memoire[id] = enr; }); };
       return ranger().catch(function (e) {
         if (!e.plein) throw e;
@@ -162,16 +167,17 @@
       }).catch(function () { return 0; });
     },
     /**
-     * Image d'une photo : l'appareil d'abord, sinon le serveur (si en ligne), mise en cache.
+     * Image d'une photo : l'appareil d'abord, sinon le serveur (si en ligne), mise en cache. domaine = document qui la
+     * porte (« chantier » par défaut, « interventions »…).
      * Renvoie la data URL, ou null si elle n'est pas disponible maintenant (hors ligne, pas encore envoyée…).
      */
-    lire: function (code, projet, id) {
+    lire: function (code, projet, id, domaine) {
       return P.local(id).catch(function () { return null; }).then(function (enr) {
         if (enr && enr.donnees) return enr.donnees;
         var M = AP2.magasin;
         if (!M || !M.etat().enLigne) return null;
         if (!enCours[id]) {
-          enCours[id] = M.appel('chantier', 'lirePhoto', { code: code, projet: projet, photo: id }).then(function (r) {
+          enCours[id] = M.appel(domaine || 'chantier', 'lirePhoto', { code: code, projet: projet, photo: id }).then(function (r) {
             delete enCours[id];
             return P.garder(id, code, projet, r.donnees, true).catch(function () { /* cache plein : on affiche quand même */ }).then(function () { return r.donnees; });
           }, function () { delete enCours[id]; return null; });

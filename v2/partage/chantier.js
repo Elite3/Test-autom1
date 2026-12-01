@@ -179,6 +179,8 @@ var CHANTIER_ = (function () {
     if (base.origine) r.origine = base.origine;
     if (base.importDe) r.importDe = base.importDe;
     if (base.photos) r.photos = base.photos;
+    // Fiches d'intervention déjà validées (règle « À valider ») : une action remise par ↩ n'est pas reforcée pour autant.
+    if (Array.isArray(base.intervValidees)) r.intervValidees = base.intervValidees;
     // Notes : celles encore là gardent leur texte et leur auteur ; une note supprimée par le geste est reprise de la copie.
     var connues = {}, ids = {};
     (base.notes || []).forEach(function (n) { connues[n.id] = n; });
@@ -496,6 +498,24 @@ var CHANTIER_ = (function () {
       trouver(el.photos || [], x.photo, 'Photo');
       el.photos = el.photos.filter(function (p) { return p.id !== x.photo; });
       el.modifie = { par: ctx.par, le: ctx.le };
+    },
+    /**
+     * Règle « toutes les interventions liées sont terminées → À valider » (v19 intAppliquer_), écrite par l'appareil qui
+     * la constate (op automatique, hors ↩). x = { id, fiches: [ids des fiches liées] }. Sans effet, jamais de refus, si
+     * l'action n'est plus ouverte ou si cet ensemble de fiches est déjà validé : une action remise « À faire » n'est pas
+     * reforcée tant que l'ensemble ne change pas.
+     */
+    validerParInterventions: function (doc, x, ctx) {
+      var fiches = (Array.isArray(x.fiches) ? x.fiches : []).map(String).filter(function (id) { return /^int-[A-Za-z0-9_-]{1,120}$/.test(id); }).slice(0, MAX.photos).sort();
+      if (!fiches.length) throw Refus('Aucune fiche d\'intervention à prendre en compte.');
+      var act = doc.actions.filter(function (z) { return z.id === x.id; })[0];
+      if (!act || act.archive || act.type === 'info' || act.statut === 'termine') return;
+      var deja = act.intervValidees;
+      if (Array.isArray(deja) && deja.length === fiches.length && deja.every(function (v, i) { return v === fiches[i]; })) return;
+      act.statut = 'a-valider';
+      act.intervValidees = fiches;
+      delete act.termine;
+      act.modifie = { par: ctx.par, le: ctx.le };
     }
   };
 
@@ -526,7 +546,8 @@ var CHANTIER_ = (function () {
     noterCRResponsable: function (x) { return 'Compte rendu de ' + String(x.libelle || x.responsable || '').slice(0, 40) + ' généré'; },
     ajouterPhoto: function (x) { return 'Photo ajoutée' + (x.legende ? ' : ' + String(x.legende).slice(0, 80) : ''); },
     legenderPhoto: function (x) { return 'Légende de photo : ' + String(x.legende || '').slice(0, 80); },
-    retirerPhoto: function () { return 'Photo supprimée'; }
+    retirerPhoto: function () { return 'Photo supprimée'; },
+    validerParInterventions: function () { return 'Action à valider : interventions terminées'; }
   };
 
 

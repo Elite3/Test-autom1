@@ -1210,6 +1210,27 @@ await t.waitForSelector('.apercu-cr .cr-imgs img[src^="data:image/jpeg"]');
 assert.equal(await t.evaluate(() => document.documentElement.scrollWidth), 390, 'CR : l\'aperçu ne déborde pas à 390 px');
 await shot(t, '13-terrain-cr');
 
+// C12 : l'impression attend les polices et le décodage des images de l'iframe (photos d'une fiche ou d'un CR), 3 s au plus
+const im = await page('bureau', 1280, 'affaires');
+await im.waitForSelector('#liste .rangee-ligne');
+await im.route('https://exemple.test/lente.png', async rt => { await new Promise(ok => setTimeout(ok, 800)); await rt.fulfill({ contentType: 'image/png', body: image }); });
+await im.route('https://exemple.test/jamais.png', () => { /* jamais servie */ });
+const imprime = await im.evaluate(async () => {
+  const vu = [];
+  new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(n => {
+    if (n.tagName === 'IFRAME') n.contentWindow.print = () => vu.push([...n.contentDocument.images].map(i => i.complete && i.naturalWidth > 0));
+  }))).observe(document.body, { childList: true });
+  const t0 = Date.now();
+  await AP2.chantierUI.imprimerPuis('<!DOCTYPE html><html><body><img src="https://exemple.test/lente.png"></body></html>');
+  const lente = Date.now() - t0, t1 = Date.now();
+  await AP2.chantierUI.imprimerPuis('<!DOCTYPE html><html><body><img src="https://exemple.test/jamais.png"></body></html>');
+  return { vu, lente, jamais: Date.now() - t1 };
+});
+assert.deepEqual(imprime.vu[0], [true], 'image chargée et décodée avant print() : ' + JSON.stringify(imprime));
+assert.ok(imprime.lente >= 700, 'attend l\'image lente : ' + imprime.lente);
+assert.ok(imprime.vu.length === 2 && imprime.jamais >= 2900 && imprime.jamais < 4500, 'image qui ne vient pas : imprimé après 3 s : ' + JSON.stringify(imprime));
+await im.close();
+
 await b.close();
 assert.deepEqual(erreurs, []);
 console.log('✓ parcours d\'interface bureau + terrain');

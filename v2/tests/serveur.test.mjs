@@ -506,3 +506,197 @@ test('dates : posées sous le verrou, jamais antérieures à la date du document
   assert.equal(e.cr.emis[0].le, e.modifie.le, 'emettreCR');
   vm.runInContext('Date = DateVraie_;', env.ctx);
 });
+
+/* ---------- Interventions (T1) : document par projet, fusion par champ, photos, dépôt des PDF ---------- */
+const PRJ_INT = 'prj-projet-traitement';
+const int = (env, a, x) => appel(env, 'interventions', a, { code: '24-117', projet: PRJ_INT, ...x });
+/** Crée une fiche (n° calculé comme l'appareil le ferait) ; rend le document. */
+const creerFiche = (env, rev, op, extra = {}) => int(env, 'appliquer', { rev, op, operation: 'creerFiche', date: '2026-11-30', creeLe: '2026-11-30T08:00:00.000Z', numero: extra.numero || 'INT-2026-001', ...extra });
+
+for (const cible of ['bureau', 'terrain']) {
+  test(`interventions (${cible}) : création à la première écriture, révision, op rejouée une seule fois, journal, droits`, () => {
+    const env = installe(cible);
+    avecProjet(env);
+    const vide = int(env, 'lire', {}).r;
+    assert.deepEqual([vide.format, vide.rev, vide.fiches.length], ['autopilot2-interventions', 0, 0]);
+    const r1 = creerFiche(env, 0, 'op-int-fiche01', { titre: 'Pompe P-301' });
+    assert.equal(r1.ok, true, r1.message);
+    assert.equal(r1.r.rev, 1);
+    assert.equal(r1.r.fiches[0].id, 'int-int-fiche01', 'id dérivé de l\'op');
+    assert.equal(creerFiche(env, 0, 'op-int-fiche01', { titre: 'Pompe P-301' }).r.fiches.length, 1, 'renvoi après réponse perdue : pas de doublon');
+    assert.match(appel(env, 'affaires', 'journal', { code: '24-117' }).r[0].quoi, /^Interventions prj-projet-traitement · Fiche INT-2026-001 créée : Pompe P-301$/);
+    const m = int(env, 'appliquer', { rev: 1, op: 'op-int-modif01', operation: 'modifierFiche', id: 'int-int-fiche01', champs: { objectif: 'Remettre en service', technique: 'Roulement' }, avant: { objectif: '', technique: '' } });
+    assert.equal(m.ok, true, m.message);
+    assert.equal(appel(env, 'affaires', 'journal', { code: '24-117' }).r[0].quoi, 'Interventions prj-projet-traitement · Fiche INT-2026-001 : objectif, technique');
+    assert.equal(int(env, 'appliquer', { rev: 2, op: 'op-int-photo01', operation: 'ajouterPhoto', id: 'int-int-fiche01' }).code, 'REQUETE', 'une photo ne passe jamais sans son image');
+    assert.equal(int(env, 'appliquer', { rev: 2, op: 'op-int-mauvais', operation: 'modifierFiche', id: 'int-int-fiche01', champs: { photos: [] }, avant: {} }).code, 'SAISIE');
+    assert.equal(appel(env, 'interventions', 'lire', { code: '24-117', projet: 'prj-inconnu' }).code, 'ABSENT');
+    env.script.setProperty('AP2_ROLES', JSON.stringify({ 'lecteur@exemple.fr': 'lecture' }));
+    env.etat.email = 'lecteur@exemple.fr';
+    assert.equal(int(env, 'lire', {}).r.fiches.length, 1);
+    assert.equal(int(env, 'appliquer', { rev: 2, op: 'op-int-lect001', operation: 'delierAction', id: 'int-int-fiche01' }).code, 'ACCES');
+    assert.equal(int(env, 'deposer', { genre: 'fiche', numero: 'INT-2026-001', jour: '2026-11-30', html: '<p>x</p>' }).code, 'ACCES');
+  });
+}
+
+test('interventions, fusion par champ (v19) : deux appareils sur deux fiches → pas de CONFLIT ; même champ des deux côtés → CONFLIT', () => {
+  const env = installe('terrain');
+  avecProjet(env);
+  let d = creerFiche(env, 0, 'op-fu-fiche01').r;
+  d = creerFiche(env, d.rev, 'op-fu-fiche02', { numero: 'INT-2026-002' }).r;
+  const vu = d.rev;   // les deux appareils partent de cette version
+  const a = int(env, 'appliquer', { rev: vu, op: 'op-fu-appA001', operation: 'modifierFiche', id: 'int-fu-fiche01', champs: { titre: 'A' }, avant: { titre: '' } });
+  assert.equal(a.ok, true, a.message);
+  const b = int(env, 'appliquer', { rev: vu, op: 'op-fu-appB001', operation: 'modifierFiche', id: 'int-fu-fiche02', champs: { titre: 'B' }, avant: { titre: '' } });
+  assert.equal(b.ok, true, 'autre fiche : appliquée sur la version actuelle (' + b.message + ')');
+  assert.equal(b.r.rev, vu + 2);
+  const c = int(env, 'appliquer', { rev: vu, op: 'op-fu-appB002', operation: 'modifierFiche', id: 'int-fu-fiche01', champs: { objectif: 'O' }, avant: { objectif: '' } });
+  assert.equal(c.ok, true, 'même fiche, autre champ : appliquée');
+  const lu = int(env, 'lire', {}).r;
+  assert.deepEqual(lu.fiches.map(f => [f.titre, f.objectif]), [['B', ''], ['A', 'O']], 'rien n\'est perdu');
+  const k = int(env, 'appliquer', { rev: vu, op: 'op-fu-appB003', operation: 'modifierFiche', id: 'int-fu-fiche01', champs: { titre: 'B pour la fiche 1' }, avant: { titre: '' } });
+  assert.equal(k.code, 'CONFLIT', 'même champ changé des deux côtés');
+  assert.equal(int(env, 'lire', {}).r.fiches[1].titre, 'A', 'pas d\'écrasement');
+  // créations hors ligne sur deux appareils : les deux fiches, même n° (signalé plus tard, jamais renuméroté)
+  const n1 = creerFiche(env, vu, 'op-fu-hl-a001', { numero: 'INT-2026-003' }), n2 = creerFiche(env, vu, 'op-fu-hl-b001', { numero: 'INT-2026-003' });
+  assert.equal(n1.ok && n2.ok, true);
+  assert.deepEqual(n2.r.fiches.filter(f => f.numero === 'INT-2026-003').length, 2);
+  assert.equal(n2.r.compteurs['2026'], 3);
+  // une écriture de l'autre projet Apps Script pendant la modification : CONFLIT même pour une op fusionnable
+  const nom = 'interventions-' + PRJ_INT + '.json';
+  let fait = false;
+  env.etat.apresLecture = f => {
+    if (fait || f.nom !== nom || !env.etat.verrouTenu) return;
+    fait = true;
+    const j = JSON.parse(f.contenu); j.rev += 1; j.fiches[0].titre = 'Terrain'; f.contenu = JSON.stringify(j);
+  };
+  const t = int(env, 'appliquer', { rev: 1, op: 'op-fu-croise1', operation: 'modifierFiche', id: 'int-fu-fiche01', champs: { site: 'STEP' }, avant: { site: '' } });
+  env.etat.apresLecture = null;
+  assert.equal(t.code, 'CONFLIT', 'relecture juste avant l\'écriture gardée');
+});
+
+test('préchargement : interventions de chaque projet en cours (vide sans fichier), un seul listage Drive par affaire, plafond', () => {
+  const env = installe();
+  avecProjet(env);
+  creerFiche(env, 0, 'op-pc-fiche01');
+  appel(env, 'chantier', 'appliquer', { code: '24-117', projet: PRJ_INT, rev: 0, op: 'op-pc-note001', operation: 'noter', texte: 'x' });
+  const p2 = appel(env, 'affaires', 'ajouterProjet', { code: '24-117', rev: 2, nom: 'Boues', op: 'op-projet-boues' }).r.projets[1].id;
+  appel(env, 'affaires', 'creer', { code: '25-001', nom: 'Usine' });
+  env.etat.appels = {};
+  const t = appel(env, 'affaires', 'tout').r;
+  assert.equal(t.interventions['interventions:24-117/' + PRJ_INT].fiches.length, 1);
+  assert.deepEqual([t.interventions['interventions:24-117/' + p2].rev, t.interventions['interventions:24-117/' + p2].fiches.length], [0, 0], 'projet sans fiche : document vide, l\'appareil le sait chargé');
+  assert.equal(t.chantiers['chantier:24-117/' + PRJ_INT].notes.length, 1);
+  // mesure : un listage par affaire préchargée, aucune recherche par nom de document, une lecture par fichier existant
+  assert.equal(env.etat.appels.getFiles, 2, 'un listage par affaire');
+  assert.equal(env.etat.appels.getBlob, 1 + 2 + 2, 'index, 2 affaire.json, 1 chantier, 1 interventions');
+  assert.ok((env.etat.appels.getFilesByName || 0) <= 4, 'seulement les dossiers (Affaires, codes, index) : ' + env.etat.appels.getFilesByName);
+  env.ctx.Affaires_.PRECHARGE_MAX = 1;
+  const t2 = appel(env, 'affaires', 'tout').r;
+  assert.equal(t2.tronque, true);
+  const code = Object.keys(t2.docs);
+  assert.equal(code.length, 1, 'plafond : seule l\'affaire la plus récente est préchargée');
+  assert.ok(Object.keys(t2.interventions).every(k => k.startsWith('interventions:' + code[0] + '/')), 'ses interventions seulement');
+});
+
+const dossierInt = (env, ...chemin) => dossierAffaire(env, 'Interventions', ...chemin);
+
+test('interventions, photos : dépôt dans Interventions/Photos, renvoi sans doublon, fusion avec une écriture d\'un collègue, légende, relecture', () => {
+  const env = installe();
+  avecProjet(env);
+  let d = creerFiche(env, 0, 'op-ip-fiche01').r;
+  d = creerFiche(env, d.rev, 'op-ip-fiche02', { numero: 'INT-2026-002' }).r;
+  const vu = d.rev;
+  // un collègue modifie l'autre fiche pendant que la photo part
+  int(env, 'appliquer', { rev: vu, op: 'op-ip-colleg1', operation: 'modifierFiche', id: 'int-ip-fiche02', champs: { titre: 'Collègue' }, avant: { titre: '' } });
+  const x = { rev: vu, op: 'op-ip-photo001', id: 'int-ip-fiche01', legende: 'Bornier : vue', donnees: JPEG_ESSAI };
+  const p = int(env, 'envoyerPhoto', x);
+  assert.equal(p.ok, true, 'ajout de photo fusionné (' + p.message + ')');
+  const ph = p.r.fiches[1].photos[0];
+  assert.equal(ph.id, 'pho-ip-photo001');
+  assert.ok(ph.fichier);
+  const photos = dossierInt(env, 'Photos');
+  assert.deepEqual(vivants(photos).map(f => f.nom), ['pho-ip-photo001 - Bornier vue.jpg']);
+  assert.equal(int(env, 'envoyerPhoto', x).r.fiches[1].photos.length, 1, 'renvoi : pas de doublon');
+  assert.equal(vivants(photos).length, 1);
+  assert.equal(int(env, 'lirePhoto', { photo: ph.id }).r.donnees, JPEG_ESSAI);
+  const l = int(env, 'appliquer', { rev: p.r.rev, op: 'op-ip-legende1', operation: 'legenderPhoto', id: 'int-ip-fiche01', photo: ph.id, legende: 'Après' });
+  assert.equal(l.ok, true, l.message);
+  assert.equal(vivants(photos)[0].nom, 'pho-ip-photo001 - Après.jpg', 'légende = nom du fichier');
+  assert.equal(int(env, 'envoyerPhoto', { ...x, op: 'op-ip-photo002', id: 'int-absente', rev: 0 }).code, 'CONFLIT', 'fiche disparue : pas de fusion');
+  assert.equal(vivants(photos).length, 1, 'aucun fichier laissé');
+});
+
+test('interventions, supprimerFiche avec plusieurs photos : fichiers à la corbeille ; ceux d\'un autre propriétaire gardés avec une trace et un avertissement', () => {
+  const env = installe();
+  avecProjet(env);
+  let d = creerFiche(env, 0, 'op-sf-fiche01').r;
+  for (const op of ['op-sf-photo001', 'op-sf-photo002']) d = int(env, 'envoyerPhoto', { rev: d.rev, op, id: 'int-sf-fiche01', legende: '', donnees: JPEG_ESSAI }).r;
+  env.script.setProperty('AP2_ROLES', JSON.stringify({ 'tech@exemple.fr': 'ecriture' }));
+  env.etat.email = 'tech@exemple.fr';
+  d = int(env, 'envoyerPhoto', { rev: d.rev, op: 'op-sf-photo003', id: 'int-sf-fiche01', legende: 'de tech', donnees: JPEG_ESSAI }).r;
+  const photos = dossierInt(env, 'Photos');
+  assert.equal(vivants(photos).length, 3);
+  const s = int(env, 'appliquer', { rev: d.rev, op: 'op-sf-suppr001', operation: 'supprimerFiche', id: 'int-sf-fiche01' });
+  assert.equal(s.ok, true, s.message);
+  assert.equal(s.r.fiches.length, 0);
+  assert.deepEqual(vivants(photos).map(f => f.proprietaire), ['damien@exemple.fr', 'damien@exemple.fr'], 'la photo de tech part à la corbeille, celles de damien restent');
+  assert.equal(s.r.avertissement, '2 photos retirées de la fiche, mais leurs fichiers restent dans Drive : seul damien@exemple.fr (qui les a envoyées) peut les mettre à la corbeille. Ce sera fait à sa prochaine saisie sur ce projet.');
+  assert.equal(s.r.photosARetirer.length, 2);
+  env.etat.email = 'damien@exemple.fr';
+  const n = creerFiche(env, s.r.rev, 'op-sf-fiche02', { numero: 'INT-2026-002' });
+  assert.equal(n.ok, true, n.message);
+  assert.equal(vivants(photos).length, 0, 'corbeille à la prochaine saisie du propriétaire');
+  assert.deepEqual(n.r.photosARetirer, []);
+});
+
+test('interventions, dépôt des PDF : noms v19, série d\'un même n°, projet homonyme non touché, ancien PDF d\'un autre propriétaire gardé, refus explicites', () => {
+  const env = installe();
+  appel(env, 'affaires', 'creer', { code: '24-117', nom: 'STEP' });
+  const prj = appel(env, 'affaires', 'ajouterProjet', { code: '24-117', rev: 1, nom: 'Traitement eaux', op: 'op-projet-traitement' }).r.projets[0].id;
+  const homonyme = appel(env, 'affaires', 'ajouterProjet', { code: '24-117', rev: 2, nom: 'Traitement-eaux', op: 'op-projet-homonyme' }).r.projets[1].id;
+  const dep = (x, projet = prj) => appel(env, 'interventions', 'deposer', { code: '24-117', projet, genre: 'fiche', numero: 'INT-2026-002', jour: '2026-11-30', html: '<h1>Rapport</h1><script>alert(1)</script>', ...x });
+  const r1 = dep({});
+  assert.equal(r1.ok, true, r1.message);
+  assert.equal(r1.r.nom, 'interventions-fiche-TRAITEMENT-EAUX-INT-2026-002-2026-11-30.pdf');
+  const rapports = dossierInt(env, 'Rapports');
+  const f1 = rapports.fichiers.find(f => f.id === r1.r.fichier);
+  assert.equal(f1.description, 'autopilot2:interventions:' + prj);
+  assert.doesNotMatch(String(f1.contenu.contenu || f1.contenu), /<script/, 'scripts retirés');
+  // même n° réimprimé un autre jour : remplace (série) ; le même jour : remplace aussi (même nom)
+  const autre = dep({ projet: homonyme }, homonyme);
+  assert.equal(autre.r.nom, r1.r.nom, 'projet homonyme : même nom de fichier…');
+  const r2 = dep({ jour: '2026-12-02' });
+  assert.equal(r2.r.nom, 'interventions-fiche-TRAITEMENT-EAUX-INT-2026-002-2026-12-02.pdf');
+  assert.deepEqual(vivants(rapports).map(f => f.nom).sort(), [r1.r.nom, r2.r.nom].sort(), '…mais son fichier n\'est pas touché ; l\'ancien du projet est remplacé');
+  assert.equal(vivants(rapports).find(f => f.nom === r1.r.nom).description, 'autopilot2:interventions:' + homonyme);
+  dep({ jour: '2026-12-02' });
+  assert.equal(vivants(rapports).filter(f => f.description.endsWith(prj)).length, 1, 'rejouable sans doublon');
+  // rapport complet : remplacé le même jour seulement
+  const rp = dep({ genre: 'rapport', numero: '' });
+  assert.equal(rp.r.nom, 'interventions-rapport-TRAITEMENT-EAUX-2026-11-30.pdf');
+  dep({ genre: 'rapport', jour: '2026-12-01' });
+  assert.equal(vivants(rapports).filter(f => /rapport/.test(f.nom)).length, 2);
+  // ancien PDF déposé par un collègue : il reste, le nouveau est créé, la réponse le dit
+  env.script.setProperty('AP2_ROLES', JSON.stringify({ 'tech@exemple.fr': 'ecriture' }));
+  env.etat.email = 'tech@exemple.fr';
+  const r3 = dep({ jour: '2026-12-03' });
+  assert.equal(r3.ok, true, r3.message);
+  assert.equal(r3.r.avertissement, 'Ancien PDF laissé dans Rapports : seul damien@exemple.fr peut le retirer.');
+  assert.equal(vivants(rapports).filter(f => f.description.endsWith(prj) && /fiche/.test(f.nom)).length, 2);
+  env.etat.email = 'damien@exemple.fr';
+  // refus
+  assert.equal(dep({ jour: '30/11/2026' }).code, 'SAISIE');
+  assert.equal(dep({ genre: 'autre' }).code, 'SAISIE');
+  assert.match(dep({ html: 'x'.repeat(25 * 1024 * 1024 + 1) }).message, /document trop lourd \(plus de 25 Mo\) : retirer des photos/);
+  env.etat.pdfRefuse = true;
+  const k = dep({ jour: '2026-12-05' });
+  env.etat.pdfRefuse = false;
+  assert.equal(k.code, 'CONVERSION');
+  assert.equal(vivants(rapports).filter(f => /2026-12-05/.test(f.nom)).length, 0, 'conversion refusée : rien de déposé');
+  assert.equal(dep({ numero: '' }).r.nom, 'interventions-fiche-TRAITEMENT-EAUX-sans-numero-2026-11-30.pdf');
+  assert.equal(dep({ numero: 'A/B:C' }).r.nom, 'interventions-fiche-TRAITEMENT-EAUX-A-B-C-2026-11-30.pdf', 'interdits remplacés par « - » côté serveur');
+  const aff = appel(env, 'affaires', 'lire', { code: '24-117' }).r;
+  appel(env, 'affaires', 'archiverProjet', { code: '24-117', rev: aff.rev, projet: homonyme, op: 'op-arch-homonyme' });
+  assert.equal(dep({}, homonyme).code, 'ARCHIVE', 'projet archivé : pas de dépôt (v19)');
+});

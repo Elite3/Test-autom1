@@ -6,14 +6,16 @@
   function Iter(t) { var i = 0; return { hasNext: function () { return i < t.length; }, next: function () { return t[i++]; } }; }
   // Octets simulés : la démo garde le base64 tel quel (pas de conversion octet par octet dans le navigateur).
   function Octets(b64) { this.b64 = b64; this.length = Math.floor(b64.length * 3 / 4); }
-  function Fichier(nom, c, type, parent) { this.id = 'f' + (++n); this.nom = nom; this.c = c; this.type = type || 'text/plain'; this.parent = parent; this.corbeille = false; this.cree = new Date(); index[this.id] = this; }
+  function Fichier(nom, c, type, parent) { this.id = 'f' + (++n); this.nom = nom; this.c = c; this.type = type || 'text/plain'; this.parent = parent; this.corbeille = false; this.cree = new Date(); this.proprio = g.FAUX_GAS ? g.FAUX_GAS.email : ''; index[this.id] = this; }
   Fichier.prototype = {
     getId: function () { return this.id; }, getName: function () { return this.nom; }, setName: function (x) { this.nom = x; return this; },
     isTrashed: function () { return this.corbeille; }, setTrashed: function (b) { this.corbeille = b; return this; },
     getMimeType: function () { return this.type; }, getParents: function () { return Iter(this.parent ? [this.parent] : []); },
     getBlob: function () { var c = this.c, t = this.type; return { getDataAsString: function () { return c instanceof Octets ? atob(c.b64) : c; }, getBytes: function () { return c; }, getContentType: function () { return t; } }; },
     setContent: function (t) { this.c = t; return this; }, getDateCreated: function () { return this.cree; },
-    getUrl: function () { return 'https://drive.google.com/file/d/' + this.id; }
+    getUrl: function () { return 'https://drive.google.com/file/d/' + this.id; },
+    setDescription: function (d) { this.description = String(d); return this; }, getDescription: function () { return this.description || ''; },
+    getOwner: function () { var e = this.proprio; return e ? { getEmail: function () { return e; } } : null; }
   };
   var index = {};
   function Dossier(nom) { this.id = 'd' + (++n); this.nom = nom; this.d = []; this.f = []; this.cree = new Date(); index[this.id] = this; }
@@ -23,6 +25,9 @@
     getFoldersByName: function (x) { return Iter(this.d.filter(function (d) { return d.nom === x; })); },
     getFolders: function () { return Iter(this.d.slice()); },
     getFilesByName: function (x) { return Iter(this.f.filter(function (f) { return f.nom === x; })); },
+    getFiles: function () { return Iter(this.f.slice()); },
+    /** Seule forme reconnue : 'title contains "<texte>" and trashed = false'. */
+    searchFiles: function (q) { var m = /^title contains "([^"]*)" and trashed = false$/.exec(q); if (!m) throw new Error('recherche non simulée'); return Iter(this.f.filter(function (f) { return !f.corbeille && f.nom.indexOf(m[1]) >= 0; })); },
     createFolder: function (x) { var d = new Dossier(x); d.parent = this; this.d.push(d); return d; },
     getUrl: function () { return 'https://drive.google.com/drive/folders/' + this.id; },
     moveTo: function (dest) { var moi = this; if (moi.parent) moi.parent.d = moi.parent.d.filter(function (d) { return d !== moi; }); dest.d.push(moi); moi.parent = dest; return moi; },

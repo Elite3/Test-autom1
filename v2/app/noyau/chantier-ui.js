@@ -630,6 +630,19 @@
    * Imprime un document HTML (cadre caché) → Promise, résolue une fois le dialogue d'impression rendu, rejetée si le
    * navigateur refuse. Le navigateur ne dit pas si l'utilisateur a imprimé ou annulé : à l'appelant de le demander.
    */
+  /**
+   * Document de l'iframe prêt à imprimer : polices chargées et chaque image décodée (photos en data URL d'une fiche ou
+   * d'un CR : sinon des cadres vides), 3 s au plus ; 150 ms au moins pour la mise en page.
+   */
+  function pretAImprimer(doc) {
+    var attentes = [], sansErreur = function (p) { return Promise.resolve(p).then(null, function () { /* image illisible : imprimée telle quelle */ }); };
+    try { if (doc.fonts && doc.fonts.ready) attentes.push(sansErreur(doc.fonts.ready)); } catch (e) { /* pas d'API des polices */ }
+    Array.prototype.forEach.call(doc.images || [], function (img) {
+      attentes.push(sansErreur(img.decode ? img.decode() : img.complete ? null : new Promise(function (ok) { img.onload = img.onerror = ok; })));
+    });
+    var plafond = new Promise(function (ok) { setTimeout(ok, 3000); });
+    return Promise.all([Promise.race([Promise.all(attentes), plafond]), new Promise(function (ok) { setTimeout(ok, 150); })]);
+  }
   C.imprimerPuis = function (html) {
     return new Promise(function (ok, ko) {
       var f;
@@ -639,10 +652,10 @@
         document.body.appendChild(f);
         f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
       } catch (e) { if (f) f.remove(); ko(new Error('Impression indisponible ici.')); return; }
-      setTimeout(function () {
+      pretAImprimer(f.contentDocument).then(function () {
         try { f.contentWindow.focus(); f.contentWindow.print(); ok(); } catch (e) { ko(new Error('Impression refusée par le navigateur.')); }
         setTimeout(function () { f.remove(); }, 4000);
-      }, 150);
+      });
     });
   };
   /** Imprime un CR par projet (émis ou contrôle) ; en cas de refus, renvoie au PDF déposé sur Drive. */
