@@ -481,7 +481,7 @@ assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/
   await ouvrir();
   assert.equal(await mj.textContent('.mj-boite header'), '🖨 Ma journée');
   assert.deepEqual(await mj.$$eval('.mj-boite .corps > *', l => l.filter(x => !x.classList.contains('message-erreur')).map(x => x.className + (x.id ? '#' + x.id : ''))),
-    ['mj-jour', 'mj-qui', 'mj-choix mj-imp#mj-imp', 'mj-choix#mj-pdf', 'mj-etat#mj-etat']);
+    ['mj-jour', 'mj-qui', 'mj-choix mj-imp#mj-imp', 'mj-choix#mj-pdf', 'mj-choix mj-voir#mj-voir', 'mj-etat#mj-etat']);   // F8 (J4) après les deux choix v19
   assert.deepEqual(await mj.$$eval('.mj-boite footer button', l => l.map(x => x.textContent)), ['Fermer']);
   const jourLong = await mj.evaluate(() => JOURNEE_.jourLong(AP2.magasin.aujourdhui()));
   assert.equal(await mj.textContent('.mj-jour'), 'Feuille de route du ' + jourLong + ' — regroupée par projet.');
@@ -737,6 +737,180 @@ assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/
   await mm.waitForFunction(() => location.hash === '#aide/admin/admin-journee' && document.querySelector('#aide-admin.cible'));
   assert.equal(erreurs.length, 0, erreurs.join('\n'));
   await mm.close();
+}
+// Ma journée J4 — ajouts v2 (plan § 9.1, Q9) : « 👁 Voir la feuille à l'écran » (F8, troisième choix après les deux choix v19 ;
+// même préparation et même garde que l'impression, puis une vue plein écran faite à partir du MÊME modèle), lignes qui mènent
+// à la carte du Suivi ou à la fiche (F9), « voir l’aide, Administration » cliquable (F10) ; jeu du parcours guidé (captures)
+{
+  const mv = await page('bureau', 1280, '');
+  await mv.waitForSelector('#rub-retard .rangee');
+  await mv.evaluate(() => window.AP2_DEMO.parcoursJournee());
+  await mv.waitForSelector('#rubriques:has-text("DÉSODORISATION"), #surveiller:has-text("DÉSODORISATION")');
+  const ids = await mv.evaluate(() => {
+    const a = Affaires_.lire({ code: '24-117' }), te = a.projets.find(p => p.nom === 'TRAITEMENT EAUX').id, pt = a.projets.find(p => p.nom === 'PRÉTRAITEMENT').id;
+    const de = a.projets.find(p => p.nom === 'DÉSODORISATION').id;
+    const c = Chantier_.lire({ code: '24-117', projet: te }), i = Interventions_.lire({ code: '24-117', projet: te });
+    return { te, pt, de, cablage: c.actions.find(x => /Reprendre le câblage/.test(x.texte)).id, fiche: i.fiches.find(f => f.statut === 'a-suivre').id };
+  });
+  const ouvrir = async () => { await mv.click('[data-journee]'); await mv.waitForSelector('.mj-boite'); };
+  await ouvrir();
+  await mv.waitForSelector('#mj-pdf:not([hidden])');   // jeu du parcours : feuille du matin préparée
+  assert.deepEqual(await mv.$$eval('.mj-boite .corps > .mj-choix', l => l.map(x => x.id)), ['mj-imp', 'mj-pdf', 'mj-voir'], 'ordre v19 intact, aperçu en troisième');
+  assert.equal(await mv.textContent('#mj-voir'), '👁 Voir la feuille à l’écranLa même feuille, lisible sur le téléphone ; rien n’est imprimé.');
+  assert.ok(await mv.$eval('#mj-voir', x => x.getBoundingClientRect().height) >= 44);
+  assert.equal(await mv.evaluate(() => document.activeElement && document.activeElement.id), 'mj-imp', 'focus v19 inchangé');
+  await shot(mv, '25-ma-journee-boite-1280');
+  // la feuille imprimée, filtre @Thomas (HTML intercepté)
+  await mv.evaluate(() => { window.__imprimes = []; AP2.chantierUI.imprimerPuis = (html) => { window.__imprimes.push(html); return Promise.resolve(); }; });
+  await mv.selectOption('#mj-qui', 'Thomas');
+  await mv.click('#mj-imp');
+  await mv.waitForFunction(() => window.__imprimes.length === 1);
+  const papier = await mv.evaluate(() => window.__imprimes[0]);
+  // même déroulé et même garde : « Lecture des dernières saisies… », un clic sur « Imprimer » pendant la préparation de
+  // l'aperçu est ignoré ; puis la boîte se ferme et l'aperçu s'ouvre (filtre retenu : @Thomas)
+  await mv.evaluate(() => { const f = AP2.magasin.forcer; AP2.magasin.forcer = () => new Promise(r => { window.__lacherForcer = () => { AP2.magasin.forcer = f; r(f()); }; }); });
+  await ouvrir();
+  assert.equal(await mv.inputValue('#mj-qui'), 'Thomas');
+  await mv.click('#mj-voir');
+  assert.equal(await mv.textContent('#mj-etat'), 'Lecture des dernières saisies…');
+  assert.equal(await mv.getAttribute('#mj-voir', 'aria-busy'), 'true');
+  await mv.click('#mj-imp');
+  await mv.evaluate(() => window.__lacherForcer());
+  await mv.waitForSelector('.mj-vue');
+  assert.equal(await mv.locator('.mj-boite').count(), 0, 'la boîte se ferme au départ (comme l\'impression)');
+  assert.equal(await mv.evaluate(() => window.__imprimes.length), 1, 'rien d\'imprimé par l\'aperçu ; second clic ignoré');
+  // mêmes blocs, mêmes lignes, mêmes compteurs, mêmes mentions que la feuille imprimée pour le même filtre
+  const lirePapier = (html) => mv.evaluate((html) => {
+    const d = new DOMParser().parseFromString(html, 'text/html'), t = x => x.textContent.replace(/\s+/g, ' ').trim();
+    return {
+      tete: [...d.querySelectorAll('.tete .t3')].map(t).filter(x => !/^Imprimée le/.test(x)),
+      kpi: [...d.querySelectorAll('.kpi td')].map(x => t(x.querySelector('b')) + ' ' + t(x.querySelector('span'))),
+      sections: [...d.querySelectorAll('h2')].map(t).filter(x => x !== 'Notes'),
+      blocs: [...d.querySelectorAll('table.pj')].map(b => ({ nom: t(b.querySelector('.pj-t td').firstChild), compte: t(b.querySelector('.pj-t span')),
+        lignes: [...b.querySelectorAll('tr[class^="l-"]')].map(r => [r.className.slice(2), t(r.querySelector('.et')), t(r.querySelector('.q')), t(r.querySelector('.d'))]) })),
+      plus: [...d.querySelectorAll('table.plus tr')].map(r => r.classList.contains('gr') ? t(r) : t(r.querySelector('.qd')) + ' | ' + t(r.querySelector('.pr')) + ' ' + t(r.lastElementChild)),
+      dort: [...d.querySelectorAll('ul.mini li')].map(t), rien: [...d.querySelectorAll('.rien, .avert')].map(t),
+      quand: t(d.querySelector('.tete .t3'))
+    };
+  }, html);
+  const lireVue = () => mv.evaluate(() => {
+    const v = document.querySelector('.mj-vue'), t = x => x.textContent.replace(/\s+/g, ' ').trim();
+    return {
+      tete: [...v.querySelectorAll('.mj-tete .mj-t3')].map(t).filter(x => !/^Imprimée le/.test(x)),
+      kpi: [...v.querySelectorAll('.mj-k')].map(x => t(x.querySelector('b')) + ' ' + t(x.querySelector('span'))),
+      sections: [...v.querySelectorAll('.mj-h')].map(t),
+      blocs: [...v.querySelectorAll('.mj-pj')].map(b => ({ nom: t(b.querySelector('header h3')), compte: t(b.querySelector('header .compteur')),
+        lignes: [...b.querySelectorAll('.mj-l')].map(r => [[...r.classList].find(c => /^mj-l-/.test(c)).slice(5), t(r.querySelector('.mj-et')), t(r.querySelector('.libelle')), t(r.querySelector('.valeur'))]) })),
+      plus: [...v.querySelectorAll('.mj-plus > *')].map(r => r.classList.contains('mj-gr') ? t(r) : t(r.querySelector('.mj-qd')) + ' | ' + t(r.querySelector('.mj-pr')) + ' ' + t(r.querySelector('.libelle')).slice(t(r.querySelector('.mj-pr')).length + 1)),
+      dort: [...v.querySelectorAll('.mj-dort .libelle')].map(t), rien: [...v.querySelectorAll('.mj-rien, .mj-avert')].map(t),
+      quand: t(v.querySelector('[data-quand]'))
+    };
+  });
+  const p1 = await lirePapier(papier), v1 = await lireVue();
+  assert.match(v1.quand, /^Imprimée le \d\d\/\d\d\/\d{4} à \d\d:\d\d — données lues à \d\d:\d\d$/, 'mêmes mentions en tête');
+  delete p1.quand; const q1 = v1.quand; delete v1.quand;
+  assert.deepEqual(v1, p1);
+  assert.deepEqual(p1.tete, ['Lignes de @Thomas et celles sans responsable — les autres sont masquées.', 'Projets de l’affaire 24-117 · Station d\'épuration Lyon-Sud seulement.']);
+  assert.ok(p1.blocs.length >= 2 && p1.blocs.some(b => b.lignes.some(l => l[0] === 'interv')), JSON.stringify(p1.blocs));
+  assert.deepEqual(p1.dort, ['24-117 · DÉSODORISATION — 2 actions ouvertes, rien depuis 45 jours']);
+  assert.ok(p1.plus.includes('Semaine prochaine'), JSON.stringify(p1.plus));
+  // « 🖨 Imprimer » de l'aperçu : ce modèle, sans relire (mêmes mentions, aucune relecture) ; l'aperçu reste ouvert
+  await mv.evaluate(() => { window.__relu = 0; const r = AP2.magasin.rafraichir; AP2.magasin.rafraichir = function () { window.__relu++; return r.apply(this, arguments); }; });
+  await mv.click('.mj-vue footer button:text-is("🖨 Imprimer")');
+  await mv.waitForFunction(() => window.__imprimes.length === 2);
+  const papier2 = await mv.evaluate(() => window.__imprimes[1]);
+  const p2 = await lirePapier(papier2);
+  assert.equal(p2.quand, q1, 'le modèle de l\'aperçu, tel quel');
+  delete p2.quand;
+  assert.deepEqual(p2, v1);
+  assert.equal(await mv.evaluate(() => window.__relu), 0, 'rien n\'est relu');
+  assert.equal(await mv.locator('.mj-vue').count(), 1);
+  await shot(mv, '26-ma-journee-apercu-1280');
+  // la feuille imprimée elle-même, rendue (captures du parcours guidé)
+  if (captures) {
+    const fp = await b.newPage({ viewport: { width: 1280, height: 860 } });
+    await fp.setContent(papier); await shot(fp, '27-ma-journee-feuille-1280');
+    await fp.setViewportSize({ width: 390, height: 860 }); await shot(fp, '27-ma-journee-feuille-390');
+    await fp.close();
+  }
+  // F9 : une ligne d'action mène à sa carte du Suivi, montrée et entourée ; l'aperçu se ferme
+  await mv.click('.mj-vue .mj-l-retard a:has-text("Reprendre le câblage")');
+  await mv.waitForSelector('.mj-vue', { state: 'detached' });
+  assert.equal(await mv.evaluate(() => location.hash), '#chantier/24-117/' + ids.te + '/suivi/' + ids.cablage);
+  await mv.waitForSelector('.carte-action.montree:has-text("Reprendre le câblage")');
+  assert.equal(await mv.locator('.modale').count(), 0);
+  // F9 : une « Intervention à suivre » mène à sa fiche ; un projet qui dort, à son Suivi
+  await mv.evaluate(() => { location.hash = 'cockpit'; });
+  await ouvrir();
+  await mv.click('#mj-voir');
+  await mv.waitForSelector('.mj-vue');
+  assert.equal(await mv.getAttribute('.mj-vue .mj-dort a', 'href'), '#chantier/24-117/' + ids.de + '/suivi');
+  assert.equal(await mv.getAttribute('.mj-vue .mj-plus a:has-text("Réception des grilles")', 'href').then(h => h.replace(/[^/]+$/, '')), '#chantier/24-117/' + ids.pt + '/suivi/');
+  await mv.click('.mj-vue .mj-l-interv a');
+  await mv.waitForSelector('.mj-vue', { state: 'detached' });
+  assert.equal(await mv.evaluate(() => location.hash), '#intervention/24-117/' + ids.te + '/' + ids.fiche);
+  await mv.waitForSelector('.int-fiche[data-id="' + ids.fiche + '"]');
+  assert.equal(await mv.inputValue('#int-f-titre'), 'Défaut capteur de niveau LT-101');
+  // Échap ferme l'aperçu, sans question
+  await mv.evaluate(() => { location.hash = 'cockpit'; });
+  await ouvrir();
+  await mv.click('#mj-voir');
+  await mv.waitForSelector('.mj-vue');
+  await mv.keyboard.press('Escape');
+  await mv.waitForSelector('.mj-vue', { state: 'detached' });
+  assert.equal(await mv.locator('.modale').count(), 0);
+  await ouvrir();
+  await mv.click('#mj-voir');
+  await mv.waitForSelector('.mj-vue');
+  await mv.click('.mj-vue footer button:text-is("Fermer")');
+  await mv.waitForSelector('.mj-vue', { state: 'detached' });
+  // F10 : préparation du matin pas activée → « voir l’aide, Administration » (texte inchangé) mène à la section d'aide
+  await mv.evaluate(() => { const d = Stockage_.dossier(Stockage_.racine(), 'Feuilles de route', true); Stockage_.fichier_(d, 'journee.json').setContent(JSON.stringify({ format: 'autopilot2-journee', version: 1, rev: 9, dernier: null, erreur: null, installation: null })); });
+  await ouvrir();
+  await mv.waitForSelector('#mj-etat a');
+  assert.equal(await mv.textContent('#mj-etat'), 'La préparation automatique du matin n’est pas activée : c’est une étape d’installation que l’administrateur fait une fois (voir l’aide, Administration). La version à jour s’imprime quand même.');
+  assert.equal(await mv.textContent('#mj-etat a'), 'voir l’aide, Administration');
+  assert.equal(await mv.getAttribute('#mj-etat a', 'href'), '#aide/admin/admin-journee');
+  await mv.click('#mj-etat a');
+  await mv.waitForSelector('.mj-boite', { state: 'detached' });
+  await mv.waitForFunction(() => location.hash === '#aide/admin/admin-journee' && document.querySelector('#aide-admin.cible #aide-admin-journee'));
+  assert.equal(await mv.locator('.modale').count(), 0);
+  assert.equal(erreurs.length, 0, erreurs.join('\n'));
+  await mv.close();
+  // téléphone 390 px (Terrain), rôle lecture : boîte et aperçu lisibles, rien ne déborde, compteurs en 4 + 3, cibles de 44 px ;
+  // l'aperçu s'imprime et ses lignes mènent à la carte
+  const mw = await page('terrain', 390, '');
+  await mw.waitForSelector('#rub-retard .rangee');
+  await mw.evaluate(() => window.AP2_DEMO.parcoursJournee());
+  await mw.evaluate(() => { AP2.ctx.moi.role = 'lecture'; AP2.ctx.aller('cockpit'); });
+  await mw.waitForSelector('[data-journee]');
+  await mw.click('[data-journee]');
+  await mw.waitForSelector('#mj-pdf:not([hidden])');
+  assert.equal(await mw.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'boîte : rien ne déborde');
+  await shot(mw, '25-ma-journee-boite-390');
+  await mw.click('#mj-voir');
+  await mw.waitForSelector('.mj-vue .mj-pj');
+  const deborde = await mw.evaluate(() => {
+    const w = innerWidth, r = [];
+    document.querySelectorAll('.mj-vue *').forEach(x => { const b = x.getBoundingClientRect(); if (b.width && (b.right > w + 0.5 || b.left < -0.5)) r.push(x.className || x.tagName); });
+    const c = document.querySelector('.mj-vue .corps');
+    return { r, page: document.documentElement.scrollWidth <= w, corps: c.scrollWidth <= c.clientWidth };
+  });
+  assert.deepEqual(deborde, { r: [], page: true, corps: true }, 'aperçu : rien ne déborde à 390 px');
+  const rangs = await mw.$$eval('.mj-vue .mj-k', l => l.map(x => Math.round(x.getBoundingClientRect().top)));
+  assert.equal(rangs.length, 7);
+  assert.equal(new Set(rangs.slice(0, 4)).size, 1); assert.equal(new Set(rangs.slice(4)).size, 1); assert.ok(rangs[4] > rangs[0], 'compteurs en 4 + 3');
+  const petits = await mw.$$eval('.mj-vue a.rangee-ligne, .mj-vue footer .btn', l => l.filter(x => x.getBoundingClientRect().height < 44).map(x => x.textContent));
+  assert.deepEqual(petits, [], 'cibles de 44 px');
+  await shot(mw, '26-ma-journee-apercu-390');
+  await mw.evaluate(() => { window.__imprimes = []; AP2.chantierUI.imprimerPuis = (html) => { window.__imprimes.push(html); return Promise.resolve(); }; });
+  await mw.click('.mj-vue footer button:text-is("🖨 Imprimer")');
+  await mw.waitForFunction(() => window.__imprimes.length === 1);
+  await mw.click('.mj-vue .mj-l-jour a:has-text("Essais boucle")');
+  await mw.waitForSelector('.carte-action.montree:has-text("Essais boucle")');
+  await mw.evaluate(() => { AP2.ctx.moi.role = 'admin'; });
+  assert.equal(erreurs.length, 0, erreurs.join('\n'));
+  await mw.close();
 }
 // Rendez-vous : rattaché en un clic au projet cité par le titre (« ＋ projet ? »)
 await k.click('#agenda .ag-ev:has-text("Essais boucle") button:has-text("TRAITEMENT EAUX ?")');

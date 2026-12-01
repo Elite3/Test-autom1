@@ -96,6 +96,9 @@ var JOURNEE_ = (function () {
    * lignes, retard, jour }], plusLoin, dormants, illisibles, illisiblesModules, quand, filtre, affaire, suivis }.
    * Ligne : { type, etiquette, quoi, qui, quand, rang, ordre, id, code, projet, echeance } (pour une « Intervention à
    * suivre », id = id de la fiche) ; code et projet ne servent pas au papier.
+   * plusLoin : { projet (libellé), cle, code, prj (id du projet), quoi, qui, quand, suivante, jours, id, echeance } ;
+   * dormants : { projet (libellé), cle, code, prj, ouvertes, jours }. code, prj et id servent à l'aperçu à l'écran (F9 :
+   * chaque ligne mène à sa carte du Suivi ou à sa fiche), jamais au papier.
    */
   function modele(e) {
     e = e || {};
@@ -135,10 +138,10 @@ var JOURNEE_ = (function () {
           ligne({ type: 'avalider', etiquette: 'À valider', quoi: l.quoi, qui: l.qui, id: l.id, echeance: l.echeance, quand: l.echeance ? 'éch. ' + jjmm(l.echeance) : '', rang: 4, ordre: 0 });
         });
         ch.plus.forEach(function (l) {
-          if (g(l.qui)) plusLoin.push({ projet: nom, cle: p.cle || '', code: p.code || '', quoi: l.quoi, qui: l.qui, quand: quandPlus(l), suivante: !!l.suivante, jours: l.jours, id: l.id, echeance: l.echeance });
+          if (g(l.qui)) plusLoin.push({ projet: nom, cle: p.cle || '', code: p.code || '', prj: p.projet || '', quoi: l.quoi, qui: l.qui, quand: quandPlus(l), suivante: !!l.suivante, jours: l.jours, id: l.id, echeance: l.echeance });
         });
         var dort = CHANTIER_.dormant(p.chantier, maintenant, p.interventions ? INTERVENTIONS_.derniereActivite(p.interventions) : '');
-        if (dort) dormants.push({ projet: nom, cle: p.cle || '', ouvertes: dort.ouvertes, jours: dort.jours });
+        if (dort) dormants.push({ projet: nom, cle: p.cle || '', code: p.code || '', prj: p.projet || '', ouvertes: dort.ouvertes, jours: dort.jours });
       }
       // Essais (module à venir) : seulement l'illisible ; les lignes « Sous réserve » (rang 5) arriveront avec le module.
       if (suivis.essais && !p.essais) ko.push(MODULES.essais);

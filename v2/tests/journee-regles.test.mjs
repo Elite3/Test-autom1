@@ -274,3 +274,18 @@ test('page A4 : « ✓ Rien… » sans la clause d\'un module non suivi ; « Rie
   assert.doesNotMatch(ko, /✓ Rien/);
   assert.doesNotMatch(J.html(modele(vide)), /D’ici la fin|Projets qui dorment|Illisible/, 'sections vides absentes');
 });
+
+test('F9 (J4) : chaque ligne du modèle porte de quoi mener à sa carte ou à sa fiche (code, projet, id) ; l\'aperçu et les projets qui dorment portent l\'id du projet', () => {
+  const vieux = '2026-10-01T08:00:00.000Z';
+  const m = modele([
+    projet('24-117', 'prj-a', 'A', chantier([act('Retard', 'a-faire', '2026-11-30', 'Thomas', { id: 'act-r' }), act('Mercredi prochain', 'a-faire', '2026-12-09', 'Thomas', { id: 'act-p' })]),
+      interv([fiche('Fuite', 'a-suivre', { id: 'int-x', alerte: 'Surveiller' })])),
+    projet('25-031', 'prj-b', 'B', Object.assign(chantier([act('Vieille', 'a-faire', null, '', { cree: { par: 'x', le: vieux } })]), { modifie: { le: vieux } }))
+  ]);
+  assert.deepEqual(m.projets[0].lignes.map(l => [l.type, l.code, l.projet, l.id]), [['retard', '24-117', 'prj-a', 'act-r'], ['interv', '24-117', 'prj-a', 'int-x']]);
+  assert.deepEqual(m.plusLoin.map(l => [l.code, l.prj, l.id, l.projet]), [['24-117', 'prj-a', 'act-p', '24-117 · A']]);
+  assert.deepEqual(m.dormants.map(d => [d.code, d.prj, d.projet]), [['25-031', 'prj-b', '25-031 · B']]);
+  // le papier n'en montre rien
+  const h = J.html(J.modele({ auj: AUJ, maintenant: MAINTENANT, suivis: { interventions: true }, projets: [projet('24-117', 'prj-a', 'A', chantier([act('Retard', 'a-faire', '2026-11-30', '', { id: 'act-r' })]))] }));
+  assert.doesNotMatch(h, /prj-a|act-r/);
+});

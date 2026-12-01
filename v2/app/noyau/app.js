@@ -361,7 +361,8 @@
         '<button class="btn" type="button" id="demo-reseau">' + (coupe ? 'Rétablir le réseau' : 'Simuler une coupure réseau') + '</button>' +
         '<button class="btn" type="button" id="demo-collegue">Un collègue modifie l\'affaire 24-117</button>' +
         '<button class="btn" type="button" id="demo-collegue-int">Un collègue ajoute une intervention (n° en double)</button>' +
-        '<button class="btn" type="button" id="demo-journee">Préparer la feuille de route du matin</button></div>');
+        '<button class="btn" type="button" id="demo-journee">Préparer la feuille de route du matin</button>' +
+        '<button class="btn" type="button" id="demo-parcours-journee">Jeu complet « Ma journée » (parcours guidé)</button></div>');
       demo.querySelector('#demo-reseau').addEventListener('click', function () { window.AP2_DEMO.reseau(!coupe); b.remove(); ui.toast(coupe ? 'Réseau rétabli : synchronisation' : 'Réseau coupé (simulation)', 'info'); });
       demo.querySelector('#demo-collegue').addEventListener('click', function () { window.AP2_DEMO.collegue('24-117'); b.remove(); ui.toast('Un collègue vient de modifier 24-117 sur le serveur', 'info'); });
       demo.querySelector('#demo-collegue-int').addEventListener('click', function () { window.AP2_DEMO.collegueIntervention(); b.remove(); ui.toast('Un collègue vient d\'ajouter une intervention sur 24-117 · Traitement eaux', 'info'); AP2.magasin.forcer(); });
@@ -370,6 +371,12 @@
         b.remove();
         try { ui.toast(window.AP2_DEMO.journee().split('\n')[0].split(' — ')[0] + ' : le PDF de ce matin est dans « 🖨 Ma journée »', 'ok'); }
         catch (e) { ui.toast('Feuille de route du matin : ' + (e && e.message || e), 'nok'); }
+      });
+      // jeu du parcours guidé « 🖨 Ma journée » : une ligne de chaque type, un projet qui dort, 24-117 choisie, feuille du matin préparée
+      demo.querySelector('#demo-parcours-journee').addEventListener('click', function () {
+        b.remove();
+        Promise.resolve().then(function () { return window.AP2_DEMO.parcoursJournee(); })
+          .then(function () { ui.toast('Jeu « Ma journée » prêt : affaire 24-117 choisie, feuille du matin préparée', 'ok'); }, function (e) { ui.toast('Jeu « Ma journée » : ' + (e && e.message || e), 'nok'); });
       });
       b.appendChild(demo);
     }

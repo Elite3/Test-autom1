@@ -387,3 +387,34 @@ details.archives summary{cursor:pointer;color:var(--discret);font-weight:600;pad
 .mj-boite .mj-etat:empty{display:none}
 .mj-boite .mj-etat.mj-alerte{color:var(--nok)}
 .mj-boite footer .btn{min-height:max(44px,var(--cible))}
+/* Ma journée, ajout v2 F8 : « 👁 Voir la feuille à l'écran », plein écran, composants de l'appli, jetons seulement */
+.voile.mj-plein{padding:0;place-items:stretch}
+.modale.mj-vue{width:100%;max-width:none;height:100%;max-height:100vh;border-radius:0;border:0;display:flex;flex-direction:column}
+.modale.mj-vue>.corps{flex:1;overflow:auto;background:var(--fond)}
+.modale.mj-vue>footer .btn{min-height:max(44px,var(--cible))}
+.mj-vue .mj-page{max-width:960px;margin:0 auto;display:grid;gap:12px;min-width:0}
+.mj-vue .mj-tete{display:grid;gap:3px}
+.mj-vue .mj-t2{font:700 var(--titre) var(--police-titre)}
+.mj-vue .mj-t3{margin:0;font-size:var(--second);color:var(--discret);overflow-wrap:anywhere}
+.mj-vue .mj-kpi{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.mj-vue .mj-k{background:var(--carte);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:var(--r-carte);padding:8px 4px;text-align:center;min-width:0}
+.mj-vue .mj-k b{display:block;font-size:calc(var(--second) + 8px);line-height:1.1}
+.mj-vue .mj-k span{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--discret);overflow-wrap:anywhere}
+.mj-vue .mj-k-retard b{color:var(--nok)}
+@media(max-width:560px){.mj-vue .mj-kpi{grid-template-columns:repeat(4,minmax(0,1fr))}.mj-vue .mj-k span{font-size:10px;letter-spacing:0}}
+.mj-vue .mj-h{margin:8px 0 0;font-size:var(--second);font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--discret)}
+.mj-vue .mj-rien{padding:12px 14px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:var(--r-carte);background:var(--carte);font-weight:700}
+.mj-vue .groupe>header h3{overflow-wrap:anywhere}
+.mj-vue .groupe>header .compteur{white-space:nowrap}
+.mj-vue .rangee-ligne{min-height:max(44px,var(--cible));padding:8px 14px;gap:10px;flex-wrap:wrap}
+.mj-vue .mj-et{flex:none;width:9.5em;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.02em;color:var(--discret)}
+.mj-vue .libelle{flex:1 1 12em;font-weight:500;overflow-wrap:anywhere}
+.mj-vue .mj-qui-l,.mj-vue .mj-pr{font-weight:700}
+.mj-vue .valeur{flex:0 1 auto;min-width:0;text-align:right;overflow-wrap:anywhere}
+.mj-vue .mj-l-retard .mj-et,.mj-vue .mj-l-retard .valeur{color:var(--nok);font-weight:700}
+.mj-vue .mj-l-jour{background:var(--res-f)}
+.mj-vue .mj-l-jour .mj-et{color:var(--res)}
+.mj-vue .mj-l-avalider .mj-et{color:var(--bloq)}
+.mj-vue .mj-gr{padding:8px 14px 4px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--discret);border-bottom:1px solid var(--bord)}
+.mj-vue .mj-avert{margin:0;font-size:var(--second);color:var(--nok);overflow-wrap:anywhere}
+@media(max-width:600px){.mj-vue .mj-et{width:auto;flex-basis:100%}.mj-vue .valeur{text-align:left}}

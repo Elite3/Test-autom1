@@ -95,6 +95,35 @@
     },
     /** Le PDF du matin, préparé tout de suite par le vrai serveur (PREPARER_JOURNEE, celui de l'éditeur) : rend le texte du journal. */
     journee: function () { return PREPARER_JOURNEE(); },
+    /**
+     * Jeu complet du parcours guidé « 🖨 Ma journée » (J4) : en plus des lignes de la démo (en retard, aujourd'hui, demain,
+     * après-demain, à valider, intervention à suivre ; Thomas et Damien), une action de la semaine prochaine, un projet qui
+     * dort (24-117 · DÉSODORISATION, rien d'écrit depuis 45 jours), l'affaire 24-117 choisie dans « 🗂 Affaire » et la
+     * feuille du matin préparée (vrai PREPARER_JOURNEE). Une seule fois par page ; rend une promesse (projets relus).
+     */
+    parcoursJournee: function () {
+      if (!this._parcours) {
+        var a = Affaires_.lire({ code: '24-117' });
+        if (!a.projets.some(function (x) { return x.nom === 'DÉSODORISATION'; })) a = Affaires_.ajouterProjet({ code: '24-117', rev: a.rev, nom: 'Désodorisation' }, u);
+        var pd = a.projets.filter(function (x) { return x.nom === 'DÉSODORISATION'; })[0].id;
+        chantier(pd, [
+          { operation: 'ajouterAction', texte: 'Remplacer le charbon actif de la tour de désodorisation', responsable: 'Damien' },
+          { operation: 'ajouterAction', texte: 'Mesures H2S en sortie de tour' }
+        ]);
+        var dossier = Affaires_.dossierDe_('24-117'), nom = Chantier_.fichier(pd), lu = Stockage_.lireJson(dossier, nom);
+        var vieux = new Date(Date.now() - 45 * 864e5).toISOString();
+        lu.doc.actions.forEach(function (x) { x.cree = { par: u.email, le: vieux }; if (x.modifie) x.modifie.le = vieux; });
+        lu.doc.modifie = { par: u.email, le: vieux }; lu.doc.rev++;
+        Stockage_.ecrireJson(dossier, nom, lu.doc, lu.fichier);
+        var dow = new Date().getDay(), lundi = ((8 - dow) % 7) || 7;   // lundi prochain, puis son mercredi
+        Chantier_.appliquer({ code: '24-117', projet: p1, rev: Chantier_.lire({ code: '24-117', projet: p1 }).rev, op: 'op-demo-parcours-p1', operation: 'ajouterAction',
+          texte: 'Réception des grilles du dégrilleur fin', responsable: 'Thomas', echeance: jour(lundi + 2) }, u);
+        PREPARER_JOURNEE();
+        this._parcours = true;
+      }
+      AP2.ctx.choisirAffaire('24-117');
+      return AP2.magasin.rafraichir();
+    },
     /** Un collègue crée, sur un autre appareil, une fiche qui reprend le n° de la plus récente de 24-117 · Traitement eaux (n° en double). */
     collegueIntervention: function () {
       var avant = FAUX_GAS.email; FAUX_GAS.email = 'collegue@exemple.fr';
