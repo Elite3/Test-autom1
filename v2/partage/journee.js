@@ -89,17 +89,23 @@ var JOURNEE_ = (function () {
   /**
    * Le modèle de la feuille (v19 apJourneeModele).
    * e = { auj, maintenant (ms), quand, qui, affaire ('<code> · <nom>' ou ''), suivis: { interventions, essais },
-   *       projets: [{ cle, code, projet, libelle: '<code> · <nom>', chantier: doc|null, interventions: doc|null }
+   *       projets: [{ cle, code, projet, libelle: '<code> · <nom>', chantier: doc|null, interventions: doc|null, essais: doc|null }
    *                 | { cle, code, libelle, affaireNonLue: true }] }
    * Un document null est ILLISIBLE, jamais vide (L1-AT-13) ; un document jamais créé est passé vide par l'appelant.
    * Sortie : { auj, jourLong, compteurs (après filtre ; null pour un module non suivi), projets: [{ nom, cle, code, projet,
    * lignes, retard, jour }], plusLoin, dormants, illisibles, illisiblesModules, quand, filtre, affaire, suivis }.
    * Ligne : { type, etiquette, quoi, qui, quand, rang, ordre, id, code, projet, echeance } (pour une « Intervention à
-   * suivre », id = id de la fiche) ; code et projet ne servent pas au papier.
+   * suivre », id = id de la fiche ; pour un essai « Sous réserve », campagne et point en plus) ; code et projet ne servent
+   * pas au papier.
    * plusLoin : { projet (libellé), cle, code, prj (id du projet), quoi, qui, quand, suivante, jours, id, echeance } ;
    * dormants : { projet (libellé), cle, code, prj, ouvertes, jours }. code, prj et id servent à l'aperçu à l'écran (F9 :
    * chaque ligne mène à sa carte du Suivi ou à sa fiche), jamais au papier.
    */
+  /** Dernière écriture des autres modules du projet (v19 synDerniereActivite_ : tous modules, A18) : la plus récente des Interventions et des Essais. */
+  function autreActivite(p) {
+    var i = p.interventions ? INTERVENTIONS_.derniereActivite(p.interventions) : '', e = p.essais ? ESSAIS_.derniereActivite(p.essais) : '';
+    return e > i ? e : i;
+  }
   function modele(e) {
     e = e || {};
     var auj = String(e.auj || '').slice(0, 10), g = garde(e.qui);
@@ -140,11 +146,16 @@ var JOURNEE_ = (function () {
         ch.plus.forEach(function (l) {
           if (g(l.qui)) plusLoin.push({ projet: nom, cle: p.cle || '', code: p.code || '', prj: p.projet || '', quoi: l.quoi, qui: l.qui, quand: quandPlus(l), suivante: !!l.suivante, jours: l.jours, id: l.id, echeance: l.echeance });
         });
-        var dort = CHANTIER_.dormant(p.chantier, maintenant, p.interventions ? INTERVENTIONS_.derniereActivite(p.interventions) : '');
+        var dort = CHANTIER_.dormant(p.chantier, maintenant, autreActivite(p));
         if (dort) dormants.push({ projet: nom, cle: p.cle || '', code: p.code || '', prj: p.projet || '', ouvertes: dort.ouvertes, jours: dort.jours });
       }
-      // Essais (module à venir) : seulement l'illisible ; les lignes « Sous réserve » (rang 5) arriveront avec le module.
-      if (suivis.essais && !p.essais) ko.push(MODULES.essais);
+      // Essais (v19 R:5913) : un point « Sous réserve » (statut effectif) par ligne, rang 5, quand = nom de la campagne,
+      // sans responsable (gardé par le filtre « Lignes ») ; un rejeté n'y est jamais (L1-AT-96). campagne et point (ids)
+      // pour l'aperçu à l'écran (F9 : la ligne mène au point, X3), jamais au papier.
+      if (suivis.essais) {
+        if (!p.essais) ko.push(MODULES.essais);
+        else ESSAIS_.lignesJournee(p.essais).forEach(function (l) { cpt.essais++; ligne(l); });
+      }
       if (suivis.interventions) {
         if (!p.interventions) ko.push(MODULES.interventions);
         else INTERVENTIONS_.fichesASuivre(p.interventions.fiches).forEach(function (f) {
@@ -299,6 +310,6 @@ var JOURNEE_ = (function () {
     JOURS_PROCHE: JOURS_PROCHE, PLUS_MAX: PLUS_MAX,
     jourLong: jourLong, jjmm: jjmm, jourCourt: jourCourt, quandPlus: quandPlus,
     mesurerChantier: mesurerChantier, garde: garde, responsables: responsables, quiRetenu: quiRetenu,
-    modele: modele, texteQuand: texteQuand, html: html
+    modele: modele, autreActivite: autreActivite, texteQuand: texteQuand, html: html
   };
 })();

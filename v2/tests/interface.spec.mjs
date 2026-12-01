@@ -492,7 +492,7 @@ assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/
   assert.equal(await mj.textContent('#mj-etat'), 'Recherche de la feuille préparée ce matin…');
   assert.equal(await mj.getAttribute('#mj-pdf', 'target'), '_blank');
   assert.equal(await mj.getAttribute('#mj-pdf', 'rel'), 'noopener');
-  assert.match(await mj.textContent('#mj-imp'), /^🖨 Imprimer la version à jour8 lignes à cocher, puis la semaine prochaine en aperçu et des lignes pour les notes\. Les dernières saisies partent et les projets se relisent d’abord\.$/);
+  assert.match(await mj.textContent('#mj-imp'), /^🖨 Imprimer la version à jour9 lignes à cocher, puis la semaine prochaine en aperçu et des lignes pour les notes\. Les dernières saisies partent et les projets se relisent d’abord\.$/);
   // une boîte fermée avant la réponse du serveur n'est plus touchée ; une seule boîte à la fois (la nouvelle remplace l'ancienne)
   await fermerParFermer();
   await mj.evaluate(() => AP2.journee.ouvrir(AP2.ctx, {}));
@@ -510,7 +510,7 @@ assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/
   assert.equal(await mj.$eval('#mj-etat', x => getComputedStyle(x).color), await mj.evaluate(() => { const t = document.createElement('i'); t.style.color = 'var(--nok)'; document.body.appendChild(t); const c = getComputedStyle(t).color; t.remove(); return c; }), 'alerte en --nok');
   // voile (mousedown, A6) après un changement de « Lignes » : fermée sans « Modification non enregistrée », clé écrite, Cockpit repeint (F4)
   await mj.selectOption('#mj-qui', 'Thomas');
-  assert.match(await mj.textContent('#mj-imp-s'), /^4 lignes à cocher \(lignes de @Thomas et sans responsable\), puis la semaine prochaine/);
+  assert.match(await mj.textContent('#mj-imp-s'), /^5 lignes à cocher \(lignes de @Thomas et sans responsable\), puis la semaine prochaine/);
   assert.equal(await mj.evaluate(() => localStorage.getItem('ap2:journee:qui')), 'Thomas', 'retenu tout de suite (v19)');
   await mj.dispatchEvent('.voile', 'mousedown');
   await mj.waitForSelector('.mj-boite', { state: 'detached' });
@@ -922,10 +922,10 @@ assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/
   const c2 = await comparer('affaire non lue', (t) => [{ cle: '24-117', code: '24-117', projet: '', libelle: '24-117 · Station d\'épuration Lyon-Sud', affaireNonLue: true, chantier: null, interventions: null }]);
   assert.deepEqual(c2.blocs, []);
   assert.deepEqual(c2.rien, ['Rien à signaler dans ce qui a pu être lu — mais certaines lectures ont échoué (voir l’avertissement plus bas) : cette feuille est incomplète.',
-    '⚠ Illisible, donc absent de cette feuille : 24-117 · Station d\'épuration Lyon-Sud (projets non lus) (Suivi Chantier, Interventions) — vérifier dans l’application.']);
+    '⚠ Illisible, donc absent de cette feuille : 24-117 · Station d\'épuration Lyon-Sud (projets non lus) (Suivi Chantier, Interventions, Essais) — vérifier dans l’application.']);
   const c3 = await comparer('aucune ligne', () => []);
   assert.deepEqual(c3.blocs, []);
-  assert.deepEqual(c3.rien, ['✓ Rien en retard, rien qui tombe d’ici après-demain, rien à valider, aucune intervention à suivre.']);
+  assert.deepEqual(c3.rien, ['✓ Rien en retard, rien qui tombe d’ici après-demain, rien à valider, aucun essai sous réserve, aucune intervention à suivre.']);
   const c4 = await comparer('plus de 30 lignes à venir', (t) => [].concat.apply([], Array.from({ length: 40 }, (_, i) => i).map(i => t.map(x => Object.assign({}, x, { cle: x.cle + '#' + i, libelle: x.libelle + ' ' + i })))));
   assert.ok(c4.rien.some(x => /^… et \d+ autre\(s\) : voir le Cockpit\.$/.test(x)), JSON.stringify(c4.rien) + ' ' + c4.plus.length);
   assert.equal(c4.plus.filter(x => / \| /.test(x)).length, 30, 'aperçu de la semaine : 30 lignes au plus');
@@ -2963,11 +2963,11 @@ const act6 = t => t6.evaluate(([c, p, t]) => AP2.magasin.chantier(c, p).actions.
 const fiches6 = () => t6.evaluate(([c, p]) => AP2.magasin.document('interventions', c, p).fiches, [P6.code, P6.projet]);
 // Cockpit (lecture seule) : « Intervention à suivre » dans À débloquer, après les « À valider » du projet ; l'alerte en
 // détail ; ↗ Ouvrir seul (pas de Fait ni de Reporter) ; le compteur de la rubrique la compte, la puce « À valider » non
-assert.deepEqual(await t6.$$eval('#rub-debloquer .rangee .libelle', l => l.map(x => x.childNodes[0].textContent)), ['Valider l\'échelle LT-101 avec l\'exploitant', 'Défaut capteur de niveau LT-101']);
+assert.deepEqual(await t6.$$eval('#rub-debloquer .rangee .libelle', l => l.map(x => x.childNodes[0].textContent)), ['Valider l\'échelle LT-101 avec l\'exploitant', 'P002 Sectionneur de porte', 'Défaut capteur de niveau LT-101'], 'E5 : « Sous réserve » entre À valider et Intervention à suivre');
 const ligneInt = '#rub-debloquer .rangee:has-text("Défaut capteur de niveau LT-101")';
 assert.equal(await t6.textContent(ligneInt + ' small'), 'Intervention à suivre · Échelle à faire valider par l\'exploitant avant la remise en automatique.');
 assert.equal(await t6.locator(ligneInt + ' [data-geste]').count(), 0, 'ni ✓ Fait ni ⏭ Reporter (v19 : sans identifiant d\'action)');
-assert.equal(await t6.textContent('#rub-debloquer header .compteur'), '2');
+assert.equal(await t6.textContent('#rub-debloquer header .compteur'), '3');
 assert.match(await t6.textContent('#chiffres'), /1 À valider/, 'la puce « À valider » ne compte que les actions (v19 cpt.avalider)');
 // une fiche terminée liée à une action ouverte : le Cockpit n'écrit rien (C3), même après une nouvelle copie du serveur
 await t6.evaluate(([c, p]) => { const d = AP2.magasin.document('interventions', c, p), f = d.fiches.find(x => /Mise en service pompes/.test(x.titre)), a = AP2.magasin.chantier(c, p).actions.find(x => /V-410/.test(x.texte));
@@ -3537,7 +3537,7 @@ await im.close();
   assert.deepEqual(await e.$$eval('#ess-plus-menu .btn', l => l.map(x => [x.textContent, x.dataset.tranche, x.getAttribute('aria-label')])), [
     ['↓ Importer', 'E7', 'Importer une sauvegarde'], ['↑ Exporter', 'E7', 'Exporter une sauvegarde JSON'],
     ['🤖 IA', 'E7', 'Préparer une campagne avec une IA : copier le prompt, coller sa réponse, importer'],
-    ['⚠ Punch list', 'E5', 'Ce qui reste à lever : points rejetés ou sous réserve, observations, actions ouvertes — sur une ou deux pages'],
+    ['⚠ Punch list', undefined, null],
     ['📤 Archiver', 'E6', 'Déposer ce dossier dans le Drive du projet']]);
   assert.equal(await e.evaluate(() => document.activeElement.textContent), '↓ Importer', 'focus sur la 1re action');
   await e.keyboard.press('Escape');
@@ -3561,16 +3561,12 @@ await im.close();
   assert.deepEqual(await e.$$eval('.ess-meta label', l => l.map(x => x.textContent)), ['Campagne', 'Client', 'Machine / Installation', 'Site', 'Auteur / Responsable']);
   assert.deepEqual(await e.$$eval('.ess-meta input', l => l.map(x => x.placeholder)), ['Nom de la campagne', 'Nom du client', 'Machine ou installation', 'Site / lieu', 'Auteur du rapport']);
   assert.deepEqual(await e.$$eval('#ess-ecran > details > summary', l => l.map(x => x.textContent)), ['📝 Contexte & objectif général 162 caractères', '📚 Documents de référence 3 références',
-    '🏁 Conclusion générale 88 caractères', '✍ Visas du procès-verbal Réception usine de l\'armoire TE-01 — en fin de dossier', '📋 Plan d\'actions 1/3 terminé⬇ Export JSON']);
-  assert.equal(await e.getAttribute('details[data-volet="plan"]', 'data-tranche'), 'E5', '📋 grisé jusqu\'en E5');
-  // en-tête du plan (v19 renderActionPlan E:2823-2825) : titre, « N/M terminé(s) », ⬇ Export JSON dès une action — grisé jusqu'en E5
-  assert.deepEqual(await e.$$eval('details[data-volet="plan"] > summary > *', l => l.map(x => x.textContent)), ['1/3 terminé', '⬇ Export JSON']);
-  assert.deepEqual(await e.$eval('details[data-volet="plan"] .ess-export', b => [b.tagName, b.className, b.getAttribute('aria-disabled'), b.dataset.tranche, b.title, b.getAttribute('aria-label')]),
-    ['BUTTON', 'btn petit ess-export', 'true', 'E5', 'Arrive avec la tranche E5', 'Exporter le plan d\'actions en JSON']);
-  await e.click('details[data-volet="plan"] .ess-export', { force: true });
-  await e.waitForSelector('.toast:has-text("Arrive avec la tranche E5")');
-  assert.equal(await e.getAttribute('details[data-volet="plan"]', 'open'), null, '⬇ n\'ouvre pas le volet grisé');
-  assert.equal(await fileVide(), 0, '⬇ grisé n\'écrit rien');
+    '🏁 Conclusion générale 88 caractères', '✍ Visas du procès-verbal Réception usine de l\'armoire TE-01 — en fin de dossier', '📋 Plan d\'actions 1/3 terminé⬇ Export JSON↗ Envoyer au Suivi chantier']);
+  assert.equal(await e.getAttribute('details[data-volet="plan"]', 'data-tranche'), null, '📋 actif depuis E5');
+  // en-tête du plan (v19 renderActionPlan E:2823-2825) : titre, « N/M terminé(s) », ⬇ Export JSON dès une action ; ↗ Envoyer (X4)
+  assert.deepEqual(await e.$$eval('details[data-volet="plan"] > summary > *', l => l.map(x => x.textContent)), ['1/3 terminé', '⬇ Export JSON↗ Envoyer au Suivi chantier']);
+  assert.deepEqual(await e.$eval('details[data-volet="plan"] .ess-export', b => [b.tagName, b.className, b.getAttribute('aria-disabled'), b.dataset.tranche]),
+    ['BUTTON', 'btn petit ess-export', null, undefined]);
   assert.equal(await e.textContent('.ess-progression'), '1/8 validés · 1 rejetés · 4 en cours');
   assert.deepEqual(await e.$$eval('.ess-puce', l => l.map(x => x.textContent)), ['Tous', 'Brouillons · 1', 'À tester · 2', 'En cours · 1', 'Validés · 1', 'Rejetés · 1', 'Observations · 1', 'Sous réserve · 1']);
   assert.equal(await e.getAttribute('#ess-ajout', 'placeholder'), 'Titre du nouveau point d\'essai — Entrée pour ajouter');
@@ -3969,7 +3965,9 @@ await im.close();
     assert.equal(await l.locator(s).count(), 0, 'lecture : ' + s);
   assert.equal(await l.locator('.ess-meta input:not([readonly]), .ess-volet textarea:not([readonly]), .ess-visa-grille input:not([readonly]), .ess-volet input[type=radio]:not([disabled]), .ess-volet input[type=checkbox]:not([disabled])').count(), 0);
   assert.equal(await l.locator('.ess-dossier').count(), 1);
-  assert.equal(await l.locator('details[data-volet="plan"] .ess-export[data-tranche="E5"]').count(), 1, 'lecture : ⬇ Export JSON reste (v19 : exporter n\'écrit rien)');
+  assert.equal(await l.locator('details[data-volet="plan"] .ess-export').count(), 1, 'lecture : ⬇ Export JSON reste (v19 : exporter n\'écrit rien)');
+  assert.equal(await l.locator('#ess-envoyer, #ess-plan-ajout, .ess-act-suppr, [data-note-ajout], .ess-act-note-suppr').count(), 0, 'lecture : ni ↗ Envoyer ni saisie du plan');
+  assert.equal(await l.locator('.ess-act-case:not([disabled])').count(), 0, 'lecture : cases inactives');
   await l.click('#ess-plus');
   assert.deepEqual(await l.$$eval('#ess-plus-menu .btn', x => x.map(b => b.textContent)), ['↑ Exporter', '⚠ Punch list']);
   await l.keyboard.press('Escape');
@@ -4817,6 +4815,277 @@ await im.close();
   assert.equal(pt.essais[0].photos.length, m0 + 1);
   assert.equal(await e.locator(ESS + ' .ess-vign').count(), m0 + 1, 'après la sortie du champ : aucune vignette en double');
   await e.close();
+}
+
+// Essais E5 (v19 renderActionPlan E:2780, exportActionPlan, punchListHtml_ E:5947 ; plan § 3.8 et § 3.12) : plan d'actions
+// (case, description qui grandit, 🗑 confirmé, Responsable, Échéance, notes « ↳ » et ✕ sans question, + Ajouter vide sans
+// effet : A9), ⬇ Export JSON (format v19, le volet ne bouge pas), ↗ Envoyer au Suivi chantier (X4), ⚠ Punch list imprimée
+// et jamais déposée, Cockpit « Sous réserve » (↗ vers le point : X3), 💤 avec l'activité Essais (A18), aperçu de Ma journée
+{
+  const e = await page('bureau', 1280, 'essais');
+  await e.waitForSelector('#ess-projet');
+  await e.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await e.waitForSelector('.ess-carte');
+  const [, CODE, PRJ] = /#essais\/([^/]+)\/([^/]+)$/.exec(e.url());
+  const CMP = await e.inputValue('#ess-campagne');
+  const synchro = () => e.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 10000 });
+  const serveur = () => e.evaluate(([c, p]) => Essais_.lire({ code: c, projet: p }).campagnes[0], [CODE, PRJ]);
+  const actions = async () => (await serveur()).actions;
+  const PLAN = 'details[data-volet="plan"]';
+  const meta = () => e.textContent(PLAN + ' > summary .ess-volet-meta');
+  const nActs = () => e.locator(PLAN + ' .ess-act').count();
+  // volet replié au départ : ⬇ ne l'ouvre pas (v19 preventDefault) et télécharge le plan au format v19
+  assert.equal(await e.getAttribute(PLAN, 'open'), null);
+  const jour = await e.evaluate(() => Affaires_.jourParis_(new Date()));
+  let [tele] = await Promise.all([e.waitForEvent('download'), e.click('#ess-export')]);
+  assert.equal(tele.suggestedFilename(), 'plan-actions-FAT-armoire-TE-01-' + jour + '.json');
+  const exporte = JSON.parse((await import('node:fs')).readFileSync(await tele.path(), 'utf8'));
+  assert.deepEqual(Object.keys(exporte), ['items', 'projects', 'crCounters', 'crLabels', 'activeProject']);
+  assert.deepEqual([exporte.projects, exporte.activeProject, exporte.crCounters, exporte.crLabels], [['TRAITEMENT EAUX'], 'TRAITEMENT EAUX', { 'TRAITEMENT EAUX': 0 }, {}]);
+  assert.deepEqual(exporte.items.map(x => [x.type, x.project, x.description, x.responsible, x.status, !!x.completedAt]), [
+    ['action', 'TRAITEMENT EAUX', 'Poser l\'étiquette de repérage du sectionneur de porte', 'Thomas', 'todo', false],
+    ['action', 'TRAITEMENT EAUX', 'Reprendre l\'isolement du départ M-12 et refaire la mesure', 'Damien', 'todo', false],
+    ['action', 'TRAITEMENT EAUX', 'Envoyer la liste des alarmes à l\'exploitant', 'Damien', 'done', true]]);
+  assert.equal(await e.getAttribute(PLAN, 'open'), null, '⬇ ne déplie pas le volet');
+  await e.click(PLAN + ' > summary', { position: { x: 12, y: 12 } });
+  await e.waitForSelector(PLAN + '[open] .ess-act');
+  [tele] = await Promise.all([e.waitForEvent('download'), e.click('#ess-export')]);
+  assert.equal(await e.getAttribute(PLAN, 'open'), '', '⬇ ne replie pas le volet');
+  assert.equal(await e.evaluate(() => AP2.magasin.file().length), 0, '⬇ n\'écrit rien');
+  // contenu du volet (v19) : case, description, 🗑, Responsable, Échéance, champ de note ; ligne d'ajout
+  assert.equal(await meta(), '1/3 terminé');
+  const A = (await actions()).map(x => x.id);
+  assert.deepEqual(await e.$$eval(PLAN + ' .ess-act', l => l.map(x => [x.classList.contains('fait'), x.querySelector('.ess-act-case').getAttribute('aria-pressed'), x.querySelector('.ess-act-case').title,
+    x.querySelector('.ess-act-desc').value, x.querySelector('.ess-act-resp').value, [...x.querySelectorAll('.ess-act-meta label')].map(y => y.textContent).join('|'), x.querySelector('[data-note-ajout]').placeholder])), [
+    [false, 'false', 'Marquer terminé', 'Poser l\'étiquette de repérage du sectionneur de porte', 'Thomas', 'Responsable|Échéance', 'Ajouter une note — Entrée pour valider'],
+    [false, 'false', 'Marquer terminé', 'Reprendre l\'isolement du départ M-12 et refaire la mesure', 'Damien', 'Responsable|Échéance', 'Ajouter une note — Entrée pour valider'],
+    [true, 'true', 'Marquer à faire', 'Envoyer la liste des alarmes à l\'exploitant', 'Damien', 'Responsable|Échéance', 'Ajouter une note — Entrée pour valider']]);
+  assert.equal(await e.getAttribute('#ess-plan-ajout', 'placeholder'), 'Nouvelle action — Entrée pour ajouter');
+  assert.equal(await e.textContent('#ess-plan-ajouter'), '+ Ajouter');
+  // A9 : « + Ajouter » ou Entrée sur un champ vide (ou d'espaces) ne fait rien
+  await e.click('#ess-plan-ajouter');
+  await e.fill('#ess-plan-ajout', '   ');
+  await e.press('#ess-plan-ajout', 'Enter');
+  await e.waitForTimeout(200);
+  assert.equal(await nActs(), 3, 'A9 : rien d\'ajouté');
+  assert.equal(await e.evaluate(() => AP2.magasin.file().length), 0, 'A9 : rien d\'écrit');
+  // Entrée, puis « + Ajouter » : deux actions de plus, en bas, le champ vidé
+  await e.fill('#ess-plan-ajout', 'Contrôler les serrages du bornier X1');
+  await e.press('#ess-plan-ajout', 'Enter');
+  await e.waitForFunction(s => document.querySelectorAll(s + ' .ess-act').length === 4, PLAN);
+  assert.equal(await e.inputValue('#ess-plan-ajout'), '');
+  await e.fill('#ess-plan-ajout', 'Photographier la plaque signalétique');
+  await e.click('#ess-plan-ajouter');
+  await e.waitForFunction(s => document.querySelectorAll(s + ' .ess-act').length === 5, PLAN);
+  assert.equal(await meta(), '1/5 terminé');
+  await synchro();
+  let acts = await actions();
+  assert.deepEqual(acts.map(x => [x.description, x.statut]).slice(3), [['Contrôler les serrages du bornier X1', 'a-faire'], ['Photographier la plaque signalétique', 'a-faire']]);
+  const N4 = acts[3].id, N5 = acts[4].id;
+  // case : « fait » pose la date de fin (v19 completedAt), recochée « à faire » l'efface
+  await e.click('[data-act-case="' + N4 + '"]');
+  await e.waitForSelector('#ess-act-' + N4 + '.fait');
+  assert.equal(await meta(), '2/5 terminés');
+  await synchro();
+  let a4 = (await actions()).find(x => x.id === N4);
+  assert.equal(a4.statut, 'fait');
+  assert.match(a4.termineLe, /^\d{4}-\d\d-\d\dT/);
+  await e.click('[data-act-case="' + N4 + '"]');
+  await e.waitForSelector('#ess-act-' + N4 + ':not(.fait)');
+  await synchro();
+  a4 = (await actions()).find(x => x.id === N4);
+  assert.deepEqual([a4.statut, a4.termineLe], ['a-faire', null]);
+  // description : la zone grandit avec son texte ; saisie retenue (une seule op coalescée), partie à la sortie du champ
+  const D = '#ess-a-' + N4 + '-description';
+  const h0 = await e.$eval(D, t => t.offsetHeight);
+  await e.click(D);
+  await e.keyboard.press('End');
+  await e.keyboard.type(' : bornes 1 à 24, puis consigner le résultat dans le dossier de l\'armoire et prévenir le client avant la livraison');
+  await e.keyboard.press('Shift+Enter');
+  await e.keyboard.type('Deuxième ligne');
+  const tx = await e.$eval(D, t => [t.offsetHeight, t.scrollHeight <= t.clientHeight + 1]);
+  assert.ok(tx[0] > h0 && tx[1], 'la description grandit sans barre de défilement : ' + JSON.stringify([h0, tx]));
+  assert.ok((await e.evaluate(() => AP2.magasin.file().length)) <= 1, 'saisie coalescée');
+  await e.fill('#ess-a-' + N4 + '-responsable', 'Thomas');
+  await e.fill('#ess-a-' + N4 + '-echeance', '2026-12-04');
+  await e.press('#ess-a-' + N4 + '-echeance', 'Tab');
+  await synchro();
+  a4 = (await actions()).find(x => x.id === N4);
+  assert.deepEqual([a4.description, a4.responsable, a4.echeance], ['Contrôler les serrages du bornier X1 : bornes 1 à 24, puis consigner le résultat dans le dossier de l\'armoire et prévenir le client avant la livraison\nDeuxième ligne', 'Thomas', '2026-12-04']);
+  // notes : Entrée ajoute « ↳ … », une note vide n'est rien (A9), ✕ supprime sans question (v19 deleteActionNote)
+  const NOTE = '#ess-a-' + N4 + '-note';
+  await e.press(NOTE, 'Enter');
+  await e.fill(NOTE, 'Clé dynamométrique étalonnée');
+  await e.press(NOTE, 'Enter');
+  await e.waitForSelector('#ess-act-' + N4 + ' .ess-act-note');
+  await e.fill(NOTE, 'Prévoir 2 h');
+  await e.press(NOTE, 'Enter');
+  await e.waitForFunction(id => document.querySelectorAll('#ess-act-' + id + ' .ess-act-note').length === 2, N4);
+  assert.deepEqual(await e.$$eval('#ess-act-' + N4 + ' .ess-act-note span', l => l.map(x => x.textContent)), ['↳ Clé dynamométrique étalonnée', '↳ Prévoir 2 h']);
+  await e.click('#ess-act-' + N4 + ' .ess-act-note-suppr >> nth=0');
+  await e.waitForFunction(id => document.querySelectorAll('#ess-act-' + id + ' .ess-act-note').length === 1, N4);
+  assert.equal(await e.locator('.modale').count(), 0, '✕ d\'une note : aucune question');
+  await synchro();
+  assert.deepEqual((await actions()).find(x => x.id === N4).notes.map(n => n.texte), ['Prévoir 2 h']);
+  // 🗑 : confirmé (Annuler garde l'action, OK la supprime)
+  await e.click('[data-act-suppr="' + N5 + '"]');
+  await e.waitForSelector('.modale p:text-is("Supprimer cette action ?")');
+  await e.click('.modale button:text-is("Annuler")');
+  await e.waitForSelector('.modale', { state: 'detached' });
+  assert.equal(await nActs(), 5);
+  await e.click('[data-act-suppr="' + N5 + '"]');
+  await e.click('.modale button:text-is("OK")');
+  await e.waitForFunction(s => document.querySelectorAll(s + ' .ess-act').length === 4, PLAN);
+  await synchro();
+  assert.deepEqual((await actions()).map(x => x.id), [...A, N4]);
+  await shot(e, '30-essais-e5-plan');
+  // ↗ Envoyer au Suivi chantier (X4) : même chemin que l'import d'un fichier ; une action déjà envoyée n'est pas doublée
+  const suivi = () => e.evaluate(([c, p]) => Chantier_.lire({ code: c, projet: p }).actions, [CODE, PRJ]);
+  const nSuivi = (await suivi()).length;
+  await e.click('#ess-envoyer');
+  await e.waitForSelector('.toast:has-text("4 action(s) envoyée(s) au Suivi chantier")');
+  await synchro();
+  let s1 = await suivi();
+  assert.equal(s1.length, nSuivi + 4);
+  assert.deepEqual(s1.filter(x => x.importDe).map(x => [x.texte.split('\n')[0], x.responsable, x.statut, x.importDe]), [
+    ['Poser l\'étiquette de repérage du sectionneur de porte', 'Thomas', 'a-faire', A[0]],
+    ['Reprendre l\'isolement du départ M-12 et refaire la mesure', 'Damien', 'a-faire', A[1]],
+    ['Envoyer la liste des alarmes à l\'exploitant', 'Damien', 'termine', A[2]],
+    ['Contrôler les serrages du bornier X1 : bornes 1 à 24, puis consigner le résultat dans le dossier de l\'armoire et prévenir le client avant la livraison', 'Thomas', 'a-faire', N4]]);
+  assert.equal(s1.find(x => x.importDe === N4).echeance, '2026-12-04');
+  await e.fill('#ess-plan-ajout', 'Remettre le dossier au client');
+  await e.press('#ess-plan-ajout', 'Enter');
+  await e.waitForFunction(s => document.querySelectorAll(s + ' .ess-act').length === 5, PLAN);
+  await synchro();
+  await e.click('#ess-envoyer');
+  await e.waitForSelector('.toast:has-text("1 action(s) envoyée(s) au Suivi chantier")');
+  await synchro();
+  assert.equal((await suivi()).length, nSuivi + 5, 'un second envoi ne double rien');
+  // les actions arrivent dans le Suivi chantier du projet
+  await e.evaluate(([c, p]) => { location.hash = '#chantier/' + c + '/' + p + '/suivi'; }, [CODE, PRJ]);
+  await e.waitForSelector('.carte-action:has-text("Remettre le dossier au client")');
+  await e.waitForSelector('.carte-action:has-text("Poser l\'étiquette de repérage du sectionneur de porte")');
+  await e.goBack();
+  await e.waitForSelector('.ess-carte');
+  // ⚠ Punch list : imprimée par le cadre caché (interceptée ici), jamais déposée dans le Drive ; refus → message v19
+  const fichiersDrive = () => e.evaluate(() => { let n = 0; const voir = d => { n += d.f.filter(f => !f.corbeille).length; d.d.forEach(voir); }; voir(DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('AP2_RACINE_ID'))); return n; });
+  const nDrive = await fichiersDrive();
+  await e.evaluate(() => { window.__imprimes = []; AP2.chantierUI.imprimerPuis = h => { window.__imprimes.push(h); return Promise.resolve(); }; });
+  await e.click('#ess-plus');
+  await e.click('#ess-punch');
+  await e.waitForFunction(() => window.__imprimes.length === 1);
+  assert.equal(await e.isVisible('#ess-plus-menu'), false, 'le menu se ferme');
+  const punch = await e.evaluate(() => { const d = new DOMParser().parseFromString(window.__imprimes[0], 'text/html'), t = x => x.textContent.replace(/\s+/g, ' ').trim();
+    return { titre: t(d.querySelector('title')), h1: t(d.querySelector('h1')), bilan: t(d.querySelector('.pl-bilan')), h2: [...d.querySelectorAll('h2')].map(t), scripts: d.querySelectorAll('script').length, pied: t(d.querySelector('.pl-pied')) }; });
+  assert.deepEqual(punch.h2, ['Points rejetés (1)', 'Points sous réserve (1)', 'Observations (1)', 'Actions ouvertes du plan d’actions (4)']);
+  assert.equal(punch.titre, 'Punch list — FAT armoire TE-01');
+  assert.match(punch.bilan, /^8 points : 1 rejeté · 1 sous réserve · 1 observation · 4 pas encore tranchés \(P004, P006, P007, P008\) · 4 actions ouvertes\.$/);
+  assert.equal(punch.scripts, 0);
+  assert.match(punch.pied, /^FAT armoire TE-01 — punch list éditée le \d\d\/\d\d\/\d{4} à \d\d:\d\d\. Le détail des essais est dans le dossier complet\.$/);
+  await e.waitForTimeout(300);
+  assert.equal(await fichiersDrive(), nDrive, 'punch list : rien de déposé');
+  assert.equal(await e.evaluate(() => AP2.magasin.file().length), 0, 'punch list : rien d\'écrit');
+  await e.evaluate(() => { AP2.chantierUI.imprimerPuis = () => Promise.reject(new Error('Impression refusée par le navigateur.')); });
+  await e.click('#ess-plus');
+  await e.click('#ess-punch');
+  await e.waitForSelector('.toast:has-text("Impression refusée par le navigateur.")');
+  // campagne sans action : « Aucune action pour l'instant. », ni ⬇ ni ↗
+  await e.selectOption('#ess-campagne', { label: 'SAT poste de relevage' });
+  await e.waitForSelector('.ess-vide');
+  if (!(await e.getAttribute(PLAN, 'open') === '')) await e.click(PLAN + ' > summary', { position: { x: 12, y: 12 } });
+  await e.waitForSelector(PLAN + ' .ess-plan-vide');
+  assert.equal(await e.textContent(PLAN + ' .ess-plan-vide'), 'Aucune action pour l\'instant.');
+  assert.equal(await e.locator('#ess-export, #ess-envoyer').count(), 0);
+  // sans Suivi chantier dans la cible : pas de ↗ Envoyer
+  await e.selectOption('#ess-campagne', { label: 'FAT armoire TE-01 — Métropole de Lyon' });
+  await e.waitForSelector('#ess-envoyer');
+  await e.evaluate(() => { const d = AP2.ctx.domaine; window.__domaine = d; AP2.ctx.domaine = id => id !== 'chantier' && d(id); AP2.ctx.aller(location.hash.slice(1)); });
+  await e.waitForSelector('#ess-export');
+  assert.equal(await e.locator('#ess-envoyer').count(), 0, 'sans Suivi chantier : pas de ↗');
+  await e.evaluate(() => { AP2.ctx.domaine = window.__domaine; });
+  await e.close();
+}
+{
+  // Cockpit : « Sous réserve » dans À débloquer, entre « À valider » et « Intervention à suivre », compté ; ↗ Ouvrir mène au
+  // point (X3) avec « Projet … ouvert » ; rien sans le domaine Essais ; 💤 tient compte de l'activité des Essais (A18)
+  const k = await page('bureau', 1280, 'cockpit');
+  await k.waitForSelector('#rub-debloquer .rangee');
+  const ligneEss = '#rub-debloquer .rangee:has-text("P002 Sectionneur de porte")';
+  assert.deepEqual(await k.$$eval('#rub-debloquer .rangee', l => l.map(x => [x.querySelector('.libelle').childNodes[0].textContent, x.querySelector('small').textContent.split(' · ')[0]])),
+    [['Valider l\'échelle LT-101 avec l\'exploitant', '@Damien'], ['P002 Sectionneur de porte', 'Sous réserve'], ['Défaut capteur de niveau LT-101', 'Intervention à suivre']]);
+  assert.equal(await k.textContent(ligneEss + ' small'), 'Sous réserve · FAT armoire TE-01');
+  assert.equal(await k.textContent('#rub-debloquer header .compteur'), '3', '(n) compte la ligne');
+  assert.equal(await k.locator(ligneEss + ' [data-geste]').count(), 0, 'ni ✓ Fait ni ⏭ Reporter');
+  const pointReserve = pg => pg.evaluate(() => { const d = AP2.magasin.documents('essais').find(x => x.doc.campagnes.length); const c = d.doc.campagnes[0]; return { code: d.code, projet: d.projet, cmp: c.id, pt: c.points.find(p => p.titre === 'Sectionneur de porte').id }; });
+  let P = await pointReserve(k);
+  assert.equal(await k.getAttribute(ligneEss + ' [data-ouvrir-essai]', 'href'), '#essais/' + P.code + '/' + P.projet + '/' + P.cmp + '/' + P.pt);
+  await k.click(ligneEss + ' [data-ouvrir-essai]');
+  await k.waitForSelector('.ess-point[data-point="' + P.pt + '"]');
+  await k.waitForSelector('.toast:has-text("Projet TRAITEMENT EAUX ouvert")');
+  await k.evaluate(() => { location.hash = '#cockpit'; });
+  await k.waitForSelector(ligneEss);
+  await k.evaluate(() => { const d = AP2.ctx.domaine; AP2.ctx.domaine = id => id !== 'essais' && d(id); AP2.ctx.aller('affaires'); });
+  await k.waitForSelector('#liste .rangee-ligne');
+  await k.evaluate(() => { location.hash = '#cockpit'; });
+  await k.waitForSelector('#rub-debloquer .rangee');
+  assert.equal(await k.locator(ligneEss).count(), 0, 'sans le domaine Essais : aucune ligne');
+  assert.equal(await k.textContent('#rub-debloquer header .compteur'), '2');
+  await k.close();
+  // 💤 : un chantier sans écriture depuis 60 jours dort… tant qu'aucune campagne d'essais récente ne bouge
+  const j = await page('bureau', 1280, 'cockpit');
+  await j.waitForSelector('#rub-debloquer .rangee');
+  await j.evaluate(() => {
+    const a = Affaires_.lire({ code: '24-117' }), prj = a.projets[2].id, dossier = Affaires_.dossierDe_('24-117'), nom = Chantier_.fichier(prj), lu = Stockage_.lireJson(dossier, nom);
+    const vieux = new Date(Date.now() - 60 * 864e5).toISOString();
+    lu.doc.actions.forEach(x => { x.cree = { par: 'demo@exemple.fr', le: vieux }; if (x.modifie) x.modifie.le = vieux; });
+    lu.doc.modifie = { par: 'demo@exemple.fr', le: vieux };
+    lu.doc.rev++;
+    Stockage_.ecrireJson(dossier, nom, lu.doc, lu.fichier);
+    return AP2.magasin.rafraichir();
+  });
+  await j.waitForSelector('#rub-surveiller .rangee:has-text("24-117 · BOUES")');
+  await j.evaluate(() => {
+    const a = Affaires_.lire({ code: '24-117' }), prj = a.projets[2].id;
+    Essais_.appliquer({ code: '24-117', projet: prj, rev: Essais_.lire({ code: '24-117', projet: prj }).rev, op: 'op-e5-dormant', operation: 'creerCampagne', nom: 'Essais agitateur M-502', creeLe: new Date().toISOString() }, { email: 'demo@exemple.fr' });
+    return AP2.magasin.rafraichir();
+  });
+  await j.waitForFunction(() => !/24-117 · BOUES/.test((document.querySelector('#surveiller') || {}).textContent || ''), null, { timeout: 5000 });
+  await j.close();
+  // Ma journée, aperçu (F9) : la ligne « Sous réserve » mène au point
+  const v = await page('bureau', 1280, 'cockpit');
+  await v.waitForSelector('#rub-debloquer .rangee');
+  await v.click('[data-journee]');
+  await v.waitForSelector('.mj-boite');
+  await v.click('#mj-voir');
+  await v.waitForSelector('.mj-vue');
+  P = await pointReserve(v);
+  const lv = '.mj-vue .mj-l-essai';
+  assert.deepEqual(await v.$$eval(lv, l => l.map(r => [r.querySelector('.mj-et').textContent.trim(), r.querySelector('.libelle').textContent.replace(/\s+/g, ' ').trim(), /FAT armoire TE-01/.test(r.textContent)])), [['Sous réserve', 'P002 Sectionneur de porte', true]]);
+  assert.equal(await v.getAttribute(lv + ' a', 'title'), 'Ouvrir le point dans les Essais');
+  assert.match(await v.textContent('.mj-vue .mj-k:has-text("Sous réserve")'), /1\s*Sous réserve/);
+  await v.click(lv + ' a');
+  await v.waitForSelector('.mj-vue', { state: 'detached' });
+  assert.equal(await v.evaluate(() => location.hash), '#essais/' + P.code + '/' + P.projet + '/' + P.cmp + '/' + P.pt);
+  await v.waitForSelector('.ess-point[data-point="' + P.pt + '"]');
+  await v.close();
+}
+{
+  // téléphone 390 px : plan d'actions déplié sans débordement, cibles de 44 px
+  const m = await page('terrain', 390, 'essais');
+  await m.waitForSelector('#ess-projet');
+  await m.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await m.waitForSelector('.ess-carte');
+  await m.click('details[data-volet="plan"] > summary', { position: { x: 12, y: 12 } });
+  await m.waitForSelector('details[data-volet="plan"][open] .ess-act');
+  await m.evaluate(() => document.querySelector('details[data-volet="plan"]').scrollIntoView());
+  assert.equal(await m.evaluate(() => document.documentElement.scrollWidth), 390, 'rien ne déborde à 390 px');
+  const petits = await m.evaluate(() => [...document.querySelectorAll('.ess-plan > summary, #ess-export, #ess-envoyer, .ess-act-case, .ess-act-suppr, .ess-act-note-suppr, .ess-act-resp, .ess-act-ech, [data-note-ajout], #ess-plan-ajout, #ess-plan-ajouter')]
+    .filter(x => { const r = x.getBoundingClientRect(); return r.height < 44 || r.width < 44; }).map(x => x.className + '#' + x.id));
+  assert.deepEqual(petits, [], 'cibles de 44 px');
+  const deborde = await m.$$eval('.ess-act', l => l.filter(x => x.scrollWidth > x.clientWidth + 1).map(x => x.id));
+  assert.deepEqual(deborde, [], 'actions sans débordement');
+  await shot(m, '31-essais-e5-telephone');
+  await m.close();
 }
 
 await b.close();

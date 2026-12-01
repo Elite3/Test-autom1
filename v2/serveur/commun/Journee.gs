@@ -108,14 +108,14 @@ var Journee_ = {
   /**
    * Ce que le navigateur lit, lu ici (v19 donneesJournee_) : TOUTES les affaires en cours (Affaires_.liste, sans le
    * plafond PRECHARGE_MAX du préchargement), leurs projets actifs (projet archivé absent ; affaire archivée absente : elle
-   * n'est pas dans la liste), le Suivi chantier et les Interventions de chacun, en une liste Drive par affaire
+   * n'est pas dans la liste), le Suivi chantier, les Interventions et les Essais de chacun, en une liste Drive par affaire
    * (Affaires_.lireAffaire_, la boucle du préchargement). Lecture directe par Stockage_, sans Droits_.exiger (il lève
    * IDENTITE sans adresse dans un déclencheur).
    * Illisible, jamais vide (L1-AT-13) : un document en échec (JSON invalide, exception) ou pas lu dans le budget
    * (« pas lu à temps ») vaut null avec son message dans `illisible` ; un dossier ou un affaire.json introuvable ou
    * illisible donne une entrée `affaireNonLue`. Un document jamais créé est vide (pas une panne).
    * → projets au format de AP2.journee.projets (entrée `projets` de JOURNEE_.modele), plus `illisible` sur une entrée
-   *   en échec : [{ cle, code, projet, libelle, chantier, interventions, illisible? } | { …, affaireNonLue: true }]
+   *   en échec : [{ cle, code, projet, libelle, chantier, interventions, essais, illisible? } | { …, affaireNonLue: true }]
    */
   donnees_: function (budgetMs) {
     var budget = typeof budgetMs === 'number' ? budgetMs : Journee_.BUDGET_MS, debut = Date.now();
@@ -125,7 +125,7 @@ var Journee_ = {
     Affaires_.liste().forEach(function (a) {
       var nonLue = function (m) {
         projets.push({ cle: a.code, code: a.code, projet: '', libelle: a.code + (a.nom ? ' · ' + a.nom : ''), affaireNonLue: true,
-          chantier: null, interventions: null, illisible: { chantier: m, interventions: m } });
+          chantier: null, interventions: null, essais: null, illisible: { chantier: m, interventions: m, essais: m } });
       };
       if (horsBudget()) { nonLue('pas lu à temps'); return; }
       var erreurs = {}, r;
@@ -136,9 +136,9 @@ var Journee_ = {
       try { r = Affaires_.lireAffaire_(parent, a.code, garde); } catch (e) { nonLue(msg(e)); return; }
       if (!r) { nonLue('dossier ou affaire.json introuvable'); return; }
       r.projets.forEach(function (x) {
-        var p = x.projet, e = { cle: a.code + '/' + p.id, code: a.code, projet: p.id, libelle: a.code + ' · ' + p.nom, chantier: x.chantier, interventions: x.interventions };
+        var p = x.projet, e = { cle: a.code + '/' + p.id, code: a.code, projet: p.id, libelle: a.code + ' · ' + p.nom, chantier: x.chantier, interventions: x.interventions, essais: x.essais };
         var ill = {}, ko = false;
-        ['chantier', 'interventions'].forEach(function (m) { if (erreurs[p.id + '/' + m]) { ill[m] = erreurs[p.id + '/' + m]; ko = true; } });
+        ['chantier', 'interventions', 'essais'].forEach(function (m) { if (erreurs[p.id + '/' + m]) { ill[m] = erreurs[p.id + '/' + m]; ko = true; } });
         if (ko) e.illisible = ill;
         projets.push(e);
       });
@@ -164,7 +164,7 @@ var Journee_ = {
     var info, doc, dossier, modele;
     try {
       modele = JOURNEE_.modele({ auj: auj, maintenant: maintenant.getTime(), quand: JOURNEE_.texteQuand({ auto: true, heure: heure }), qui: '', affaire: '',
-        suivis: { interventions: true, essais: false }, projets: Journee_.donnees_() });
+        suivis: { interventions: true, essais: true }, projets: Journee_.donnees_() });
       var html = JOURNEE_.html(modele, { pourPdf: true }), nom = 'Feuille de route ' + auj + '.pdf', pdf;
       // une seule voie : la feuille est un PDF (Journee_.NOM), jamais de repli HTML (v19 S2:2342)
       try { pdf = HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(nom); }

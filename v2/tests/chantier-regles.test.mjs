@@ -641,6 +641,33 @@ test('import : JSON de l\'IA validé en entier (v19 iaValider), sauvegarde .json
   assert.equal(C.lireSauvegarde({ items: [], projects: [] }).ok, false, 'pas de migration depuis la v19');
 });
 
+test('lireSauvegarde lit aussi le ⬇ Export JSON du plan d\'actions des Essais (format v19 exact, A14) ; une sauvegarde complète du Chantier v19 reste refusée', () => {
+  const plan = {
+    items: [
+      { id: 'act-a1', project: 'TRAITEMENT EAUX', type: 'action', description: 'Régler la tempo T12', responsible: 'Paul', deadline: '2026-12-05', status: 'todo',
+        notes: [{ id: 'nte-1', text: 'Attendre le client', createdAt: '2026-11-29T08:00:00.000Z', isNew: false, reply: null }, { id: 'nte-2', text: '  ', createdAt: '', isNew: false, reply: null }], createdAt: '2026-11-28T10:00:00.000Z', isNew: false, completedAt: null },
+      { id: 'act-a2', project: 'TRAITEMENT EAUX', type: 'action', description: 'Repérer', responsible: '', deadline: 'bientôt', status: 'done', notes: [], createdAt: '', isNew: false, completedAt: '2026-11-30T08:00:00.000Z' },
+      { id: 'act-a3', project: 'TRAITEMENT EAUX', type: 'action', description: 'En cours', responsible: '', deadline: '', status: 'ongoing', notes: [], createdAt: '', isNew: false, completedAt: null },
+      { id: 'act-a4', project: 'TRAITEMENT EAUX', type: 'action', description: '   ', responsible: '', deadline: '', status: 'todo', notes: [], createdAt: '', isNew: false, completedAt: null }],
+    projects: ['TRAITEMENT EAUX'], crCounters: { 'TRAITEMENT EAUX': 0 }, crLabels: {}, activeProject: 'TRAITEMENT EAUX' };
+  const r = C.lireSauvegarde(J(plan));
+  assert.equal(r.ok, true);
+  assert.deepEqual(J(r.actions), [
+    { type: 'action', texte: 'Régler la tempo T12', responsable: 'Paul', echeance: '2026-12-05', statut: 'a-faire', source: 'act-a1', notes: [{ texte: 'Attendre le client', reponses: [] }] },
+    { type: 'action', texte: 'Repérer', responsable: '', echeance: null, statut: 'termine', source: 'act-a2', notes: [] },
+    { type: 'action', texte: 'En cours', responsable: '', echeance: null, statut: 'en-cours', source: 'act-a3', notes: [] }], 'statuts v19 du Chantier traduits ; description vide ignorée ; échéance illisible : aucune');
+  const d = C.vide('24-117', 'prj-a');
+  appliquer(d, { operation: 'importerActions', actions: r.actions }, 'op-pl1');
+  appliquer(d, { operation: 'importerActions', actions: r.actions }, 'op-pl2');
+  assert.equal(d.actions.length, 3, 'renvoyé deux fois : rien n\'est doublé');
+  // ce n'est PAS une migration : une sauvegarde complète du Chantier v19 (autres clés, plusieurs projets, info) est refusée
+  assert.deepEqual(J(C.lireSauvegarde(Object.assign(J(plan), { crJournal: {}, shunts: [], journal: [] }))), { ok: false, message: 'Fichier invalide' });
+  assert.equal(C.lireSauvegarde(Object.assign(J(plan), { projects: ['TRAITEMENT EAUX', 'BOUES'] })).ok, false);
+  assert.equal(C.lireSauvegarde(Object.assign(J(plan), { items: plan.items.concat([{ id: 'i', project: 'BOUES', type: 'action', description: 'x' }]) })).ok, false, 'item d\'un autre projet');
+  assert.equal(C.lireSauvegarde(Object.assign(J(plan), { items: [{ id: 'i', project: 'TRAITEMENT EAUX', type: 'info', description: 'x' }] })).ok, false, 'info du journal : sauvegarde du Chantier');
+  assert.deepEqual(J(C.lireSauvegarde(Object.assign(J(plan), { items: [plan.items[3]] }))), { ok: false, message: 'Aucun élément dans ce fichier.' });
+});
+
 test('validerParInterventions au serveur (ctx.fichesInterventions) : posée seulement si les fiches liées du serveur sont toutes terminées et forment l\'ensemble transmis', () => {
   const d = C.vide('24-117', 'prj-a');
   appliquer(d, { operation: 'ajouterAction', texte: 'Valider LT-101' }, 'op-vs-1');

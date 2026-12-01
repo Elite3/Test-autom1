@@ -196,6 +196,34 @@ test('J3 lecture du matin : projet archivé et affaire archivée absents ; proje
   assert.doesNotMatch(html, /Illisible/);
 });
 
+test('J3 + Essais (E5) : le PDF de 6 h porte les points « Sous réserve » (rang 5, campagne en date, compteur), jamais un rejeté ; Essais illisibles dits illisibles', () => {
+  const env = serveurJ3();
+  const a = affaire(env, '24-117', 'STEP', ['Traitement']), b = affaire(env, '25-001', 'Usine', ['Filtration']);
+  action(env, '24-117', a.Traitement, 'Tableau TGBT', { echeance: '2026-12-08' });
+  let rev = 0, n = 0;
+  const essai = x => { const r = ok(appel(env, 'essais', 'appliquer', Object.assign({ code: '24-117', projet: a.Traitement, rev, op: 'op-essai' + (++n) }, x))); rev = r.rev; return r; };
+  essai({ operation: 'creerCampagne', nom: 'FAT armoire TE-01', creeLe: '2026-11-30T08:00:00.000Z' });
+  const cmp = 'cmp-essai1';
+  essai({ operation: 'creerPoint', campagne: cmp, titre: 'Débit pompe' });
+  essai({ operation: 'creerPoint', campagne: cmp, titre: 'Arrêt d\'urgence' });
+  essai({ operation: 'creerEssai', point: 'pt-essai2', date: '2026-11-30', verdict: 'reserve', motif: 'Vanne V3' });
+  essai({ operation: 'creerEssai', point: 'pt-essai3', date: '2026-11-30', verdict: 'nok' });
+  dossierAff(env, '25-001').getFilesByName('essais-' + b.Filtration + '.json').hasNext() || dossierAff(env, '25-001').createFile('essais-' + b.Filtration + '.json', '{ abîmé', 'application/json');
+  const p = j(env.ctx.Journee_.donnees_());
+  assert.equal(p[0].essais.campagnes[0].nom, 'FAT armoire TE-01', 'les Essais du projet sont lus (lireAffaire_)');
+  assert.deepEqual([p[1].essais, p[1].illisible], [null, { essais: p[1].illisible.essais }]);
+  assert.match(p[1].illisible.essais, /essais-.*\.json est illisible/);
+  env.ctx.PREPARER_JOURNEE();
+  const html = pdfs(env)[0].contenu;
+  assert.match(html, /<tr class="l-essai"><td class="ck"><div class="bx">&nbsp;<\/div><\/td><td class="et">Sous réserve<\/td><td class="q">P001 Débit pompe<\/td><td class="d">FAT armoire TE-01<\/td><\/tr>/);
+  assert.doesNotMatch(html, /Arrêt d&#39;urgence|Arrêt d'urgence/, 'un rejeté n\'est jamais dans « à faire » (L1-AT-96)');
+  assert.match(html, /<td class=""><b>1<\/b><span>Sous réserve<\/span><\/td>/, 'compteur « Sous réserve » (plus « — » : le module est suivi)');
+  assert.match(html, /⚠ Illisible, donc absent de cette feuille : <b>25-001 · FILTRATION<\/b> \(Essais\)/);
+  const d = docJ(env).dernier;
+  assert.equal(d.lecturesEnEchec, 1);
+  assert.equal(d.lignes, 1, 'la ligne « Sous réserve » compte (le Tableau TGBT est à la semaine prochaine, dans l\'aperçu)');
+});
+
 test('J3 illisible : chantier JSON invalide et affaire.json illisible → avertissement, `incomplete` dans journee.etat, jamais « ✓ Rien »', () => {
   const env = serveurJ3();
   const a = affaire(env, '24-117', 'STEP', ['Traitement']), b = affaire(env, '25-001', 'Usine', ['Filtration']);
@@ -210,14 +238,14 @@ test('J3 illisible : chantier JSON invalide et affaire.json illisible → averti
   assert.match(p[1].illisible.chantier, /affaire\.json est illisible/);
   env.ctx.PREPARER_JOURNEE();
   const d = docJ(env).dernier;
-  assert.equal(d.lecturesEnEchec, 3);
-  assert.equal(d.avertissement, '3 lecture(s) en échec — la feuille est incomplète : 24-117 · TRAITEMENT (Suivi Chantier) ; 25-001 · Usine (projets non lus) (Suivi Chantier, Interventions)');
+  assert.equal(d.lecturesEnEchec, 4);
+  assert.equal(d.avertissement, '4 lecture(s) en échec — la feuille est incomplète : 24-117 · TRAITEMENT (Suivi Chantier) ; 25-001 · Usine (projets non lus) (Suivi Chantier, Interventions, Essais)');
   const html = pdfs(env)[0].contenu;
   assert.match(html, /⚠ Illisible, donc absent de cette feuille/);
   assert.match(html, /Rien à signaler dans ce qui a pu être lu/);
   assert.doesNotMatch(html, /✓ Rien en retard/);
   assert.equal(ok(appel(env, 'journee', 'etat', {})).aujourdhui.incomplete, true);
-  assert.match(env.etat.journal.slice(-1)[0], /\n⚠ 3 lecture\(s\) en échec/);
+  assert.match(env.etat.journal.slice(-1)[0], /\n⚠ 4 lecture\(s\) en échec/);
 });
 
 test('J3 budget (240 s, réglable) dépassé : « pas lu à temps » → illisible, jamais vide', () => {
@@ -233,14 +261,14 @@ test('J3 budget (240 s, réglable) dépassé : « pas lu à temps » → illisib
   env.etat.apresLecture = null;
   assert.equal(p[0].libelle, '24-117 · TRAITEMENT');
   assert.equal(p[0].chantier.actions[0].texte, 'Tableau TGBT', 'commencé dans le budget : lu');
-  assert.deepEqual([p[0].interventions, p[0].illisible], [null, { interventions: 'pas lu à temps' }], 'après le budget : illisible, pas vide');
-  assert.deepEqual([p[1].affaireNonLue, p[1].libelle, p[1].illisible], [true, '25-001 · Usine', { chantier: 'pas lu à temps', interventions: 'pas lu à temps' }], 'affaire suivante : non lue');
+  assert.deepEqual([p[0].interventions, p[0].essais, p[0].illisible], [null, null, { interventions: 'pas lu à temps', essais: 'pas lu à temps' }], 'après le budget : illisible, pas vide');
+  assert.deepEqual([p[1].affaireNonLue, p[1].libelle, p[1].illisible], [true, '25-001 · Usine', { chantier: 'pas lu à temps', interventions: 'pas lu à temps', essais: 'pas lu à temps' }], 'affaire suivante : non lue');
   // le budget se règle : sans temps qui passe, mais budget négatif, tout est « pas lu à temps »
   env.ctx.Journee_.BUDGET_MS = -1;
   const q = j(env.ctx.Journee_.donnees_());
   assert.ok(q.every(x => x.affaireNonLue && x.illisible.chantier === 'pas lu à temps'), JSON.stringify(q));
   env.ctx.PREPARER_JOURNEE();
-  assert.equal(docJ(env).dernier.lecturesEnEchec, 4);
+  assert.equal(docJ(env).dernier.lecturesEnEchec, 6, 'deux affaires non lues : Suivi, Interventions et Essais de chacune');
 });
 
 test('J3 conversion refusée : erreur notée puis relevée, aucun fichier (ni PDF ni HTML) ; un passage réussi l\'efface', () => {

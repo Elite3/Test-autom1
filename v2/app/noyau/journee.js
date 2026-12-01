@@ -36,7 +36,10 @@
   function parLots(t, n, fn) {
     return t.reduce(function (p, x, i) { return i % n ? p : p.then(function () { return Promise.all(t.slice(i, i + n).map(fn)); }); }, Promise.resolve());
   }
-  var suivis = function (ctx) { return { interventions: !!(ctx && typeof ctx.domaine === 'function' && ctx.domaine('interventions')), essais: false }; };
+  var suivis = function (ctx) {
+    var d = function (id) { return !!(ctx && typeof ctx.domaine === 'function' && ctx.domaine(id)); };
+    return { interventions: d('interventions'), essais: d('essais') };
+  };
   var affaireDe = function (ctx) { return ctx && typeof ctx.affaire === 'function' ? ctx.affaire() : ''; };
 
   /**
@@ -60,13 +63,14 @@
    */
   function relire(ctx, M) {
     return M.rafraichir().then(function () {
-      var aff = affaireDe(ctx), interv = suivis(ctx).interventions;
+      var aff = affaireDe(ctx), sv = suivis(ctx);
       var manquantes = M.liste().filter(function (a) { return a.statut === 'en-cours' && (!aff || a.code === aff) && !M.affaire(a.code); });
       return parLots(manquantes.map(function (a) { return a.code; }), 3, function (code) {
         return M.lireAffaire(code).then(function (doc) {
           return Promise.all(AFFAIRES_.projetsActifs(doc).map(function (p) {
             var lus = [M.lireDocument('chantier', code, p.id, true).then(null, rien)];
-            if (interv) lus.push(M.lireDocument('interventions', code, p.id, true).then(null, rien));
+            if (sv.interventions) lus.push(M.lireDocument('interventions', code, p.id, true).then(null, rien));
+            if (sv.essais) lus.push(M.lireDocument('essais', code, p.id, true).then(null, rien));
             return Promise.all(lus);
           }));
         }).then(null, rien);
@@ -120,10 +124,10 @@
       var M = AP2.magasin, aff = ctx && typeof ctx.affaire === 'function' ? ctx.affaire() : '', r = [];
       M.liste().filter(function (a) { return a.statut === 'en-cours' && (!aff || a.code === aff); }).forEach(function (a) {
         var doc = M.affaire(a.code);
-        if (!doc) { r.push({ cle: a.code, code: a.code, projet: '', libelle: a.code + (a.nom ? ' · ' + a.nom : ''), affaireNonLue: true, chantier: null, interventions: null }); return; }
+        if (!doc) { r.push({ cle: a.code, code: a.code, projet: '', libelle: a.code + (a.nom ? ' · ' + a.nom : ''), affaireNonLue: true, chantier: null, interventions: null, essais: null }); return; }
         AFFAIRES_.projetsActifs(doc).forEach(function (p) {
           r.push({ cle: a.code + '/' + p.id, code: a.code, projet: p.id, libelle: a.code + ' · ' + p.nom,
-            chantier: M.chantier(a.code, p.id) || null, interventions: M.document('interventions', a.code, p.id) || null });
+            chantier: M.chantier(a.code, p.id) || null, interventions: M.document('interventions', a.code, p.id) || null, essais: M.document('essais', a.code, p.id) || null });
         });
       });
       return r;
@@ -350,7 +354,8 @@
    * en-tête (jour, « quand », filtre, affaire), les 7 compteurs (grille 4 + 3 sous 560 px), un groupe par projet (étiquette,
    * quoi, @qui, quand), les illisibles, l'aperçu de la semaine (30 lignes au plus, comme le papier), les projets qui dorment.
    * F9 : une ligne d'action mène à sa carte du Suivi (#chantier/<code>/<prj>/suivi/<id>, montrée et entourée), une
-   * « Intervention à suivre » à sa fiche (#intervention/<code>/<prj>/<id>) ; un projet qui dort, à son Suivi.
+   * « Intervention à suivre » à sa fiche (#intervention/<code>/<prj>/<id>), un essai « Sous réserve » à son point
+   * (#essais/<code>/<prj>/<campagne>/<point>, ajout X3) ; un projet qui dort, à son Suivi.
    * En bas : « 🖨 Imprimer » imprime ce modèle sans relire (JOURNEE_.html puis imprimerPuis), « Fermer » ; Échap ferme.
    * Rend la modale.
    */
@@ -359,7 +364,12 @@
     if (vue) vue();
     var pl = function (n, s, p) { return n > 1 ? p : s; };
     var hSuivi = function (code, prj, id) { return code && prj ? 'chantier/' + code + '/' + prj + '/suivi' + (id ? '/' + id : '') : ''; };
-    var hLigne = function (l) { return l.type === 'interv' ? (l.code && l.projet && l.id ? 'intervention/' + l.code + '/' + l.projet + '/' + l.id : '') : hSuivi(l.code, l.projet, l.id); };
+    var hLigne = function (l) {
+      if (l.type === 'interv') return l.code && l.projet && l.id ? 'intervention/' + l.code + '/' + l.projet + '/' + l.id : '';
+      // essai « Sous réserve » : le point (ajout X3 ; v19 : le module seulement)
+      if (l.type === 'essai') return l.code && l.projet && l.campagne && l.point ? 'essais/' + l.code + '/' + l.projet + '/' + l.campagne + '/' + l.point : '';
+      return hSuivi(l.code, l.projet, l.id);
+    };
     /** Une rangée : lien si elle mène quelque part (F9), sinon simple ligne. */
     var rangee = function (cls, h, contenu, titre) {
       return '<div class="rangee ' + cls + '">' + (h ? '<a class="rangee-ligne" href="#' + esc(h) + '" data-aller="' + esc(h) + '" title="' + esc(titre) + '">' : '<div class="rangee-ligne">') + contenu + (h ? '</a>' : '</div>') + '</div>';
@@ -384,7 +394,7 @@
         + (p.retard ? ' · ' + p.retard + ' en retard' : '') + '</span></header>';
       p.lignes.forEach(function (l) {
         h += rangee('mj-l mj-l-' + esc(l.type), hLigne(l), '<span class="mj-et">' + esc(l.etiquette) + '</span>' + quoiQui(l) + '<span class="valeur">' + esc(l.quand) + '</span>',
-          l.type === 'interv' ? 'Ouvrir la fiche dans les Interventions' : 'Ouvrir la carte dans le Suivi chantier');
+          l.type === 'interv' ? 'Ouvrir la fiche dans les Interventions' : l.type === 'essai' ? 'Ouvrir le point dans les Essais' : 'Ouvrir la carte dans le Suivi chantier');
       });
       h += '</section>';
     });

@@ -884,12 +884,38 @@ var CHANTIER_ = (function () {
     }
     return { ok: false, message: 'Type "' + data.type + '" non pris en charge sur tablette — importe ce JSON depuis le PC (Assistant IA → 📥 Import IA).' };
   }
+  /* ⬇ Export JSON du plan d'actions des Essais (v19 exportActionPlan, refait par ESSAIS_.exportPlan au format exact) : en
+     v19 il entrait par « 📂 Importer une sauvegarde » du Suivi (fileImport : items et projects, A14). Seul CE format est lu
+     (un projet, des items « action » de ce projet, aucune autre clé que celles de l'export) : une sauvegarde complète du
+     Chantier v19 (journal, forçages, plusieurs projets…) reste refusée (aucune migration). */
+  var CLES_PLAN_ESSAIS = { items: 1, projects: 1, crCounters: 1, crLabels: 1, activeProject: 1 };
+  var STATUTS_V19 = { todo: 'a-faire', planifie: 'planifie', ongoing: 'en-cours', avalider: 'a-valider', done: 'termine' };
+  function planEssaisV19(d) {
+    if (!d || typeof d !== 'object' || Array.isArray(d) || !Array.isArray(d.items) || !Array.isArray(d.projects) || d.projects.length !== 1) return false;
+    if (Object.keys(d).some(function (k) { return !a(CLES_PLAN_ESSAIS, k); })) return false;
+    var p = d.projects[0];
+    return typeof p === 'string' && d.items.every(function (x) { return x && typeof x === 'object' && x.type === 'action' && x.project === p; });
+  }
+  /** Les actions du plan (description, responsable, échéance, statut, notes ; id d'origine : un 2e import ne double rien). */
+  function lirePlanEssais(d) {
+    var actions = d.items.filter(function (x) { return typeof x.description === 'string' && x.description.trim(); }).map(function (x) {
+      return { type: 'action', texte: x.description.slice(0, MAX.texte), responsable: String(x.responsible || '').slice(0, MAX.responsable),
+        echeance: /^\d{4}-\d{2}-\d{2}$/.test(String(x.deadline || '')) ? x.deadline : null, statut: STATUTS_V19[x.status] || 'a-faire',
+        source: String(x.id || '').slice(0, 120),
+        notes: (Array.isArray(x.notes) ? x.notes : []).filter(function (n) { return n && typeof n.text === 'string' && n.text.trim(); })
+          .map(function (n) { return { texte: n.text.slice(0, MAX.note), reponses: [] }; }) };
+    });
+    if (!actions.length) return { ok: false, message: 'Aucun élément dans ce fichier.' };
+    if (actions.length > MAX.import) return { ok: false, message: MAX.import + ' éléments au plus par import.' };
+    return { ok: true, actions: actions, planEssais: true, projet: d.projects[0] };
+  }
   /**
    * Sauvegarde .json d'un projet (menu ☰ « Télécharger la sauvegarde ») relue pour « Importer un fichier .json » :
    * { ok: false, message } ou { ok: true, actions (pour importerActions) }. Les photos restent dans Drive : la
    * sauvegarde n'en porte que la référence, l'import ne les reprend pas.
    */
   function lireSauvegarde(data) {
+    if (planEssaisV19(data)) return lirePlanEssais(data);
     if (!data || typeof data !== 'object' || data.format !== 'autopilot2-chantier' || !Array.isArray(data.actions)) return { ok: false, message: 'Fichier invalide' };
     var actions = data.actions.filter(function (z) { return z && typeof z === 'object' && typeof z.texte === 'string' && z.texte.trim(); }).map(function (z) {
       var fil = filNotes(Array.isArray(z.notes) ? z.notes : []), racines = [];

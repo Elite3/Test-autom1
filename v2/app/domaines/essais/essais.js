@@ -15,7 +15,7 @@
      création, A15).
    - Tableau de bord dans l'ordre v19 : méta (saisie retenue, sans repeinture, envoyée à la sortie du champ), 📝 Contexte,
      📚 Documents de référence, progression, filtres, liste, ajout (Entrée crée ET ouvre ; « + Ajouter » vide : « Nouveau
-     point »), 🏁 Conclusion générale, ✍ Visas, 📋 Plan d'actions (grisé jusqu'en E5). Ajout X1 : un volet ouvert le reste
+     point »), 🏁 Conclusion générale, ✍ Visas, 📋 Plan d'actions (E5 : ⬇ Export JSON v19, ↗ Envoyer au Suivi chantier X4). Ajout X1 : un volet ouvert le reste
      pendant la session, même après une repeinture (v19 : refermé à chaque geste, B1).
    - Cartes : liseré du statut, ⠿ (glisser à la souris, HTML5, et au doigt par événements pointer : ajout X7), réf., titre,
      « catégorie · contexte », méta, badge, ✓ ✗ ⚠ (verdict rapide : un essai daté du jour local, motif obligatoire pour ⚠,
@@ -256,7 +256,7 @@
         (ecr ? bientot('E7', '↓ Importer', 'Importer une sauvegarde') : '') +
         bientot('E7', '↑ Exporter', 'Exporter une sauvegarde JSON') +
         (ecr ? bientot('E7', '🤖 IA', 'Préparer une campagne avec une IA : copier le prompt, coller sa réponse, importer') : '') +
-        (c ? bientot('E5', '⚠ Punch list', 'Ce qui reste à lever : points rejetés ou sous réserve, observations, actions ouvertes — sur une ou deux pages') : '') +
+        (c ? '<button class="btn petit" type="button" id="ess-punch" title="Ce qui reste à lever : points rejetés ou sous réserve, observations, actions ouvertes — sur une ou deux pages">⚠ Punch list</button>' : '') +
         (ecr && c ? bientot('E6', '📤 Archiver', 'Déposer ce dossier dans le Drive du projet') : '') + '</div>';
     }
     function peindreActions() {
@@ -277,6 +277,7 @@
     }
     $('#ess-entete').addEventListener('click', function (e) {
       var t = e.target.closest('button');
+      if (t && t.id === 'ess-punch') { fermerPlus(false); imprimerPunch(); return; }
       if (t && t.id === 'ess-plus') {
         var m = menuPlus();
         if (!m.hidden) { fermerPlus(false); return; }
@@ -300,13 +301,23 @@
     document.addEventListener('keydown', echap);
     document.addEventListener('click', horsMenu);
     document.addEventListener('focusin', horsMenu);
-    // geste d'une tranche à venir (en-tête, menu, volet du plan d'actions) : rien ne se fait, on le dit
+    // geste d'une tranche à venir (en-tête, menu) : rien ne se fait, on le dit
     racine.addEventListener('click', function (e) {
       var t = e.target.closest('[data-tranche]');
       if (!t || !racine.contains(t)) return;
       e.preventDefault();
       ui.toast('Arrive avec la tranche ' + t.getAttribute('data-tranche'), 'info');
     });
+
+    /**
+     * ⚠ Punch list (v19 imprimerPunchList E:5983) : la campagne affichée, datée à la minute, imprimée par le cadre caché
+     * de l'appli ; JAMAIS déposée dans le Drive. Refus du navigateur : « Impression refusée par le navigateur. ».
+     */
+    function imprimerPunch() {
+      var c = lu ? courante() : null;
+      if (!c) { avertir('Punch list', 'Aucune campagne sélectionnée.'); return; }
+      CU.imprimerPuis(AP2.essaisDocs.punchList(c)).then(null, function () { ui.toast('Impression refusée par le navigateur.', 'nok'); });
+    }
 
     /* ---- Barre campagne (v19 E:5077-5091) : select trié par nom, + Nouvelle campagne, badge de révision, 🗑 ---- */
     function htmlBarreCampagne() {
@@ -571,13 +582,46 @@
         '<label class="ess-visa-case"><input type="checkbox" data-champ="visas"' + (visas ? ' checked' : '') + dis + '> Imprimer le bloc de visas (client et intégrateur : nom, date, visa)</label>' +
         '<div class="ess-visa-grille">' + champVisa('visaObjet', 'Objet', 'Procès-verbal d’essais (ex. PV de FAT)') + champVisa('visaClient', 'Pour le client', 'Nom, fonction') +
         champVisa('visaIntegrateur', 'Pour l’intégrateur', c.auteur || 'Nom, fonction') + '</div>');
-      // 10. Plan d'actions (v19 renderActionPlan E:2777) : arrive avec la tranche E5 ; son compte est déjà dit, et
-      // son « ⬇ Export JSON » (v19 E:2825, dès une action) est là, grisé comme le volet, en lecture aussi
-      var acts = c.actions || [], faites = acts.filter(function (x) { return x.statut === 'fait'; }).length;
-      h += '<details class="ess-volet" data-volet="plan" data-tranche="E5" aria-disabled="true"><summary title="Arrive avec la tranche E5">📋 Plan d\'actions <span class="ess-volet-meta">' +
-        (acts.length ? faites + '/' + acts.length + ' terminé' + (faites !== 1 ? 's' : '') : 'à renseigner') + '</span>' +
-        (acts.length ? bientot('E5', '⬇ Export JSON', 'Exporter le plan d\'actions en JSON', 'ess-export') : '') + '</summary></details>';
+      // 10. Plan d'actions (v19 renderActionPlan E:2777)
+      h += htmlPlan(c);
       return h;
+    }
+
+    /**
+     * 📋 Plan d'actions (v19 renderActionPlan E:2777) : « N/M terminé(s) » ou « à renseigner » ; « ⬇ Export JSON » dès une
+     * action (ne replie pas le volet), et « ↗ Envoyer au Suivi chantier » à côté (ajout X4 : écriture, si le Suivi est
+     * dans la cible). Une action : case (title « Marquer terminé » / « Marquer à faire »), description sur une ligne qui
+     * grandit, 🗑 (« Supprimer cette action ? »), Responsable, Échéance, notes « ↳ » avec ✕ SANS question, « Ajouter une
+     * note — Entrée pour valider ». Vide : « Aucune action pour l'instant. » ; « + Ajouter » sans texte : rien (A9).
+     */
+    function htmlPlan(c) {
+      var acts = c.actions || [], faites = acts.filter(function (x) { return x.statut === 'fait'; }).length, ro = ecr ? '' : ' readonly';
+      var meta = acts.length ? faites + '/' + acts.length + ' terminé' + (faites !== 1 ? 's' : '') : 'à renseigner';
+      var envoi = ecr && acts.length && ctx.domaine && ctx.domaine('chantier');
+      var h = '<details class="ess-volet ess-plan" data-volet="plan"' + (VOLETS[c.id + '/plan'] ? ' open' : '') + '><summary>📋 Plan d\'actions <span class="ess-volet-meta">' + esc(meta) + '</span>' +
+        (acts.length ? '<span class="ess-plan-boutons"><button class="btn petit ess-export" type="button" id="ess-export">⬇ Export JSON</button>' +
+          (envoi ? '<button class="btn petit ess-envoyer" type="button" id="ess-envoyer" title="Envoyer les actions de ce plan au Suivi chantier du même projet (une action déjà envoyée n’est pas doublée)">↗ Envoyer au Suivi chantier</button>' : '') + '</span>' : '') +
+        '</summary><div class="ess-volet-corps">';
+      h += acts.length ? acts.map(function (x) {
+        var id = esc(x.id), fait = x.statut === 'fait', notes = x.notes || [];
+        return '<div class="ess-act' + (fait ? ' fait' : '') + '" id="ess-act-' + id + '" data-act="' + id + '">' +
+          '<div class="ess-act-tete">' +
+          '<button type="button" class="ess-act-case' + (fait ? ' coche' : '') + '" data-act-case="' + id + '" aria-pressed="' + fait + '" title="' + (fait ? 'Marquer à faire' : 'Marquer terminé') + '" aria-label="' + (fait ? 'Marquer à faire' : 'Marquer terminé') + '"' + (ecr ? '' : ' disabled') + '>' + (fait ? '<span>✓</span>' : '') + '</button>' +
+          '<textarea class="ess-act-desc" rows="1" id="ess-a-' + id + '-description" data-el="' + id + '" data-champ="description" maxlength="' + R.MAX.action + '" placeholder="Description de l\'action…" aria-label="Description de l\'action"' + ro + '>' + esc(x.description) + '</textarea>' +
+          (ecr ? '<button type="button" class="ess-act-suppr" data-act-suppr="' + id + '" title="Supprimer" aria-label="Supprimer cette action">🗑</button>' : '') + '</div>' +
+          '<div class="ess-act-meta"><label for="ess-a-' + id + '-responsable">Responsable</label><input type="text" class="ess-act-resp" id="ess-a-' + id + '-responsable" data-el="' + id + '" data-champ="responsable" maxlength="' + R.MAX.court + '" value="' + esc(x.responsable) + '" placeholder="Nom…"' + ro + '>' +
+          '<label for="ess-a-' + id + '-echeance">Échéance</label><input type="date" class="ess-act-ech" id="ess-a-' + id + '-echeance" data-el="' + id + '" data-champ="echeance" value="' + esc(x.echeance) + '"' + ro + '></div>' +
+          (notes.length ? '<div class="ess-act-notes">' + notes.map(function (n) {
+            return '<div class="ess-act-note"><span>↳ ' + esc(n.texte) + '</span>' + (ecr ? '<button type="button" class="ess-act-note-suppr" data-note-suppr="' + esc(n.id) + '" data-act="' + id + '" title="Supprimer" aria-label="Supprimer la note">✕</button>' : '') + '</div>';
+          }).join('') + '</div>' : '') +
+          (ecr ? '<div class="ess-act-note-champ"><input type="text" id="ess-a-' + id + '-note" data-note-ajout="' + id + '" data-garder maxlength="' + R.MAX.note + '" placeholder="Ajouter une note — Entrée pour valider" aria-label="Ajouter une note"></div>' : '') +
+          '</div>';
+      }).join('') : '<p class="ess-plan-vide">Aucune action pour l\'instant.</p>';
+      if (ecr) {
+        h += '<div class="ess-ajout ess-plan-ajout"><input id="ess-plan-ajout" type="text" data-garder maxlength="' + R.MAX.action + '" placeholder="Nouvelle action — Entrée pour ajouter" aria-label="Nouvelle action">' +
+          '<button class="btn prim petit" type="button" id="ess-plan-ajouter">+ Ajouter</button></div>';
+      }
+      return h + '</div></details>';
     }
 
     /** Carte d'un point (v19 renderPointCard E:5296). */
@@ -668,6 +712,7 @@
       });
       ecran.innerHTML = contenu();
       Object.keys(garde).forEach(function (id) { var i = document.getElementById(id); if (i && ecran.contains(i)) i.value = garde[id]; });
+      ajusterPlan();
       montre = copie(doc); affiche = signer(montre); attendue = false; vus = {};
       if (V && V.apresPeinture) V.apresPeinture();
       if (lu) { var c = courante(); if (c) noterMemo(cleP, { cmp: c.id }); }
@@ -743,6 +788,7 @@
       var t = e.target;
       if (t.closest('[data-pc-zone]')) { e.preventDefault(); verdictClic(e); return; }   // ni ouverture du point, ni glisser (v19 : capture)
       if (t.closest('#ess-retour')) { e.preventDefault(); retourTableau(); return; }
+      if (planClic(e)) return;
       if (t.closest('#ess-creer-campagne')) { nouvelleCampagne(); return; }
       if (t.closest('#ess-ajouter')) {
         var i = ecran.querySelector('#ess-ajout'), v = i ? i.value.trim() : '';
@@ -763,6 +809,12 @@
     });
     ecran.addEventListener('keydown', function (e) {
       var t = e.target;
+      // plan d'actions (v19 E:2817, E:2830) : Entrée ajoute la note ou l'action ; champ vide → rien
+      if (e.key === 'Enter' && (t.id === 'ess-plan-ajout' || (t.hasAttribute && t.hasAttribute('data-note-ajout')))) {
+        e.preventDefault();
+        if (t.id === 'ess-plan-ajout') ajouterAction(t); else ajouterNote(t);
+        return;
+      }
       if (t.id === 'ess-ajout' && e.key === 'Enter') {
         e.preventDefault();
         var v = t.value.trim();
@@ -777,6 +829,99 @@
       }
       if (t.classList && t.classList.contains('ess-carte') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ouvrirPoint(t.getAttribute('data-id')); }
     });
+
+    /* ---- 📋 Plan d'actions (v19 E:2644-2838) : chaque geste est une op ; le plan se repeint à son retour ---- */
+    /** Écrit puis repeint (v19 : render() après chaque geste du plan) ; le champ où l'on est garde focus et curseur. */
+    function gestePlan(x) {
+      return ecrire(x).then(function (d) { if (vivante() && !enVol) peindreTout(); return d; }, function (err) { ui.toast(err.message, 'nok'); throw err; });
+    }
+    /** « Nouvelle action — Entrée pour ajouter » et « + Ajouter » : champ vide → rien (A9 ; v19 createActionItem). */
+    function ajouterAction(i) {
+      var c = courante(), v = i ? i.value.trim() : '';
+      if (!c || !v || !saisieOk()) return;
+      i.value = '';
+      gestePlan({ operation: 'creerAction', campagne: c.id, description: v, creeLe: new Date().toISOString() }).catch(function () { if (vivante() && !i.value) i.value = v; });
+    }
+    /** « Ajouter une note — Entrée pour valider » (v19 addActionNote : texte rogné, jamais vide). */
+    function ajouterNote(i) {
+      var v = i.value.trim(), id = i.getAttribute('data-note-ajout');
+      if (!v || !saisieOk()) return;
+      i.value = '';
+      gestePlan({ operation: 'ajouterNote', action: id, texte: v, creeLe: new Date().toISOString() }).catch(function () { if (vivante() && !i.value) i.value = v; });
+    }
+    /** Clics du plan : ⬇, ↗, case, 🗑, ✕ de note, + Ajouter. Rend vrai si le clic était pour lui. */
+    function planClic(e) {
+      var t = e.target, b;
+      if ((b = t.closest('#ess-export'))) { e.preventDefault(); exporterPlan(); return true; }        // v19 preventDefault : le volet ne se replie pas
+      if ((b = t.closest('#ess-envoyer'))) { e.preventDefault(); envoyerAuSuivi(b); return true; }
+      if ((b = t.closest('#ess-plan-ajouter'))) { ajouterAction(ecran.querySelector('#ess-plan-ajout')); return true; }
+      if ((b = t.closest('[data-act-case]'))) {
+        if (b.disabled || !saisieOk()) return true;
+        var id = b.getAttribute('data-act-case'), act = R.trouverAction(montre || doc, id) || R.trouverAction(doc, id);
+        if (!act) return true;
+        // v19 updateActionItem(status) : « fait » pose la date de fin, « à faire » l'efface (règle partagée)
+        gestePlan({ operation: 'modifier', id: id, champs: { statut: act.statut === 'fait' ? 'a-faire' : 'fait' }, avant: { statut: act.statut } }).catch(function () {});
+        return true;
+      }
+      if ((b = t.closest('[data-act-suppr]'))) {
+        var ida = b.getAttribute('data-act-suppr');
+        question('Supprimer l’action', 'Supprimer cette action ?').then(function (oui) {
+          if (oui && vivante()) gestePlan({ operation: 'supprimerAction', id: ida }).catch(function () {});
+        });
+        return true;
+      }
+      if ((b = t.closest('[data-note-suppr]'))) {   // v19 deleteActionNote : sans question
+        gestePlan({ operation: 'supprimerNote', action: b.getAttribute('data-act'), note: b.getAttribute('data-note-suppr') }).catch(function () {});
+        return true;
+      }
+      return false;
+    }
+    /** ⬇ Export JSON (v19 exportActionPlan) : format v19 exact, « plan-actions-<campagne>-<jour>.json ». */
+    function exporterPlan() {
+      var c = courante(); if (!c) return;
+      var data = R.exportPlan(c, p.nom);
+      if (!data) { avertir('Plan d’actions', 'Le plan d\'actions est vide.'); return; }
+      ui.telecharger(R.nomPlanActions(c), JSON.stringify(data, null, 2), 'application/json');
+    }
+    /**
+     * Ajout X4 : « ↗ Envoyer au Suivi chantier » — le même chemin que le fichier exporté puis importé dans le Suivi (v19 :
+     * ⬇ puis « 📂 Importer une sauvegarde ») : ESSAIS_.exportPlan, lu par CHANTIER_.lireSauvegarde, écrit par l'op
+     * importerActions du Suivi du MÊME projet. Une action déjà envoyée n'est pas doublée (id d'origine).
+     */
+    var envoiSuivi = false;
+    function envoyerAuSuivi(b) {
+      var c = courante();
+      if (!c || !ecr || envoiSuivi || !(ctx.domaine && ctx.domaine('chantier'))) return;
+      var data = R.exportPlan(c, p.nom);
+      if (!data) { avertir('Plan d’actions', 'Le plan d\'actions est vide.'); return; }
+      var r = CHANTIER_.lireSauvegarde(data);
+      if (!r.ok) { ui.toast(r.message, 'nok'); return; }
+      envoiSuivi = true; b.disabled = true;
+      var deja = function (d) { var s = {}; ((d && d.actions) || []).concat((d && d.supprimees) || []).forEach(function (z) { s[z.id] = true; if (z.importDe) s[z.importDe] = true; }); return s; };
+      var avant = null;
+      (M.chantier(code, projet) ? Promise.resolve(M.chantier(code, projet)) : M.lireDocument('chantier', code, projet, true)).then(function (d) {
+        avant = deja(d);
+        return M.chantierAppliquer(code, projet, { operation: 'importerActions', actions: r.actions });
+      }).then(function (d) {
+        var n = r.actions.filter(function (x) { return !avant[x.source]; }).length;
+        ui.toast(n + ' action(s) envoyée(s) au Suivi chantier' + (d && d._local ? ' — ' + M.quandEnvoi() : ''), d && d._local ? 'info' : 'ok');
+      }).then(null, function (err) { ui.toast(err.message, 'nok'); }).then(function () {
+        envoiSuivi = false;
+        var bb = ecran.querySelector('#ess-envoyer'); if (bb) bb.disabled = false;
+      });
+    }
+    /** alert v19 : une fenêtre au même texte, bouton OK. */
+    function avertir(titre, texte) { ui.modale({ titre: titre, corps: paragraphes(texte), actions: [{ libelle: 'OK', prim: true }] }); }
+    /** Description d'une action : la zone grandit avec son texte (v19 oninput / onfocus : height = scrollHeight). */
+    function ajuster(t) {
+      if (!t || !t.classList || !t.classList.contains('ess-act-desc')) return;
+      t.style.height = 'auto';
+      if (t.scrollHeight) t.style.height = t.scrollHeight + 'px';
+    }
+    function ajusterPlan() { [].forEach.call(ecran.querySelectorAll('.ess-plan[open] .ess-act-desc'), ajuster); }
+    ecran.addEventListener('input', function (e) { ajuster(e.target); });
+    ecran.addEventListener('focusin', function (e) { ajuster(e.target); });
+    ecran.addEventListener('toggle', function (e) { if (e.target && e.target.classList && e.target.classList.contains('ess-plan') && e.target.open) ajusterPlan(); }, true);
 
     /* ---- ⠿ à la souris (v19 : glisser HTML5, classes dragging / drag-over) ---- */
     var glisse = null;

@@ -10,7 +10,7 @@
    Les identifiants créés dérivent de l'identifiant de la modification (op) : un point créé hors ligne garde son id.
    Le type d'un élément se lit au préfixe de son id : cmp- (campagne), pt- (point), ess- (essai), cri- (critère),
    act- (action du plan). Jours : « jour local » de l'appareil pour un essai (v19 jourLocalISO_), jour de Paris pour
-   la révision et les noms de fichiers (v19 SUITE.jourLocal, R13). Pas ici : IA, sauvegarde, boucles, documents (E5-E8). */
+   la révision et les noms de fichiers (v19 SUITE.jourLocal, R13). Ce qui reste à lever (E5) : modèle de la punch list et export du plan d’actions au format v19. Pas ici : IA, sauvegarde, boucles, dossier complet (E6-E8). */
 var ESSAIS_ = (function () {
   /** Codes de statut v19 (statusLabel E:1417). */
   var STATUTS = ['auto', 'draft', 'todo', 'wip', 'ok', 'nok', 'reserve', 'observation', 'pending'];
@@ -940,6 +940,85 @@ var ESSAIS_ = (function () {
     return max;
   }
 
+  /* ---------- Ce qui reste à lever : punch list, export du plan d'actions (E5) ---------- */
+
+  /**
+   * Ce qui reste à lever sur un point (v19 punchDetails_ E:5931) : seuls les essais qui COMPTENT pour son statut (un rejet
+   * dépassé n'est plus « à lever », L1-AT-94). → [{ genre: 'reserve' | 'critere' | 'conclusion', essai, texte }] ; le
+   * document met « <b>essai</b> — texte » (ou « <i>Conclusion :</i> texte ») ; liste vide : « — ».
+   *   reserve : « accepté sous réserve : <motif | motif non précisé> » ;
+   *   critere : « <description | critère> : NOK » (binaire) ou « … : mesuré 2,6 s, accepté ≤ 2 s » (unité ajoutée si la
+   *             mesure n'en porte pas ; attendu : les bornes, sinon l'attendu en clair).
+   */
+  function punchDetails(p) {
+    var l = [], compte = statutPoint(p).compte || [];
+    ((p && p.essais) || []).forEach(function (v, k) {
+      if (compte.indexOf(k) < 0) return;
+      var nom = vide_(v.nom) || 'Essai';
+      if (statutEssai(v) === 'reserve') l.push({ genre: 'reserve', essai: nom, texte: 'accepté sous réserve : ' + (vide_(v.motif).trim() ? vide_(v.motif) : 'motif non précisé') });
+      (v.criteres || []).forEach(function (c) {
+        if (statutCritere(c) !== 'nok') return;
+        var bin = c.type === 'binaire', u = bin ? '' : vide_(c.unite).trim(), m = vide_(c.mesure);
+        l.push({ genre: 'critere', essai: nom, texte: (vide_(c.description) || 'critère') + ' : ' +
+          (bin ? 'NOK' : 'mesuré ' + (m || '?') + (u && !/[a-zA-Zµ°%Ω]/.test(m) ? ' ' + u : '') + ', accepté ' + (bornes(c) || attenduTexte(c))) });
+      });
+    });
+    if (p && vide_(p.conclusion).trim()) l.push({ genre: 'conclusion', essai: '', texte: vide_(p.conclusion).trim() });
+    return l;
+  }
+  /**
+   * Modèle de la punch list d'une campagne (v19 punchListHtml_ E:5947), par statut EFFECTIF : { nom, client, machine, site,
+   * revision, total, nok, reserve, observation (points : { ref, titre, categorie, details }), ouverts (réf. des points
+   * à tester, en cours ou brouillons : « pas encore tranchés »), actions (actions non faites : { description, responsable,
+   * echeance, notes: [textes] }) }.
+   */
+  function punchModele(c) {
+    var pts = (c && c.points) || [], r = { nom: vide_(c && c.nom), client: vide_(c && c.client), machine: vide_(c && c.machine), site: vide_(c && c.site),
+      revision: vide_(c && c.revision), total: pts.length, nok: [], reserve: [], observation: [], ouverts: [], actions: [] };
+    pts.forEach(function (p) {
+      var s = statutEffectif(p), o = { ref: vide_(p.ref), titre: vide_(p.titre), categorie: vide_(p.categorie), details: punchDetails(p) };
+      if (s === 'nok' || s === 'reserve' || s === 'observation') r[s].push(o);
+      else if (s === 'todo' || s === 'wip' || s === 'draft') r.ouverts.push(o.ref);
+    });
+    r.actions = ((c && c.actions) || []).filter(function (x) { return x && x.statut !== 'fait'; }).map(function (x) {
+      return { description: vide_(x.description), responsable: vide_(x.responsable), echeance: vide_(x.echeance), notes: (x.notes || []).map(function (n) { return vide_(n && n.texte); }) };
+    });
+    return r;
+  }
+  /**
+   * Nom du projet porté par l'export (v19 exportActionPlan E:2716) : le nom du projet v2, sauf un nom technique « _… » ;
+   * sinon le nom de la campagne normalisé pour le Suivi chantier (sans accents, MAJUSCULES, sans apostrophes ni
+   * guillemets, autre signe → espace) ; « ESSAIS » sans nom.
+   */
+  function projetExport(c, nomProjet) {
+    var p = vide_(nomProjet).trim();
+    if (p && p.charAt(0) !== '_') return { nom: p, existe: true };
+    var n = (vide_(c && c.nom) || 'ESSAIS').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+      .replace(/['"`]/g, '').replace(/[^A-Z0-9 \-_]/g, ' ').replace(/\s+/g, ' ').trim();
+    return { nom: n, existe: false };
+  }
+  /**
+   * ⬇ Export JSON du plan d'actions, au format v19 EXACT (exportActionPlan E:2708 : l'état du Suivi Chantier v19, lu par sa
+   * « 📂 Importer une sauvegarde », A14) : { items, projects: [p], crCounters: { p: 0 }, crLabels, activeProject: p }.
+   * Statut v2 « fait » → done, sinon todo (v19 : statut du Chantier gardé, autre valeur → todo). null si le plan est vide.
+   */
+  function exportPlan(c, nomProjet) {
+    var acts = (c && c.actions) || [];
+    if (!acts.length) return null;
+    var pr = projetExport(c, nomProjet), p = pr.nom, cr = {}, lab = {};
+    cr[p] = 0;
+    if (!pr.existe) lab[p] = p;
+    return {
+      items: acts.map(function (x) {
+        return { id: x.id, project: p, type: 'action', description: vide_(x.description), responsible: vide_(x.responsable), deadline: vide_(x.echeance),
+          status: x.statut === 'fait' ? 'done' : 'todo',
+          notes: (x.notes || []).map(function (n) { return { id: n.id, text: vide_(n.texte), createdAt: n.creeLe, isNew: false, reply: null }; }),
+          createdAt: x.creeLe, isNew: false, completedAt: x.termineLe || null };
+      }),
+      projects: [p], crCounters: cr, crLabels: lab, activeProject: p
+    };
+  }
+
   /* ---------- Jours (R13 : la v19 telle quelle) ---------- */
 
   /** Jour local de l'appareil 'AAAA-MM-JJ' (v19 jourLocalISO_ : un essai, le verdict rapide). */
@@ -990,6 +1069,7 @@ var ESSAIS_ = (function () {
     statutCritere: statutCritere, statutEssai: statutEssai, libelle: libelle, libelleCritere: libelleCritere, resumeEssai: resumeEssai,
     attenduTexte: attenduTexte, dateEssai: dateEssai, statutPoint: statutPoint, statutEffectif: statutEffectif, noteVerdict: noteVerdict,
     progression: progression, compteFiltres: compteFiltres, filtrer: filtrer, categories: categories,
-    mesurer: mesurer, lignesJournee: lignesJournee, derniereActivite: derniereActivite
+    mesurer: mesurer, lignesJournee: lignesJournee, derniereActivite: derniereActivite,
+    punchDetails: punchDetails, punchModele: punchModele, projetExport: projetExport, exportPlan: exportPlan
   };
 })();

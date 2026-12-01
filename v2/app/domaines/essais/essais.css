@@ -43,9 +43,11 @@ button.ess-aide{background:none;padding:0;font-family:inherit;line-height:1}
 .ess-volet[open]>summary::after{transform:rotate(90deg)}
 .ess-volet>summary:hover{background:var(--panneau)}
 .ess-volet[data-tranche]>summary{cursor:not-allowed}
-/* ⬇ Export JSON du plan d'actions (v19 margin-left:auto) : poussé à droite, ▸ juste après */
-.ess-volet>summary .ess-export{margin-left:auto;font-weight:400}
-.ess-volet>summary:has(.ess-export)::after{margin-left:0}
+/* ⬇ Export JSON du plan d'actions (v19 margin-left:auto) : poussé à droite, ▸ juste après ; ↗ Envoyer (X4) à côté */
+.ess-volet>summary{flex-wrap:wrap}
+.ess-plan-boutons{margin-left:auto;display:inline-flex;flex-wrap:wrap;gap:6px;font-weight:400}
+.ess-plan-boutons .btn{min-height:max(44px,var(--cible))}
+.ess-volet>summary:has(.ess-plan-boutons)::after{margin-left:0}
 .ess-volet-meta{font-size:var(--second);color:var(--discret);font-weight:400}
 .ess-volet-corps{padding:4px 14px 14px;display:grid;gap:8px}
 .ess-volet-corps textarea{width:100%;min-height:70px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);padding:8px 10px;font:inherit;line-height:1.5;background:var(--carte);color:var(--texte);outline:none;resize:vertical}
@@ -58,6 +60,38 @@ button.ess-aide{background:none;padding:0;font-family:inherit;line-height:1}
 .ess-visa-grille label{display:grid;gap:3px;font-size:12px;color:var(--discret);text-transform:uppercase;letter-spacing:.04em;font-weight:500}
 .ess-visa-grille input{min-height:var(--cible);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);padding:0 10px;font:inherit;text-transform:none;letter-spacing:0;background:var(--carte);color:var(--texte);outline:none}
 .ess-visa-grille input:focus{border-color:var(--texte)}
+/* 📋 Plan d'actions (v19 .ap-item) : liseré gauche, terminé grisé et barré ; case de 18 px dans une cible de 44 px */
+.ess-plan-vide{margin:0 0 4px;font-size:12px;color:var(--discret)}
+.ess-act{background:var(--carte);border:1px solid var(--bord);border-left:3px solid var(--discret);border-radius:min(var(--r-carte),10px);padding:6px 12px 10px 4px}
+.ess-act.fait{border-left-color:var(--ok);opacity:.7}
+.ess-act.fait .ess-act-desc{text-decoration:line-through;color:var(--discret)}
+.ess-act-tete{display:flex;align-items:flex-start;gap:4px}
+.ess-act-case{flex:0 0 auto;width:max(44px,var(--cible));height:max(44px,var(--cible));display:grid;place-items:center;padding:0;border:0;background:none;cursor:pointer;font-size:12px;line-height:1}
+.ess-act-case::before,.ess-act-case>span{grid-area:1/1}
+.ess-act-case::before{content:'';width:18px;height:18px;border:2px solid var(--discret);border-radius:4px;background:var(--carte);box-sizing:border-box}
+.ess-act-case>span{position:relative;color:var(--carte);font-weight:700}
+.ess-act-case.coche::before{background:var(--ok);border-color:var(--ok)}
+.ess-act-case:hover:not(:disabled)::before{border-color:var(--ok)}
+.ess-act-case:disabled{cursor:default}
+.ess-volet-corps .ess-act-desc{flex:1;min-width:0;min-height:max(44px,var(--cible));font-size:13px;font-weight:500;border:0;border-radius:0;background:transparent;outline:none;padding:12px 0 4px;resize:none;line-height:1.4;font-family:inherit;color:var(--texte);overflow:hidden}
+.ess-act-suppr{flex:0 0 auto;min-width:max(44px,var(--cible));min-height:max(44px,var(--cible));border:0;background:none;cursor:pointer;font-size:14px;border-radius:min(var(--r-btn),8px)}
+.ess-act-suppr:hover{background:var(--panneau)}
+.ess-act-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:2px 0 0 8px;font-size:12px}
+.ess-act-meta label{color:var(--discret)}
+.ess-act-meta input{min-height:var(--cible);border:0;border-bottom:1px solid var(--bord);border-radius:0;background:transparent;font:inherit;font-size:12px;outline:none;padding:2px 4px;color:var(--texte)}
+.ess-act-meta input:focus{border-bottom-color:var(--texte)}
+.ess-act-resp{width:130px}.ess-act-ech{width:140px}
+.ess-act-notes{margin:8px 0 0 8px;padding-top:4px;border-top:1px solid var(--bord)}
+.ess-act-note{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--discret)}
+.ess-act-note span{flex:1;min-width:0;overflow-wrap:anywhere}
+.ess-act-note-suppr{flex:0 0 auto;min-width:max(44px,var(--cible));min-height:max(44px,var(--cible));border:0;background:none;color:var(--discret);cursor:pointer;font-size:12px}
+.ess-act-note-suppr:hover{color:var(--nok)}
+.ess-act-note-champ{display:flex;margin:6px 0 0 8px}
+.ess-act-note-champ input{flex:1;min-width:0;min-height:var(--cible);border:1px solid var(--bord);border-radius:min(var(--r-btn),8px);padding:4px 8px;font:inherit;font-size:12px;outline:none;background:var(--panneau);color:var(--texte)}
+.ess-act-note-champ input:focus{border-color:var(--texte);background:var(--carte)}
+.ess-plan-ajout input{font-size:13px;padding:8px 10px}
+.lecture .ess-act-desc,.lecture .ess-act-meta input{cursor:default}
+
 /* progression (v19 .progress) : texte puis barre ok / nok / en cours */
 .ess-progression{display:flex;align-items:center;gap:10px;font-size:var(--second);color:var(--discret);flex-wrap:wrap}
 .ess-progression strong{font-family:var(--mono);color:var(--texte)}

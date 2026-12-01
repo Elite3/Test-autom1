@@ -149,7 +149,7 @@ test('affaire non préchargée : lue au serveur avant la feuille en ligne ; hors
   couper(o2);
   const r2 = await preparer(o2);
   assert.doesNotMatch(textes(r2.modele).join('\n'), /Laver les filtres/);
-  assert.deepEqual(j(r2.modele.illisiblesModules), [{ projet: '25-031 · Usine d\'eau (projets non lus)', modules: ['Suivi Chantier', 'Interventions'] }]);
+  assert.deepEqual(j(r2.modele.illisiblesModules), [{ projet: '25-031 · Usine d\'eau (projets non lus)', modules: ['Suivi Chantier', 'Interventions', 'Essais'] }]);
   assert.match(r2.html, /⚠ Illisible, donc absent de cette feuille/);
   assert.doesNotMatch(r2.html, /✓ Rien/);
 });

@@ -28,7 +28,7 @@ export const PORTEE_DECLENCHEURS = 'https://www.googleapis.com/auth/script.scrip
  * réservée, tranche E8 : '../partage/csv.js' avant essais.js et '../partage/boucles.js' après, lus à l'appel seulement),
  * puis JOURNEE_ qui lit les règles des domaines.
  */
-const NOYAU = { css: ['ui/jetons.css', 'ui/couleurs.css', 'ui/skins.css', 'ui/polices.css', 'ui/composants.css', 'ui/coque.css'], js: ['../partage/chantier.js', '../partage/interventions.js', '../partage/essais.js', '../partage/journee.js', '../partage/affaires.js', 'noyau/rpc.js', 'noyau/ui.js', 'noyau/icones.js', 'noyau/photos.js', 'noyau/magasin.js', 'noyau/chantier-ui.js', 'noyau/depots.js', 'noyau/interventions-docs.js', 'noyau/interventions-sauvegarde.js', 'noyau/apparence.js', 'noyau/journee.js', 'noyau/app.js'] };
+const NOYAU = { css: ['ui/jetons.css', 'ui/couleurs.css', 'ui/skins.css', 'ui/polices.css', 'ui/composants.css', 'ui/coque.css'], js: ['../partage/chantier.js', '../partage/interventions.js', '../partage/essais.js', '../partage/journee.js', '../partage/affaires.js', 'noyau/rpc.js', 'noyau/ui.js', 'noyau/icones.js', 'noyau/photos.js', 'noyau/magasin.js', 'noyau/chantier-ui.js', 'noyau/depots.js', 'noyau/interventions-docs.js', 'noyau/interventions-sauvegarde.js', 'noyau/essais-docs.js', 'noyau/apparence.js', 'noyau/journee.js', 'noyau/app.js'] };
 
 function erreur(m) { console.error('✗ ' + m); process.exit(1); }
 

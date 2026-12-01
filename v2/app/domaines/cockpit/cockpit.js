@@ -34,7 +34,7 @@
       var doc = M.affaire(a.code);
       AFFAIRES_.projetsActifs(doc).forEach(function (p) {   // projets archivés (🗑) exclus
         r.push({ code: a.code, nomAffaire: a.nom, projet: p.id, cle: a.code + '/' + p.id, nom: p.nom, nomProjet: a.code + ' · ' + p.nom, libelle: a.code + ' · ' + p.nom, chantier: M.chantier(a.code, p.id) || CHANTIER_.vide(a.code, p.id),
-          interventions: M.document('interventions', a.code, p.id) });   // copie de l'appareil (lecture seule) ; null si pas chargée
+          interventions: M.document('interventions', a.code, p.id), essais: M.document('essais', a.code, p.id) });   // copies de l'appareil (lecture seule) ; null si pas chargées
       });
     });
     return r;
@@ -89,7 +89,7 @@
 
     /** Une rubrique : un intertitre par projet, puis ses lignes (v19 ckRubriqueHtml_). */
     function rubrique(titre, icone, items, id) {
-      var g = ui.groupe({ titre: titre, icone: icone, compteur: items.length, lignes: items.map(function (it) { return it.fiche ? ligneIntervention(it) : CU.ligne(it, { cockpit: true, ouvrir: true }); }) });
+      var g = ui.groupe({ titre: titre, icone: icone, compteur: items.length, lignes: items.map(function (it) { return it.fiche ? ligneIntervention(it) : it.essai ? ligneEssai(it) : CU.ligne(it, { cockpit: true, ouvrir: true }); }) });
       var rangees = g.querySelectorAll(':scope > .rangee'), prec = '';
       items.forEach(function (it, i) {
         var k = it.code + '/' + it.projet;
@@ -110,6 +110,18 @@
       return { code: '', libelle: f.titre || 'Sans titre', detail: 'Intervention à suivre' + (alerte ? ' · ' + alerte : ''),
         valeur: '<span class="rang"><a class="btn petit discret" data-ouvrir-interv="' + esc(it.code + '/' + it.projet) + '" aria-label="Ouvrir la fiche dans les Interventions" title="' + esc('Ouvrir « ' + it.nomProjet + ' » dans les Interventions') + '" href="#intervention/' + esc(it.code) + '/' + esc(it.projet) + '/' + esc(f.id) + '">' + AP2.icone('fleche') + '<span class="txt">Ouvrir</span></a></span>' };
     }
+    /**
+     * Ligne « Sous réserve » d'À débloquer (v19 apJourneeModele : rang 5, entre les « À valider » et les « Intervention à
+     * suivre » du projet, sans responsable) : « P002 titre », puis « Sous réserve · <campagne> ». Lecture seule : seul
+     * ↗ Ouvrir, qui mène au point (ajout X3 ; v19 : au module, sur le projet) et annonce « Projet X ouvert ».
+     */
+    function ligneEssai(it) {
+      var l = it.essai;
+      return { code: '', libelle: l.quoi, detail: 'Sous réserve' + (l.quand ? ' · ' + l.quand : ''),
+        valeur: '<span class="rang"><a class="btn petit discret" data-ouvrir-essai="' + esc(it.code + '/' + it.projet) + '" aria-label="Ouvrir le point dans les Essais" title="' + esc('Ouvrir « ' + it.nomProjet + ' » dans les Essais') + '" href="#essais/' + esc(it.code) + '/' + esc(it.projet) + '/' + esc(l.campagne) + '/' + esc(l.point) + '">' + AP2.icone('fleche') + '<span class="txt">Ouvrir</span></a></span>' };
+    }
+    /** Points « Sous réserve » d'un projet, si Essais est dans cette cible (sinon rien, comme les Interventions). */
+    function sousReserve(p) { return ctx.domaine && ctx.domaine('essais') && p.essais ? ESSAIS_.lignesJournee(p.essais) : []; }
     /** Fiches « À suivre » d'un projet, si Interventions est dans cette cible (C10). */
     function aSuivre(p) { return ctx.domaine && ctx.domaine('interventions') && p.interventions ? INTERVENTIONS_.fichesASuivre(p.interventions.fiches) : []; }
 
@@ -147,7 +159,7 @@
           if (e === 'aujourdhui') st.jour++;
           if (RUBRIQUES.some(function (r) { return r[0] === e; })) st.n++;
         });
-        st.n += aSuivre(p).length;   // v19 : le nombre de lignes du projet compte ses interventions à suivre
+        st.n += sousReserve(p).length + aSuivre(p).length;   // v19 : le nombre de lignes du projet compte ses essais sous réserve et ses interventions à suivre
       });
       var classes = vus.slice().sort(function (a, b) {
         var x = stats[a.cle], y = stats[b.cle];
@@ -163,8 +175,9 @@
           if (parEtat[e]) parEtat[e].push(it);
           else if (CHANTIER_.semaineProchaine(a, jour)) prochaine.push(it);
         });
-        // « Intervention à suivre » : dans À débloquer, après les « À valider » du projet (v19 rang 6) ; sans responsable,
-        // donc gardée par le filtre « Lignes » (v19 garde : « interventions à suivre » comprises)
+        // « Sous réserve » (v19 rang 5) puis « Intervention à suivre » (rang 6) : dans À débloquer, après les « À valider » du
+        // projet ; sans responsable, donc gardées par le filtre « Lignes » (v19 garde : essais et interventions compris)
+        sousReserve(p).forEach(function (l) { parEtat.debloquer.push({ code: p.code, projet: p.projet, nomProjet: p.libelle, essai: l }); });
         aSuivre(p).forEach(function (f) { parEtat.debloquer.push({ code: p.code, projet: p.projet, nomProjet: p.libelle, fiche: f }); });
       });
       var zr = $('#rubriques'); zr.innerHTML = '';
@@ -191,8 +204,8 @@
     function peindreSurveiller(prochaine) {
       var zs = $('#surveiller'); zs.innerHTML = '';
       var maintenant = Date.now(), D = [];
-      // dernière activité : chantier et Interventions du projet (v19 synDerniereActivite_ : tous modules ; L1-AT-65)
-      vus.forEach(function (p) { var d = CHANTIER_.dormant(p.chantier, maintenant, INTERVENTIONS_.derniereActivite(p.interventions)); if (d) D.push({ p: p, ouvertes: d.ouvertes, jours: d.jours }); });
+      // dernière activité : chantier, Interventions et Essais du projet (v19 synDerniereActivite_ : tous modules ; L1-AT-65, A18)
+      vus.forEach(function (p) { var d = CHANTIER_.dormant(p.chantier, maintenant, JOURNEE_.autreActivite(p)); if (d) D.push({ p: p, ouvertes: d.ouvertes, jours: d.jours }); });
       D.sort(function (a, b) { return (b.jours - a.jours) || a.p.libelle.localeCompare(b.p.libelle, 'fr', { sensitivity: 'base' }); });
       var N = prochaine.slice().sort(function (a, b) { return String(a.action.echeance).localeCompare(String(b.action.echeance)) || a.nomProjet.localeCompare(b.nomProjet, 'fr', { sensitivity: 'base' }); });
       if (!D.length && !N.length) return;
@@ -475,6 +488,8 @@
       if (e.target.closest('[data-journee]')) { AP2.journee.ouvrir(ctx, { apres: peindre }); return; }
       var oi = e.target.closest('[data-ouvrir-interv]');
       if (oi) { CU.annoncerOuverture(oi.dataset.ouvrirInterv); return; }   // le lien ouvre la fiche ; « Projet X ouvert » (v19)
+      var oe = e.target.closest('[data-ouvrir-essai]');
+      if (oe) { CU.annoncerOuverture(oe.dataset.ouvrirEssai); return; }    // le lien ouvre le point ; « Projet X ouvert » (v19 ouvrirDepuisSynthese_, A19)
       var a = e.target.closest('[data-aller]');
       if (a) { var c = document.getElementById(a.dataset.aller); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
       if (e.target.closest('[data-cksurv]')) { survDeplie = !survDeplie; peindre(); return; }

@@ -8,9 +8,9 @@ import vm from 'node:vm';
 const lire = f => readFileSync(new URL('../partage/' + f, import.meta.url), 'utf8');
 const ctx = {};
 vm.createContext(ctx);
-// ordre volontairement inverse : journee.js ne lit CHANTIER_ et INTERVENTIONS_ qu'à l'appel (Apps Script ne garantit pas l'ordre)
-for (const f of ['journee.js', 'interventions.js', 'chantier.js']) vm.runInContext(lire(f), ctx);
-const { JOURNEE_: J, CHANTIER_: C, INTERVENTIONS_: I } = ctx;
+// ordre volontairement inverse : journee.js ne lit CHANTIER_, INTERVENTIONS_ et ESSAIS_ qu'à l'appel (Apps Script ne garantit pas l'ordre)
+for (const f of ['journee.js', 'essais.js', 'interventions.js', 'chantier.js']) vm.runInContext(lire(f), ctx);
+const { JOURNEE_: J, CHANTIER_: C, INTERVENTIONS_: I, ESSAIS_: E } = ctx;
 const N = o => JSON.parse(JSON.stringify(o));
 const AUJ = '2026-12-01';                 // mardi : fin de semaine dimanche 06/12, semaine prochaine jusqu'au 13/12
 const MAINTENANT = Date.parse('2026-12-01T08:00:00Z');
@@ -207,6 +207,64 @@ test('projets qui dorment (C6, v19 « tous modules ») : plus de 30 jours ; acti
   assert.ok(vieux);
 });
 
+/** Document Essais : une campagne « FAT » avec un point sous réserve, un rejeté, un validé (statuts effectifs, v19 R:5831). */
+function essais(nomCampagne = 'FAT armoire', le = '2026-11-28T08:00:00.000Z') {
+  const d = E.vide('24-117', 'p1'), ap = (x, op) => E.appliquer(d, x, { par: 'x', le, op });
+  ap({ operation: 'creerCampagne', nom: nomCampagne }, 'op-cmp');
+  ap({ operation: 'creerPoint', campagne: 'cmp-cmp', titre: 'Débit pompe' }, 'op-p1');
+  ap({ operation: 'creerPoint', campagne: 'cmp-cmp', titre: 'Arrêt d\'urgence' }, 'op-p2');
+  ap({ operation: 'creerPoint', campagne: 'cmp-cmp', titre: 'Isolement' }, 'op-p3');
+  ap({ operation: 'creerEssai', point: 'pt-p1', date: '2026-11-28', verdict: 'reserve', motif: 'Vanne V3' }, 'op-e1');
+  ap({ operation: 'creerEssai', point: 'pt-p2', date: '2026-11-28', verdict: 'nok' }, 'op-e2');
+  ap({ operation: 'creerEssai', point: 'pt-p3', date: '2026-11-28', verdict: 'ok' }, 'op-e3');
+  return d;
+}
+
+test('Essais (E5, v19 R:5913) : « Sous réserve » au rang 5, entre les « À valider » et les « Intervention à suivre » ; rejeté jamais ; quand = campagne ; compteur ; ids du point', () => {
+  const p = Object.assign(projet('24-117', 'p1', 'T', chantier([act('Valider LT-101', 'a-valider', null, 'Paul')]), interv([fiche('Fuite', 'a-suivre', { id: 'int-f' })])), { essais: essais() });
+  const m = modele([p], { suivis: { interventions: true, essais: true } });
+  assert.deepEqual(m.projets[0].lignes.map(l => [l.rang, l.type, l.etiquette, l.quoi, l.qui, l.quand]), [
+    [4, 'avalider', 'À valider', 'Valider LT-101', 'Paul', ''],
+    [5, 'essai', 'Sous réserve', 'P001 Débit pompe', '', 'FAT armoire'],
+    [6, 'interv', 'Intervention à suivre', 'Fuite', '', '']], 'le rejeté P002 n\'apparaît jamais (L1-AT-96), ni le validé');
+  const l = m.projets[0].lignes[1];
+  assert.deepEqual([l.code, l.projet, l.campagne, l.point], ['24-117', 'p1', 'cmp-cmp', 'pt-p1'], 'de quoi mener au point (F9, ajout X3)');
+  assert.equal(m.compteurs.essais, 1);
+  // sans responsable : gardée par le filtre « Lignes » (v19 : « essais sous réserve » compris)
+  const f = modele([p], { suivis: { interventions: true, essais: true }, qui: 'Thomas' });
+  assert.deepEqual(f.projets[0].lignes.map(l => l.type), ['essai', 'interv']);
+  assert.equal(f.compteurs.essais, 1);
+  // non suivi (Essais hors de la cible) : ni ligne ni compte
+  const ns = modele([p]);
+  assert.deepEqual([ns.compteurs.essais, ns.projets[0].lignes.some(l => l.type === 'essai')], [null, false]);
+  // la page A4 : la ligne, le compteur « Sous réserve »
+  const h = J.html(m);
+  assert.match(h, /<tr class="l-essai"><td class="ck"><div class="bx">&nbsp;<\/div><\/td><td class="et">Sous réserve<\/td><td class="q">P001 Débit pompe<\/td><td class="d">FAT armoire<\/td><\/tr>/);
+  assert.match(h, /<td class=""><b>1<\/b><span>Sous réserve<\/span><\/td>/);
+  assert.doesNotMatch(h, /pt-p1|cmp-cmp/, 'les ids ne vont jamais sur le papier');
+});
+
+test('Essais illisibles : « Essais » dans illisiblesModules (jamais vide) ; aucun sous réserve : « ✓ Rien … aucun essai sous réserve … » ; « 💤 » compte l\'activité des Essais (A18)', () => {
+  const ill = modele([Object.assign(projet('24-117', 'p1', 'T', chantier([])), { essais: null })], { suivis: { interventions: true, essais: true } });
+  assert.deepEqual(N(ill.illisiblesModules), [{ projet: '24-117 · T', modules: ['Essais'] }]);
+  assert.equal(ill.compteurs.essais, 0);
+  assert.match(J.html(ill), /⚠ Illisible, donc absent de cette feuille : <b>24-117 · T<\/b> \(Essais\)/);
+  assert.doesNotMatch(J.html(ill), /✓ Rien/);
+  const d = essais(); d.campagnes[0].points.splice(0, 1);   // plus de point sous réserve : un rejeté et un validé
+  const rien = modele([Object.assign(projet('24-117', 'p1', 'T', chantier([])), { essais: d })], { suivis: { interventions: true, essais: true } });
+  assert.equal(rien.compteurs.essais, 0);
+  assert.match(J.html(rien), /✓ Rien en retard, rien qui tombe d’ici après-demain, rien à valider, aucun essai sous réserve, aucune intervention à suivre\./);
+  // projets qui dorment : un chantier sans écriture depuis 61 jours dort… sauf si les Essais du projet ont bougé il y a 5 jours
+  const ch = le => Object.assign(chantier([act('A', 'a-faire', null, '', { cree: { par: 'x', le } })]), { modifie: { le } });
+  const m = modele([
+    Object.assign(projet('24-117', 'p1', 'Essais récents', ch('2026-10-01T08:00:00.000Z')), { essais: essais('FAT', '2026-11-26T08:00:00.000Z') }),
+    Object.assign(projet('24-117', 'p2', 'Essais anciens', ch('2026-10-01T08:00:00.000Z')), { essais: essais('FAT', '2026-09-01T08:00:00.000Z') })
+  ], { suivis: { interventions: true, essais: true } });
+  assert.deepEqual(N(m.dormants).map(x => [x.projet, x.jours]), [['24-117 · Essais anciens', 61]]);
+  assert.equal(J.autreActivite({ interventions: null, essais: essais('FAT', '2026-11-26T08:00:00.000Z') }), '2026-11-26T08:00:00.000Z');
+  assert.equal(J.autreActivite({ interventions: interv([fiche('X', 'terminee', { cree: { par: 'x', le: '2026-11-01T08:00:00.000Z' }, modifie: { par: 'x', le: '2026-11-29T08:00:00.000Z' } })]), essais: essais('FAT', '2026-11-26T08:00:00.000Z') }), '2026-11-29T08:00:00.000Z', 'la plus récente des deux');
+});
+
 test('texteQuand : les quatre formes et les accords', () => {
   assert.equal(J.texteQuand({ auto: true, heure: '06:04' }), 'Préparée automatiquement à 06:04');
   assert.equal(J.texteQuand({ jour: '01/12/2026', heure: '07:42', lu: '07:41' }), 'Imprimée le 01/12/2026 à 07:42 — données lues à 07:41');
@@ -265,7 +323,7 @@ test('page A4 (v19 apJourneeHtml) : ordre des sections, compteurs, « — », bl
 });
 
 test('page A4 : « ✓ Rien… » sans la clause d\'un module non suivi ; « Rien à signaler… incomplète » dès qu\'une lecture échoue', () => {
-  const vide = [Object.assign(projet('24-117', 'p1', 'T', chantier([])), { essais: {} })];   // essais : point d'entrée du module à venir
+  const vide = [Object.assign(projet('24-117', 'p1', 'T', chantier([])), { essais: E.vide('24-117', 'p1') })];
   assert.match(J.html(modele(vide, { suivis: { interventions: true, essais: true } })), /<div class="rien">✓ Rien en retard, rien qui tombe d’ici après-demain, rien à valider, aucun essai sous réserve, aucune intervention à suivre\.<\/div>/, 'v19 entière quand tout est suivi');
   assert.match(J.html(modele(vide)), /<div class="rien">✓ Rien en retard, rien qui tombe d’ici après-demain, rien à valider, aucune intervention à suivre\.<\/div>/, 'sans Essais');
   assert.match(J.html(modele(vide, { suivis: { interventions: false, essais: false } })), /<div class="rien">✓ Rien en retard, rien qui tombe d’ici après-demain, rien à valider\.<\/div>/);
