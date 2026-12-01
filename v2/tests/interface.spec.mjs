@@ -404,6 +404,32 @@ assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/
   assert.equal(await j.$eval('#ch-f-qui', s => s.selectedOptions[0].textContent), 'Tout le monde');
   assert.match(await j.textContent('#rubriques'), /Reprendre le câblage/);
   assert.equal(await j.evaluate(() => localStorage.getItem('ap2:journee:qui')), 'Sylvie', 'clé intacte');
+  // stockage de l'appareil plein ou refusé (le magasin y range tous les documents) : le filtre choisi s'applique quand
+  // même pour la session, simplement sans être retenu (comme les réglages d'apparence)
+  await j.evaluate(() => {
+    const o = Storage.prototype.setItem; window.__setItem = o;
+    Storage.prototype.setItem = function (k, v) { if (k === 'ap2:journee:qui') throw new DOMException('quota', 'QuotaExceededError'); return o.call(this, k, v); };
+  });
+  await j.selectOption('#ch-f-qui', 'Paul');
+  await j.waitForSelector('#chiffres:has-text("En retard @Paul")');
+  assert.equal(await j.inputValue('#ch-f-qui'), 'Paul', 'le choix reste affiché');
+  assert.doesNotMatch(await j.textContent('#rubriques'), /Reprendre le câblage/, 'filtre appliqué malgré l\'écriture refusée');
+  assert.equal(await j.evaluate(() => localStorage.getItem('ap2:journee:qui')), 'Sylvie', 'rien d\'écrit');
+  await j.evaluate(() => { location.hash = 'affaires'; });
+  await j.waitForSelector('#liste .rangee-ligne');
+  await j.evaluate(() => { location.hash = 'cockpit'; });
+  await j.waitForSelector('#chiffres:has-text("En retard @Paul")');
+  assert.equal(await j.inputValue('#ch-f-qui'), 'Paul', 'gardé pour la session');
+  // stockage rendu : l'écriture suivante repart sur l'appareil
+  await j.evaluate(() => { Storage.prototype.setItem = window.__setItem; });
+  await j.selectOption('#ch-f-qui', '');
+  await j.waitForFunction(() => /Reprendre le câblage/.test(document.querySelector('#rubriques').textContent));
+  assert.equal(await j.evaluate(() => localStorage.getItem('ap2:journee:qui')), '', 'écrit de nouveau sur l\'appareil');
+  await j.evaluate(() => { localStorage.setItem('ap2:journee:qui', 'Sylvie'); location.hash = 'affaires'; });
+  await j.waitForSelector('#liste .rangee-ligne');
+  await j.evaluate(() => { location.hash = 'cockpit'; });
+  await j.waitForSelector('#ch-f-qui');
+  assert.equal(await j.inputValue('#ch-f-qui'), '', 'la clé de l\'appareil fait de nouveau foi');
   // « 💤 Projets qui dorment » : un chantier sans écriture depuis 60 jours dort… tant qu'aucune fiche d'intervention récente ne bouge
   await j.evaluate(() => {
     const a = Affaires_.lire({ code: '24-117' }), prj = a.projets[2].id, dossier = Affaires_.dossierDe_('24-117'), nom = Chantier_.fichier(prj), lu = Stockage_.lireJson(dossier, nom);

@@ -515,7 +515,6 @@ var INTERVENTIONS_ = (function () {
     var d = String(f.date || ''), j = /^\d{4}-\d{2}-\d{2}$/.test(d) ? fmtDate(d) : d;
     return '📋 ' + (String(f.numero || '') || 'sans n°') + (j ? ' · ' + j : '') + ' · ' + (LIBELLES[f.statut] || String(f.statut || ''));
   }
-  /** Fiches « À suivre » d'un projet, dans l'ordre du document (v19 synMesurerInterv_ : lignes « Intervention à suivre » du Cockpit). */
   /** Dernière écriture connue dans le document (ISO), ou '' (null : '') — pour « 💤 Projets qui dorment » (v19 : tous modules). */
   function derniereActivite(doc) {
     if (!doc) return '';
@@ -528,6 +527,7 @@ var INTERVENTIONS_ = (function () {
     });
     return max;
   }
+  /** Fiches « À suivre » d'un projet, dans l'ordre du document (v19 synMesurerInterv_ : lignes « Intervention à suivre » du Cockpit). */
   function fichesASuivre(fiches) { return (fiches || []).filter(function (f) { return f && f.statut === 'a-suivre'; }); }
   /**
    * Règle « toutes terminées → À valider » (v19 intAppliquer_) : actions ouvertes (non archivées, non terminées) dont

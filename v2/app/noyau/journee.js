@@ -6,15 +6,22 @@
 (function () {
   var AP2 = window.AP2 = window.AP2 || {};
   var CLE_QUI = 'ap2:journee:qui';
+  /* Copie en mémoire (comme apparence.js) : stockage plein (le magasin y range tous les documents) ou refusé (bac à
+     sable), le choix vaut pour la session au lieu de retomber sur l'ancienne valeur de la clé à la repeinture suivante. */
+  var memoire = '', refuse = false;
 
   AP2.journee = {
     CLE_QUI: CLE_QUI,
-    /** Le responsable retenu sur cet appareil ('' = tout le monde ; stockage indisponible : ''). */
-    qui: function () { try { return localStorage.getItem(CLE_QUI) || ''; } catch (e) { return ''; } },
-    /** Retient le responsable choisi ; un stockage refusé ne bloque rien (v19 Suivi:2330). */
+    /** Le responsable retenu ('' = tout le monde) : la clé de l'appareil ; écriture ou lecture refusée : la copie de la session. */
+    qui: function () {
+      if (refuse) return memoire;
+      try { return localStorage.getItem(CLE_QUI) || ''; } catch (e) { return memoire; }
+    },
+    /** Retient le responsable choisi ; un stockage refusé ne bloque rien : le choix vaut pour la session (v19 Suivi:2330). */
     retenirQui: function (v) {
-      try { localStorage.setItem(CLE_QUI, String(v || '')); }
-      catch (e) { console.warn('[cockpit] filtre non retenu sur cet appareil :', e); }
+      memoire = String(v || '');
+      try { localStorage.setItem(CLE_QUI, memoire); refuse = false; }
+      catch (e) { refuse = true; console.warn('[cockpit] filtre non retenu sur cet appareil (gardé pour la session) :', e); }
     },
     /**
      * Projets de la feuille (entrée `projets` de JOURNEE_.modele) : affaires en cours de l'appareil, filtrées par
