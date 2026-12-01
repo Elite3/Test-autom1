@@ -29,8 +29,8 @@ const log = (k, v) => { out.push([k, v]); console.log(k.padEnd(48), typeof v ===
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   const takeErr = () => errors.splice(0);
   await page.goto(HTML);
-  await page.waitForFunction(() => document.getElementById('meta-pts').textContent !== '0' && document.getElementById('meta-pts').textContent !== '—', null, { timeout: 30000 });
-  log('boot: meta-pts', await page.textContent('#meta-pts'));
+  await page.waitForFunction(() => app.rows.length > 0, null, { timeout: 30000 });
+  log('boot: points', await page.evaluate(() => app.rows.length));
   log('boot: errors', takeErr());
 
   // Navigation onglets
@@ -59,7 +59,7 @@ const log = (k, v) => { out.push([k, v]); console.log(k.padEnd(48), typeof v ===
   // Import dossier (webkitdirectory) : Parc/E03 + Parc/Tube 22/Traces
   await page.setInputFiles('#input-folder', path.join(TMP, 'Parc'));
   await page.waitForTimeout(1500);
-  const modalOpen = await page.evaluate(() => !document.getElementById('upload-modal').classList.contains('hidden'));
+  const modalOpen = await page.evaluate(() => !document.getElementById('upload-modal').hidden);
   log('folder import: modal open?', modalOpen);
   log('folder import: fleet', await page.evaluate(() => ['E03', 'E22'].map(id => [id, app.fleet[id].traces.length, app.fleet[id].histories.length, app.fleet[id].traces[0] && app.fleet[id].traces[0].path])));
   log('folder import: errors', takeErr());
@@ -80,29 +80,29 @@ const log = (k, v) => { out.push([k, v]); console.log(k.padEnd(48), typeof v ===
   const zb64 = await page.evaluate(async (txt) => { const z = new JSZip(); z.file('02/' + 'Trace_20250314T091500_LWF.txt', txt); return await z.generateAsync({ type: 'base64' }); }, fs.readFileSync(S(TR), 'latin1'));
   fs.writeFileSync(zipPath, Buffer.from(zb64, 'base64'));
   await page.setInputFiles('#input-files', zipPath); await page.waitForTimeout(1200);
-  log('zip import 02/: E02 traces / modal?', await page.evaluate(() => [app.fleet.E02.traces.length, !document.getElementById('upload-modal').classList.contains('hidden')]));
+  log('zip import 02/: E02 traces / modal?', await page.evaluate(() => [app.fleet.E02.traces.length, !document.getElementById('upload-modal').hidden]));
   // ZIP placé dans un dossier machine, entrées à la racine
   mk(path.join(TMP, 'ZipInFolder/E09/x.zip'), '');
   const zb64b = await page.evaluate(async (txt) => { const z = new JSZip(); z.file('Trace_20250314T091500_LWF.txt', txt); return await z.generateAsync({ type: 'base64' }); }, fs.readFileSync(S(TR), 'latin1'));
   fs.writeFileSync(path.join(TMP, 'ZipInFolder/E09/x.zip'), Buffer.from(zb64b, 'base64'));
   await page.evaluate(() => { app.snMap = {}; });
   await page.setInputFiles('#input-folder', path.join(TMP, 'ZipInFolder')); await page.waitForTimeout(1200);
-  log('zip dans dossier E09: modal? tube proposé', await page.evaluate(() => [!document.getElementById('upload-modal').classList.contains('hidden'), app.pending.map(c => [c.name, c.relPath, c.tube, c.tubeFrom])]));
+  log('zip dans dossier E09: modal? tube proposé', await page.evaluate(() => [!document.getElementById('upload-modal').hidden, app.pending.map(c => [c.name, c.relPath, c.tube, c.tubeFrom])]));
   await page.evaluate(() => closeUploadModal());
   log('zip: errors', takeErr());
 
   // History seul / Trace seule
   await page.setInputFiles('#input-folder', path.join(TMP, 'Only')); await page.waitForTimeout(1200);
   await page.evaluate(() => selectMachine('E05')); await page.waitForTimeout(300);
-  log('E05 history seul: badge / findings', await page.evaluate(() => [document.getElementById('meta-badge-source').textContent, document.getElementById('meta-sn').textContent, app.rows.length, document.querySelectorAll('#expert-findings-grid > div').length]));
+  log('E05 history seul: badge / findings', await page.evaluate(() => [document.getElementById('meta-badge-source').textContent, document.getElementById('ctx-sn').textContent, app.rows.length, document.querySelectorAll('#expert-findings-grid > .constat').length]));
   await page.evaluate(() => selectMachine('E06')); await page.waitForTimeout(300);
   log('E06 trace seule: rows', await page.evaluate(() => app.rows.length));
   log('only: errors', takeErr());
 
   // Fichiers non reconnus / vide
   await page.setInputFiles('#input-folder', path.join(TMP, 'Bad')); await page.waitForTimeout(1200);
-  log('bad: toast', await page.textContent('#toast-box'));
-  log('bad: modal open?', await page.evaluate(() => !document.getElementById('upload-modal').classList.contains('hidden')));
+  log('bad: toast', await page.evaluate(() => [...document.querySelectorAll('.toasts .toast')].map(t => t.textContent).join(' | ')));
+  log('bad: modal open?', await page.evaluate(() => !document.getElementById('upload-modal').hidden));
   log('bad: errors', takeErr());
 
   // forcedTargetMachineId persistant après annulation du sélecteur
@@ -120,7 +120,7 @@ const log = (k, v) => { out.push([k, v]); console.log(k.padEnd(48), typeof v ===
   const txt = fs.readFileSync(S(H1), 'latin1');
   await page.evaluate(async (t) => { const dt = new DataTransfer(); dt.items.add(new File([t], 'History_20250310T061200.txt')); window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); }, txt);
   await page.waitForTimeout(1000);
-  log('drop: modal open / pending', await page.evaluate(() => [!document.getElementById('upload-modal').classList.contains('hidden'), app.pending.map(c => [c.name, c.kind, c.tube, c.tubeFrom])]));
+  log('drop: modal open / pending', await page.evaluate(() => [!document.getElementById('upload-modal').hidden, app.pending.map(c => [c.name, c.kind, c.tube, c.tubeFrom])]));
   await page.evaluate(() => closeUploadModal());
   log('drop: errors', takeErr());
 

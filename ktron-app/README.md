@@ -9,11 +9,23 @@ Machines : **zone 1 = E01–E16**, **zone 2 = E21–E32** (les numéros 17 à 20
 ```
 ktron-app/
 ├── src/                  ← fichiers à déployer dans Apps Script
-│   ├── Code.gs           back-end (Drive, Google Sheet, audits)
-│   ├── index.html        application (fichier unique : moteur KCM + interface)
-│   └── appsscript.json   manifeste (scopes, web app)
+│   ├── Code.gs           back-end (Drive, Google Sheet, audits, apparence par compte)
+│   ├── index.html        application, fichier unique GÉNÉRÉ par build.mjs (ne pas modifier à la main)
+│   └── appsscript.json   manifeste (scopes, service avancé Drive, web app)
+├── app/                  sources de index.html
+│   ├── index.src.html    balisage (coque menu latéral + barre haute + 6 écrans)
+│   ├── anti-flash.html   script du système d'apparence (avant le premier rendu)
+│   ├── ui/               jetons.css, couleurs.css, skins.css, polices.css, composants.css
+│   └── js/               apparence.js, menu.js, ktron-core.js (moteur KCM), ktron-ui.js (interface)
+├── build.mjs             assemble app/ en src/index.html
 ├── samples/              exports randomisés issus de la spec (tests)
-└── tests/                tests automatisés (moteur, simulation Apps Script)
+└── tests/                tests automatisés (moteur, simulation Apps Script, interface)
+```
+
+Après toute modification dans `app/`, régénérer le fichier déployable :
+
+```bash
+node ktron-app/build.mjs
 ```
 
 ---
@@ -71,18 +83,36 @@ Pour que chacun utilise son propre Drive, passer `executeAs` à `USER_ACCESSING`
 
 ---
 
-## 2. Arborescence Drive
+## 2. Apparence
 
-Au premier lancement, l'app crée (ou réutilise) le dossier **`KTRON_KCM_III_Parc`** dans *Mon Drive*. Pour utiliser un dossier existant : **⚙️ Drive → Changer de dossier racine** (coller l'URL du dossier).
+L'interface suit le système d'apparence standard (skin « apparence-web ») : cinq réglages indépendants, choisis par chaque utilisateur dans le panneau **Apparence** (barre haute).
+
+| Réglage | Valeurs |
+|---|---|
+| Couleurs | Atelier (défaut), Signal, Cockpit, Salle de contrôle, Bureau d'études, Plein soleil, Forêt |
+| Skin | Moderne (défaut), À l'ancienne, Industriel, Épuré, Arrondi |
+| Police | Inter (défaut), DM Sans, IBM Plex Sans, Atkinson Hyperlegible, Source Sans 3, Barlow, Hanken Grotesk, police du système |
+| Densité | Compacte, Confort (défaut), Tactile |
+| Disposition | Menu sur le côté (défaut), menu en haut |
+
+Préréglages : Bureau, Poste de nuit, Au pied du doseur, Terrain plein soleil, Pupitre à l'ancienne, Bureau d'études. Le bouton ☀ (plein soleil) et Aa (taille d'affichage) valent pour l'appareil seulement.
+
+- **Contraintes d'usage retenues** : équipes maintenance, métrologie et process ; analyse des exports sur poste de bureau (défaut Bureau, clair) ; consultation possible sur tablette au pied du doseur (préréglages tactiles) ; un poste réglé en sombre au niveau du système démarre en Cockpit tant que rien n'est choisi.
+- **Enregistrement** : sur l'appareil (localStorage) et, sous Apps Script, dans les propriétés utilisateur du compte (`lireApparence` / `enregistrerApparence`, liste blanche identique à `apparence.js`). Avec « Exécuter en tant que : Moi », ces propriétés sont celles du compte qui déploie : le choix est alors commun à tous les utilisateurs de l'app, et seul le cache de chaque appareil est individuel.
+- **Contrôles** (scripts du skill, depuis `ktron-app/`) : `verifier-couleurs-en-dur.mjs app/` (0 signalement), `verifier-contrastes.mjs app/ui/couleurs.css` (AA sur les 7 palettes), `verifier-axes.mjs app/ui --js=app/js/apparence.js --html=app/index.src.html --serveur=src/Code.gs`, `detecter-look-ia.mjs app/`.
+
+## 3. Arborescence Drive
+
+Au premier lancement, l'app crée (ou réutilise) le dossier **`KTRON_KCM_III_Parc`** dans *Mon Drive*. Pour utiliser un dossier existant : bouton **Connexion Google Drive** de la barre haute, champ **Autre dossier racine** (coller l'URL du dossier).
 
 ```
 KTRON_KCM_III_Parc/
-├── E01/ … E16/  (zone 1)         ← créés par « 📁 Créer les 28 dossiers »
+├── E01/ … E16/  (zone 1)         ← créés par « Créer les 28 dossiers Drive »
 ├── E21/ … E32/  (zone 2)
 │   ├── Trace_20260314T091500_LWF.txt
 │   ├── History_20260314T091500.txt
 │   └── Traces/ Histories/ Screens/  (sous-dossiers optionnels, supportés)
-├── _Audits/                         ← rapports JSON (bouton « 💾 Rapport d'audit »)
+├── _Audits/                         ← rapports JSON (bouton Rapport d'audit de la barre haute)
 └── KTRON_Synthese_Parc              ← Google Sheet (cache des analyses + journal)
 ```
 
@@ -90,7 +120,7 @@ Noms de dossiers machines reconnus : `01`, `1`, `E01`, `T01`, `L01`, `Tube_01`, 
 
 La **Google Sheet de synthèse** contient trois onglets :
 
-| Onglet | Contenu |
+| Écran | Contenu |
 |---|---|
 | `Fichiers` | une ligne par Trace analysée (période, % GRAV, bilan masse, R², arrêts, pics PERT…) |
 | `Machines` | une ligne par machine : santé, score de priorité, constats, CalibCorr, alarmes 53/54, dérive de tare |
@@ -100,33 +130,33 @@ Ce cache évite de recharger les gros fichiers Trace : seules les machines dont 
 
 ---
 
-## 3. Utilisation au quotidien
+## 4. Utilisation au quotidien
 
 1. **Récupérer les exports** sur le KCM : `History_2026xxxx.txt`, `Trace_2026xxxx_LWF.txt`.
 2. **Glisser-déposer** les fichiers (ou un dossier, ou un `.zip`) n'importe où dans l'app.
-3. Le fenêtre **« Ranger N fichier(s) dans Google Drive »** propose une machine pour chaque fichier :
+3. Le panneau latéral **« Ranger N fichiers dans Google Drive »** propose une machine pour chaque fichier :
    - d'après le **nom de dossier** (`E07/…`, `Tube 07/…`) ;
    - sinon d'après le **n° de série KCM** (`SN:` dans l'en-tête de la Trace ou la ligne `HW:/SN:` du History), appris au premier dépôt ;
-   - sinon la machine active (**bordure orange = à vérifier**).
-4. **☁️ Envoyer vers Drive & analyser** : les fichiers sont compressés (gzip), envoyés, rangés, et leur analyse est mise en cache.
+   - sinon la machine active (**encadrée en ambre : à vérifier**).
+4. **Envoyer vers Drive et analyser** : les fichiers sont compressés (gzip), envoyés, rangés, et leur analyse est mise en cache.
    Un fichier déjà présent (contenu identique, comparé par **empreinte MD5**) n'est pas dupliqué ; s'il a le même nom mais un contenu différent, il est enregistré sous `nom__2.txt`.
    Un fichier reconnu par son contenu mais mal nommé (ex. `KCM07_20260105.txt`) est rangé dans `Traces/` ou `Histories/` pour rester bien classé.
-5. Onglet **🏭 Parc** → **🔬 Analyser le parc** : met à jour les machines modifiées et établit le **classement préventif** (Top priorités métrologie).
+5. Écran **Synoptique** → **Analyser le parc** : met à jour les machines modifiées et établit le **classement préventif** (Top priorités métrologie).
 
-Fonctions clés par onglet :
+Écrans (menu latéral) :
 
-| Onglet | Contenu |
+| Écran | Contenu |
 |---|---|
-| 🏭 Parc | synoptique 28 machines groupé par zone, classement préventif (score), FeedFactor inter-machines, comparatif métrologique |
-| 🩺 Diag | constats experts (Trace active + History fusionnés), KPI, vue d'ensemble |
-| 📈 Oscilloscope | 4 voies synchronisées (sous-échantillonnage min/max par pixel : aucun pic perdu), zoom, curseur |
-| ⚖️ Métrologie | 5 détecteurs, segments purs (R², bilan masse), fenêtres d'arrêt (σ, dérive), redémarrages, calibrations FF, courbe de tare, calculateur CatchTest |
-| 📋 Journal | History fusionnés et dédoublonnés (ou fichier par fichier), filtres par type et recherche ; transitions détectées dans la Trace |
-| 🖼️ Screens | captures (chargées à la demande depuis Drive), icônes KCM |
+| Synoptique (parc) | synoptique 28 machines groupé par zone, classement préventif (score), FeedFactor inter-machines, comparatif métrologique |
+| Diagnostic | constats experts (Trace active + History fusionnés), KPI, vue d'ensemble |
+| Oscilloscope | 4 voies synchronisées (sous-échantillonnage min/max par pixel : aucun pic perdu), zoom, curseur |
+| Métrologie balance | 5 détecteurs, segments purs (R², bilan masse), fenêtres d'arrêt (σ, dérive), redémarrages, calibrations FF, courbe de tare, calculateur CatchTest |
+| Journal | History fusionnés et dédoublonnés (ou fichier par fichier), filtres par type et recherche ; transitions détectées dans la Trace |
+| Captures | captures d'écran du pupitre, chargées à la demande depuis Drive |
 
 ---
 
-## 4. Algorithmes (résumé)
+## 5. Algorithmes (résumé)
 
 | Détecteur | Calcul | Seuil (spec) |
 |---|---|---|
@@ -145,14 +175,13 @@ Les horodatages KCM sont conservés tels quels (aucune conversion de fuseau hora
 
 ---
 
-## 5. Limites connues
+## 6. Limites connues
 
 - Taille d'envoi : un fichier compressé doit rester sous ~45 Mo en base64, soit environ 300 Mo de Trace brute. Une journée à 1 Hz fait environ 13 Mo bruts.
-- Les **icônes** personnalisées (ZIP) restent locales au navigateur : elles ne sont pas envoyées sur Drive.
 - Le mode local ne conserve rien après fermeture de l'onglet. Pour l'historique, utilisez le mode Drive.
 - Navigateur récent requis : Chrome, Edge, Firefox ou Safari ≥ 16.4 (pour `CompressionStream`). Sans cette API, l'envoi se fait sans compression.
 
-## 6. Tests
+## 7. Tests
 
 Moteur métier (Node, sans dépendance) :
 

@@ -16,7 +16,8 @@
  *    getAppConfig, setRootFolder, initFleetFolders,
  *    getFleetIndexFromDrive, getDriveFileText, getDriveFilePayload,
  *    getDriveImageDataUrl, uploadFileToTube, setSnMapping,
- *    saveFileSummaries, saveTubeSummary, saveAuditReportToDrive
+ *    saveFileSummaries, saveTubeSummary, saveAuditReportToDrive,
+ *    lireApparence, enregistrerApparence
  * =====================================================================
  */
 
@@ -634,4 +635,45 @@ function saveAuditReportToDrive(reportJsonString) {
     lock.releaseLock();
   }
   return { url: file.getUrl(), name: name };
+}
+
+// ---------------------------------------------------------------------
+// Apparence (système d'apparence : couleurs, skin, police, densité, disposition)
+// Liste blanche IDENTIQUE à AXES de apparence.js (même ordre) : contrôlée par
+// verifier-axes.mjs. Stockage par utilisateur (UserProperties). Le plein soleil
+// et la taille Aa restent des réglages de l'appareil (localStorage).
+// ---------------------------------------------------------------------
+var AXES_APPARENCE_ = {
+  c: ['atelier', 'signal', 'cockpit', 'controle', 'etudes', 'soleil', 'foret'],
+  s: ['moderne', 'classique', 'industriel', 'epure', 'arrondi'],
+  p: ['inter', 'dmsans', 'plex', 'atkinson', 'source', 'barlow', 'hanken', 'systeme'],
+  d: ['compacte', 'confort', 'tactile'],
+  n: ['cote', 'haut']
+};
+var APPARENCE_DEFAUT_ = { c: 'atelier', s: 'moderne', p: 'inter', d: 'confort', n: 'cote' };
+var CLE_APPARENCE_ = 'ktron.apparence';
+
+function nettoyerApparence_(o, base) {
+  var r = {};
+  Object.keys(AXES_APPARENCE_).forEach(function (k) {
+    r[k] = o && AXES_APPARENCE_[k].indexOf(o[k]) >= 0 ? o[k] : base[k];
+  });
+  return r;
+}
+
+/** Choix enregistré pour le compte, ou null si l'utilisateur n'a encore rien choisi
+ *  (la préférence sombre du système peut alors présélectionner la palette cockpit). */
+function lireApparence() {
+  var brut = PropertiesService.getUserProperties().getProperty(CLE_APPARENCE_);
+  if (!brut) return null;
+  var o = null;
+  try { o = JSON.parse(brut); } catch (e) { o = null; }
+  return nettoyerApparence_(o, APPARENCE_DEFAUT_);
+}
+
+/** Mise à jour partielle : une valeur inconnue ou absente garde la valeur actuelle. */
+function enregistrerApparence(x) {
+  var r = nettoyerApparence_(x, lireApparence() || APPARENCE_DEFAUT_);
+  PropertiesService.getUserProperties().setProperty(CLE_APPARENCE_, JSON.stringify(r));
+  return r;
 }

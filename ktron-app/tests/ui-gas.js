@@ -61,7 +61,7 @@ const INIT = `(() => {
 
 const out = [];
 const log = (k, v) => { out.push([k, v]); console.log(k.padEnd(58), typeof v === 'string' ? v : JSON.stringify(v)); };
-const state = (page) => page.evaluate(() => ({ active: app.activeMachineId, header: document.getElementById('header-machine-select').value, tabExx: document.getElementById('tab-exx-lbl')?.textContent, metaSn: document.getElementById('meta-sn').textContent, appMetaSn: app.meta && app.meta.sn, analysisRows: app.analysis && app.analysis.summary ? app.rows.length : 0, period: document.getElementById('trace-period-label').textContent }));
+const state = (page) => page.evaluate(() => ({ active: app.activeMachineId, header: document.getElementById('header-machine-select').value, tabExx: document.getElementById('fil-machine')?.textContent, metaSn: document.getElementById('ctx-sn').textContent, appMetaSn: app.meta && app.meta.sn, analysisRows: app.analysis && app.analysis.summary ? app.rows.length : 0, period: document.getElementById('trace-period-label').textContent }));
 
 (async () => {
   const browser = await chromium.launch();
@@ -76,7 +76,7 @@ const state = (page) => page.evaluate(() => ({ active: app.activeMachineId, head
   await page.goto(HTML);
   await page.waitForFunction(() => app.fleet.E01.traces.length && app.meta, null, { timeout: 30000 });
   await page.waitForTimeout(500);
-  log('boot GAS: badge / active / metaSn', await page.evaluate(() => [document.getElementById('env-mode-badge').textContent, app.activeMachineId, document.getElementById('meta-sn').textContent]));
+  log('boot GAS: badge / active / metaSn', await page.evaluate(() => [document.getElementById('etat-systeme').textContent, app.activeMachineId, document.getElementById('ctx-sn').textContent]));
   log('boot GAS: errors', takeErr());
 
   // XSS : noms de fichiers Drive dans arbre / historique / captures / modal
@@ -124,7 +124,7 @@ const state = (page) => page.evaluate(() => ({ active: app.activeMachineId, head
   // a) annuler
   let n0 = await page.evaluate(() => window.__calls.filter(c => c[0] === 'uploadFileToTube').length);
   await dropTwo(); await page.waitForTimeout(800);
-  log('modal GAS ouverte ?', await page.evaluate(() => !document.getElementById('upload-modal').classList.contains('hidden')));
+  log('modal GAS ouverte ?', await page.evaluate(() => !document.getElementById('upload-modal').hidden));
   await page.click('#upload-modal button:has-text("Annuler")'); await page.waitForTimeout(300);
   log('annuler : uploads / E01 traces', await page.evaluate((n) => [window.__calls.filter(c => c[0] === 'uploadFileToTube').length - n, app.fleet.E01.traces.map(t => t.name)], n0));
   // b) décocher 1, "Tout affecter à" E11, confirmer

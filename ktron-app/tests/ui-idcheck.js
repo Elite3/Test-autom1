@@ -6,7 +6,8 @@ const refs=new Set([...ui.matchAll(/\$\('([^'$]+)'\)/g),...ui.matchAll(/getEleme
 const dyn=[...ui.matchAll(/\$\('([a-z-]+)' \+/g)].map(m=>m[1]);
 console.log('missing:',[...refs].filter(r=>!present.has(r)));
 console.log('dynamic prefixes:',dyn);
-for(const k of ['run','mode','pert','refil','alrm'])for(const p of ['slot-','lbl-','strip-'])if(!present.has(p+k))console.log('missing dyn',p+k);
+// Pupitre : les 5 états sont rendus en pastilles dans #pupitre-etats (plus d'identifiants slot-/lbl-/strip-)
+if(!present.has('pupitre-etats'))console.log('missing dyn','pupitre-etats');
 for(const t of ['fleet','diag','oscillo','depesage','events','screens'])for(const p of ['view-','mtab-'])if(!present.has(p+t))console.log('missing',p+t);
 // onclick handlers referencing functions
 const fnDefs=new Set([...h.matchAll(/function\s+([A-Za-z0-9_]+)\s*\(/g)].map(m=>m[1]));

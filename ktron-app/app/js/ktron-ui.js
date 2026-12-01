@@ -1,0 +1,1626 @@
+'use strict';
+/* =====================================================================
+   K-Tron KCM-III : interface (mode local + Google Apps Script)
+   Rendu avec les composants du système d'apparence (composants.css) :
+   aucune couleur, taille ou police en dur ; les graphiques lisent les jetons.
+   ===================================================================== */
+const { MACHINE_IDS, TH } = KCM;
+const TOTAL_MACHINES = MACHINE_IDS.length; // 28
+
+// =====================================================================
+// 0. UTILITAIRES
+// =====================================================================
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const NB_FR = (v, d) => (Number.isFinite(v) ? v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
+const fx = (v, d, suf) => (Number.isFinite(v) ? NB_FR(v, d) + (suf || '') : '—');
+const sgn = (v, d, suf) => (Number.isFinite(v) ? (v > 0 ? '+' : v < 0 ? '−' : '') + NB_FR(Math.abs(v), d) + (suf || '') : '—');
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+/** Accord : nb(0,'trace') « aucune trace » si féminin fourni, nb(3,'trace') « 3 traces ». */
+const nb = (n, un, plusieurs, aucun) => (n === 0 ? (aucun || 'aucun ' + un) : n === 1 ? '1 ' + un : NB_FR(n, 0) + ' ' + (plusieurs || un + 's'));
+const etat = (cls, libelle) => `<span class="etat e-${cls}">${esc(libelle)}</span>`;
+const unite = (u) => `<span class="unite">${esc(u)}</span>`;
+function hashStr(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+/** Stockage de l'appareil (repli mémoire si localStorage est refusé, comme dans apparence.js). */
+const stock = {
+    lire(k) { return window.Apparence ? Apparence.stockage.lire(k) : null; },
+    ecrire(k, v) { if (window.Apparence) Apparence.stockage.ecrire(k, v); }
+};
+function lireJson(k, defaut) { try { return JSON.parse(stock.lire(k) || 'null') || defaut; } catch (e) { return defaut; } }
+
+function bytesToB64(u8) {
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+}
+function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+}
+const HAS_STREAMS = typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
+async function gzipBytes(u8) {
+    const stream = new Blob([u8]).stream().pipeThrough(new CompressionStream('gzip'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function gunzipBytes(u8) {
+    const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+function showToast(msg, isErr) {
+    if (window.Apparence) Apparence.toast(msg, isErr ? 'nok' : '');
+}
+
+/** États métier (5, vocabulaire fermé, même sens partout). */
+const SANTE = {
+    crit: ['nok', 'Critique'], warn: ['res', 'À surveiller'], ok: ['ok', 'Conforme'], none: ['cours', 'À analyser']
+};
+const SEV = { crit: ['nok', 'Prioritaire'], warn: ['res', 'À surveiller'], info: ['cours', 'Information'], ok: ['ok', 'Conforme'] };
+const santeEtat = (h) => etat(...(SANTE[h] || SANTE.none));
+
+// =====================================================================
+// 1. PONT GOOGLE APPS SCRIPT (GASBridge)
+// =====================================================================
+const GASBridge = {
+    isGasEnv() { return !!(typeof google !== 'undefined' && google.script && google.script.run); },
+
+    /** Appel serveur promisifié : GASBridge.call('fn', arg1, ...) */
+    call(fn, ...args) {
+        // google.script.run n'accepte que des valeurs JSON : Infinity/NaN -> null, undefined retirés
+        args = args.map(a => (a && typeof a === 'object') ? JSON.parse(JSON.stringify(a)) : (typeof a === 'number' && !Number.isFinite(a) ? null : a));
+        return new Promise((resolve, reject) => {
+            if (!this.isGasEnv()) return reject(new Error('Hors Google Apps Script'));
+            google.script.run.withSuccessHandler(resolve).withFailureHandler(err => reject(err instanceof Error ? err : new Error(err && err.message || String(err))))[fn](...args);
+        });
+    },
+
+    initEnvBadge() {
+        const gas = this.isGasEnv();
+        document.querySelectorAll('[data-gas-only]').forEach(el => { el.hidden = !gas; });
+        majEtatSysteme();
+    },
+
+    /** Lit le contenu brut d'un fichier Drive -> texte décodé */
+    async fetchText(driveId) {
+        let p;
+        if (HAS_STREAMS) {
+            p = await this.call('getDriveFilePayload', driveId, { gzip: true });
+            return KCM.decodeBytes(await gunzipBytes(b64ToBytes(p.data)));
+        }
+        p = await this.call('getDriveFilePayload', driveId, { gzip: false });
+        return KCM.decodeBytes(b64ToBytes(p.data));
+    },
+
+    async syncFromDrive(silent) {
+        if (!this.isGasEnv()) {
+            showToast('Mode local : importez des fichiers ou un dossier, ou déployez l\'app sous Google Apps Script.');
+            return;
+        }
+        busy.start('Lecture de l\'arborescence du parc sur Google Drive…');
+        try {
+            const idx = await this.call('getFleetIndexFromDrive');
+            app.derniereLecture = new Date();
+            this.onDriveIndexReceived(idx);
+            if (!silent) showToast(`Drive relu : ${nb(MACHINE_IDS.filter(id => slotHasFiles(app.fleet[id])).length, 'machine avec fichiers', 'machines avec fichiers', 'aucune machine avec fichiers')}.`);
+        } catch (err) {
+            app.erreurDrive = err.message;
+            showToast('Lecture Google Drive impossible : ' + err.message, true);
+        } finally {
+            busy.end();
+            majEtatSysteme();
+        }
+    },
+
+    onDriveIndexReceived(idx) {
+        if (!idx || typeof idx !== 'object') { showToast('Index Drive vide ou invalide.', true); return; }
+        app.erreurDrive = null;
+        if (idx._config) { app.config = idx._config; app.snMap = Object.assign({}, app.snMap, idx._config.snMap || {}); }
+        app.cache = idx._cache || { files: {}, tubes: {} };
+        for (const id of MACHINE_IDS) {
+            const payload = idx[id];
+            if (!payload) continue;
+            const slot = app.fleet[id];
+            slot.folderUrl = payload.folderUrl || null;
+            // Conserve les fichiers déjà chargés en mémoire (même nom) et retire la démo
+            const keepT = new Map(slot.traces.filter(t => !t.demo).map(t => [t.driveId || t.name, t]));
+            const keepH = new Map(slot.histories.filter(h => !h.demo).map(h => [h.driveId || h.name, h]));
+            const keepS = new Map(slot.screens.map(s => [s.driveId || s.name, s]));
+            slot.traces = (payload.traces || []).map(f => {
+                const old = keepT.get(f.id) || keepT.get(f.name);
+                if (old) { old.driveId = f.id; return old; }
+                const c = app.cache.files[f.id];
+                return { name: f.name, path: f.path || f.name, driveId: f.id, size: f.size, updated: f.updated, lazy: true, rows: null,
+                    meta: c && c.summary ? { sn: c.summary.sn, sw: c.summary.sw, dev: c.summary.dev, ver: c.summary.ver } : null,
+                    summary: (c && c.v === KCM.ANALYSIS_VERSION) ? c.summary : null };
+            });
+            keepT.forEach(t => { if (!t.driveId && !slot.traces.includes(t)) slot.traces.push(t); });
+            slot.histories = (payload.histories || []).map(f => {
+                const old = keepH.get(f.id) || keepH.get(f.name);
+                if (old) { old.driveId = f.id; return old; }
+                return { name: f.name, path: f.path || f.name, driveId: f.id, size: f.size, updated: f.updated, lazy: true, parsed: null };
+            });
+            keepH.forEach(h => { if (!h.driveId && !slot.histories.includes(h)) slot.histories.push(h); });
+            slot.screens = (payload.screens || []).map(f => keepS.get(f.id) || { name: f.name, path: f.path || f.name, driveId: f.id, url: f.dataUrl || '' });
+            keepS.forEach(s => { if (!s.driveId && !slot.screens.includes(s)) slot.screens.push(s); });
+            KCM.sortFilesNewestFirst(slot.traces);
+            KCM.sortFilesNewestFirst(slot.histories);
+            slot.activeTraceIdx = 0;
+            slot.histMerged = null; slot.histAnalysis = null;
+            const ct = app.cache.tubes[id];
+            slot.tubeSummary = (ct && ct.v === KCM.ANALYSIS_VERSION && ct.sig === tubeSignature(slot)) ? ct.summary : null;
+            slot.summaryStale = slotHasFiles(slot) && !slot.tubeSummary;
+        }
+        renderFleetUI();
+        selectMachine(app.activeMachineId);
+        renderSettings();
+    }
+};
+
+/** Activité en cours (lecture Drive, analyse) : visible seulement si elle dure. */
+const busy = {
+    depth: 0, minuterie: null,
+    start(msg) {
+        this.depth++;
+        this.set(msg, null);
+        clearTimeout(this.minuterie);
+        this.minuterie = setTimeout(() => { if (this.depth) $('busy-box').hidden = false; }, 300);
+    },
+    set(msg, pct) {
+        if (msg != null) $('busy-msg').textContent = msg;
+        const bar = $('busy-bar');
+        if (pct == null) bar.removeAttribute('value'); else bar.value = Math.max(2, Math.min(100, pct));
+    },
+    end() {
+        this.depth = Math.max(0, this.depth - 1);
+        if (!this.depth) { clearTimeout(this.minuterie); $('busy-box').hidden = true; }
+    }
+};
+
+// =====================================================================
+// 2. ÉTAT APPLICATIF
+// =====================================================================
+function createEmptyMachineSlot(id) {
+    return { id, traces: [], histories: [], screens: [], activeTraceIdx: 0, histView: -1,
+        histMerged: null, histAnalysis: null, tubeSummary: null, summaryStale: false, folderUrl: null };
+}
+const app = {
+    activeTab: 'diag', eventsSubMode: 'histories', activeMachineId: 'E01',
+    forcedTargetMachineId: null, fleet: {},
+    rows: [], meta: null, analysis: null, events: [], segments: [], findings: [],
+    cursorIdx: 0, zoomStartPct: 0, zoomEndPct: 100,
+    config: null, cache: { files: {}, tubes: {} },
+    snMap: {}, autoUpload: true, pending: [], analyzing: false,
+    derniereLecture: null, erreurDrive: null, viewSeq: 0
+};
+MACHINE_IDS.forEach(id => { app.fleet[id] = createEmptyMachineSlot(id); });
+const slotHasFiles = (m) => !!(m && (m.traces.length || m.histories.length || m.screens.length));
+const curSlot = () => app.fleet[app.activeMachineId];
+
+/** Signature des fichiers d'une machine (invalide le cache si un fichier est ajouté/modifié). */
+function tubeSignature(slot) {
+    const parts = [...slot.traces, ...slot.histories].filter(f => !f.demo).map(f => (f.driveId || ('local:' + f.name)) + ':' + (f.size || 0)).sort();
+    return parts.length ? hashStr(parts.join('|')) : '';
+}
+
+/** État du système en pied de menu : source des données, erreurs, date de lecture. */
+function majEtatSysteme() {
+    const el = $('etat-systeme');
+    if (!el) return;
+    el.classList.remove('attente', 'erreur');
+    if (!GASBridge.isGasEnv()) {
+        el.classList.add('attente');
+        el.textContent = 'Mode local : fichiers lus sur cet appareil, rien n\'est enregistré';
+    } else if (app.erreurDrive) {
+        el.classList.add('erreur');
+        el.textContent = 'Google Drive injoignable : ' + app.erreurDrive;
+    } else {
+        const h = app.derniereLecture;
+        el.textContent = 'Google Drive' + (app.config ? ' : ' + app.config.rootName : '') + (h ? ', relu à ' + h.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '');
+    }
+}
+
+// =====================================================================
+// 3. DONNÉES DE DÉMONSTRATION (format KCM-III exact, 100 % synthétiques)
+// =====================================================================
+function generateDemoTrace() {
+    const head = ['Date', 'Setpoint[kg/h]', 'Massflow[kg/h]', 'DriveCommand[%]', 'MDU1Load[%]', 'MDU1Status', 'NetWeight[kg]', 'AveFeedFactor[kg/h]',
+        'AdaptGain[%]', 'PertValue[%]', 'AcfDisplVal[%]', 'PressureWeight[kg]', 'PERT', 'REFIL', 'GRAV', 'DENA', 'SALR',
+        'SW: V1.1 Demo', 'SN: DEMO0000001', 'DEVICE_ID: 1', 'TRACE_VER: 1.1'];
+    const lines = [head.join('\t')];
+    const t0 = Date.UTC(2026, 0, 15, 6, 0, 0, 120);
+    let nw = 26.0, ff = 316, gain = 100, seed = 7, phase = 'grav', phaseT = 0;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+    const N = 3 * 3600;
+    const stops = [[2600, 40], [5600, 15], [8400, 95]];
+    const pad = (n) => String(n).padStart(2, '0');
+    for (let s = 0; s < N; s++) {
+        const stopped = stops.some(([a, d]) => s >= a && s < a + d);
+        // Recharge : seuil bas 10 kg -> choc PERT 2 s -> REFIL jusqu'à 28 kg -> stabilisation 8 s
+        if (phase === 'grav' && nw < 10 && !stopped) { phase = 'pert'; phaseT = s; }
+        if (phase === 'pert' && s - phaseT >= 2) { phase = 'refil'; phaseT = s; }
+        if (phase === 'refil' && nw >= 28) { phase = 'settle'; phaseT = s; gain = 15; }
+        if (phase === 'settle' && s - phaseT >= 8) { phase = 'grav'; }
+        const sp = 110 + 8 * Math.sin(s / 900);
+        const DENA = stopped ? 0 : 1;
+        const PERT = phase === 'pert' ? 1 : 0, REFIL = phase === 'refil' ? 1 : 0;
+        const GRAV = DENA && phase === 'grav' ? 1 : 0;
+        if (!DENA) gain = 90; else if (GRAV) gain = Math.min(100, gain + 9);
+        const drv = DENA ? (sp / ff) * 100 * (1 + rnd() * 0.01) : 0;
+        const real = DENA ? drv / 100 * 320 : 0;
+        const stick = (s > 7400 && s < 9600) ? 0.004 * Math.sign(Math.sin(s / 7)) : 0;
+        if (REFIL) nw += 1.6; else if (DENA) nw -= real / 3600;
+        const nwOut = nw + stick + rnd() * 0.0016;
+        if (DENA && GRAV) ff += (320 - ff) * 0.003;
+        const pv = PERT ? 230 + 60 * (rnd() + 0.5) : (REFIL ? 140 : (phase === 'settle' ? 60 : 12 + rnd() * 3));
+        const mdu = DENA ? (REFIL ? '0247' : '0207') : (REFIL ? '0047' : '0007');
+        const mf = DENA ? (GRAV ? real * (1 + rnd() * 0.004) : drv / 100 * ff) : 0;
+        const d = new Date(t0 + s * 1000);
+        if (s >= 6000 && s < 6240) continue; // saut temporel de 4 min (enregistreur coupé)
+        const ts = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}.120`;
+        lines.push([ts, sp.toFixed(6), mf.toFixed(6), drv.toFixed(2), (DENA ? 18 + drv * 0.3 : 0).toFixed(6), mdu,
+            nwOut.toFixed(6), ff.toFixed(6), gain.toFixed(6), pv.toFixed(6), '0.000000', '0.000000', PERT, REFIL, GRAV, DENA, 0].join('\t'));
+    }
+    return lines.join('\r\n');
+}
+function generateDemoHistory() {
+    return [
+        'HW:  DEMO-KCM3\tSN: DEMO0000001',
+        '2026-01-15 05:58:02\t*-*-* KCM-III START UP (SW: V1.1 Demo) *-*-*',
+        '2026-01-15 05:59:10\tCommandStatus\t512\tTARE\tby Local',
+        '2026-01-15 05:59:12\tTareWeight\t6.402100\tkg\tby System',
+        '2026-01-15 06:00:00\tCommandStatus\t16\tSTART & CLR ALARMS\tby DIO',
+        '2026-01-15 06:00:00\tCommandStatus\t128\tCHANGE TO GRAV MODE\tby DIO',
+        '2026-01-15 06:00:00\tStartedBy\t5\tStart Input\tby System',
+        '2026-01-15 06:25:00\tPENDING ALARM\t53\tSCALE OVERRANGE',
+        '2026-01-15 06:25:02\tRESET PENDING ALARM\t53\tSCALE OVERRANGE',
+        '2026-01-15 06:43:20\tStoppedBy\t5\tStop Input\tby System',
+        '2026-01-15 07:33:20\tStoppedBy\t7\tZero SP\tby System',
+        '2026-01-15 08:00:00\tCommandStatus\t1024\tCALIB FF\tby Local',
+        '2026-01-15 08:01:10\tCalibCorrLimit\t83.100000\t%\tby System',
+        '2026-01-15 08:01:10\tInitialFeedFact\t319.200000\tkg/h\tby System',
+        '2026-01-15 08:01:10\tCalibMatFed\t1.620000\tkg\tby System'
+    ].join('\r\n');
+}
+
+// =====================================================================
+// 4. CHARGEMENT / ANALYSE DES FICHIERS
+// =====================================================================
+function computeTraceSummary(item) {
+    const an = KCM.analyzeTrace(item.rows, item.meta);
+    item.summary = an.summary;
+    item.derived = KCM.derive(an.summary);
+    return an;
+}
+async function ensureTraceLoaded(item) {
+    if (item.rows && item.rows.length) return true;
+    if (!item.driveId) return false;
+    const text = await GASBridge.fetchText(item.driveId);
+    const p = KCM.parseTrace(text, item.name);
+    if (p.error) throw new Error(`${item.name} : ${p.error}`);
+    item.rows = p.rows; item.meta = p.meta; item.lazy = false; item.size = item.size || text.length;
+    if (!item.summary || item.summary.v !== KCM.ANALYSIS_VERSION) computeTraceSummary(item);
+    return true;
+}
+async function ensureHistoryLoaded(item) {
+    if (item.parsed) return true;
+    if (!item.driveId) return false;
+    const text = await GASBridge.fetchText(item.driveId);
+    item.parsed = KCM.parseHistory(text, item.name);
+    item.lazy = false;
+    return true;
+}
+/** Libère la mémoire d'une trace issue de Drive (rechargeable à la demande). */
+function releaseRows(item) {
+    if (item.driveId && item.summary) { item.rows = null; item.lazy = true; }
+}
+/** Charge et fusionne tous les History d'une machine (petits fichiers). */
+async function loadTubeHistories(slot) {
+    const lazy = slot.histories.filter(h => !h.parsed && h.driveId);
+    for (let i = 0; i < lazy.length; i++) {
+        busy.set(`${slot.id} : lecture de ${lazy[i].name}`, ((i + 1) / lazy.length) * 100);
+        try { await ensureHistoryLoaded(lazy[i]); } catch (e) { showToast(`Lecture de ${lazy[i].name} impossible : ${e.message}`, true); }
+    }
+    const parsed = slot.histories.filter(h => h.parsed).map(h => h.parsed);
+    slot.histMerged = KCM.mergeHistories(parsed);
+    slot.histAnalysis = parsed.length ? KCM.analyzeHistory(slot.histMerged) : null;
+}
+/** Recalcule la synthèse machine à partir de ce qui est disponible en mémoire ou en cache. */
+function refreshTubeSummary(slot) {
+    const sums = slot.traces.map(t => t.summary).filter(Boolean);
+    const histReady = slot.histories.length === 0 || slot.histories.every(h => h.parsed);
+    if (!sums.length && !slot.histAnalysis) return;
+    slot.summaryStale = (slot.traces.length && sums.length < slot.traces.length) || !histReady;
+    slot.tubeSummary = KCM.summarizeTube(slot.id, sums, slot.histAnalysis);
+}
+
+/** Analyse du parc : machines dont les fichiers ont changé (ou toutes si force). */
+async function analyzeFleet(force) {
+    if (app.analyzing) return;
+    app.analyzing = true;
+    const btn = $('btn-analyze-fleet');
+    if (btn) btn.disabled = true;
+    busy.start('Analyse du parc…');
+    const ids = MACHINE_IDS.filter(id => slotHasFiles(app.fleet[id]));
+    let done = 0, errors = 0;
+    try {
+        for (const id of ids) {
+            const slot = app.fleet[id];
+            const sig = tubeSignature(slot);
+            const ct = app.cache.tubes[id];
+            if (!force && slot.tubeSummary && !slot.summaryStale && ct && ct.sig === sig && ct.v === KCM.ANALYSIS_VERSION) { done++; continue; }
+            busy.set(`${id} : lecture des History`, (done / ids.length) * 100);
+            await loadTubeHistories(slot);
+            const toCache = [];
+            for (let k = 0; k < slot.traces.length; k++) {
+                const t = slot.traces[k];
+                busy.set(`${id} : trace ${k + 1} sur ${slot.traces.length} (${t.name})`, ((done + (k + 1) / (slot.traces.length + 1)) / ids.length) * 100);
+                const cf = t.driveId ? app.cache.files[t.driveId] : null;
+                if (!force && t.summary && t.summary.v === KCM.ANALYSIS_VERSION) continue;
+                if (!force && cf && cf.v === KCM.ANALYSIS_VERSION) { t.summary = cf.summary; continue; }
+                try {
+                    const wasLoaded = !!(t.rows && t.rows.length);
+                    await ensureTraceLoaded(t);
+                    if (force || !t.summary || t.summary.v !== KCM.ANALYSIS_VERSION) computeTraceSummary(t);
+                    if (t.driveId) toCache.push({ fileId: t.driveId, tube: id, name: t.name, kind: 'trace', v: KCM.ANALYSIS_VERSION, summary: t.summary, derived: KCM.derive(t.summary) });
+                    const isActive = id === app.activeMachineId && k === slot.activeTraceIdx;
+                    if (!wasLoaded && !isActive) releaseRows(t);
+                } catch (e) { errors++; showToast(`${id}, ${t.name} : ${e.message}`, true); }
+                await sleep(0);
+            }
+            refreshTubeSummary(slot);
+            if (GASBridge.isGasEnv()) {
+                try {
+                    if (toCache.length) await GASBridge.call('saveFileSummaries', toCache);
+                    toCache.forEach(c => { app.cache.files[c.fileId] = { v: c.v, summary: c.summary }; });
+                    if (slot.tubeSummary && !slot.summaryStale) {
+                        await GASBridge.call('saveTubeSummary', id, sig, KCM.ANALYSIS_VERSION, slot.tubeSummary);
+                        app.cache.tubes[id] = { sig, v: KCM.ANALYSIS_VERSION, summary: slot.tubeSummary };
+                    }
+                } catch (e) { showToast('Synthèse non enregistrée dans la Google Sheet : ' + e.message, true); }
+            }
+            done++;
+            renderFleetUI();
+        }
+        showToast(`Analyse terminée : ${nb(ids.length, 'machine')}${errors ? `, ${nb(errors, 'erreur', 'erreurs', 'aucune erreur')}` : ''}.`, errors > 0);
+    } finally {
+        app.analyzing = false;
+        if (btn) btn.disabled = false;
+        busy.end();
+        renderFleetUI();
+        if (curSlot().histAnalysis) refreshActiveDiagnostics();
+    }
+}
+
+// =====================================================================
+// 5. DIAGNOSTIC DE LA MACHINE ACTIVE
+// =====================================================================
+function mesure(id, valeurHtml, idSub, etatCls, libelleEtat, complement) {
+    $(id).innerHTML = valeurHtml;
+    $(idSub).innerHTML = (etatCls ? etat(etatCls, libelleEtat) + ' ' : '') + esc(complement || '');
+}
+
+function refreshActiveDiagnostics() {
+    const slot = curSlot();
+    const H = slot.histAnalysis;
+    const an = app.analysis;
+    const S = an ? an.summary : null;
+    const D = S ? KCM.derive(S) : null;
+    app.events = an ? an.events : [];
+    app.segments = an ? an.segments : [];
+    app.findings = KCM.buildFindings(S, H, an ? an.refs : {});
+
+    if (S) {
+        mesure('kpi-grav-pct', fx(D.gravPct, 1) + unite('%'), 'kpi-grav-sub',
+            D.gravPct == null ? null : D.gravPct >= TH.GRAV_WARN_PCT ? 'ok' : D.gravPct >= TH.GRAV_CRIT_PCT ? 'res' : 'nok',
+            D.gravPct >= TH.GRAV_WARN_PCT ? 'Conforme' : D.gravPct >= TH.GRAV_CRIT_PCT ? 'À surveiller' : 'Critique',
+            `${KCM.fmtDuration(S.gravSec)} sur ${KCM.fmtDuration(S.runSec)} de marche`);
+        mesure('kpi-dep-err', sgn(D.depErrPct, 2) + (D.depErrPct == null ? '' : unite('%')), 'kpi-dep-sub',
+            D.depErrPct == null ? null : Math.abs(D.depErrPct) <= TH.MASS_ERR_OK_PCT ? 'ok' : Math.abs(D.depErrPct) <= TH.MASS_ERR_CRIT_PCT ? 'res' : 'nok',
+            D.depErrPct == null ? '' : Math.abs(D.depErrPct) <= TH.MASS_ERR_OK_PCT ? 'Conforme' : 'Hors tolérance',
+            S.segCount ? `${fx(S.intKg, 2)} contre ${fx(S.lostKg, 2)} kg sur ${nb(S.segCount, 'segment')}` : 'aucun segment pur ≥ 45 s');
+        mesure('kpi-r2-val', fx(D.r2Min, 4), 'kpi-r2-sub',
+            D.r2Min == null ? null : D.r2Min >= TH.R2_MIN ? 'ok' : 'nok', D.r2Min == null ? '' : D.r2Min >= TH.R2_MIN ? 'Conforme' : 'Frottement probable',
+            D.r2Min == null ? 'pas de segment exploitable' : `seuil ${NB_FR(TH.R2_MIN, 3)}`);
+        mesure('kpi-drv-avg', fx(D.avgDrv, 1) + (D.avgDrv == null ? '' : unite('%')), 'kpi-drv-sub',
+            D.avgDrv == null ? null : (D.avgDrv >= 20 && D.avgDrv <= 80) ? 'ok' : 'res', (D.avgDrv >= 20 && D.avgDrv <= 80) ? 'Dans la plage' : 'Hors plage',
+            S.drvCnt ? `de ${fx(S.drvMin, 1)} à ${fx(S.drvMax, 1)} %, optimum 20 à 80 %` : 'optimum 20 à 80 %');
+        mesure('kpi-stops', NB_FR(S.stops, 0), 'kpi-stops-sub',
+            S.microStops >= 3 || S.ffDropCount ? 'res' : 'ok', S.microStops >= 3 || S.ffDropCount ? 'À surveiller' : 'Conforme',
+            `${nb(S.microStops, 'micro-arrêt')}, ${nb(S.ffDropCount, 'chute FF', 'chutes FF', 'aucune chute FF')}`);
+        mesure('kpi-pert-refil', `${NB_FR(S.pert200, 0)} / ${NB_FR(S.refils, 0)}`, 'kpi-pert-sub',
+            S.pert200 ? 'res' : 'ok', S.pert200 ? 'Surcharges' : 'Conforme', `PertValue max ${fx(S.maxPert, 0)} %`);
+    } else {
+        ['kpi-grav-pct', 'kpi-dep-err', 'kpi-r2-val', 'kpi-drv-avg', 'kpi-stops', 'kpi-pert-refil'].forEach(k => { $(k).textContent = '—'; });
+        ['kpi-grav-sub', 'kpi-dep-sub', 'kpi-r2-sub', 'kpi-drv-sub', 'kpi-stops-sub', 'kpi-pert-sub'].forEach(k => { $(k).textContent = 'pas de trace'; });
+    }
+
+    // Débit ligne déduit du taux de dosage
+    const recipePct = Math.max(0.1, parseFloat(String($('input-recipe-pct').value).replace(',', '.')) || 5.0);
+    if (S && S.spCnt > 0) {
+        $('calc-line-avg').textContent = `${NB_FR((S.spSum / S.spCnt) / (recipePct / 100), 0)} kg/h`;
+        $('calc-line-minmax').textContent = `${NB_FR(S.spMin / (recipePct / 100), 0)} à ${NB_FR(S.spMax / (recipePct / 100), 0)} kg/h`;
+    } else { $('calc-line-avg').textContent = '—'; $('calc-line-minmax').textContent = '—'; }
+
+    const aTraiter = app.findings.filter(f => f.sev !== 'ok').length;
+    $('badge-anom-count').textContent = aTraiter;
+    $('findings-count').textContent = nb(aTraiter, 'constat à traiter', 'constats à traiter', 'aucun constat à traiter');
+    $('sub-trace-evt-count').textContent = app.events.length;
+    renderExpertFindings();
+    renderDetectors();
+    renderDepesageTable();
+    renderStopWindows();
+    renderCalibAndTares();
+    renderEventsTable();
+    drawAllCharts();
+}
+
+function renderExpertFindings() {
+    const box = $('expert-findings-grid');
+    if (!box) return;
+    if (!app.rows.length && !curSlot().histAnalysis) {
+        const id = app.activeMachineId;
+        box.innerHTML = `<p class="vide">Aucun fichier pour ${id}. Importez un export <span class="mono">Trace_…_LWF.txt</span> ou <span class="mono">History_….txt</span>${GASBridge.isGasEnv() ? ' : il sera rangé dans le dossier Drive de la machine' : ''}. <button class="btn petit" type="button" onclick="promptImportForMachine('${id}')">Importer pour ${id}</button></p>`;
+        return;
+    }
+    box.innerHTML = app.findings.map(f => {
+        const [cls, lib] = SEV[f.sev] || SEV.info;
+        return `<article class="constat rub ${cls}">
+            <span class="code" title="Détecteur">${esc(f.det)}</span>
+            <div>
+                <h3>${esc(f.title)}</h3>
+                <p>${esc(f.desc)}</p>
+                <p class="action">Action : ${esc(f.action)}${f.metro ? ' (contrôle métrologique)' : ''}</p>
+            </div>
+            <div class="cote">${etat(cls, lib)}${f.targetIdx != null && app.rows.length ? `<button class="btn petit discret" type="button" onclick="zoomAroundIndex(${f.targetIdx})">Voir sur la courbe</button>` : ''}</div>
+        </article>`;
+    }).join('');
+}
+
+/** Tableau des 5 détecteurs balance (onglet Métrologie). */
+function renderDetectors() {
+    const tb = $('detectors-grid');
+    if (!tb) return;
+    const an = app.analysis, S = an ? an.summary : null, H = curSlot().histAnalysis, D = S ? KCM.derive(S) : {};
+    const st = (det) => {
+        const fs = app.findings.filter(f => f.det === det);
+        if (!S && !H) return etat('cours', 'Sans données');
+        return fs.some(f => f.sev === 'crit') ? etat('nok', 'Critique') : fs.some(f => f.sev === 'warn') ? etat('res', 'À surveiller') : etat('ok', 'Conforme');
+    };
+    const ligne = (det, nom, mesureTxt, seuil, complement) => `<tr>
+        <td data-l="Détecteur"><span class="mono">${det}</span> ${esc(nom)}</td>
+        <td data-l="Mesure" class="mono">${mesureTxt}</td>
+        <td data-l="Seuil">${esc(seuil)}</td>
+        <td data-l="Complément">${complement}</td>
+        <td data-l="État">${st(det)}</td></tr>`;
+    tb.innerHTML = [
+        ligne('D1', 'Point dur, frottement (§ 6.4.5)', `R² min ${fx(D.r2Min, 4)}`, `R² ≥ ${NB_FR(TH.R2_MIN, 3)} ; CalibCorr ≥ ${TH.CALIB_CORR_MIN} %`,
+            `${S ? nb(S.segCount, 'segment pur', 'segments purs') : 'pas de trace'} ; CalibCorr ${H && H.calibCorrLast != null ? fx(H.calibCorrLast, 1, ' %') : 'inconnu'}`),
+        ligne('D2', 'Bruit et dérive à l\'arrêt', `σ ${fx(D.noiseMaxG, 1, ' g')} ; ${fx(D.driftMaxGmin, 1, ' g/min')}`, `σ ≤ ${TH.NOISE_G} g ; dérive ≤ ${TH.DRIFT_G_MIN} g/min`,
+            S ? nb(S.stopWinCount, 'fenêtre d\'arrêt analysée', 'fenêtres d\'arrêt analysées', 'aucune fenêtre d\'arrêt ≥ 10 s') : 'pas de trace'),
+        ligne('D3', 'Justesse SPAN et FeedFactor', `AveFF ${fx(D.ffMean, 1, ' kg/h')}`, `écart à l'IFF ≤ ${TH.FF_DEV_PCT} %`,
+            H ? `IFF ${H.iffLast ? fx(H.iffLast, 1, ' kg/h') : 'inconnu'} ; ${nb(KCM.alarmOcc(H, 52), 'alarme 52', 'alarmes 52', 'aucune alarme 52')} ; ${nb(H.calibs.filter(c => c.iffZero).length, 'IFF nul', 'IFF nuls')}` : 'pas de History'),
+        ligne('D4', 'Tare et sous-charge (§ 6.4.4)', `tare ${H && H.tareLast != null ? fx(H.tareLast, 3, ' kg') : '—'}`, `saut < ${NB_FR(TH.TARE_JUMP_KG, 1)} kg ; dérive < ${NB_FR(TH.TARE_DRIFT_KG_30D, 2)} kg/30 j`,
+            `${H ? nb(KCM.alarmOcc(H, 54), 'alarme 54', 'alarmes 54', 'aucune alarme 54') : 'pas de History'} ; ${S ? nb(S.nwNegEpisodes, 'poids négatif', 'poids négatifs', 'aucun poids négatif') : ''}`),
+        ligne('D5', 'Fatigue, surcharges', `${S ? nb(S.pert200, 'pic', 'pics', 'aucun pic') : '—'} > ${TH.PERT_PEAK} %`, 'classement préventif',
+            `${H ? nb(KCM.alarmOcc(H, 53), 'alarme 53', 'alarmes 53', 'aucune alarme 53') : 'pas de History'} ; PertValue max ${S ? fx(S.maxPert, 0, ' %') : '—'}`)
+    ].join('');
+}
+
+function renderDepesageTable() {
+    const tbody = $('depesage-segments-tbody');
+    if (!tbody) return;
+    if (!app.segments.length) { tbody.innerHTML = `<tr><td colspan="11"><p class="vide">Aucun segment gravimétrique pur d'au moins ${TH.SEG_MIN_SEC} s dans la trace active.</p></td></tr>`; return; }
+    tbody.innerHTML = app.segments.map(s => {
+        const okErr = Math.abs(s.errPct) <= TH.MASS_ERR_OK_PCT, okR2 = s.r2 >= TH.R2_MIN;
+        return `<tr>
+            <td data-l="N°" class="mono">${s.num}</td>
+            <td data-l="Plage" class="mono">${s.tStart} à ${s.tEnd}</td>
+            <td data-l="Durée" class="num">${Math.round(s.durSec)}${unite('s')}</td>
+            <td data-l="Poids" class="num">${fx(s.wStart, 3)} → ${fx(s.wEnd, 3)}${unite('kg')}</td>
+            <td data-l="−Δ poids" class="num">${fx(s.lostRealKg, 3)}${unite('kg')}</td>
+            <td data-l="Masse KCM" class="num">${fx(s.intMfKg, 3)}${unite('kg')}</td>
+            <td data-l="Écart" class="num">${sgn(s.errPct, 2)}${unite('%')}</td>
+            <td data-l="R²" class="num">${fx(s.r2, 4)}</td>
+            <td data-l="FF moyen" class="num">${fx(s.ffAvg, 1)}${unite('kg/h')}</td>
+            <td data-l="État">${okErr && okR2 ? etat('ok', 'Conforme') : !okR2 ? etat('nok', 'Non linéaire') : etat('res', 'Écart de masse')}</td>
+            <td class="action"><button class="btn petit discret" type="button" onclick="zoomSegment(${s.iStart}, ${s.iEnd})">Voir</button></td>
+        </tr>`;
+    }).join('');
+}
+
+function renderStopWindows() {
+    const tb = $('stopwin-tbody'), tr = $('restart-tbody');
+    const an = app.analysis;
+    if (tb) {
+        const list = an ? an.stopWindows : [];
+        tb.innerHTML = !list.length ? `<tr><td colspan="7"><p class="vide">Aucune fenêtre d'arrêt d'au moins ${TH.STOPWIN_MIN_SEC} s (DENA=0 et REFIL=0).</p></td></tr>`
+            : list.map(w => {
+                const bruit = w.sigmaG > TH.NOISE_G, derive = Number.isFinite(w.slopeGmin) && Math.abs(w.slopeGmin) > TH.DRIFT_G_MIN;
+                return `<tr>
+                <td data-l="Début" class="mono">${w.tStart}</td>
+                <td data-l="Durée" class="num">${KCM.fmtDuration(w.durSec)}</td>
+                <td data-l="Poids moyen" class="num">${fx(w.nwMean, 3)}${unite('kg')}</td>
+                <td data-l="σ" class="num">${fx(w.sigmaG, 1)}${unite('g')}</td>
+                <td data-l="Dérive" class="num">${Number.isFinite(w.slopeGmin) ? sgn(w.slopeGmin, 1) + unite('g/min') : '<span class="attenue">fenêtre &lt; 30 s</span>'}</td>
+                <td data-l="État">${derive ? etat('nok', 'Dérive') : bruit ? etat('res', 'Bruit') : etat('ok', 'Stable')}</td>
+                <td class="action"><button class="btn petit discret" type="button" onclick="zoomSegment(${w.iStart}, ${w.iEnd})">Voir</button></td>
+            </tr>`; }).join('');
+    }
+    if (tr) {
+        const list = an ? an.restarts : [];
+        tr.innerHTML = !list.length ? `<tr><td colspan="6"><p class="vide">Aucun redémarrage (DENA 0 → 1) dans la trace active.</p></td></tr>`
+            : list.map(r => `<tr>
+                <td data-l="Reprise" class="mono">${r.time}</td>
+                <td data-l="Arrêt" class="num">${KCM.fmtDuration(r.stopDurSec)}</td>
+                <td data-l="FF avant → min" class="num">${fx(r.ffBefore, 1)} → ${fx(r.ffMinAfter, 1)}${unite('kg/h')}</td>
+                <td data-l="Chute FF" class="num">${sgn(-r.ffDropPct, 2)}${unite('%')}</td>
+                <td data-l="Gain min" class="num">${fx(r.gainMin, 0)}${unite('%')}</td>
+                <td class="action"><button class="btn petit discret" type="button" onclick="zoomAroundIndex(${r.idx})">Voir</button></td>
+            </tr>`).join('');
+    }
+}
+
+function renderCalibAndTares() {
+    const H = curSlot().histAnalysis;
+    const tb = $('calib-tbody');
+    if (tb) {
+        const list = H ? H.calibs.slice().reverse() : [];
+        tb.innerHTML = !list.length ? `<tr><td colspan="7"><p class="vide">Aucune calibration FF (CommandStatus 1024) dans les History de la machine.</p></td></tr>`
+            : list.map(c => `<tr>
+                <td data-l="Date" class="mono">${KCM.fmtTs(c.ts)}</td>
+                <td data-l="Origine">${esc(c.origin || '—')}</td>
+                <td data-l="CalibCorr" class="num">${c.corr != null ? fx(c.corr, 1) + unite('%') : '—'}</td>
+                <td data-l="IFF" class="num">${c.iff != null ? fx(c.iff, 2) + unite('kg/h') : '—'}${c.manualIff ? `<br><span class="attenue">forcé à ${fx(c.manualIff, 1)}</span>` : ''}</td>
+                <td data-l="Matière" class="num">${c.matFed != null ? fx(c.matFed, 3) + unite('kg') : '—'}</td>
+                <td data-l="Alarmes">${[c.ffTol ? '52 FF TOLERANCE' : '', c.ignored ? '42 START IGNORED' : ''].filter(Boolean).join(', ') || '—'}</td>
+                <td data-l="Résultat">${c.ok ? etat('ok', 'Réussie') : etat('nok', 'Échec')}</td>
+            </tr>`).join('');
+    }
+    const sum = $('tare-summary');
+    if (sum) sum.textContent = H && H.tares.length
+        ? `${nb(H.tares.length, 'tarage')}, dernière tare ${fx(H.tareLast, 3, ' kg')}, dérive ${H.tareDriftKg30d != null ? sgn(H.tareDriftKg30d, 3, ' kg par 30 jours') : 'non calculable (moins de 3 tarages sur plus d\'un jour)'}, ${nb((H.tareJumps || []).length, 'saut', 'sauts', 'aucun saut')}.`
+        : 'Aucun événement TareWeight dans les History de la machine.';
+    drawTareChart();
+}
+
+function renderCatchTest() {
+    const ref = parseFloat(String($('catch-ref').value).replace(',', '.'));
+    const kcm = parseFloat(String($('catch-kcm').value).replace(',', '.'));
+    const r = KCM.catchTest(ref, kcm);
+    const out = $('catch-result');
+    if (!r) { out.innerHTML = '<p class="attenue">Saisir la masse pesée et la valeur du totalisateur sur la même durée de prélèvement.</p>'; return; }
+    const st = r.verdict === 'ok' ? etat('ok', 'Conforme') : r.verdict === 'warn' ? etat('res', 'À surveiller') : etat('nok', 'Non conforme');
+    out.innerHTML = `<dl class="valeurs">
+        <dt>Écart KCM contre étalon</dt><dd>${sgn(r.errPct, 2, ' %')}</dd>
+        <dt>Facteur de correction SPAN</dt><dd>${NB_FR(r.corrFactor, 4)}</dd>
+        <dt>Verdict</dt><dd>${st}</dd></dl>
+        <p class="attenue">${r.verdict === 'ok' ? 'Écart ≤ 0,5 %.' : r.verdict === 'warn' ? 'Écart entre 0,5 et 1 % : répéter le CatchTest.' : 'Écart > 1 % : contrôle Zéro/Span et recalibration.'}</p>`;
+}
+
+// =====================================================================
+// 6. JOURNAL HISTORY & TRANSITIONS DE LA TRACE
+// =====================================================================
+function switchEventsSubMode(mode) {
+    app.eventsSubMode = mode;
+    const isHist = mode === 'histories';
+    $('panel-histories-table').hidden = !isHist;
+    $('panel-trace-events-table').hidden = isHist;
+    $('history-file-select-wrap').hidden = !isHist;
+    $('trace-event-filter-wrap').hidden = isHist;
+    $('subevt-histories').setAttribute('aria-selected', String(isHist));
+    $('subevt-trace').setAttribute('aria-selected', String(!isHist));
+}
+
+const TYPE_HIST = { alarm: 'Alarme', boot: 'Démarrage KCM', cmd: 'Commande', start: 'Marche par', stop: 'Arrêt par', param: 'Paramètre', unknown: 'Non reconnu' };
+function etatAlarme(e) {
+    if (e.state === 'RESET PENDING ALARM') return etat('ok', 'Levée');
+    if (e.state === 'PENDING ALARM') return etat('res', 'En attente');
+    return etat('nok', e.state === 'NEW ALARM (TIMED)' ? 'Alarme temporisée' : 'Alarme');
+}
+
+function renderHistoriesPanel() {
+    const slot = curSlot();
+    const hList = slot.histories;
+    $('badge-hist-count').textContent = hList.length;
+    $('sub-hist-count').textContent = hList.length;
+    const sel = $('select-history-file'), tbody = $('histories-tbody');
+    if (!hList.length) {
+        sel.innerHTML = '<option>Aucun fichier History</option>';
+        tbody.innerHTML = `<tr><td colspan="6"><p class="vide">Aucun fichier History pour ${app.activeMachineId}. Importez un export <span class="mono">History_….txt</span>.</p></td></tr>`;
+        $('hist-stats').textContent = '';
+        return;
+    }
+    const mergedN = slot.histMerged ? slot.histMerged.length : 0;
+    sel.innerHTML = `<option value="-1" ${slot.histView === -1 ? 'selected' : ''}>Fusion des ${nb(hList.length, 'fichier')} (${nb(mergedN, 'événement unique', 'événements uniques')})</option>` +
+        hList.map((h, i) => `<option value="${i}" ${i === slot.histView ? 'selected' : ''}>${esc(h.name)}${h.parsed ? '' : ' (sur Drive)'}</option>`).join('');
+
+    let entries;
+    if (slot.histView === -1) {
+        entries = slot.histMerged || [];
+        const H = slot.histAnalysis;
+        $('hist-stats').textContent = H ? `Du ${KCM.fmtTs(H.tStart)} au ${KCM.fmtTs(H.tEnd)} ; ${nb(H.boots, 'démarrage KCM', 'démarrages KCM', 'aucun démarrage KCM')} ; ${nb(Object.values(H.alarms).reduce((a, x) => a + Math.max(x.occ, x.timed), 0), 'alarme', 'alarmes', 'aucune alarme')}.` : '';
+    } else {
+        const h = hList[slot.histView];
+        if (!h) { slot.histView = -1; return renderHistoriesPanel(); }
+        if (!h.parsed) {
+            tbody.innerHTML = '<tr><td colspan="6"><p class="vide">Lecture du fichier sur Google Drive…</p></td></tr>';
+            ensureHistoryLoaded(h).then(() => renderHistoriesPanel()).catch(e => showToast(e.message, true));
+            return;
+        }
+        entries = h.parsed.entries;
+        $('hist-stats').textContent = `HW ${h.parsed.meta.hw}, SN ${h.parsed.meta.sn} ; ${nb(h.parsed.stats.lines, 'ligne')}${h.parsed.stats.partial ? ` ; ${nb(h.parsed.stats.partial, 'fragment tronqué', 'fragments tronqués')}` : ''}.`;
+    }
+    const kind = $('hist-kind-filter').value;
+    const q = $('hist-search').value.trim().toLowerCase();
+    let list = entries;
+    if (kind !== 'all') list = list.filter(e => kind === 'calib' ? /tareweight|calib|initialfeedfact|checkweight/i.test(e.cat) || e.code === 1024 || e.code === 512 : e.kind === kind);
+    if (q) list = list.filter(e => e.raw.toLowerCase().includes(q));
+    const MAX = 3000;
+    const view = slot.histView === -1 ? list.slice(-MAX).reverse() : list.slice(0, MAX);
+    if (!view.length) { tbody.innerHTML = '<tr><td colspan="6"><p class="vide">Aucun événement pour ce filtre.</p></td></tr>'; return; }
+    tbody.innerHTML = view.map(e => `<tr>
+        <td data-l="Horodatage" class="mono">${esc(e.time)}${e.partial ? ' <span class="attenue">(tronqué)</span>' : ''}</td>
+        <td data-l="Type">${e.kind === 'alarm' ? etatAlarme(e) : esc(TYPE_HIST[e.kind] || TYPE_HIST.unknown)}</td>
+        <td data-l="Code" class="num mono">${e.code != null ? e.code : ''}</td>
+        <td data-l="Événement">${esc(e.kind === 'alarm' ? e.label : (e.cat || e.label))}</td>
+        <td data-l="Valeur" class="mono">${e.kind === 'param' && e.value != null ? esc(NB_FR(e.value, Math.min(6, (String(e.value).split('.')[1] || '').length)) + ' ' + e.label) : esc(e.kind === 'alarm' ? '' : e.label)}</td>
+        <td data-l="Origine">${esc(e.origin)}</td>
+    </tr>`).join('') + (list.length > MAX ? `<tr><td colspan="6"><p class="bandeau res">Affichage limité aux ${NB_FR(MAX, 0)} événements ${slot.histView === -1 ? 'les plus récents' : 'premiers'} sur ${NB_FR(list.length, 0)} : affinez le filtre.</p></td></tr>` : '');
+}
+function loadActiveHistory(idx) { curSlot().histView = idx; renderHistoriesPanel(); renderVirtualTree(); }
+
+const TRANSITIONS = { pert: 'res', refil: 'cours', stop: 'nok', gap: 'cours', alarm: 'nok', vol: 'res' };
+function renderEventsTable() {
+    const tbody = $('events-tbody');
+    if (!tbody) return;
+    const flt = $('filter-event-type')?.value || 'all';
+    const list = flt === 'all' ? app.events : app.events.filter(e => e.type === flt);
+    if (!list.length) { tbody.innerHTML = '<tr><td colspan="7"><p class="vide">Aucune transition pour ce filtre.</p></td></tr>'; return; }
+    tbody.innerHTML = list.slice(0, 3000).map(ev => `<tr>
+        <td data-l="Heure" class="mono">${ev.time}</td>
+        <td data-l="Transition">${etat(ev.badge === 'GRAV=1' ? 'ok' : (TRANSITIONS[ev.type] || 'cours'), ev.badge)}</td>
+        <td data-l="Description">${esc(ev.desc)}</td>
+        <td data-l="Poids net" class="num">${fx(ev.nw, 3)}${unite('kg')}</td>
+        <td data-l="PertValue" class="num">${fx(ev.pert, 1)}${unite('%')}</td>
+        <td data-l="MDU1Status" class="mono" title="${esc(KCM.MDU_STATUS[ev.mdu] || 'Code inconnu')}">${ev.mdu}</td>
+        <td class="action"><button class="btn petit discret" type="button" onclick="zoomAroundIndex(${ev.idx})">Voir</button></td>
+    </tr>`).join('');
+}
+
+// =====================================================================
+// 7. PUPITRE & OSCILLOSCOPE (Canvas, min/max par pixel, couleurs = jetons)
+// =====================================================================
+function inspectPoint(idx) {
+    if (!app.rows.length) return;
+    const c = Math.max(0, Math.min(app.rows.length - 1, idx));
+    app.cursorIdx = c;
+    const r = app.rows[c];
+    $('insp-time-badge').textContent = r.timeShort;
+    $('cur-sp').textContent = `${fx(r.sp, 2)} kg/h`;
+    $('cur-mf').textContent = `${fx(r.mf, 2)} kg/h`;
+    $('cur-dep').textContent = `${fx(r.dep30, 2)} kg/h`;
+    $('cur-nw').textContent = `${fx(r.nw, 3)} kg`;
+    $('cur-drv').textContent = `${fx(r.drv, 1)} % / ${fx(r.load, 0)} %`;
+    $('cur-ff').textContent = `${fx(r.ff, 1)} kg/h`;
+    $('cur-pert').textContent = `${fx(r.pertVal, 1)} % / ${fx(r.gain, 0)} %`;
+    $('cur-mdu').textContent = `${r.mduHex} ${KCM.MDU_STATUS[r.mduHex] || '(inconnu)'}`;
+    $('pupitre-etats').innerHTML = [
+        r.DENA ? etat('ok', 'Marche') : etat('nok', 'Arrêt'),
+        r.DENA ? (r.GRAV ? etat('ok', 'Gravimétrique') : etat('res', 'Volumétrique')) : '',
+        r.PERT ? etat('res', 'Perturbation') : '',
+        r.REFIL ? etat('cours', 'Recharge') : '',
+        r.SALR ? etat('nok', 'Alarme système') : ''
+    ].join('');
+    drawAllCharts();
+}
+
+let drawPending = false;
+function drawAllCharts() {
+    if (drawPending) return;
+    drawPending = true;
+    requestAnimationFrame(() => { drawPending = false; drawAllChartsNow(); });
+}
+
+/** Couleurs et polices du thème courant (relues à chaque dessin : suivent le panneau Apparence). */
+function jetons() {
+    const css = getComputedStyle(document.documentElement);
+    const v = (n) => css.getPropertyValue(n).trim();
+    return {
+        fond: v('--carte'), grille: v('--bord'), axe: v('--discret'), texte: v('--texte'), discret: v('--discret'),
+        cours: v('--cours'), res: v('--res'), nok: v('--nok'), ok: v('--ok'), focus: v('--focus'),
+        resF: v('--res-f'), nokF: v('--nok-f'), mono: v('--mono') || 'monospace', second: v('--second') || '13px',
+        trait: Math.max(parseFloat(v('--trait-min')) || 1, 1)
+    };
+}
+
+function drawMultiSeriesCanvas(canvasId, startIdx, endIdx, seriesList, showBands) {
+    const canvas = $(canvasId);
+    if (!canvas || !canvas.parentElement) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    if (rect.width < 20 || rect.height < 20) return;
+    const T = jetons();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.floor(rect.width * dpr);
+    canvas.height = Math.floor(rect.height * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = rect.width, H = rect.height;
+    const padL = 52, padR = 52, padT = 8, padB = 22;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    ctx.fillStyle = T.fond;
+    ctx.fillRect(0, 0, W, H);
+    const rows = app.rows;
+    const police = `${T.second} ${T.mono}`;
+    if (!rows.length || endIdx <= startIdx) {
+        ctx.fillStyle = T.discret; ctx.font = police; ctx.textAlign = 'left';
+        ctx.fillText(`Aucune trace affichée pour ${app.activeMachineId}`, padL, padT + 20);
+        return;
+    }
+    const count = endIdx - startIdx + 1;
+    const cols = Math.max(1, Math.floor(plotW));
+    const xOfCol = (c) => padL + c + 0.5;
+    const xOf = (i) => padL + ((i - startIdx) / Math.max(1, count - 1)) * plotW;
+    const colStart = new Int32Array(cols + 1);
+    for (let c = 0; c <= cols; c++) colStart[c] = startIdx + Math.floor((c / cols) * count);
+    colStart[cols] = endIdx + 1;
+
+    if (showBands !== false) {
+        for (let c = 0; c < cols; c++) {
+            let stop = false, vol = false, gap = false;
+            for (let i = Math.max(startIdx, colStart[c]); i < colStart[c + 1]; i++) {
+                const r = rows[i];
+                if (r.DENA === 0) stop = true; else if (r.GRAV === 0) vol = true;
+                if (i > 0 && r.ts - rows[i - 1].ts > TH.GAP_SEC * 1000) gap = true;
+            }
+            if (gap) { ctx.fillStyle = T.axe; ctx.fillRect(padL + c, padT, 1.5, plotH); }
+            else if (stop) { ctx.fillStyle = T.nokF; ctx.fillRect(padL + c, padT, 1.2, plotH); }
+            else if (vol) { ctx.fillStyle = T.resF; ctx.fillRect(padL + c, padT, 1.2, plotH); }
+        }
+    }
+    ctx.strokeStyle = T.grille; ctx.lineWidth = 1;
+    for (let g = 0; g <= 4; g++) { const y = Math.round(padT + (g / 4) * plotH) + 0.5; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke(); }
+
+    const bounds = (axis) => {
+        const act = seriesList.filter(s => (s.axis || 0) === axis);
+        if (!act.length) return null;
+        let mn = Infinity, mx = -Infinity;
+        for (const s of act) for (let i = startIdx; i <= endIdx; i++) { const v = s.get(rows[i]); if (v < mn) mn = v; if (v > mx) mx = v; }
+        if (!Number.isFinite(mn)) return { min: 0, max: 1 };
+        if (Math.abs(mx - mn) < 1e-6) { mn -= 1; mx += 1; }
+        const m = (mx - mn) * 0.08;
+        return { min: mn - m, max: mx + m };
+    };
+    const bL = bounds(0) || { min: 0, max: 1 }, bR = bounds(1);
+    const dense = count > cols * 1.5;
+    for (const s of seriesList) {
+        const b = s.axis === 1 ? bR : bL;
+        const yOf = (v) => padT + plotH - ((v - b.min) / (b.max - b.min)) * plotH;
+        ctx.strokeStyle = T[s.color] || T.texte;
+        ctx.lineWidth = (s.width || 1.5) * T.trait;
+        ctx.setLineDash(s.dashed ? [5, 4] : []);
+        ctx.beginPath();
+        if (!dense) {
+            for (let i = startIdx; i <= endIdx; i++) { const x = xOf(i), y = yOf(s.get(rows[i])); if (i === startIdx) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+        } else {
+            // Min/max par colonne de pixels : aucun pic perdu quel que soit le zoom
+            let first = true;
+            for (let c = 0; c < cols; c++) {
+                const a = colStart[c], z = colStart[c + 1];
+                if (z <= a) continue;
+                let mn = Infinity, mx = -Infinity, iMn = a, iMx = a;
+                for (let i = a; i < z; i++) { const v = s.get(rows[i]); if (v < mn) { mn = v; iMn = i; } if (v > mx) { mx = v; iMx = i; } }
+                const x = xOfCol(c);
+                const y1 = yOf(iMn <= iMx ? mn : mx), y2 = yOf(iMn <= iMx ? mx : mn);
+                if (first) { ctx.moveTo(x, y1); first = false; } else ctx.lineTo(x, y1);
+                ctx.lineTo(x, y2);
+            }
+        }
+        ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.font = police;
+    const fmtAxis = (v) => NB_FR(v, Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2);
+    ctx.fillStyle = T.axe; ctx.textAlign = 'right';
+    ctx.fillText(fmtAxis(bL.max), padL - 6, padT + 10); ctx.fillText(fmtAxis(bL.min), padL - 6, padT + plotH);
+    if (bR) { ctx.textAlign = 'left'; ctx.fillText(fmtAxis(bR.max), W - padR + 6, padT + 10); ctx.fillText(fmtAxis(bR.min), W - padR + 6, padT + plotH); }
+    ctx.textAlign = 'center';
+    const nTicks = plotW < 360 ? 2 : 4;
+    for (let t = 0; t <= nTicks; t++) {
+        const i = Math.min(endIdx, Math.round(startIdx + (t / nTicks) * (count - 1)));
+        ctx.fillText(rows[i].timeShort.slice(0, 8), Math.max(padL + 26, Math.min(W - padR - 26, xOf(i))), H - 6);
+    }
+    if (app.cursorIdx >= startIdx && app.cursorIdx <= endIdx) {
+        const cx = Math.round(xOf(app.cursorIdx)) + 0.5;
+        ctx.strokeStyle = T.focus; ctx.lineWidth = 2 * T.trait;
+        ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + plotH); ctx.stroke();
+    }
+    canvas._plotMeta = { startIdx, endIdx, padL, plotW };
+    if (!canvas._boundInteract) {
+        canvas._boundInteract = true;
+        const pick = (ev) => {
+            const m = canvas._plotMeta;
+            if (!m || !app.rows.length) return;
+            const r = canvas.getBoundingClientRect();
+            const clientX = ev.touches ? ev.touches[0].clientX : ev.clientX;
+            const rel = Math.max(0, Math.min(1, (clientX - r.left - m.padL) / Math.max(1, m.plotW)));
+            inspectPoint(Math.round(m.startIdx + rel * (m.endIdx - m.startIdx)));
+        };
+        let dragging = false;
+        canvas.addEventListener('mousedown', (e) => { dragging = true; pick(e); });
+        window.addEventListener('mouseup', () => { dragging = false; });
+        canvas.addEventListener('mousemove', (e) => { if (dragging) pick(e); });
+        canvas.addEventListener('touchstart', pick, { passive: true });
+        canvas.addEventListener('touchmove', pick, { passive: true });
+    }
+}
+
+function drawAllChartsNow() {
+    const n = app.rows.length;
+    if (app.activeTab === 'depesage') drawTareChart();
+    if (n < 2) {
+        ['canvas-overview', 'osc-1', 'osc-2', 'osc-3', 'osc-4'].forEach(id => drawMultiSeriesCanvas(id, 0, 0, []));
+        return;
+    }
+    if (app.activeTab === 'diag') {
+        drawMultiSeriesCanvas('canvas-overview', 0, n - 1, [
+            { get: r => r.sp, color: 'discret', width: 1.2, dashed: true, axis: 0 },
+            { get: r => r.mf, color: 'cours', width: 1.6, axis: 0 },
+            { get: r => r.nw, color: 'texte', width: 1.5, axis: 1 }
+        ]);
+    } else if (app.activeTab === 'oscillo') {
+        const i1 = Math.min(n - 1, Math.max(Math.floor((app.zoomStartPct / 100) * (n - 1)) + 2, Math.floor((app.zoomEndPct / 100) * (n - 1))));
+        const i0 = Math.max(0, Math.min(Math.floor((app.zoomStartPct / 100) * (n - 1)), i1 - 2));
+        drawMultiSeriesCanvas('osc-1', i0, i1, [
+            { get: r => r.sp, color: 'discret', width: 1.2, dashed: true, axis: 0 },
+            { get: r => r.mf, color: 'cours', width: 1.6, axis: 0 },
+            { get: r => r.dep30, color: 'texte', width: 1.2, axis: 0 }
+        ]);
+        drawMultiSeriesCanvas('osc-2', i0, i1, [
+            { get: r => r.nw, color: 'texte', width: 1.6, axis: 0 },
+            { get: r => r.pertVal, color: 'res', width: 1.3, axis: 1 }
+        ]);
+        drawMultiSeriesCanvas('osc-3', i0, i1, [
+            { get: r => r.ff, color: 'cours', width: 1.6, axis: 0 },
+            { get: r => r.gain, color: 'texte', width: 1.2, dashed: true, axis: 1 }
+        ]);
+        drawMultiSeriesCanvas('osc-4', i0, i1, [
+            { get: r => r.drv, color: 'cours', width: 1.6, axis: 0 },
+            { get: r => r.load, color: 'texte', width: 1.2, dashed: true, axis: 1 }
+        ]);
+    }
+}
+
+/** Évolution de la tare (TareWeight) dans le temps : détecteur D4. */
+function drawTareChart() {
+    const canvas = $('canvas-tare');
+    if (!canvas || !canvas.parentElement || app.activeTab !== 'depesage') return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    if (rect.width < 20 || rect.height < 20) return;
+    const T = jetons();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.floor(rect.width * dpr); canvas.height = Math.floor(rect.height * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = rect.width, Hh = rect.height, padL = 60, padR = 16, padT = 10, padB = 24;
+    ctx.fillStyle = T.fond; ctx.fillRect(0, 0, W, Hh);
+    ctx.font = `${T.second} ${T.mono}`;
+    const H = curSlot().histAnalysis;
+    const t = H ? H.tares : [];
+    if (!t.length) { ctx.fillStyle = T.discret; ctx.textAlign = 'left'; ctx.fillText('Aucune tare dans les History', padL, padT + 20); return; }
+    let x0 = t[0].ts, x1 = t[t.length - 1].ts; if (x1 - x0 < 3600000) { x0 -= 1800000; x1 += 1800000; }
+    let y0 = Math.min(...t.map(p => p.value)), y1 = Math.max(...t.map(p => p.value));
+    if (y1 - y0 < 0.02) { y0 -= 0.05; y1 += 0.05; }
+    const m = (y1 - y0) * 0.1; y0 -= m; y1 += m;
+    const X = (v) => padL + ((v - x0) / (x1 - x0)) * (W - padL - padR);
+    const Y = (v) => padT + (Hh - padT - padB) - ((v - y0) / (y1 - y0)) * (Hh - padT - padB);
+    ctx.strokeStyle = T.grille; ctx.lineWidth = 1;
+    for (let g = 0; g <= 3; g++) { const y = Math.round(padT + g * (Hh - padT - padB) / 3) + 0.5; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke(); }
+    ctx.strokeStyle = T.cours; ctx.lineWidth = 1.6 * T.trait; ctx.beginPath();
+    t.forEach((p, k) => { if (k) ctx.lineTo(X(p.ts), Y(p.value)); else ctx.moveTo(X(p.ts), Y(p.value)); });
+    ctx.stroke();
+    const jumps = new Set((H.tareJumps || []).map(j => j.ts));
+    t.forEach(p => { ctx.fillStyle = jumps.has(p.ts) ? T.nok : T.cours; ctx.beginPath(); ctx.arc(X(p.ts), Y(p.value), 3.5, 0, Math.PI * 2); ctx.fill(); });
+    ctx.fillStyle = T.axe; ctx.textAlign = 'right';
+    ctx.fillText(NB_FR(y1, 3), padL - 6, padT + 10); ctx.fillText(NB_FR(y0, 3), padL - 6, Hh - padB);
+    ctx.textAlign = 'left'; ctx.fillText(KCM.fmtTs(x0).slice(0, 16), padL, Hh - 6);
+    ctx.textAlign = 'right'; ctx.fillText(KCM.fmtTs(x1).slice(0, 16), W - padR, Hh - 6);
+}
+
+function setZoomWindow(sPct, ePct) {
+    app.zoomStartPct = Math.max(0, Math.min(99, sPct));
+    app.zoomEndPct = Math.max(app.zoomStartPct + 0.2, Math.min(100, ePct));
+    $('zoom-start').value = app.zoomStartPct; $('zoom-end').value = app.zoomEndPct;
+    $('zoom-range-lbl').textContent = `${NB_FR(app.zoomStartPct, 1)} % à ${NB_FR(app.zoomEndPct, 1)} %`;
+    drawAllCharts();
+}
+function onZoomSliderChange() {
+    const s = parseFloat($('zoom-start').value), e = parseFloat($('zoom-end').value);
+    setZoomWindow(s, Math.max(s + 0.2, e));
+}
+/** Zoom centré : ±5 min autour du point (ou ±8 % pour les traces courtes). */
+function zoomAroundIndex(targetIdx) {
+    const n = app.rows.length;
+    if (!n || targetIdx == null) return;
+    const centerPct = (targetIdx / n) * 100;
+    const spanSec = (app.rows[n - 1].ts - app.rows[0].ts) / 1000;
+    const halfPct = spanSec > 0 ? Math.max(0.3, Math.min(8, (300 / spanSec) * 100)) : 8;
+    switchMainTab('oscillo');
+    setZoomWindow(centerPct - halfPct, centerPct + halfPct);
+    inspectPoint(targetIdx);
+}
+function zoomSegment(iStart, iEnd) {
+    const n = app.rows.length;
+    if (!n) return;
+    const pad = Math.max(0.2, ((iEnd - iStart) / n) * 15);
+    switchMainTab('oscillo');
+    setZoomWindow((iStart / n) * 100 - pad, (iEnd / n) * 100 + pad);
+    inspectPoint(iStart);
+}
+function jumpToFirstEvent(kind) {
+    if (!app.rows.length) return;
+    if (kind === 'peak') {
+        let best = 0;
+        for (let i = 1; i < app.rows.length; i++) if (app.rows[i].mf > app.rows[best].mf) best = i;
+        return zoomAroundIndex(best);
+    }
+    const ev = app.events.find(e => e.type === kind);
+    if (ev) zoomAroundIndex(ev.idx);
+    else showToast(kind === 'pert' ? `Aucune perturbation sur ${app.activeMachineId}.` : `Aucun arrêt sur ${app.activeMachineId}.`);
+}
+
+// =====================================================================
+// 8. SÉLECTION MACHINE / TRACE
+// =====================================================================
+function clearActiveTrace(label) {
+    app.rows = []; app.analysis = null; app.meta = null;
+    $('meta-badge-source').textContent = label;
+    $('trace-period-label').textContent = 'Aucune trace affichée';
+    majContexte();
+}
+function majContexte() {
+    const id = app.activeMachineId, slot = curSlot();
+    const sn = app.meta && app.meta.sn !== '—' ? app.meta.sn : (slot.histories.find(h => h.parsed && h.parsed.meta.sn !== '—')?.parsed.meta.sn || null);
+    $('ctx-machine').textContent = `${id} · zone ${KCM.zoneOf(id)}`;
+    $('ctx-sn').textContent = sn ? `N° de série ${sn}` : 'N° de série inconnu';
+}
+
+async function selectMachine(machineId) {
+    if (!app.fleet[machineId]) return;
+    app.activeMachineId = machineId;
+    const tok = ++app.viewSeq;
+    const slot = curSlot();
+    const sel = $('header-machine-select');
+    if (sel) sel.value = machineId;
+    ['nav-machine', 'fil-machine', 'tree-machine-lbl', 'diag-title-exx', 'osc-title-exx', 'dep-title-exx', 'evt-title-exx', 'scr-title-exx'].forEach(id => { const el = $(id); if (el) el.textContent = machineId; });
+    const link = $('tube-drive-link');
+    if (link) { link.hidden = !slot.folderUrl; if (slot.folderUrl) link.href = slot.folderUrl; }
+
+    clearActiveTrace(slotHasFiles(slot) ? (slot.traces.length ? 'Lecture de la trace…' : 'History seul, pas de trace') : 'Aucun fichier');
+    if (slot.traces.length) {
+        const ok = await loadActiveTrace(Math.min(slot.activeTraceIdx || 0, slot.traces.length - 1), true, tok);
+        if (tok !== app.viewSeq) return;
+        if (!ok) clearActiveTrace('Lecture Google Drive impossible');
+    }
+    if (slot.histories.length && (!slot.histMerged || slot.histories.some(h => !h.parsed))) {
+        busy.start(`${machineId} : lecture des History…`);
+        try { await loadTubeHistories(slot); } finally { busy.end(); }
+    } else if (!slot.histories.length) { slot.histMerged = null; slot.histAnalysis = null; }
+    if (tok !== app.viewSeq) return; // sélection dépassée entre-temps
+    majContexte();
+    refreshTubeSummary(slot);
+    refreshActiveDiagnostics();
+    renderHistoriesPanel();
+    renderVirtualTree();
+    renderScreenshotsAndIconsTab();
+    renderFleetUI();
+}
+
+/** Import : sur la machine active si on est dans une vue machine, sinon routage automatique. */
+function promptImport() { $('input-files').click(); }
+function promptImportForMachine(machineId) {
+    app.forcedTargetMachineId = machineId;
+    $('input-files-forced').click();
+}
+
+async function loadActiveTrace(idx, skipDiag, tok) {
+    if (tok == null) tok = ++app.viewSeq;
+    const slot = curSlot();
+    const item = slot.traces[idx];
+    if (!item) return false;
+    if (!item.rows || !item.rows.length) {
+        if (!item.driveId) return false;
+        busy.start(`Lecture de ${item.name}…`);
+        try { await ensureTraceLoaded(item); }
+        catch (e) { showToast(e.message, true); return false; }
+        finally { busy.end(); }
+    }
+    if (tok !== app.viewSeq || slot !== curSlot()) return false;
+    const prev = slot.traces[slot.activeTraceIdx];
+    if (prev && prev !== item && prev.driveId) releaseRows(prev);
+    slot.activeTraceIdx = idx;
+    app.rows = item.rows;
+    app.meta = item.meta;
+    app.analysis = KCM.analyzeTrace(item.rows, item.meta);
+    item.summary = app.analysis.summary; item.derived = KCM.derive(item.summary);
+    app.zoomStartPct = 0; app.zoomEndPct = 100;
+    $('zoom-start').value = 0; $('zoom-end').value = 100; $('zoom-range-lbl').textContent = '0 % à 100 %';
+    $('meta-badge-source').textContent = item.demo ? 'Données de démonstration' : (item.driveId ? 'Fichier lu sur Google Drive' : 'Fichier local, non enregistré');
+    const r0 = app.rows[0], r1 = app.rows[app.rows.length - 1];
+    const m = app.meta;
+    $('trace-period-label').textContent = `${item.name} : du ${r0.dateStr.slice(0, 19)} au ${r1.dateStr.slice(0, 19)} (${KCM.fmtDuration((r1.ts - r0.ts) / 1000)}, ${nb(app.rows.length, 'point')}) ; SN ${m.sn}, logiciel ${m.sw}, appareil ${m.dev}`;
+    app.cursorIdx = Math.min(20, app.rows.length - 1);
+    majContexte();
+    if (!skipDiag) { refreshTubeSummary(slot); refreshActiveDiagnostics(); renderVirtualTree(); renderFleetUI(); }
+    inspectPoint(app.cursorIdx);
+    return true;
+}
+
+// =====================================================================
+// 9. IMPORT DE FICHIERS + AFFECTATION MACHINE + DÉPÔT DRIVE
+// =====================================================================
+/** Lit les fichiers (et archives ZIP) -> candidats {name, relPath, bytes, kind, parsed, sn, tube} */
+async function collectCandidates(fileList, sourceType) {
+    const out = [];
+    const forcedId = sourceType === 'forced-tube' && app.forcedTargetMachineId ? app.forcedTargetMachineId : null;
+    if (sourceType === 'forced-tube') app.forcedTargetMachineId = null;
+    const push = async (name, relPath, bytes, zipPath) => {
+        const lower = name.toLowerCase();
+        if (!name || name.startsWith('.')) return;
+        if (/\.(png|jpg|jpeg|webp|bmp|gif)$/.test(lower)) {
+            const tubeImg = forcedId || KCM.extractMachineIdFromPath(relPath, null) || (zipPath ? KCM.extractMachineIdFromPath(zipPath, null) : null);
+            out.push({ name, relPath, bytes, kind: 'screen', tube: tubeImg, tubeFrom: forcedId ? 'choix' : (tubeImg ? 'dossier' : null) });
+            return;
+        }
+        if (!/\.(txt|tsv|csv|log)$/.test(lower)) return;
+        const text = KCM.decodeBytes(bytes);
+        const kind = KCM.classifyText(name, text);
+        const c = { name, relPath, bytes, kind, parsed: null, sn: null, tube: null, error: null };
+        if (kind === 'trace') {
+            c.parsed = KCM.parseTrace(text, name);
+            if (c.parsed.error) { c.error = c.parsed.error; c.kind = 'other'; }
+            else c.sn = c.parsed.meta.sn;
+        } else if (kind === 'history') {
+            c.parsed = KCM.parseHistory(text, name);
+            c.sn = c.parsed.meta.sn;
+            if (!c.parsed.entries.length) { c.error = 'aucun événement reconnu'; c.kind = 'other'; }
+        }
+        const bySn = c.sn && c.sn !== '—' ? app.snMap[c.sn] : null;
+        // Archive ZIP : le chemin de l'archive elle-même (ex. E09/export.zip) sert de repli
+        const byPath = KCM.extractMachineIdFromPath(relPath, null) || (zipPath ? KCM.extractMachineIdFromPath(zipPath, null) : null);
+        c.tubeFrom = forcedId ? 'choix' : (byPath ? 'dossier' : (bySn ? 'n° de série' : null));
+        c.tube = forcedId || byPath || bySn || null;
+        out.push(c);
+    };
+    for (const file of Array.from(fileList)) {
+        const relPath = file._customRelPath || file.webkitRelativePath || file.name;
+        if (/\.zip$/i.test(file.name)) {
+            try {
+                const zip = await JSZip.loadAsync(file);
+                for (const entry of Object.values(zip.files)) {
+                    if (entry.dir) continue;
+                    await push(entry.name.split('/').pop(), entry.name, await entry.async('uint8array'), relPath);
+                }
+            } catch (err) { showToast('Archive ZIP illisible : ' + err.message, true); }
+        } else {
+            await push(file.name, relPath, new Uint8Array(await file.arrayBuffer()));
+        }
+    }
+    return out;
+}
+
+async function handleFileList(fileList, sourceType) {
+    if (!fileList || !fileList.length) return;
+    busy.start('Lecture des fichiers…');
+    let files;
+    try { files = await collectCandidates(fileList, sourceType); } finally { busy.end(); }
+    if (!files.length) { showToast('Aucun fichier Trace, History ou capture dans la sélection.', true); return; }
+    const usable = files.filter(c => c.kind !== 'other');
+    const rejected = files.filter(c => c.kind === 'other');
+    const raison = (c) => c.name + (c.error ? ` (${c.error})` : ' (format non reconnu)');
+    if (!usable.length) { showToast('Aucun fichier exploitable : ' + rejected.map(raison).join(', '), true); return; }
+    if (rejected.length) showToast(`${nb(rejected.length, 'fichier ignoré', 'fichiers ignorés')} : ` + rejected.map(raison).join(', '), true);
+    const gas = GASBridge.isGasEnv();
+    const needAssign = usable.some(c => !c.tube);
+    if (needAssign || (gas && app.autoUpload)) openUploadModal(usable);
+    else await commitCandidates(usable, false);
+}
+
+let ouvreurTiroir = null;
+function ouvrirTiroir(id) {
+    ouvreurTiroir = document.activeElement;
+    ['upload-modal', 'settings-modal', 'screen-modal'].forEach(t => { if (t !== id) $(t).hidden = true; });
+    const el = $(id);
+    el.hidden = false;
+    const barre = document.querySelector('.haut');
+    el.style.top = barre ? Math.max(0, Math.round(barre.getBoundingClientRect().bottom)) + 'px' : '0px';
+    (el.querySelector('header .btn') || el).focus();
+}
+function fermerTiroir(id) {
+    $(id).hidden = true;
+    if (ouvreurTiroir && ouvreurTiroir.focus) ouvreurTiroir.focus();
+}
+
+const TYPE_FICHIER = { trace: 'Trace', history: 'History', screen: 'Capture', other: 'Non reconnu' };
+function openUploadModal(files) {
+    app.pending = files.map(c => Object.assign(c, { tube: c.tube || app.activeMachineId, upload: c.kind === 'other' ? false : (c.upload !== undefined ? c.upload : true) }));
+    const gas = GASBridge.isGasEnv();
+    $('upload-modal-title').textContent = gas ? `Ranger ${nb(files.length, 'fichier')} dans Google Drive` : `Affecter ${nb(files.length, 'fichier')} aux machines`;
+    $('upload-drive-opts').hidden = !gas;
+    $('upload-confirm-btn').textContent = gas ? 'Envoyer vers Drive et analyser' : 'Importer et analyser';
+    const opts = (sel) => [1, 2].map(z => `<optgroup label="Zone ${z}">` + MACHINE_IDS.filter(id => KCM.zoneOf(id) === z).map(id => `<option value="${id}" ${id === sel ? 'selected' : ''}>${id}</option>`).join('') + '</optgroup>').join('');
+    $('upload-all-tube').innerHTML = '<option value="">Choisir…</option>' + opts(null);
+    $('upload-all-tube').value = '';
+    $('upload-tbody').innerHTML = app.pending.map((c, i) => {
+        const info = c.kind === 'trace' ? `${nb(c.parsed.rows.length, 'point')}, début ${c.parsed.rows[0].dateStr.slice(0, 16)}` : c.kind === 'history' ? nb(c.parsed.entries.length, 'événement') : (c.error ? esc(c.error) : `${NB_FR(Math.round(c.bytes.length / 1024), 0)} Ko`);
+        return `<tr>
+            <td data-l="Drive"><input type="checkbox" aria-label="Envoyer ${esc(c.name)} vers Drive" ${c.upload ? 'checked' : ''} ${c.kind === 'other' ? 'disabled' : ''} onchange="app.pending[${i}].upload=this.checked"></td>
+            <td data-l="Fichier" class="mono" title="${esc(c.relPath)}">${esc(c.name)}</td>
+            <td data-l="Type">${TYPE_FICHIER[c.kind] || TYPE_FICHIER.other}</td>
+            <td data-l="N° de série" class="mono">${esc(c.sn || '—')}</td>
+            <td data-l="Contenu">${info}</td>
+            <td data-l="Machine"><select aria-label="Machine pour ${esc(c.name)}" class="${c.tubeFrom ? '' : 'a-verifier'}" onchange="app.pending[${i}].tube=this.value">${opts(c.tube)}</select>
+                <span class="attenue">${c.tubeFrom ? 'd\'après le ' + c.tubeFrom : 'à vérifier'}</span></td>
+        </tr>`;
+    }).join('');
+    ouvrirTiroir('upload-modal');
+}
+function closeUploadModal() { fermerTiroir('upload-modal'); app.pending = []; }
+function setAllPendingTube(tube) {
+    if (!tube) return;
+    app.pending.forEach(c => { c.tube = tube; });
+    document.querySelectorAll('#upload-tbody select').forEach(s => { s.value = tube; s.classList.remove('a-verifier'); });
+}
+async function confirmUpload() {
+    const files = app.pending.slice();
+    fermerTiroir('upload-modal');
+    app.pending = [];
+    await commitCandidates(files, GASBridge.isGasEnv());
+}
+
+/** Intègre les fichiers dans les machines (+ dépôt Drive optionnel), puis relance l'analyse. */
+async function commitCandidates(files, uploadToDrive) {
+    const touched = new Set();
+    let nT = 0, nH = 0, nS = 0, up = 0, dup = 0, upErr = 0;
+    const useSub = $('upload-subfolder-chk') && $('upload-subfolder-chk').checked;
+    busy.start('Intégration des fichiers…');
+    try {
+        for (let i = 0; i < files.length; i++) {
+            const c = files[i];
+            if (c.kind === 'other') continue;
+            const slot = app.fleet[c.tube] || curSlot();
+            slot.traces = slot.traces.filter(t => !t.demo);
+            slot.histories = slot.histories.filter(h => !h.demo);
+            let item = null;
+            if (c.kind === 'trace') {
+                const old = slot.traces.findIndex(t => t.name === c.name);
+                c.replaced = old >= 0 ? slot.traces[old] : null;
+                item = { name: c.name, path: c.relPath, driveId: old >= 0 ? slot.traces[old].driveId : null, size: c.bytes.length, lazy: false, rows: c.parsed.rows, meta: c.parsed.meta, summary: null };
+                computeTraceSummary(item);
+                if (old >= 0) slot.traces[old] = item; else slot.traces.push(item);
+                KCM.sortFilesNewestFirst(slot.traces);
+                slot.activeTraceIdx = slot.traces.indexOf(item);
+                nT++;
+            } else if (c.kind === 'history') {
+                const old = slot.histories.findIndex(h => h.name === c.name);
+                c.replaced = old >= 0 ? slot.histories[old] : null;
+                item = { name: c.name, path: c.relPath, driveId: old >= 0 ? slot.histories[old].driveId : null, size: c.bytes.length, lazy: false, parsed: c.parsed };
+                if (old >= 0) slot.histories[old] = item; else slot.histories.push(item);
+                KCM.sortFilesNewestFirst(slot.histories);
+                slot.histMerged = null;
+                nH++;
+            } else if (c.kind === 'screen') {
+                item = { name: c.name, path: c.relPath, driveId: null, url: URL.createObjectURL(new Blob([c.bytes])) };
+                slot.screens.push(item); nS++;
+            }
+            touched.add(slot.id);
+            if (c.sn && c.sn !== '—' && c.kind !== 'screen') app.snMap[c.sn] = slot.id;
+            if (item) { item.kind = c.kind; item.sn = c.sn; item.rawBytes = c.bytes; }
+            if (uploadToDrive && c.upload && item) {
+                busy.set(`Envoi vers Drive ${i + 1} sur ${files.length} : ${c.name} dans ${slot.id}`, ((i + 1) / files.length) * 100);
+                try {
+                    const res = await uploadItemToDrive(slot, item, useSub);
+                    if (res.status === 'duplicate') dup++; else up++;
+                    // Même nom, contenu différent : Drive garde les deux versions, la précédente reste listée
+                    if (res.status === 'renamed' && c.replaced && c.replaced.driveId && c.replaced.driveId !== res.id) {
+                        const list = c.kind === 'trace' ? slot.traces : slot.histories;
+                        if (!list.includes(c.replaced)) { list.push(c.replaced); KCM.sortFilesNewestFirst(list); }
+                        if (c.kind === 'trace') slot.activeTraceIdx = slot.traces.indexOf(item);
+                    }
+                } catch (e) { upErr++; showToast(`Envoi de ${c.name} impossible : ${e.message}`, true); }
+            }
+        }
+        stock.ecrire('ktron:snMap', JSON.stringify(app.snMap));
+    } finally { busy.end(); }
+
+    for (const id of touched) {
+        const slot = app.fleet[id];
+        await loadTubeHistories(slot);
+        refreshTubeSummary(slot);
+        if (uploadToDrive && slot.tubeSummary && !slot.summaryStale) {
+            const sig = tubeSignature(slot);
+            GASBridge.call('saveTubeSummary', id, sig, KCM.ANALYSIS_VERSION, slot.tubeSummary)
+                .then(() => { app.cache.tubes[id] = { sig, v: KCM.ANALYSIS_VERSION, summary: slot.tubeSummary }; }).catch(() => { });
+        }
+    }
+    const arr = Array.from(touched).sort();
+    if (arr.length) await selectMachine(arr.includes(app.activeMachineId) ? app.activeMachineId : arr[0]);
+    if (arr.length > 1) switchMainTab('fleet');
+    renderFleetUI();
+    const parts = [nT ? nb(nT, 'trace') : '', nH ? nb(nH, 'History', 'History') : '', nS ? nb(nS, 'capture') : ''].filter(Boolean).join(', ');
+    showToast(`${arr.join(', ')} : ${parts || 'aucun fichier'} importé${nT + nH + nS > 1 ? 's' : ''}` +
+        (uploadToDrive ? `. Drive : ${nb(up, 'fichier envoyé', 'fichiers envoyés', 'aucun fichier envoyé')}${dup ? `, ${nb(dup, 'déjà présent', 'déjà présents')}` : ''}${upErr ? `, ${nb(upErr, 'échec')}` : ''}` : ''), upErr > 0);
+}
+
+/** Dépose un fichier (Trace, History, capture) dans le dossier Drive de la machine. */
+async function uploadItemToDrive(slot, item, useSub) {
+    const bytes = item.rawBytes;
+    if (!bytes) throw new Error('contenu brut indisponible');
+    const kind = item.kind || 'trace';
+    const payload = (kind !== 'screen' && HAS_STREAMS) ? { enc: 'gzip-b64', data: bytesToB64(await gzipBytes(bytes)) } : { enc: 'b64', data: bytesToB64(bytes) };
+    const sub = useSub ? (kind === 'trace' ? 'Traces' : kind === 'history' ? 'Histories' : 'Screens') : '';
+    const res = await GASBridge.call('uploadFileToTube', slot.id, item.name, payload, { sn: kind !== 'screen' && item.sn && item.sn !== '—' ? item.sn : '', kind, subFolder: sub });
+    item.driveId = res.id;
+    item.name = res.name;
+    item.rawBytes = null; // libère la mémoire : relisible depuis Drive
+    if (item.sn && item.sn !== '—' && kind !== 'screen') app.snMap[item.sn] = slot.id;
+    if (kind === 'trace' && item.summary) {
+        const entry = { fileId: res.id, tube: slot.id, name: item.name, kind: 'trace', v: KCM.ANALYSIS_VERSION, summary: item.summary, derived: KCM.derive(item.summary) };
+        GASBridge.call('saveFileSummaries', [entry]).then(() => { app.cache.files[res.id] = { v: entry.v, summary: entry.summary }; }).catch(() => { });
+    }
+    return res;
+}
+
+/** Envoie vers Drive les fichiers importés localement non encore déposés (machine active). */
+async function uploadLocalOnly() {
+    const slot = curSlot();
+    const items = [...slot.traces, ...slot.histories, ...slot.screens].filter(x => !x.driveId && !x.demo && x.rawBytes);
+    if (!items.length) { showToast('Aucun fichier local à envoyer.'); return; }
+    busy.start(`Envoi de ${nb(items.length, 'fichier')} vers Drive…`);
+    let ok = 0, ko = 0;
+    try {
+        for (let i = 0; i < items.length; i++) {
+            busy.set(`Envoi ${i + 1} sur ${items.length} : ${items[i].name} dans ${slot.id}`, ((i + 1) / items.length) * 100);
+            try { await uploadItemToDrive(slot, items[i], false); ok++; } catch (e) { ko++; showToast(`Envoi de ${items[i].name} impossible : ${e.message}`, true); }
+        }
+        stock.ecrire('ktron:snMap', JSON.stringify(app.snMap));
+    } finally { busy.end(); }
+    refreshTubeSummary(slot);
+    if (slot.tubeSummary && !slot.summaryStale) {
+        const sig = tubeSignature(slot);
+        GASBridge.call('saveTubeSummary', slot.id, sig, KCM.ANALYSIS_VERSION, slot.tubeSummary).then(() => { app.cache.tubes[slot.id] = { sig, v: KCM.ANALYSIS_VERSION, summary: slot.tubeSummary }; }).catch(() => { });
+    }
+    renderVirtualTree(); renderFleetUI();
+    showToast(`Drive : ${nb(ok, 'fichier envoyé', 'fichiers envoyés', 'aucun fichier envoyé')}${ko ? `, ${nb(ko, 'échec')}` : ''}.`, ko > 0);
+}
+
+// =====================================================================
+// 10. PARC (28 MACHINES), CLASSEMENT PRÉVENTIF, FICHIERS
+// =====================================================================
+function renderFleetUI() {
+    const loaded = MACHINE_IDS.filter(id => slotHasFiles(app.fleet[id]));
+    const resumes = loaded.map(id => app.fleet[id].tubeSummary).filter(Boolean);
+    const nCrit = resumes.filter(s => s.health === 'crit').length, nWarn = resumes.filter(s => s.health === 'warn').length;
+    const stale = loaded.filter(id => !app.fleet[id].tubeSummary || app.fleet[id].summaryStale).length;
+    $('fleet-loaded-badge').textContent = loaded.length ? `${loaded.length} sur ${TOTAL_MACHINES} machines avec fichiers` : `Aucune machine avec fichiers (${TOTAL_MACHINES} au parc)`;
+    $('badge-fleet-count').textContent = `${loaded.length}/${TOTAL_MACHINES}`;
+    $('fleet-resume').textContent = loaded.length
+        ? `${nb(nCrit, 'machine critique', 'machines critiques', 'aucune machine critique')}, ${nb(nWarn, 'à surveiller', 'à surveiller', 'aucune à surveiller')} sur ${nb(resumes.length, 'machine analysée', 'machines analysées')}.`
+        : 'Aucune machine n\'a encore de fichiers. Importez des exports Trace et History.';
+    const band = $('fleet-bandeau');
+    band.hidden = !stale;
+    band.textContent = stale ? `${nb(stale, 'machine a', 'machines ont')} des fichiers non encore analysés : lancez « Analyser le parc ».` : '';
+
+    const headerSel = $('header-machine-select');
+    if (headerSel) headerSel.innerHTML = [1, 2].map(z => `<optgroup label="Zone ${z}">` + MACHINE_IDS.filter(id => KCM.zoneOf(id) === z).map(id => {
+        const m = app.fleet[id], s = m.tubeSummary;
+        const tag = s ? ` · ${(SANTE[s.health] || SANTE.none)[1]}` : (slotHasFiles(m) ? ' · à analyser' : '');
+        return `<option value="${id}" ${id === app.activeMachineId ? 'selected' : ''}>${id}${tag}</option>`;
+    }).join('') + '</optgroup>').join('');
+
+    const grid = $('fleet-24-grid');
+    if (grid) grid.innerHTML = [1, 2].map(z => {
+        const ids = MACHINE_IDS.filter(id => KCM.zoneOf(id) === z);
+        const avec = ids.filter(id => slotHasFiles(app.fleet[id])).length;
+        return `<div class="zone-titre"><h2>Zone ${z}</h2><span class="attenue mono">${z === 1 ? 'E01 à E16' : 'E21 à E32'}</span><span class="attenue">${nb(avec, 'machine avec fichiers', 'machines avec fichiers', 'aucune machine avec fichiers')}</span></div>
+        <div class="synoptique">${ids.map(id => {
+            const m = app.fleet[id], s = m.tubeSummary;
+            const cur = id === app.activeMachineId ? ' aria-current="true"' : '';
+            if (!slotHasFiles(m)) return `<button class="poste vide-poste" type="button"${cur} onclick="promptImportForMachine('${id}')" aria-label="${id} : aucun fichier, importer"><span class="tete"><span class="code">${id}</span></span><span>Aucun fichier</span><span class="fichiers">Importer</span></button>`;
+            return `<button class="poste" type="button"${cur} onclick="selectMachine('${id}'); switchMainTab('diag');">
+                <span class="tete"><span class="code">${id}</span>${s ? santeEtat(s.health) : etat('cours', 'À analyser')}</span>
+                ${s ? `<dl><dt>GRAV</dt><dd>${fx(s.gravPct, 1, ' %')}</dd><dt>R² min</dt><dd>${fx(s.r2Min, 3)}</dd><dt>Score</dt><dd>${NB_FR(s.score, 1)}</dd></dl>` : ''}
+                <span class="fichiers">${nb(m.traces.length, 'trace')}, ${nb(m.histories.length, 'History', 'History')}${m.screens.length ? ', ' + nb(m.screens.length, 'capture') : ''}${m.summaryStale && s ? ' ; synthèse partielle' : ''}</span>
+            </button>`;
+        }).join('')}</div>`;
+    }).join('');
+
+    // Classement préventif (Détecteur 5)
+    const pr = $('priority-tbody');
+    const ranked = loaded.map(id => app.fleet[id].tubeSummary ? Object.assign({ id }, app.fleet[id].tubeSummary) : null).filter(Boolean).sort((a, b) => b.score - a.score);
+    if (pr) pr.innerHTML = !ranked.length ? '<tr><td colspan="9"><p class="vide">Pas encore de classement : lancez « Analyser le parc ».</p></td></tr>'
+        : ranked.map((s, k) => {
+            const top = s.findings.filter(f => f.sev !== 'ok').slice(0, 2);
+            const h = s.hist || {};
+            return `<tr>
+                <td data-l="Rang" class="num">${k + 1}</td>
+                <td data-l="Machine"><span class="mono">${s.id}</span>&nbsp;<span class="attenue">Z${KCM.zoneOf(s.id)}</span></td>
+                <td data-l="Score" class="num" title="${esc(Object.entries(s.scoreBreakdown || {}).map(([a, b]) => a + ' ' + b).join(', '))}">${NB_FR(s.score, 1)}</td>
+                <td data-l="État">${santeEtat(s.health)}</td>
+                <td data-l="Constats">${top.map(f => `<div><span class="mono">${esc(f.det)}</span> ${esc(f.title)}</div>`).join('') || '<span class="attenue">aucun</span>'}</td>
+                <td data-l="Pics PERT" class="num">${NB_FR(s.pert200, 0)}</td>
+                <td data-l="Alarmes 53 / 54" class="num">${h.a53 != null ? h.a53 : '—'} / ${h.a54 != null ? h.a54 : '—'}</td>
+                <td data-l="CalibCorr" class="num">${h.calibCorrLast != null ? fx(h.calibCorrLast, 1) + unite('%') : '—'}</td>
+                <td class="action"><button class="btn petit discret" type="button" onclick="selectMachine('${s.id}'); switchMainTab('diag');">Ouvrir</button></td>
+            </tr>`;
+        }).join('');
+
+    // Comparaison inter-machines du FeedFactor (D3)
+    const ffBox = $('ff-fleet-box');
+    if (ffBox) {
+        const r = KCM.fleetFeedFactorOutliers(ranked);
+        ffBox.innerHTML = r.devs.length < 4
+            ? `D3, FeedFactor inter-machines : comparaison possible à partir de 4 machines analysées avec History (${nb(r.devs.length, 'machine', 'machines', 'aucune')} pour l'instant).`
+            : `D3, FeedFactor inter-machines : écart médian AveFF/IFF du parc ${sgn(r.median, 1, ' %')}, dispersion ${fx(r.mad, 1, ' %')}. ` +
+            (r.outliers.length ? 'Machines atypiques : ' + r.outliers.map(o => `<button class="btn petit discret" type="button" onclick="selectMachine('${o.tube}')">${o.tube} (${sgn(o.dev, 1, ' %')})</button>`).join(' ') : 'aucune machine atypique.');
+    }
+
+    const tbody = $('fleet-compare-tbody');
+    if (tbody) tbody.innerHTML = !loaded.length ? '<tr><td colspan="13"><p class="vide">Aucune machine avec fichiers.</p></td></tr>'
+        : loaded.map(id => {
+            const m = app.fleet[id], s = m.tubeSummary, h = s && s.hist || {};
+            const ligne = id === app.activeMachineId ? ' class="choisie"' : '';
+            return `<tr${ligne}>
+                <td data-l="Machine"><span class="mono">${id}</span>&nbsp;<span class="attenue">Z${KCM.zoneOf(id)}</span></td>
+                <td data-l="N° de série" class="mono">${s ? esc(s.sn) : '—'}</td>
+                <td data-l="Dernière donnée" class="mono">${s && Number.isFinite(s.tEnd) ? KCM.fmtTs(s.tEnd).slice(0, 10) : '—'}</td>
+                <td data-l="GRAV" class="num">${s ? fx(s.gravPct, 1) + unite('%') : '—'}</td>
+                <td data-l="Bilan masse" class="num">${s && s.depErrPct != null ? sgn(s.depErrPct, 2) + unite('%') : '—'}</td>
+                <td data-l="R² min" class="num">${s ? fx(s.r2Min, 4) : '—'}</td>
+                <td data-l="σ arrêt" class="num">${s && s.noiseMaxG != null ? fx(s.noiseMaxG, 1) + unite('g') : '—'}</td>
+                <td data-l="Dérive" class="num">${s && s.driftMaxGmin != null ? fx(s.driftMaxGmin, 1) + unite('g/min') : '—'}</td>
+                <td data-l="CalibCorr" class="num">${h.calibCorrLast != null ? fx(h.calibCorrLast, 1) + unite('%') : '—'}</td>
+                <td data-l="Vis" class="num">${s && s.avgDrv != null ? fx(s.avgDrv, 1) + unite('%') : '—'}</td>
+                <td data-l="PERT / A53 / A54" class="num">${s ? `${s.pert200} / ${h.a53 != null ? h.a53 : '—'} / ${h.a54 != null ? h.a54 : '—'}` : '—'}</td>
+                <td data-l="Arrêts" class="num">${s ? `${s.stops} (${s.microStops} micro)` : '—'}</td>
+                <td data-l="État">${santeEtat(s ? s.health : 'none')}</td>
+            </tr>`;
+        }).join('');
+}
+
+function renderVirtualTree() {
+    const container = $('virtual-tree');
+    if (!container) return;
+    const slot = curSlot();
+    const src = (f) => f.demo ? 'démonstration' : (f.driveId ? 'Drive' : 'local');
+    const traces = slot.traces.map((t, i) => `<button class="rangee fichier" type="button" ${i === slot.activeTraceIdx ? 'aria-current="true"' : ''} onclick="loadActiveTrace(${i})">
+        <span class="code">Trace</span><span class="libelle">${esc(t.name)}<small>${t.rows && t.rows.length ? nb(t.rows.length, 'point') : 'non chargée'}, ${src(t)}</small></span></button>`).join('');
+    const hist = slot.histories.map((h, i) => `<button class="rangee fichier" type="button" ${i === slot.histView ? 'aria-current="true"' : ''} onclick="loadActiveHistory(${i}); switchMainTab('events'); switchEventsSubMode('histories');">
+        <span class="code">History</span><span class="libelle">${esc(h.name)}<small>${h.parsed ? nb(h.parsed.entries.length, 'événement') : 'non chargé'}, ${src(h)}</small></span></button>`).join('');
+    const caps = slot.screens.length ? `<button class="rangee fichier" type="button" onclick="switchMainTab('screens')"><span class="code">Captures</span><span class="libelle">${nb(slot.screens.length, 'capture')}</span></button>` : '';
+    const locaux = slot.traces.concat(slot.histories, slot.screens).filter(f => !f.driveId && !f.demo && f.rawBytes).length;
+    container.innerHTML = (traces + hist + caps) || `<p class="vide">Aucun fichier pour ${app.activeMachineId}. <button class="btn petit" type="button" onclick="promptImportForMachine('${app.activeMachineId}')">Importer pour ${app.activeMachineId}</button></p>`;
+    if (locaux && GASBridge.isGasEnv()) container.innerHTML += `<div class="rangee"><span class="libelle">${nb(locaux, 'fichier local non envoyé', 'fichiers locaux non envoyés')}</span><button class="btn petit" type="button" onclick="uploadLocalOnly()">Envoyer vers Drive</button></div>`;
+    $('badge-screen-count').textContent = slot.screens.length;
+}
+
+function renderScreenshotsAndIconsTab() {
+    const slot = curSlot();
+    const gal = $('screenshots-gallery');
+    if (!gal) return;
+    gal.innerHTML = !slot.screens.length
+        ? `<p class="vide">Aucune capture pour ${app.activeMachineId}. Utilisez « Ajouter des captures » ou déposez des images dans le dossier de la machine.</p>`
+        : slot.screens.map((s, idx) => `<figure>
+            <button type="button" onclick="openScreenModal(${idx})" aria-label="Agrandir ${esc(s.name)}">${s.url ? `<img src="${s.url}" alt="">` : 'Lecture sur Drive…'}</button>
+            <figcaption>${esc(s.name)}</figcaption></figure>`).join('');
+    if (app.activeTab === 'screens') loadLazyScreens(slot);
+}
+let screensLoading = false;
+async function loadLazyScreens(slot) {
+    if (screensLoading || !GASBridge.isGasEnv()) return;
+    const todo = slot.screens.filter(s => !s.url && s.driveId);
+    if (!todo.length) return;
+    screensLoading = true;
+    try {
+        for (const s of todo) {
+            try { s.url = await GASBridge.call('getDriveImageDataUrl', s.driveId); } catch (e) { s.url = ''; showToast(e.message, true); break; }
+            if (slot === curSlot()) renderScreenshotsAndIconsTab();
+        }
+    } finally { screensLoading = false; }
+}
+function openScreenModal(idx) {
+    const s = curSlot().screens[idx];
+    if (!s) return;
+    $('screen-modal-title').textContent = `${app.activeMachineId} : ${s.name}`;
+    $('screen-modal-img').src = s.url || '';
+    ouvrirTiroir('screen-modal');
+    if (!s.url && s.driveId) GASBridge.call('getDriveImageDataUrl', s.driveId).then(u => { s.url = u; $('screen-modal-img').src = u; }).catch(e => showToast(e.message, true));
+}
+function closeScreenModal() { fermerTiroir('screen-modal'); }
+
+const VUES = { fleet: 'Synoptique du parc', diag: 'Diagnostic', oscillo: 'Oscilloscope', depesage: 'Métrologie balance', events: 'Journal', screens: 'Captures' };
+function switchMainTab(tab) {
+    if (!VUES[tab]) tab = 'diag';
+    app.activeTab = tab;
+    Object.keys(VUES).forEach(t => {
+        const view = $('view-' + t), lien = $('mtab-' + t);
+        if (view) view.hidden = t !== tab;
+        if (lien) { if (t === tab) lien.setAttribute('aria-current', 'page'); else lien.removeAttribute('aria-current'); }
+    });
+    $('fil-vue').textContent = VUES[tab];
+    $('fil-machine').hidden = tab === 'fleet';
+    $('fil-machine').nextElementSibling.hidden = tab === 'fleet';
+    if (tab === 'screens') renderScreenshotsAndIconsTab();
+    if (tab === 'events') renderHistoriesPanel();
+    setTimeout(drawAllCharts, 20);
+}
+
+// =====================================================================
+// 11. PARAMÈTRES DRIVE (mode Apps Script)
+// =====================================================================
+function openSettings() { renderSettings(); ouvrirTiroir('settings-modal'); }
+function closeSettings() { fermerTiroir('settings-modal'); }
+function renderSettings() {
+    const c = app.config;
+    if (!$('settings-modal')) return;
+    $('set-root-link').textContent = c ? c.rootName : '—';
+    $('set-root-link').href = c ? c.rootUrl : '#';
+    $('set-sheet-link').hidden = !(c && c.sheetUrl);
+    if (c && c.sheetUrl) $('set-sheet-link').href = c.sheetUrl;
+    $('set-user').textContent = c && c.user ? c.user : '—';
+    $('set-autoupload').checked = app.autoUpload;
+    const entries = Object.entries(app.snMap || {});
+    $('set-snmap').innerHTML = entries.length ? entries.sort((a, b) => a[1].localeCompare(b[1])).map(([sn, t]) => `<span class="mono">${esc(sn)} → ${esc(t)}</span>`).join(' ; ') : '<span class="attenue">Aucune association pour l\'instant.</span>';
+}
+function toggleAutoUpload(v) { app.autoUpload = !!v; stock.ecrire('ktron:autoUpload', v ? '1' : '0'); }
+async function saveRootFolder() {
+    const v = $('set-root-input').value.trim();
+    if (!v) return;
+    busy.start('Changement du dossier racine…');
+    try { app.config = await GASBridge.call('setRootFolder', v); renderSettings(); await GASBridge.syncFromDrive(true); showToast('Dossier racine mis à jour.'); }
+    catch (e) { showToast(e.message, true); } finally { busy.end(); }
+}
+async function initFolders() {
+    busy.start('Création des dossiers machines…');
+    try { const r = await GASBridge.call('initFleetFolders'); showToast(r.created.length ? `Dossiers créés : ${r.created.join(', ')}` : 'Les 28 dossiers existent déjà.'); await GASBridge.syncFromDrive(true); }
+    catch (e) { showToast(e.message, true); } finally { busy.end(); }
+}
+
+// =====================================================================
+// 12. EXPORTS
+// =====================================================================
+async function downloadFolderTemplateZip() {
+    if (typeof JSZip === 'undefined') return;
+    const zip = new JSZip();
+    const root = zip.folder('Parc_KTron_Z1-01-16_Z2-21-32');
+    for (const id of MACHINE_IDS) root.folder(id).file('LISEZMOI.txt', `Machine ${id} (zone ${KCM.zoneOf(id)}) : déposez ici Trace_*_LWF.txt, History_*.txt et captures (à plat ou dans Traces/, Histories/, Screens/).`);
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Modele_Parc_KTron_28_machines.zip'; a.click();
+    showToast('Modèle d\'arborescence téléchargé (28 dossiers).');
+}
+
+async function exportAuditReport() {
+    const slot = curSlot();
+    const fleet = {};
+    MACHINE_IDS.forEach(id => { if (app.fleet[id].tubeSummary) fleet[id] = app.fleet[id].tubeSummary; });
+    const ranked = Object.values(fleet).sort((a, b) => b.score - a.score).map(s => ({ tube: s.tube, score: s.score, health: s.health }));
+    const report = {
+        generatedAt: new Date().toISOString(), analysisVersion: KCM.ANALYSIS_VERSION, thresholds: TH,
+        activeTube: app.activeMachineId, activeZone: KCM.zoneOf(app.activeMachineId), loadedTubesCount: Object.keys(fleet).length,
+        priorityRanking: ranked, fleetFeedFactor: KCM.fleetFeedFactorOutliers(Object.values(fleet)),
+        fleetComparison: fleet,
+        activeTubeDetail: {
+            id: app.activeMachineId, equipment: app.meta, totalPoints: app.rows.length,
+            traceFile: slot.traces[slot.activeTraceIdx]?.name || null,
+            findings: app.findings, metrologySegments: app.segments,
+            stopWindows: app.analysis ? app.analysis.stopWindows : [], restarts: app.analysis ? app.analysis.restarts : [],
+            calibrations: slot.histAnalysis ? slot.histAnalysis.calibs : [], tares: slot.histAnalysis ? slot.histAnalysis.tares : [],
+            historyFiles: slot.histories.map(h => h.name)
+        }
+    };
+    const json = JSON.stringify(report, null, 2);
+    if (GASBridge.isGasEnv()) {
+        busy.start('Enregistrement du rapport dans Drive…');
+        try { const r = await GASBridge.call('saveAuditReportToDrive', json); showToast(`Rapport enregistré dans Drive : ${r.name}`); return; }
+        catch (e) { showToast('Rapport non enregistré dans Drive, téléchargement local : ' + e.message, true); }
+        finally { busy.end(); }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    a.download = `Audit_KTron_${app.activeMachineId}_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    showToast('Rapport d\'audit téléchargé.');
+}
+
+async function readDroppedEntries(dataTransfer) {
+    const outFiles = [];
+    const traverse = (entry, prefix) => new Promise(resolve => {
+        if (!entry) return resolve();
+        if (entry.isFile) entry.file(f => { f._customRelPath = prefix + f.name; outFiles.push(f); resolve(); }, () => resolve());
+        else if (entry.isDirectory) {
+            const reader = entry.createReader();
+            const readBatch = () => reader.readEntries(async entries => {
+                if (!entries || !entries.length) return resolve();
+                for (const child of entries) await traverse(child, `${prefix}${entry.name}/`);
+                readBatch();
+            }, () => resolve());
+            readBatch();
+        } else resolve();
+    });
+    if (dataTransfer.items?.length && dataTransfer.items[0].webkitGetAsEntry) {
+        const entries = Array.from(dataTransfer.items).map(it => it.webkitGetAsEntry()).filter(Boolean);
+        for (const e of entries) await traverse(e, '');
+        if (outFiles.length) return outFiles;
+    }
+    return Array.from(dataTransfer.files || []);
+}
+function setupGlobalDragAndDrop() {
+    const racine = document.documentElement;
+    window.addEventListener('dragover', e => { e.preventDefault(); racine.classList.add('depot-actif'); });
+    window.addEventListener('dragleave', e => { if (e.target === document.body || e.clientY <= 0) racine.classList.remove('depot-actif'); });
+    window.addEventListener('drop', async e => {
+        e.preventDefault(); racine.classList.remove('depot-actif');
+        const files = await readDroppedEntries(e.dataTransfer);
+        if (files.length) handleFileList(files, 'drop');
+    });
+}
+
+// =====================================================================
+// 13. APPARENCE (persistance par compte sous Apps Script) ET DÉMARRAGE
+// =====================================================================
+function demarrerApparence() {
+    const gas = GASBridge.isGasEnv();
+    Apparence.demarrer({
+        cle: 'ktron:apparence',
+        echantillon: 'Aa Il1 0O 317,51 kg/h',
+        serveur: gas ? { enregistrer: (v) => GASBridge.call('enregistrerApparence', v) } : null
+    });
+    // Choix enregistré pour le compte : il l'emporte sur le cache de l'appareil (sans réécrire le serveur)
+    if (gas) GASBridge.call('lireApparence').then(v => { if (v) Apparence.appliquer(v, { enregistrer: false, source: 'compte' }); }).catch(() => { });
+    document.addEventListener('apparence:change', drawAllCharts);
+}
+
+function loadDemo() {
+    const slot = app.fleet.E01;
+    const p = KCM.parseTrace(generateDemoTrace(), 'Trace_20260115T060000_LWF.txt');
+    const item = { name: 'Trace_20260115T060000_LWF.txt', path: 'E01/Trace_20260115T060000_LWF.txt', demo: true, rows: p.rows, meta: p.meta, lazy: false };
+    computeTraceSummary(item);
+    slot.traces = [item];
+    slot.histories = [{ name: 'History_20260115T055800.txt', path: 'E01/History_20260115T055800.txt', demo: true, parsed: KCM.parseHistory(generateDemoHistory(), 'History_20260115T055800.txt') }];
+    slot.histMerged = null;
+}
+
+window.addEventListener('load', async () => {
+    app.snMap = lireJson('ktron:snMap', {});
+    app.autoUpload = stock.lire('ktron:autoUpload') !== '0';
+    demarrerApparence();
+    GASBridge.initEnvBadge();
+    setupGlobalDragAndDrop();
+    window.addEventListener('resize', drawAllCharts);
+    // Navigation : liens du menu et du fil d'Ariane
+    document.addEventListener('click', (e) => {
+        const a = e.target.closest && e.target.closest('a[data-vue]');
+        if (!a) return;
+        e.preventDefault();
+        switchMainTab(a.getAttribute('data-vue'));
+        $('contenu').focus({ preventScroll: true });
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        ['upload-modal', 'settings-modal', 'screen-modal'].forEach(id => { if (!$(id).hidden) { if (id === 'upload-modal') closeUploadModal(); else fermerTiroir(id); } });
+    });
+    renderCatchTest();
+    switchMainTab('diag');
+    if (GASBridge.isGasEnv()) {
+        renderFleetUI();
+        await GASBridge.syncFromDrive(true);
+        if (!MACHINE_IDS.some(id => slotHasFiles(app.fleet[id]))) {
+            switchMainTab('fleet');
+            showToast('Parc vide : importez des fichiers Trace et History pour les ranger dans Drive.');
+        } else if (MACHINE_IDS.some(id => app.fleet[id].summaryStale)) {
+            switchMainTab('fleet');
+        }
+    } else {
+        loadDemo();
+        await selectMachine('E01');
+    }
+});

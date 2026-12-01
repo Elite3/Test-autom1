@@ -121,7 +121,7 @@ async function waitIdle(page, ms) {
   }
   throw new Error('waitIdle timeout');
 }
-const toast = (page) => page.evaluate(() => document.getElementById('toast-box').textContent);
+const toast = (page) => page.evaluate(() => [...document.querySelectorAll('.toasts .toast')].map(t => t.textContent).join(' | '));
 
 async function importFiles(page, files, tube, opts) {
   opts = opts || {};
@@ -131,7 +131,7 @@ async function importFiles(page, files, tube, opts) {
     // Same files re-selected without clearing the input: Chromium fires no "change" event
     await page.setInputFiles('#input-files', files);
     await page.waitForTimeout(800);
-    changeFiredWithoutReset = await page.evaluate(() => !document.getElementById('upload-modal').classList.contains('hidden'));
+    changeFiredWithoutReset = await page.evaluate(() => !document.getElementById('upload-modal').hidden);
     if (!changeFiredWithoutReset) await page.evaluate(() => { document.getElementById('input-files').value = ''; });
   }
   if (!changeFiredWithoutReset) await page.setInputFiles('#input-files', files);
@@ -164,9 +164,9 @@ if (require.main === module) (async () => {
     S1 = await openSession(browser, env, 'S1');
     const p1 = S1.page;
     const N = await p1.evaluate(() => MACHINE_IDS.length);
-    check('GAS env detected (badge)', (await p1.textContent('#env-mode-badge')).includes('Google Drive'));
+    check('GAS env detected (badge)', (await p1.textContent('#etat-systeme')).includes('Google Drive'));
     check('getFleetIndexFromDrive called at boot', S1.logs.serverCalls.some(c => c.fn === 'getFleetIndexFromDrive'));
-    check('Empty fleet badge', (await p1.textContent('#fleet-loaded-badge')).trim() === `0 / ${N} avec fichiers`, await p1.textContent('#fleet-loaded-badge'));
+    check('Empty fleet badge', /^Aucune machine avec fichiers/.test((await p1.textContent('#fleet-loaded-badge')).trim()), await p1.textContent('#fleet-loaded-badge'));
     check('Root folder created in My Drive', !!env.drive.findFolderByPath(['KTRON_KCM_III_Parc']));
 
     // ------------------------------------------------------------------
@@ -201,14 +201,14 @@ if (require.main === module) (async () => {
     check('Uploads used the gzip-b64 path', ups.length === 3 && ups.every(u => u.args[2].enc === 'gzip-b64'), ups.map(u => u.args[2].enc));
     check('Upload statuses = created', ups.every(u => u.status === 'created'), ups.map(u => u.status));
     check('SN_MAP stored server-side (99887766554 -> E07)', JSON.parse(env.props.SN_MAP || '{}')['99887766554'] === 'E07', env.props.SN_MAP);
-    check('Import toast', /3 envoyé/.test(imp1.toast), imp1.toast);
+    check('Import toast', /3 fichiers envoyés/.test(imp1.toast), imp1.toast);
     await waitIdle(p1);
     const filesSheet = book.getSheetByName('Fichiers'), tubesSheet = book.getSheetByName('Machines'), auditSheet = book.getSheetByName('Audits');
     check('Fichiers cache row written for the trace', filesSheet.getLastRow() === 2, filesSheet.getLastRow());
     check('Machines cache row written for E07', tubesSheet.getLastRow() === 2 && tubesSheet.getRange(2, 1).getValue() === 'E07', tubesSheet.getLastRow());
     const sigAtUpload = tubesSheet.getLastRow() >= 2 ? tubesSheet.getRange(2, 2).getValue() : null;
     const sigClient = await p1.evaluate(() => tubeSignature(app.fleet.E07));
-    check('Tube signature stored in Sheet == client signature', String(sigAtUpload) === sigClient, { sheet: sigAtUpload, client: sigClient });
+    check('Tube signature stored in Sheet == client signature', String(sigAtUpload).replace(/^s:/, '') === sigClient, { sheet: sigAtUpload, client: sigClient });
 
     // ------------------------------------------------------------------
     console.log('\n[4] Ré-import (dédoublonnage)');
@@ -231,7 +231,7 @@ if (require.main === module) (async () => {
     console.log('\n[5] Nouvelle session (rechargement, localStorage vierge)');
     S2 = await openSession(browser, env, 'S2');
     const p2 = S2.page;
-    check('Index re-read from Drive', S2.logs.serverCalls[0] && S2.logs.serverCalls[0].fn === 'getFleetIndexFromDrive', S2.logs.serverCalls.map(c => c.fn));
+    check('Index re-read from Drive', S2.logs.serverCalls.some(c => c.fn === 'getFleetIndexFromDrive'), S2.logs.serverCalls.map(c => c.fn));
     const st = await p2.evaluate(() => {
       const s = app.fleet.E07;
       return {
@@ -279,7 +279,7 @@ if (require.main === module) (async () => {
     let rep = null; try { rep = JSON.parse(auditFiles[0].buf.toString('utf8')); } catch (e) { }
     check('Audit content parses and references E07', rep && rep.activeTube === 'E07' && rep.fleetComparison && rep.fleetComparison.E07, rep && Object.keys(rep));
     check('Audits sheet row appended', auditSheet.getLastRow() === 2 && auditSheet.getRange(2, 3).getValue() === 'E07', auditSheet.getLastRow() >= 2 ? auditSheet.getRange(2, 1, 1, 5).getValues() : auditSheet.getLastRow());
-    check('Audit toast', /Audit enregistré/.test(await toast(p2)), await toast(p2));
+    check('Audit toast', /Rapport enregistré dans Drive/.test(await toast(p2)), await toast(p2));
 
     console.log('\n[9] Pré-affectation par n° de série (nouveau fichier, même SN)');
     await p2.evaluate(() => selectMachine('E01'));
@@ -288,7 +288,7 @@ if (require.main === module) (async () => {
     fs.writeFileSync(newTrace, sampleBufs[0].toString('latin1').replace(/2025-03-14/g, '2025-03-21'), 'latin1');
     const imp3 = await importFiles(p2, [newTrace], null);
     console.log('    pending:', JSON.stringify(imp3.pending));
-    check('New file with known SN pre-assigned to E07 (auto : n° série)', imp3.pending[0].tube === 'E07' && imp3.pending[0].tubeFrom === 'n° série', imp3.pending[0]);
+    check('New file with known SN pre-assigned to E07 (auto : n° série)', imp3.pending[0].tube === 'E07' && imp3.pending[0].tubeFrom === 'n° de série', imp3.pending[0]);
     check('New file created in E07', env.drive.listChildren(e07.id).some(r => r.name === 'Trace_20250321T080000_LWF.txt'));
 
     // ------------------------------------------------------------------

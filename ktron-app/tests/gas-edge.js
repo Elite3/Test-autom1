@@ -112,7 +112,7 @@ function check(name, cond, detail) {
       const size = fs.statSync(png).size;
       await S1.page.setInputFiles('#input-files', [png]);
       await S1.page.waitForTimeout(1500);
-      const st = await S1.page.evaluate(() => ({ modal: !document.getElementById('upload-modal').classList.contains('hidden'), toast: document.getElementById('toast-box').textContent }));
+      const st = await S1.page.evaluate(() => ({ modal: !document.getElementById('upload-modal').hidden, toast: [...document.querySelectorAll('.toasts .toast')].map(t => t.textContent).join(' | ') }));
       console.log('    png bytes', size, JSON.stringify(st));
       check('Screenshot is offered for upload to the machine folder (not swallowed as an icon)', st.modal, { size, toast: st.toast });
       await S1.context.close();

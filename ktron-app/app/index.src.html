@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="fr" data-c="atelier" data-s="moderne" data-p="inter" data-d="confort" data-n="cote" data-sombre="cockpit">
+<head>
+<meta charset="UTF-8">
+<!--@anti-flash-->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>K-Tron KCM-III · Diagnostic du parc de doseurs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Barlow:wght@400;600;700&family=DM+Sans:wght@400;600;700&family=Hanken+Grotesk:wght@400;600;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600;700&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600&family=Manrope:wght@700&family=Source+Sans+3:wght@400;600;700&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<!--@css-->
+</head>
+<body>
+<a class="evitement" href="#contenu">Aller au contenu</a>
+
+<!-- Icônes au trait : navigation et actions répétées seulement -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-parc" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
+  <symbol id="i-diag" viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></symbol>
+  <symbol id="i-osc" viewBox="0 0 24 24"><path d="M3 5v14h18M6 15c2-6 4-6 6 0s4 6 7-3"/></symbol>
+  <symbol id="i-balance" viewBox="0 0 24 24"><path d="M12 4v16M6 20h12M5 8h14M5 8l-3 6a3 3 0 0 0 6 0zM19 8l-3 6a3 3 0 0 0 6 0z"/></symbol>
+  <symbol id="i-journal" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9h.01"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.5-.8 1.5-1.5 0-1.2-1-1.5-1-2.5 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.1-4-7.5-9-7.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01"/></symbol>
+  <symbol id="i-depot" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></symbol>
+  <symbol id="i-relire" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+  <symbol id="i-reglage" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 4v6M8 14v6"/></symbol>
+  <symbol id="i-rapport" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></symbol>
+</svg>
+
+<!-- Champs de fichiers (import local) -->
+<input type="file" id="input-folder" webkitdirectory directory multiple hidden onchange="const f = Array.from(this.files); this.value = ''; handleFileList(f, 'folder')">
+<input type="file" id="input-single-tube-folder" webkitdirectory directory multiple hidden onchange="const f = Array.from(this.files); this.value = ''; handleFileList(f, 'forced-tube')">
+<input type="file" id="input-files" multiple accept=".txt,.csv,.tsv,.log,.png,.jpg,.jpeg,.webp,.bmp,.zip" hidden onchange="const f = Array.from(this.files); this.value = ''; handleFileList(f, 'files')">
+<input type="file" id="input-files-forced" multiple accept=".txt,.csv,.tsv,.log,.png,.jpg,.jpeg,.webp,.bmp,.zip" hidden onchange="const f = Array.from(this.files); this.value = ''; handleFileList(f, 'forced-tube')">
+
+<div class="app">
+  <nav class="lateral" id="lateral" aria-label="Menu principal">
+    <a class="marque" href="#parc" data-vue="fleet"><b>K-Tron KCM-III</b><span>parc de 28 doseurs</span></a>
+    <p class="etiquette">Parc</p>
+    <div class="nav">
+      <a href="#parc" data-vue="fleet" id="mtab-fleet"><svg class="ico" aria-hidden="true"><use href="#i-parc"/></svg>Synoptique<span class="compte" id="badge-fleet-count" title="Machines avec fichiers">0/28</span></a>
+    </div>
+    <p class="etiquette">Machine <span class="mono" id="nav-machine">E01</span></p>
+    <div class="nav">
+      <a href="#diagnostic" data-vue="diag" id="mtab-diag" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-diag"/></svg>Diagnostic<span class="compte" id="badge-anom-count" title="Constats à traiter">0</span></a>
+      <a href="#oscilloscope" data-vue="oscillo" id="mtab-oscillo"><svg class="ico" aria-hidden="true"><use href="#i-osc"/></svg>Oscilloscope</a>
+      <a href="#metrologie" data-vue="depesage" id="mtab-depesage"><svg class="ico" aria-hidden="true"><use href="#i-balance"/></svg>Métrologie balance</a>
+      <a href="#journal" data-vue="events" id="mtab-events"><svg class="ico" aria-hidden="true"><use href="#i-journal"/></svg>Journal<span class="compte" id="badge-hist-count" title="Fichiers History">0</span></a>
+      <a href="#captures" data-vue="screens" id="mtab-screens"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>Captures<span class="compte" id="badge-screen-count">0</span></a>
+    </div>
+    <div class="contexte"><small>Machine en cours</small><b id="ctx-machine">E01 · zone 1</b><small id="ctx-sn">N° de série inconnu</small></div>
+    <div class="pied-lateral"><p class="etat-systeme attente" id="etat-systeme">Fichiers lus sur cet appareil, rien n'est enregistré</p></div>
+  </nav>
+
+  <div class="corps-app">
+    <header class="haut">
+      <div class="fil">
+        <button class="btn icone menu-mobile" type="button" aria-label="Ouvrir le menu" aria-controls="lateral" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
+        <a href="#parc" data-vue="fleet">Parc</a><span aria-hidden="true">/</span><span class="mono" id="fil-machine">E01</span><span aria-hidden="true">/</span><b id="fil-vue">Diagnostic</b>
+      </div>
+      <div class="actions-haut">
+        <label class="choix-machine"><span class="txt">Machine</span><select id="header-machine-select" onchange="selectMachine(this.value)" aria-label="Machine"></select></label>
+        <button class="btn prim petit" type="button" id="btn-importer" onclick="promptImport()"><svg class="ico" aria-hidden="true"><use href="#i-depot"/></svg><span class="txt">Importer des fichiers</span></button>
+        <button class="btn icone petit" type="button" data-gas-only hidden id="btn-gas-sync" onclick="GASBridge.syncFromDrive()" aria-label="Relire Google Drive" title="Relire Google Drive"><svg class="ico" aria-hidden="true"><use href="#i-relire"/></svg></button>
+        <button class="btn icone petit" type="button" data-gas-only hidden onclick="openSettings()" aria-label="Connexion Google Drive" title="Connexion Google Drive"><svg class="ico" aria-hidden="true"><use href="#i-reglage"/></svg></button>
+        <button class="btn icone petit" type="button" onclick="exportAuditReport()" aria-label="Rapport d'audit" title="Rapport d'audit"><svg class="ico" aria-hidden="true"><use href="#i-rapport"/></svg></button>
+        <button class="btn icone petit" type="button" data-apparence="taille" aria-label="Taille d'affichage">Aa</button>
+        <button class="btn icone petit" type="button" data-apparence="soleil" aria-label="Plein soleil" aria-pressed="false">☀</button>
+        <button class="btn petit" type="button" data-apparence="panneau" aria-expanded="false" aria-label="Apparence"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg><span class="txt">Apparence</span></button>
+      </div>
+    </header>
+
+    <main class="page" id="contenu" tabindex="-1">
+
+      <!-- ================= Parc ================= -->
+      <div id="view-fleet" class="vue" hidden>
+        <div class="entete-page">
+          <div>
+            <h1>Parc</h1>
+            <p class="resume" id="fleet-resume">Aucune machine n'a encore de fichiers.</p>
+          </div>
+          <div class="outils">
+            <button class="btn" type="button" onclick="analyzeFleet(true)" title="Relit tous les fichiers de toutes les machines">Tout recalculer</button>
+            <button class="btn prim" type="button" id="btn-analyze-fleet" onclick="analyzeFleet(false)">Analyser le parc</button>
+          </div>
+        </div>
+        <p class="bandeau cours" id="fleet-bandeau" role="status" hidden></p>
+
+        <section aria-labelledby="t-syno" class="voies">
+          <div class="outils">
+            <h2 id="t-syno">Synoptique</h2>
+            <span class="attenue" id="fleet-loaded-badge">Aucune machine avec fichiers</span>
+            <button class="btn petit" type="button" data-gas-only hidden onclick="initFolders()">Créer les 28 dossiers Drive</button>
+            <button class="btn petit" type="button" onclick="document.getElementById('input-folder').click()">Importer un dossier</button>
+            <button class="btn petit discret" type="button" onclick="downloadFolderTemplateZip()">Modèle d'arborescence (ZIP)</button>
+          </div>
+          <div id="fleet-24-grid" class="voies"></div>
+        </section>
+
+        <section class="carte" aria-labelledby="t-prio">
+          <header><h2 id="t-prio">Priorités métrologie</h2><span class="attenue">Classement préventif par score</span></header>
+          <table class="tableau empilable">
+            <thead><tr><th class="num">Rang</th><th>Machine</th><th class="num">Score</th><th>État</th><th>Principaux constats</th><th class="num">Pics PERT &gt; 200 %</th><th class="num">Alarmes 53 / 54</th><th class="num">CalibCorr</th><th></th></tr></thead>
+            <tbody id="priority-tbody"></tbody>
+          </table>
+          <div class="corps"><p id="ff-fleet-box" class="attenue"></p></div>
+        </section>
+
+        <section class="carte" aria-labelledby="t-comp">
+          <header><h2 id="t-comp">Comparatif des machines</h2><span class="attenue">Toutes les traces de chaque machine agrégées</span></header>
+          <div class="defile">
+            <table class="tableau empilable">
+              <thead><tr><th>Machine</th><th>N° de série</th><th>Dernière donnée</th><th class="num">GRAV</th><th class="num">Bilan masse</th><th class="num">R² min</th><th class="num">σ arrêt</th><th class="num">Dérive</th><th class="num">CalibCorr</th><th class="num">Vis</th><th class="num">PERT / A53 / A54</th><th class="num">Arrêts</th><th>État</th></tr></thead>
+              <tbody id="fleet-compare-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- ================= Diagnostic ================= -->
+      <div id="view-diag" class="vue">
+        <div class="entete-page">
+          <div>
+            <h1>Diagnostic <span id="diag-title-exx">E01</span></h1>
+            <p class="resume" id="trace-period-label">Aucune trace chargée</p>
+          </div>
+          <div class="outils"><span class="attenue" id="meta-badge-source"></span></div>
+        </div>
+        <dl class="mesures" id="kpis">
+          <div><dt>Taux gravimétrique</dt><dd id="kpi-grav-pct">—</dd><small id="kpi-grav-sub">du temps en marche</small></div>
+          <div><dt>Bilan masse / peson</dt><dd id="kpi-dep-err">—</dd><small id="kpi-dep-sub">∫ Massflow contre −Δ poids</small></div>
+          <div><dt>Linéarité R² min</dt><dd id="kpi-r2-val">—</dd><small id="kpi-r2-sub">frottement si &lt; 0,990</small></div>
+          <div><dt>Vis (DriveCommand)</dt><dd id="kpi-drv-avg">—</dd><small id="kpi-drv-sub">optimum 20 à 80 %</small></div>
+          <div><dt>Arrêts DENA=0</dt><dd id="kpi-stops">—</dd><small id="kpi-stops-sub">micro-arrêts et chutes FF</small></div>
+          <div><dt>Pics PERT &gt; 200 % / recharges</dt><dd id="kpi-pert-refil">—</dd><small id="kpi-pert-sub">PertValue max</small></div>
+        </dl>
+        <div class="travail">
+          <div class="colonne">
+            <section class="groupe" aria-labelledby="t-constats">
+              <header><h2 id="t-constats">Constats</h2><span class="compteur" id="findings-count"></span></header>
+              <div id="expert-findings-grid"></div>
+            </section>
+            <section class="carte" aria-labelledby="t-apercu">
+              <header><h2 id="t-apercu">Vue d'ensemble de la trace</h2>
+                <span class="legende"><span class="s-discret"><i class="tirets"></i>Consigne</span><span class="s-cours"><i></i>Massflow</span><span class="s-texte"><i></i>Poids net (axe droit)</span><span class="s-res"><i class="zone"></i>Volumétrique</span><span class="s-nok"><i class="zone"></i>Arrêt</span></span>
+              </header>
+              <div class="corps"><div class="courbe"><canvas id="canvas-overview" aria-label="Courbe de la trace active : cliquer pour placer le curseur"></canvas></div></div>
+            </section>
+          </div>
+          <div class="colonne">
+            <section class="groupe" aria-labelledby="t-fichiers">
+              <header><h2 id="t-fichiers">Fichiers <span class="mono" id="tree-machine-lbl">E01</span></h2><a class="btn petit discret" id="tube-drive-link" href="#" target="_blank" rel="noopener" hidden>Dossier Drive ↗</a></header>
+              <div id="virtual-tree"></div>
+            </section>
+            <section class="carte" aria-labelledby="t-ratio">
+              <header><h2 id="t-ratio">Débit ligne déduit</h2></header>
+              <div class="corps">
+                <label class="champ">Taux de dosage de la recette (%)<input id="input-recipe-pct" type="number" step="0.1" min="0.1" value="5.0" inputmode="decimal" oninput="refreshActiveDiagnostics()"></label>
+                <dl class="valeurs">
+                  <dt>Débit ligne moyen</dt><dd id="calc-line-avg">—</dd>
+                  <dt>Plage déduite</dt><dd id="calc-line-minmax">—</dd>
+                </dl>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= Oscilloscope ================= -->
+      <div id="view-oscillo" class="vue" hidden>
+        <div class="entete-page">
+          <div>
+            <h1>Oscilloscope <span id="osc-title-exx">E01</span></h1>
+            <p class="resume">4 voies synchronisées ; cliquer ou glisser sur une courbe pour déplacer le curseur.</p>
+          </div>
+        </div>
+        <div class="outils">
+          <button class="btn petit" type="button" onclick="setZoomWindow(0, 100)">Toute la trace</button>
+          <button class="btn petit" type="button" onclick="jumpToFirstEvent('pert')">1re perturbation</button>
+          <button class="btn petit" type="button" onclick="jumpToFirstEvent('stop')">1er arrêt</button>
+          <button class="btn petit" type="button" onclick="jumpToFirstEvent('peak')">Débit maximal</button>
+          <div class="fenetre">
+            <label for="zoom-start">Début</label><input type="range" id="zoom-start" min="0" max="99" step="0.1" value="0" oninput="onZoomSliderChange()">
+            <label for="zoom-end">Fin</label><input type="range" id="zoom-end" min="0.2" max="100" step="0.1" value="100" oninput="onZoomSliderChange()">
+            <output id="zoom-range-lbl">0 % à 100 %</output>
+          </div>
+        </div>
+        <div class="travail">
+          <section class="carte" aria-label="Voies de l'oscilloscope">
+            <div class="corps voies">
+              <div class="voie"><h3>Consigne, Massflow KCM et dépesage mesuré (kg/h)</h3><span class="legende"><span class="s-discret"><i class="tirets"></i>Consigne</span><span class="s-cours"><i></i>Massflow</span><span class="s-texte"><i></i>Dépesage −ΔP/Δt 30 s</span><span class="s-res"><i class="zone"></i>GRAV=0</span><span class="s-nok"><i class="zone"></i>DENA=0</span></span><div class="courbe basse"><canvas id="osc-1"></canvas></div></div>
+              <div class="voie"><h3>Poids net (kg) et perturbation PertValue (%, axe droit)</h3><span class="legende"><span class="s-texte"><i></i>NetWeight</span><span class="s-res"><i></i>PertValue</span></span><div class="courbe basse"><canvas id="osc-2"></canvas></div></div>
+              <div class="voie"><h3>Régulation : AveFeedFactor (kg/h) et AdaptGain (%, axe droit)</h3><span class="legende"><span class="s-cours"><i></i>AveFeedFactor</span><span class="s-texte"><i class="tirets"></i>AdaptGain</span></span><div class="courbe basse"><canvas id="osc-3"></canvas></div></div>
+              <div class="voie"><h3>Variateur MDU : DriveCommand et charge MDU1Load (%)</h3><span class="legende"><span class="s-cours"><i></i>DriveCommand</span><span class="s-texte"><i class="tirets"></i>MDU1Load</span></span><div class="courbe basse"><canvas id="osc-4"></canvas></div></div>
+            </div>
+          </section>
+          <section class="carte pupitre" aria-labelledby="t-pupitre">
+            <header><h2 id="t-pupitre">Pupitre au curseur</h2><span class="mono" id="insp-time-badge">—</span></header>
+            <div class="corps">
+              <div class="etats" id="pupitre-etats"></div>
+              <dl class="valeurs">
+                <dt>Consigne</dt><dd id="cur-sp">—</dd>
+                <dt>Massflow KCM</dt><dd id="cur-mf">—</dd>
+                <dt>Dépesage 30 s</dt><dd id="cur-dep">—</dd>
+                <dt>Poids net</dt><dd id="cur-nw">—</dd>
+                <dt>DriveCommand / charge</dt><dd id="cur-drv">—</dd>
+                <dt>AveFeedFactor</dt><dd id="cur-ff">—</dd>
+                <dt>PertValue / AdaptGain</dt><dd id="cur-pert">—</dd>
+                <dt>MDU1Status</dt><dd id="cur-mdu">—</dd>
+              </dl>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- ================= Métrologie ================= -->
+      <div id="view-depesage" class="vue" hidden>
+        <div class="entete-page">
+          <div>
+            <h1>Métrologie balance <span id="dep-title-exx">E01</span></h1>
+            <p class="resume">Trace active et History fusionnés de la machine. Seuils de la spécification KCM-III.</p>
+          </div>
+        </div>
+        <section class="carte" aria-labelledby="t-detect">
+          <header><h2 id="t-detect">Les 5 détecteurs de santé balance K-SFT</h2></header>
+          <table class="tableau empilable">
+            <thead><tr><th>Détecteur</th><th>Mesure</th><th>Seuil</th><th>Complément</th><th>État</th></tr></thead>
+            <tbody id="detectors-grid"></tbody>
+          </table>
+        </section>
+        <section class="carte" aria-labelledby="t-seg">
+          <header><h2 id="t-seg">D1 · Segments gravimétriques purs</h2><span class="attenue">DENA=1, GRAV=1, REFIL=0, PERT=0, durée ≥ 45 s</span></header>
+          <div class="defile">
+            <table class="tableau empilable">
+              <thead><tr><th>N°</th><th>Plage</th><th class="num">Durée</th><th class="num">Poids début → fin</th><th class="num">−Δ poids</th><th class="num">Masse KCM</th><th class="num">Écart</th><th class="num">R²</th><th class="num">FF moyen</th><th>État</th><th></th></tr></thead>
+              <tbody id="depesage-segments-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+        <div class="paire">
+          <section class="carte" aria-labelledby="t-arret">
+            <header><h2 id="t-arret">D2 · Fenêtres d'arrêt</h2><span class="attenue">DENA=0 et REFIL=0, ≥ 10 s</span></header>
+            <div class="defile"><table class="tableau empilable">
+              <thead><tr><th>Début</th><th class="num">Durée</th><th class="num">Poids moyen</th><th class="num">σ</th><th class="num">Dérive</th><th>État</th><th></th></tr></thead>
+              <tbody id="stopwin-tbody"></tbody>
+            </table></div>
+          </section>
+          <section class="carte" aria-labelledby="t-repr">
+            <header><h2 id="t-repr">P2 · Redémarrages</h2><span class="attenue">chute FF dans les 60 s</span></header>
+            <div class="defile"><table class="tableau empilable">
+              <thead><tr><th>Reprise</th><th class="num">Arrêt</th><th class="num">FF avant → min</th><th class="num">Chute FF</th><th class="num">Gain min</th><th></th></tr></thead>
+              <tbody id="restart-tbody"></tbody>
+            </table></div>
+          </section>
+        </div>
+        <div class="paire">
+          <section class="carte" aria-labelledby="t-calib">
+            <header><h2 id="t-calib">D1 et D3 · Calibrations FF</h2><span class="attenue">CommandStatus 1024</span></header>
+            <div class="defile"><table class="tableau empilable">
+              <thead><tr><th>Date</th><th>Origine</th><th class="num">CalibCorr</th><th class="num">IFF</th><th class="num">Matière</th><th>Alarmes</th><th>Résultat</th></tr></thead>
+              <tbody id="calib-tbody"></tbody>
+            </table></div>
+          </section>
+          <section class="carte" aria-labelledby="t-tare">
+            <header><h2 id="t-tare">D4 · Évolution de la tare</h2></header>
+            <div class="corps">
+              <p id="tare-summary" class="attenue">—</p>
+              <div class="courbe basse"><canvas id="canvas-tare" aria-label="Évolution de la tare"></canvas></div>
+              <p class="legende"><span class="s-cours"><i></i>TareWeight (kg)</span><span class="s-nok"><i></i>Saut ≥ 0,3 kg et ≥ 5 %</span></p>
+            </div>
+          </section>
+        </div>
+        <section class="carte" aria-labelledby="t-catch">
+          <header><h2 id="t-catch">D3 · CatchTest</h2><span class="attenue">masse pesée sur balance étalon contre totalisateur KCM, même durée</span></header>
+          <div class="corps">
+            <div class="formulaire">
+              <label class="champ">Masse pesée sur balance étalon (kg)<input id="catch-ref" type="number" step="0.001" min="0" inputmode="decimal" oninput="renderCatchTest()"></label>
+              <label class="champ">Totalisateur KCM (kg)<input id="catch-kcm" type="number" step="0.001" min="0" inputmode="decimal" oninput="renderCatchTest()"></label>
+            </div>
+            <div id="catch-result" aria-live="polite"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ================= Journal ================= -->
+      <div id="view-events" class="vue" hidden>
+        <div class="entete-page">
+          <div>
+            <h1>Journal <span id="evt-title-exx">E01</span></h1>
+            <p class="resume" id="hist-stats"></p>
+          </div>
+        </div>
+        <div class="onglets" role="tablist" aria-label="Source des événements">
+          <button role="tab" type="button" id="subevt-histories" aria-selected="true" onclick="switchEventsSubMode('histories')">History KCM (<span id="sub-hist-count">0</span>)</button>
+          <button role="tab" type="button" id="subevt-trace" aria-selected="false" onclick="switchEventsSubMode('trace')">Transitions de la trace (<span id="sub-trace-evt-count">0</span>)</button>
+        </div>
+        <div class="outils" id="history-file-select-wrap">
+          <label class="champ">Fichier<select id="select-history-file" onchange="loadActiveHistory(parseInt(this.value, 10))"></select></label>
+          <label class="champ">Type<select id="hist-kind-filter" onchange="renderHistoriesPanel()">
+            <option value="all">Tous</option><option value="alarm">Alarmes</option><option value="cmd">Commandes</option>
+            <option value="stop">Arrêts (StoppedBy)</option><option value="start">Marches (StartedBy)</option>
+            <option value="calib">Tares et calibrations</option><option value="param">Paramètres</option><option value="boot">Démarrages KCM</option>
+          </select></label>
+          <label class="champ">Rechercher<input id="hist-search" type="search" placeholder="Code alarme, DIO, TARE…" oninput="renderHistoriesPanel()"></label>
+        </div>
+        <div class="outils" id="trace-event-filter-wrap" hidden>
+          <label class="champ">Type<select id="filter-event-type" onchange="renderEventsTable()">
+            <option value="all">Toutes les transitions</option><option value="pert">Perturbations (PERT=1)</option><option value="refil">Recharges (REFIL=1)</option>
+            <option value="vol">Changements de mode (GRAV)</option><option value="stop">Arrêts (DENA=0)</option><option value="gap">Sauts temporels</option><option value="alarm">SALR et poids négatif</option>
+          </select></label>
+        </div>
+        <section class="carte" id="panel-histories-table">
+          <div class="defile"><table class="tableau empilable">
+            <thead><tr><th>Horodatage</th><th>Type</th><th class="num">Code</th><th>Événement ou paramètre</th><th>Valeur</th><th>Origine</th></tr></thead>
+            <tbody id="histories-tbody"></tbody>
+          </table></div>
+        </section>
+        <section class="carte" id="panel-trace-events-table" hidden>
+          <div class="defile"><table class="tableau empilable">
+            <thead><tr><th>Heure</th><th>Transition</th><th>Description</th><th class="num">Poids net</th><th class="num">PertValue</th><th>MDU1Status</th><th></th></tr></thead>
+            <tbody id="events-tbody"></tbody>
+          </table></div>
+        </section>
+      </div>
+
+      <!-- ================= Captures ================= -->
+      <div id="view-screens" class="vue" hidden>
+        <div class="entete-page">
+          <div>
+            <h1>Captures <span id="scr-title-exx">E01</span></h1>
+            <p class="resume">Captures d'écran du pupitre KCM rattachées à la machine.</p>
+          </div>
+          <button class="btn" type="button" onclick="promptImportForMachine(app.activeMachineId)">Ajouter des captures</button>
+        </div>
+        <div id="screenshots-gallery" class="galerie"></div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- Tiroir : affectation des fichiers aux machines et dépôt Drive -->
+<aside class="tiroir large" id="upload-modal" aria-labelledby="upload-modal-title" tabindex="-1" hidden>
+  <header><h2 id="upload-modal-title">Affecter les fichiers</h2><button class="btn discret" type="button" onclick="closeUploadModal()">Annuler</button></header>
+  <p class="attenue">Machine proposée d'après le nom du dossier (E07, 07, Tube 07, L07) ou le n° de série KCM déjà connu. Les machines encadrées en ambre sont à vérifier.</p>
+  <div class="outils">
+    <label class="champ">Tout affecter à
+      <select id="upload-all-tube" onchange="setAllPendingTube(this.value)"><option value="">Choisir…</option></select>
+    </label>
+  </div>
+  <table class="tableau empilable">
+    <thead><tr><th>Drive</th><th>Fichier</th><th>Type</th><th>N° de série</th><th>Contenu</th><th>Machine</th></tr></thead>
+    <tbody id="upload-tbody"></tbody>
+  </table>
+  <label class="case" id="upload-drive-opts" hidden><input id="upload-subfolder-chk" type="checkbox"> Ranger dans des sous-dossiers Traces, Histories et Screens (sinon à plat)</label>
+  <div class="rang"><button class="btn prim" type="button" id="upload-confirm-btn" onclick="confirmUpload()">Importer et analyser</button></div>
+</aside>
+
+<!-- Tiroir : connexion Google Drive -->
+<aside class="tiroir" id="settings-modal" aria-labelledby="t-drive" tabindex="-1" hidden>
+  <header><h2 id="t-drive">Connexion Google Drive</h2><button class="btn discret" type="button" onclick="closeSettings()">Fermer</button></header>
+  <dl class="valeurs">
+    <dt>Compte</dt><dd id="set-user">—</dd>
+    <dt>Dossier racine</dt><dd><a id="set-root-link" href="#" target="_blank" rel="noopener">—</a></dd>
+    <dt>Synthèse</dt><dd><a id="set-sheet-link" href="#" target="_blank" rel="noopener" hidden>Google Sheet ↗</a></dd>
+  </dl>
+  <label class="champ">Autre dossier racine (URL ou ID d'un dossier contenant 01 à 16 et 21 à 32)<input id="set-root-input" type="text" placeholder="https://drive.google.com/drive/folders/…"></label>
+  <div class="rang">
+    <button class="btn" type="button" onclick="saveRootFolder()">Utiliser ce dossier</button>
+    <button class="btn" type="button" onclick="initFolders()">Créer les dossiers manquants</button>
+    <button class="btn discret" type="button" onclick="GASBridge.syncFromDrive()">Relire Drive</button>
+  </div>
+  <label class="case"><input id="set-autoupload" type="checkbox" onchange="toggleAutoUpload(this.checked)"> Proposer l'envoi vers Drive à chaque import</label>
+  <div class="champ">N° de série KCM associés aux machines (appris au premier dépôt)<div id="set-snmap" class="rang"></div></div>
+</aside>
+
+<!-- Tiroir : visionneuse de capture -->
+<aside class="tiroir large visionneuse" id="screen-modal" aria-labelledby="screen-modal-title" tabindex="-1" hidden>
+  <header><h2 id="screen-modal-title" class="mono">Capture</h2><button class="btn discret" type="button" onclick="closeScreenModal()">Fermer</button></header>
+  <img id="screen-modal-img" src="" alt="Capture du pupitre KCM">
+</aside>
+
+<!-- Activité en cours -->
+<div class="activite" id="busy-box" role="status" aria-live="polite" hidden>
+  <span id="busy-msg">…</span>
+  <progress id="busy-bar" max="100"></progress>
+</div>
+
+<!--@js-->
+</body>
+</html>
