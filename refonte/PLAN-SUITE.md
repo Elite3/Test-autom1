@@ -17,6 +17,13 @@ _Mis à jour le 2026-12-01 (Essais E6). Dernier commit poussé : voir `git log -
   4. Rien en v19 → **ajout v2** libre (créativité), retirable sans toucher au reste, présenté « On garde ? ».
   5. Pur rendu (look « moins IA », couleurs, tailles, symboles) sur un élément venu de la v19 → **jamais d'office** : proposé au cas par cas dans le parcours guidé ; seules les corrections d'accessibilité mesurées (contraste sous AA) passent directement, en écart volontaire.
   Les audits de conformité classent chaque écart dans l'une de ces cases ; un écart non classé est un défaut. Les réponses de l'utilisateur (« CK1 oui, SC1 non… ») sont appliquées puis notées ici.
+- **Décisions de l'utilisateur du 01/12 soir (questions posées en direct, 46 réponses)** :
+  - **Confirmés tels quels (oui)** : AF1, CK1 (filtre Affaire du Cockpit retiré), CK2, SC1 (forçages au CR), SC2, CR1, PH1, IN1 (Interventions Bureau et Terrain), IN2, IN3, IN4, IN5, IN6, **IN7 : REX gardé dans le rapport complet**, IN8, IN9, IN10, IN11, IN12, MJ1 à MJ9, GE3 (accents gardés dans les noms de fichiers). Ces choix ne sont plus « provisoires ».
+  - **À appliquer (après la fin du workflow Essais, pour ne pas toucher aux mêmes fichiers)** :
+    - **GE1 : déploiement unique** qui sert Bureau et Terrain (verrou exact) : chantier d'architecture à concevoir (plan, puis tranche dédiée), sans changer les gestes.
+    - **GE2 : les deux applis claires par défaut** : Terrain passe de Cockpit à Atelier (☀ Plein soleil à un clic) ; Bureau inchangé. Chacun garde son choix dans le panneau Apparence.
+    - **ID1 à ID4 : les quatre idées Ma journée à faire** : feuille de demain (lundi si vendredi), « Dernière impression ici : HH:MM (N lignes) », aperçu qui se tient à jour, « Fait » sur les lignes de l'aperçu. Ajouts v2 (§ 7), retirables.
+    - **DS1 à DS11 : tous oui** (DS5 sans l'option 13 px ; DS9 avec fond 70 % pour la photo agrandie) : tirets longs retirés des seuls textes propres à la v2, emojis de titre ajoutés par la v2 retirés, vrai accord des pluriels, rien sous 12 px dans la coque, tailles qui suivent la densité, titre 28 px max et logo ~24 px, arrondi des pastilles unique par skin, petits arrondis rangés (le reste après captures par skin), ombre commune + voile 50 %, couleurs rangées, lisibilité Salle de contrôle et Plein soleil. Détail : section 10 du parcours guidé (artefact e3590d33…).
 - Régler l'`effort` et le modèle de chaque agent selon la tâche (voir § 6).
 - Tableau de suivi à mettre à jour à chaque étape (§ 5), démo à republier.
 - Autocompaction à 500 k : tenir ce § 0 à jour à chaque étape.
