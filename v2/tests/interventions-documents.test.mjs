@@ -91,6 +91,38 @@ test('D2 / D3 : rapport complet de la liste filtrée, mise en page v19, REX comp
   assert.match(sans, /<title>Interventions<\/title>/); assert.match(sans, /export du 30\/11\/2026<\/div>/, 'sans filtre : rien d\'ajouté');
 });
 
+/** Feuille de style d'un document : une seule, sans « < » (sinon un « </style> » saisi la fermerait ; « > » y est un sélecteur). */
+function uneSeuleFeuille(h, quoi) {
+  assert.equal((h.match(/<\/style/gi) || []).length, 1, quoi + ' : une seule fin de feuille de style');
+  const css = h.slice(h.indexOf('<style>') + 7, h.search(/<\/style/i));
+  assert.doesNotMatch(css, /</, quoi + ' : pas de « < » dans la feuille de style');
+  assert.doesNotMatch(h, /<svg/i, quoi + ' : aucun élément ajouté');
+}
+/** Texte du pied d'une règle @page, tel que le navigateur le lit (échappements CSS résolus). */
+const piedCss = h => h.match(/@bottom-center\{content:("(?:[^"\\]|\\.)*")/)[1].slice(1, -1)
+  .replace(/\\([0-9a-fA-F]{1,6}) ?/g, (m, x) => String.fromCodePoint(parseInt(x, 16))).replace(/\\(.)/g, '$1');
+
+test('pied des documents : un n° ou un site saisi avec « </style><svg onload=…> » n\'ajoute aucun élément, le pied garde le texte saisi', () => {
+  const { D, R } = docs();
+  const piege = '</style><svg onload=parent.__pwn=1>';
+  const h = D.fiche({ ...FICHE, numero: piege }, { maintenant: new Date(2026, 10, 30, 9, 5) });
+  uneSeuleFeuille(h, 'D1');
+  assert.equal(piedCss(h), 'Rapport d’intervention n° ' + piege + ' du 28/11/2026 — édité le 30/11/2026 à 09:05');
+  assert.match(h, /<h1>Rapport d’intervention n° &lt;\/style&gt;&lt;svg onload=parent\.__pwn=1&gt;<\/h1>/);
+  const r = D.rapport(R.filtrer([{ ...FICHE, site: piege }], {}, '2026-11-30'), { site: piege, aujourdhui: '2026-11-30' });
+  uneSeuleFeuille(r, 'D2 / D3');
+  assert.equal(piedCss(r), 'Interventions — ' + piege + ' — export du 30/11/2026');
+  // CR du Suivi (même motif de pied)
+  const ctx = { window: {}, localStorage: { getItem: () => null }, addEventListener: () => {} };
+  ctx.window = ctx;
+  ctx.AP2 = { ui: { esc: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') }, icone: () => '', magasin: {} };
+  vm.createContext(ctx);
+  vm.runInContext(lire('app/noyau/chantier-ui.js'), ctx);
+  const cr = ctx.AP2.chantierUI.documentImprimable('CR', '<p>x</p>', 'CR n°1 — ' + piege);
+  uneSeuleFeuille(cr, 'CR');
+  assert.equal(piedCss(cr), 'CR n°1 — ' + piege);
+});
+
 test('texteFiltres : statut, période, recherche (le site est déjà dans le titre)', () => {
   const { R } = docs();
   assert.equal(R.texteFiltres({}), '');
@@ -183,6 +215,7 @@ test('refus du serveur : bandeau « pas déposé … : cause » avec Réessayer,
   assert.equal(a.etat, 'refus');
   const b = j(o.D.bandeaux());
   assert.equal(b[b.length - 1].genre, 'info');
-  assert.match(b[b.length - 1].texte, /^ℹ Pas de dépôt de « interventions-fiche-TRAITEMENT-INT-2026-001-2026-11-30\.pdf » : le projet « TRAITEMENT » est archivé ; rien n’est déposé dans le Drive\.$/);
+  // v19 apDeposerImpression_ : nom sans extension (comme les autres bandeaux), « : rien n’est déposé dans le Drive. »
+  assert.equal(b[b.length - 1].texte, 'ℹ Pas de dépôt de « interventions-fiche-TRAITEMENT-INT-2026-001-2026-11-30 » : le projet « TRAITEMENT » est archivé : rien n’est déposé dans le Drive.');
   assert.equal(rapports(srv).length, 0);
 });

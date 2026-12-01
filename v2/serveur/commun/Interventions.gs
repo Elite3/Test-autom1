@@ -70,7 +70,8 @@ var Interventions_ = {
     var nomProjet = (prj.lot ? prj.lot + ' ' : '') + prj.nom;
     var n = INTERVENTIONS_.nomDepot(genre, nomProjet, x.numero, jour);
     var nom = Interventions_.nettoyer_(n.nom) + '.pdf', serie = n.serie ? Interventions_.nettoyer_(n.serie) : '';
-    if (prj.statut === 'archive') throw erreur_('ARCHIVE', 'Pas de dépôt de « ' + nom + ' » : le projet « ' + prj.nom + ' » est archivé ; rien n’est déposé dans le Drive.');
+    // la cause seule (v19 apImprRefus_) : le client dit « ℹ Pas de dépôt de « <nom sans extension> » : <cause>. »
+    if (prj.statut === 'archive') throw erreur_('ARCHIVE', 'le projet « ' + prj.nom + ' » est archivé : rien n’est déposé dans le Drive');
     var blob;
     try { blob = HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(nom); }
     catch (e) { throw erreur_('CONVERSION', 'la conversion en PDF a échoué (' + (e && e.message || e) + ')'); }

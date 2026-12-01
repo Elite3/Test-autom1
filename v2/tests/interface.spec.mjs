@@ -2285,13 +2285,25 @@ const nImp = await dc.evaluate(() => window.__imprime.length);
 await dc.click('#int-imprimer');
 await dc.waitForFunction(n => window.__imprime.length === n + 1, nImp);
 assert.match(await dc.evaluate(() => window.__imprime[window.__imprime.length - 1]), /<div class="ph"><figure><img src="data:image\/(jpeg|png);base64,[^"]+"><figcaption>Sonde encrassée<\/figcaption><\/figure><\/div>/);
+// légende modifiée puis 🖨 aussitôt (son envoi est encore en vol) : la fiche imprimée et le PDF déposé portent la
+// légende tapée (v19 : enregistrée à chaque frappe)
+await dc.fill('.int-gitem [data-legende]', 'Sonde après nettoyage');
+await dc.click('#int-imprimer');
+await dc.waitForFunction(n => window.__imprime.length === n + 2, nImp);
+assert.match(await dc.evaluate(() => window.__imprime[window.__imprime.length - 1]), /<figcaption>Sonde après nettoyage<\/figcaption>/, 'légende tapée sur la fiche imprimée');
+await dc.waitForFunction(id => { const p = location.hash.split('/')[2]; return Interventions_.lire({ code: '24-117', projet: p }).fiches.some(f => (f.photos || []).some(q => q.id === id && q.legende === 'Sonde après nettoyage')); }, idPh5);
+{
+  let dernier = '';
+  for (let i = 0; i < 40 && !/Sonde après nettoyage/.test(dernier); i++) { await dc.waitForTimeout(100); dernier = ((await rapportsDemo()).find(f => /-fiche-/.test(f.nom) && /Sonde/.test(f.c)) || {}).c || ''; }
+  assert.match(dernier, /<figcaption>Sonde après nettoyage<\/figcaption>/, 'légende tapée sur le PDF déposé');
+}
 await dc.evaluate(id => AP2.photos.oublier(id).then(() => window.AP2_DEMO.reseau(true)), idPh5);
 await dc.click('#int-imprimer');
 await dc.waitForSelector('.modale header:text-is("Photos manquantes")');
 assert.equal(await dc.textContent('.modale .corps'), '1 photo n’est pas encore chargée et manquera à la fiche.Imprimer quand même ?');
 await dc.click('.modale button:text-is("Annuler")');
 await dc.waitForTimeout(300);
-assert.equal(await dc.evaluate(() => window.__imprime.length), nImp + 1, 'Annuler : rien d\'imprimé');
+assert.equal(await dc.evaluate(() => window.__imprime.length), nImp + 2, 'Annuler : rien d\'imprimé');
 await dc.evaluate(() => window.AP2_DEMO.reseau(false));
 await dc.click('#int-retour');
 await dc.waitForSelector('.int-carte');
@@ -2330,6 +2342,22 @@ const imprime = await im.evaluate(async () => {
 assert.deepEqual(imprime.vu[0], [true], 'image chargée et décodée avant print() : ' + JSON.stringify(imprime));
 assert.ok(imprime.lente >= 700, 'attend l\'image lente : ' + imprime.lente);
 assert.ok(imprime.vu.length === 2 && imprime.jamais >= 2900 && imprime.jamais < 4500, 'image qui ne vient pas : imprimé après 3 s : ' + JSON.stringify(imprime));
+// pied des documents : un n° (fiche), un site (rapport complet) ou un pied de CR saisi avec « </style><svg onload=…> »
+// n'exécute rien dans le cadre d'impression (même origine que l'appli) et n'y ajoute aucun élément
+const piege = await im.evaluate(async () => {
+  const p = '</style><svg onload=parent.__pwn=1>', vus = [];
+  new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(n => {
+    if (n.tagName === 'IFRAME') { const w = n.contentWindow; w.print = () => vus.push([n.contentDocument.querySelectorAll('svg').length, n.contentDocument.querySelectorAll('style').length]); }
+  }))).observe(document.body, { childList: true });
+  const D = AP2.interventionsDocs, f = { id: 'x', numero: p, date: '2026-11-28', site: p, titre: 'T', statut: 'en-cours', photos: [] };
+  await AP2.chantierUI.imprimerPuis(D.fiche(f, {}));
+  await AP2.chantierUI.imprimerPuis(D.rapport([f], { site: p, aujourdhui: '2026-11-30' }));
+  await AP2.chantierUI.imprimerPuis(AP2.chantierUI.documentImprimable('CR', '<p>x</p>', 'CR n°1 — ' + p));
+  await new Promise(ok => setTimeout(ok, 200));
+  return { pwn: window.__pwn, vus };
+});
+assert.equal(piege.pwn, undefined, 'aucun script exécuté : ' + JSON.stringify(piege));
+assert.deepEqual(piege.vus.map(v => v[0]), [0, 0, 0], 'aucun élément ajouté au document imprimé : ' + JSON.stringify(piege));
 await im.close();
 
 await b.close();

@@ -702,7 +702,9 @@
         if (!f || bouton.dataset.occupe) return;
         bouton.dataset.occupe = '1';
         enGeste = true;
-        var relire = function () { return R.trouverFiche(doc, f.id) || f; };
+        // légende quittée en allant sur 🖨 : son envoi est en vol, la fiche la tient (v19 : enregistrée à chaque frappe,
+        // la fiche imprimée et le PDF déposé portent toujours la légende tapée)
+        var relire = function () { return avecLegendes(R.trouverFiche(doc, f.id)) || f; };
         var renumeroterEn = function (n, annonce) {
           return M.appliquer('interventions', code, projet, { operation: 'renumeroterFiche', id: f.id, numero: n }).then(function (d) {
             if (d) doc = d;

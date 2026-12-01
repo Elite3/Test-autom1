@@ -14,8 +14,12 @@
   var esc = function (s) { return String(s === null || s === undefined ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
   var multi = function (s) { return esc(s).replace(/\n/g, '<br>'); };
   var rempli = function (v) { return String(v === null || v === undefined ? '' : v).trim(); };
-  /** Texte d'un pied de page dans une règle CSS (le site vient de la saisie). */
-  var chaineCss = function (s) { return '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ') + '"'; };
+  /**
+   * Texte d'un pied de page dans une règle CSS (le n° et le site viennent de la saisie). « < » et « > » échappés en CSS
+   * (\3C, \3E) : un « </style> » saisi ne ferme jamais la feuille de style (sinon le balisage qui suit s'exécuterait
+   * dans le cadre d'impression, de même origine que l'appli). Le pied imprimé reste le texte saisi.
+   */
+  var chaineCss = function (s) { return '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/</g, '\\3C ').replace(/>/g, '\\3E ').replace(/[\r\n]+/g, ' ') + '"'; };
   var deux = function (n) { return ('0' + n).slice(-2); };
   /** « jj/mm/aaaa à HH:MM », heure de l'appareil (v19 : édité le …). */
   var editeLe = function (d) { return deux(d.getDate()) + '/' + deux(d.getMonth() + 1) + '/' + d.getFullYear() + ' à ' + deux(d.getHours()) + ':' + deux(d.getMinutes()); };

@@ -603,7 +603,8 @@
   C.STYLE_CR = STYLE_CR;
 
   /** Pages : A4 ; pied répété sur chaque feuille avec « page n / N » là où le navigateur sait le faire (v19 crDocument_). */
-  var chaineCss = function (s) { return '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ') + '"'; };
+  // « < » et « > » échappés en CSS : un « </style> » venu de la saisie (projet, responsable) ne ferme pas la feuille de style
+  var chaineCss = function (s) { return '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/</g, '\\3C ').replace(/>/g, '\\3E ').replace(/[\r\n]+/g, ' ') + '"'; };
   /** Document HTML complet (impression, PDF) : titre, contenu, pied (v19 crDocument_). */
   C.documentImprimable = function (titre, contenu, pied) {
     return '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>' + esc(titre) + '</title>' +

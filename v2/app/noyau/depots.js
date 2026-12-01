@@ -8,7 +8,7 @@
      ✓ PDF déposé dans <dossier> (<nom>)                                  vert, 8 s
      ⚠ « nom » pas encore déposé dans <dossier> : <cause>. Gardé sur…     rouge, reste
      ⚠ « nom » pas déposé dans <dossier> : <cause>          [Réessayer]   rouge, reste
-     ℹ Pas de dépôt de « nom » : le projet … est archivé…                  info
+     ℹ Pas de dépôt de « nom » : le projet « … » est archivé : rien n’est déposé dans le Drive.   info
    Une entrée = { cle, domaine, code, projet, genre, numero?, jour, html, nom (sans extension), ou (dossier affiché) }. */
 (function () {
   var AP2 = window.AP2 = window.AP2 || {};
@@ -117,7 +117,8 @@
       return { etat: 'ok', nom: r.nom, avertissement: r.avertissement || '' };
     }, function (e) {
       if (enCours[d.cle] === d.jeton) delete enCours[d.cle];
-      if (e.code === 'ARCHIVE') { retirer(d); bandeau(d.cle, 'ℹ ' + e.message, 'info'); return { etat: 'refus', cause: e.message }; }
+      // v19 apDeposerImpression_ : « ℹ Pas de dépôt de « nom » : le projet « … » est archivé : rien n’est déposé dans le Drive. »
+      if (e.code === 'ARCHIVE') { retirer(d); bandeau(d.cle, 'ℹ Pas de dépôt de « ' + d.nom + ' » : ' + e.message + '.', 'info'); return { etat: 'refus', cause: e.message }; }
       if (passagere(e) && garde) return attente(d, e.code === 'OCCUPE' ? 'serveur occupé' : 'pas de réponse du serveur');
       retirer(d);
       return echec(d, e.message);
