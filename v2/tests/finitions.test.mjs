@@ -78,3 +78,10 @@ test('N8 : chantier-ui.js sans les fenêtres retirées (forçage, statut, modifi
   parcourir(app);
   for (const f of fichiers) assert.doesNotMatch(readFileSync(f, 'utf8'), /\.(poserForcage|leverForcage)\s*\(|complet\s*:\s*true|reporterSurPlace/, f);
 });
+
+test('Ma journée : aide, les deux choix dans l\'ordre v19 (PDF de ce matin, puis la même feuille faite à l\'instant ; AT_Aide 499-500)', () => {
+  const t = chapitres().cockpit;
+  const pdf = t.indexOf('📄 Ouvrir le PDF de ce matin : du lundi au vendredi'), imp = t.indexOf('🖨 Imprimer la version à jour : la même feuille, faite à l\'instant.');
+  assert.ok(pdf > 0 && imp > pdf, 'PDF de ce matin d\'abord, puis la version à jour');
+  assert.ok(t.includes('rien ne s\'imprime et la boîte le dit : « Les projets n’ont pas pu être relus : réessayer. »'));
+});

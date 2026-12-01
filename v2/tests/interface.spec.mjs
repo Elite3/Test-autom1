@@ -597,6 +597,32 @@ assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/
   assert.match(imprimes[0], /Projets de l’affaire 24-117 · Station d&#39;épuration Lyon-Sud seulement\./);
   assert.match(imprimes[0], /Imprimée le \d\d\/\d\d\/\d{4} à \d\d:\d\d — données lues à \d\d:\d\d</);
   await mj.waitForSelector('#chiffres:has-text("En retard @Damien")');   // F4 : le Cockpit suit le choix fait dans la boîte
+  // boîte fermée pendant la préparation, puis rouverte : l'état du PDF du matin y est dit (pas figé sur « Recherche… ») ;
+  // au départ de l'impression, c'est la boîte ouverte à ce moment-là qui se ferme ; un clic dans la nouvelle boîte suit la
+  // préparation en cours (« Lecture des dernières saisies… », aria-busy) ; une seule impression à chaque fois
+  const retenirForcer = () => mj.evaluate(() => { window.__imprimes = []; const f = AP2.magasin.forcer; AP2.magasin.forcer = () => new Promise(r => { window.__lacherForcer = () => { AP2.magasin.forcer = f; r(f()); }; }); });
+  for (const cliquer of [false, true]) {
+    await retenirForcer();
+    await ouvrir();
+    await etatPdf();
+    await mj.click('#mj-imp');
+    assert.equal(await mj.textContent('#mj-etat'), 'Lecture des dernières saisies…');
+    await mj.keyboard.press('Escape');
+    await mj.waitForSelector('.mj-boite', { state: 'detached' });
+    await ouvrir();
+    e = await etatPdf();
+    assert.deepEqual(e, { texte: 'Pas encore de feuille préparée aujourd’hui : elle se prépare les jours ouvrés entre 6 h et 7 h.', alerte: false, visible: true, lien: false }, 'état du PDF dit dans la boîte rouverte');
+    assert.equal(await mj.getAttribute('#mj-imp', 'aria-busy'), null);
+    if (cliquer) {
+      await mj.click('#mj-imp');
+      assert.equal(await mj.textContent('#mj-etat'), 'Lecture des dernières saisies…', 'le clic suit la préparation en cours');
+      assert.equal(await mj.getAttribute('#mj-imp', 'aria-busy'), 'true');
+    }
+    await mj.evaluate(() => window.__lacherForcer());
+    await mj.waitForSelector('.mj-boite', { state: 'detached' });
+    await mj.waitForTimeout(300);
+    assert.equal(await mj.evaluate(() => window.__imprimes.length), 1, 'une seule impression');
+  }
   // impression refusée par le navigateur : toast, rien d'écrit
   await mj.evaluate(() => { AP2.chantierUI.imprimerPuis = () => Promise.reject(new Error('Impression indisponible ici.')); });
   await ouvrir();
@@ -617,6 +643,16 @@ assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/
   await ouvrir();
   assert.equal(await mj.textContent('#mj-imp-s'), 'Les projets finissent de se charger ; la feuille partira dès que c’est fini.');
   assert.equal(await mj.isEnabled('#mj-imp'), true);
+  // projets jamais chargés et pas de relecture possible (hors ligne) : rien ne s'imprime, la boîte le dit (v19 L1-AT-54)
+  await mj.evaluate(() => { window.__imprimes = []; AP2.chantierUI.imprimerPuis = (html) => { window.__imprimes.push(html); return Promise.resolve(); }; window.AP2_DEMO.reseau(true); });
+  await mj.click('#mj-imp');
+  await mj.waitForFunction(() => document.querySelector('#mj-etat').classList.contains('mj-alerte'));
+  assert.equal(await mj.textContent('#mj-etat'), 'Les projets n’ont pas pu être relus : réessayer.');
+  assert.equal(await mj.getAttribute('#mj-imp', 'aria-busy'), null);
+  assert.equal(await mj.locator('.mj-boite').count(), 1, 'la boîte reste ouverte');
+  assert.equal(await mj.evaluate(() => window.__imprimes.length), 0, 'rien d\'imprimé');
+  await mj.evaluate(() => window.AP2_DEMO.reseau(false));
+  await mj.waitForFunction(() => AP2.magasin.etat().enLigne);
   await mj.evaluate(() => { AP2.magasin.estCharge = window.__estCharge; return AP2.magasin.rafraichir(); });
   await mj.waitForFunction(() => /^1 ligne à cocher, puis/.test(document.querySelector('#mj-imp-s').textContent));
   await fermerParFermer();

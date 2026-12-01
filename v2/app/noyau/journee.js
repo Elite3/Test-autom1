@@ -5,8 +5,9 @@
    lignes vaut « tout le monde » sans que la clé soit réécrite (JOURNEE_.quiRetenu, v19 ckQui_).
    La version à jour (v19 mjImprimer_ + synAJour_) : les saisies de l'appareil partent (8 s au plus), les projets sont
    relus au serveur (45 s au plus), puis la feuille est faite sur la copie de l'appareil et imprimée par le cadre caché
-   des CR (AP2.chantierUI.imprimerPuis). Hors ligne ou relecture impossible, elle part quand même et le dit en tête (Q3).
-   Rien n'est écrit au serveur. */
+   des CR (AP2.chantierUI.imprimerPuis). Hors ligne ou relecture impossible, elle part quand même et le dit en tête (Q3) ;
+   mais si les projets n'ont jamais été lus sur l'appareil, rien ne part (v19 L1-AT-54 : la feuille ne se dit jamais vide
+   à tort). Rien n'est écrit au serveur. */
 (function () {
   var AP2 = window.AP2 = window.AP2 || {};
   var CLE_QUI = 'ap2:journee:qui';
@@ -14,7 +15,7 @@
      sable), le choix vaut pour la session au lieu de retomber sur l'ancienne valeur de la clé à la repeinture suivante. */
   var memoire = '', refuse = false;
   var boite = null;         // fermeture de la boîte ouverte : une seule à la fois
-  var enPreparation = false; // une impression de la version à jour se prépare (un second clic est ignoré, F5)
+  var enCours = null;       // l'impression de la version à jour qui se prépare (promesse) : un second clic est ignoré (F5)
   var rien = function () {};
   var z = function (n) { return ('0' + n).slice(-2); };
   /** Une promesse bornée : rejette avec message si p n'a pas fini dans ms. */
@@ -105,8 +106,11 @@
      * panne : en ligne, les saisies partent (8 s au plus), puis les projets sont relus (45 s au plus) ; une relecture
      * impossible ou une coupure laisse la copie de l'appareil, et la ligne « quand » le dit en tête (Q3, F2). Les saisies
      * restées dans la file y sont comptées (sans les ops automatiques, A1) : rangées, elles figurent sur la feuille, pas
-     * encore chez les autres (Q4) ; en cours d'envoi au-delà de l'attente, elles n'y figurent pas (v19) ; en conflit ou
-     * refusées, elles sont dites « à résoudre ».
+     * encore chez les autres (Q4) ; en cours d'envoi au-delà de l'attente, elles n'y figurent pas (v19) si la copie a
+     * été relue, sinon elles y figurent encore (comptées avec les saisies pas encore envoyées) ; en conflit ou refusées,
+     * elles sont dites « à résoudre ». Projets jamais chargés sur l'appareil (hors ligne dès l'ouverture, relecture en
+     * échec sans copie) : rejette « Les projets n’ont pas pu être relus : réessayer. » (v19 L1-AT-54, table § 3.6), au
+     * lieu d'une feuille à zéro qui dirait « ✓ Rien… » à tort.
      */
     preparer: function (ctx, qui) {
       var M = AP2.magasin, relecture = null;
@@ -114,14 +118,17 @@
         return sous(AP2.journee.delais.relecture, relire(ctx, M), 'pas de réponse en ' + Math.round(AP2.journee.delais.relecture / 1000) + ' s');
       }).then(null, function (e) { relecture = { impossible: (e && e.message) || 'erreur inconnue' }; });
       return etape.then(function () {
+        if (!M.estCharge()) throw new Error('Les projets n’ont pas pu être relus : réessayer.');
         var e = M.etat(), d = new Date(), le = e.le ? new Date(e.le) : null;
         if (le && isNaN(le.getTime())) le = null;
         // la file, sans les ops automatiques : rangées (sur la copie de l'appareil, donc sur la feuille), en cours d'envoi
-        // au-delà de l'attente (ni sur la copie relue, ni encore sur le serveur), en conflit ou refusées (à résoudre)
+        // au-delà de l'attente (ni sur la copie relue, ni encore sur le serveur), en conflit ou refusées (à résoudre).
+        // Sans relecture réussie, la copie n'a pas été remplacée : un envoi en vol y est encore projeté, il figure ici.
+        var relue = !relecture && e.enLigne;
         var n = { attente: 0, envoi: 0, resoudre: 0 };
         M.file().forEach(function (o) {
           if (o.x && o.x.auto) return;
-          n[o.etat === 'conflit' || o.etat === 'refusee' ? 'resoudre' : o.etat === 'envoi' ? 'envoi' : 'attente']++;
+          n[o.etat === 'conflit' || o.etat === 'refusee' ? 'resoudre' : o.etat === 'envoi' && relue ? 'envoi' : 'attente']++;
         });
         var quand = JOURNEE_.texteQuand({
           jour: z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear(), heure: z(d.getHours()) + ':' + z(d.getMinutes()),
@@ -137,24 +144,27 @@
 
     /**
      * « 🖨 Imprimer la version à jour » : préparation, puis impression par le cadre caché (AP2.chantierUI.imprimerPuis,
-     * comme les CR). Un second appel pendant la préparation est ignoré et rend null (F5 ; v19 : deux fenêtres).
+     * comme les CR). Un second appel pendant la préparation est ignoré et rend null (F5 ; v19 : deux fenêtres) ; la
+     * préparation en cours reste lisible par AP2.journee.preparation().
      * opts.depart() est appelé juste avant l'impression (la boîte se ferme, v19). Rend une promesse : vrai si l'impression
      * est partie, faux si le navigateur l'a refusée (toast « Impression refusée par le navigateur. », rien n'est écrit).
      */
     imprimer: function (ctx, qui, opts) {
-      if (enPreparation) return null;
-      enPreparation = true;
-      var fin = function (v) { enPreparation = false; return v; };
-      return AP2.journee.preparer(ctx, qui).then(function (r) {
+      if (enCours) return null;
+      var fin = function (v) { enCours = null; return v; };
+      enCours = AP2.journee.preparer(ctx, qui).then(function (r) {
         if (opts && typeof opts.depart === 'function') opts.depart(r);
         return AP2.chantierUI.imprimerPuis(r.html).then(function () { return true; }, function () {
           AP2.ui.toast('Impression refusée par le navigateur.', 'nok');
           return false;
         });
       }).then(fin, function (e) { fin(); throw e; });
+      return enCours;
     },
     /** Une impression de la version à jour se prépare. */
-    enPreparation: function () { return enPreparation; },
+    enPreparation: function () { return !!enCours; },
+    /** La promesse de l'impression qui se prépare (celle qu'AP2.journee.imprimer a rendue), ou null. */
+    preparation: function () { return enCours; },
 
     /**
      * La boîte « 🖨 Ma journée » (v19 mjOuvrir, Suivi:1302-1349), dans l'ordre v19 : jour, « Lignes », Imprimer la version
@@ -172,6 +182,7 @@
         return '<option value="' + esc(r.qui) + '"' + (r.qui === retenu ? ' selected' : '') + '>Seulement @' + esc(r.qui) + ' (' + r.n + ') et sans responsable</option>';
       }).join('');
       var ferme = false, arreter = rien;
+      var suivie = null;   // l'impression que cette boîte suit (lancée par elle, ou déjà en cours quand on y a cliqué)
       var m = ui.modale({
         titre: '🖨 Ma journée', classe: 'mj-boite',
         corps: '<p class="mj-jour">Feuille de route du ' + esc(JOURNEE_.jourLong(jour)) + ' — regroupée par projet.</p>'
@@ -193,6 +204,12 @@
         if (sel.value !== initial && typeof opts.apres === 'function') opts.apres();   // F4
       }
       boite = fermer;
+      /** L'impression suivie a échoué (relecture sans projets, erreur) : dit dans la boîte, en alerte. */
+      fermer.echec = function (p, message) {
+        if (suivie !== p || !vivante()) return false;
+        suivie = null; imp.removeAttribute('aria-busy'); etat(message, true);
+        return true;
+      };
       function etat(t, alerte) {
         if (!vivante()) return;
         var e = $('#mj-etat');
@@ -232,13 +249,18 @@
       imp.addEventListener('click', function () {
         if (imp.disabled) return;
         if (aucunProjet()) { etat('Aucun projet trouvé : rien à imprimer.', true); return; }
-        var p = AP2.journee.imprimer(ctx, sel.value, { depart: fermer });   // filtre lu au moment du clic
-        if (!p) return;   // déjà en préparation : ignoré (F5)
+        // filtre lu au moment du clic ; au départ, la boîte ouverte à ce moment-là se ferme (v19 mjFermer_), même si ce
+        // n'est plus celle du clic (fermée pendant la préparation, puis rouverte)
+        var p = AP2.journee.imprimer(ctx, sel.value, { depart: function () { if (boite) boite(); } });
+        if (p) {
+          p.catch(function (e) {   // dit dans la boîte qui la suit encore, sinon par un toast
+            if (!(boite && boite.echec && boite.echec(p, e.message))) ui.toast(e.message, 'nok');
+          });
+        } else p = AP2.journee.preparation();   // déjà en préparation (F5) : cette boîte la suit (lancée par une boîte fermée depuis)
+        if (!p || p === suivie) return;
+        suivie = p;
         etat('Lecture des dernières saisies…');
         imp.setAttribute('aria-busy', 'true');
-        p.catch(function (e) {
-          if (vivante()) { imp.removeAttribute('aria-busy'); etat(e.message, true); } else ui.toast(e.message, 'nok');
-        });
       });
       lien.addEventListener('click', function () { setTimeout(fermer, 0); });   // le PDF s'ouvre, la boîte se ferme juste après (v19)
       // F6 : le texte du bouton suit la fin du chargement des projets (et toute nouvelle copie du serveur) tant que la boîte est ouverte
@@ -250,7 +272,7 @@
       try { imp.focus(); } catch (e) { /* focus refusé : sans gravité */ }   // v19 : focus sur « Imprimer la version à jour »
 
       // PDF de ce matin (v19 Suivi:1332-1348) : « ce matin » d'après le jour de Paris rendu par le serveur (C14)
-      var poserEtat = function (t, alerte) { if (!enPreparation) etat(t, alerte); };   // « Lecture des dernières saisies… » reste affiché
+      var poserEtat = function (t, alerte) { if (!suivie) etat(t, alerte); };   // « Lecture des dernières saisies… » reste affiché dans la boîte qui imprime
       if (!M.etat().enLigne) { etat('Hors connexion au serveur : seule la version à jour peut s’imprimer.'); return; }
       M.appel('journee', 'etat', {}, 20000).then(function (r) {
         if (!vivante()) return;

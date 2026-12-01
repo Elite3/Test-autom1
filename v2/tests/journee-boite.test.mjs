@@ -3,7 +3,7 @@
 // Q4 (saisies de la file, sans les ops automatiques), Q8 (affaires non préchargées lues en ligne), F5 (second clic ignoré).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { serveur, ouvert, couper, retablir, vider, attendre, j, etatsFile } from './navigateur.mjs';
+import { serveur, onglet, ouvert, couper, retablir, vider, attendre, j, etatsFile } from './navigateur.mjs';
 
 const NOYAU = ['noyau/journee.js'];
 const CTX = { affaire: () => '', domaine: () => true };
@@ -175,4 +175,46 @@ test('« Imprimer la version à jour » : deux clics = une impression ; rien n\'
   assert.equal(await vivant(o.AP2.journee.imprimer(CTX, '')), false);
   assert.deepEqual(toasts, [['Impression refusée par le navigateur.', 'nok']]);
   assert.equal(o.AP2.journee.enPreparation(), false);
+});
+
+test('projets jamais chargés sur l\'appareil (hors ligne dès l\'ouverture, relecture en échec) : rien ne s\'imprime, jamais « ✓ Rien » (v19 L1-AT-54)', async () => {
+  const srv = serveur2();
+  srv.ecrire(srv.prj, { operation: 'ajouterAction', texte: 'Action du jour', echeance: aujourdhui() }, 'op-mj-jamais');
+  // hors ligne dès l'ouverture : aucune copie
+  const o = onglet(srv, { noyau: NOYAU, reseau: { coupe: true } });
+  await vivant(o.M.demarrer().catch(() => {})); await vivant(vider());
+  assert.equal(o.M.estCharge(), false);
+  const imprimes = [], toasts = [];
+  o.AP2.ui = { toast: (t, type) => toasts.push([t, type]) };
+  o.AP2.chantierUI = { imprimerPuis: (html) => { imprimes.push(html); return Promise.resolve(); } };
+  await assert.rejects(preparer(o), { message: 'Les projets n’ont pas pu être relus : réessayer.' });
+  let depart = 0;
+  await assert.rejects(vivant(o.AP2.journee.imprimer(CTX, '', { depart: () => depart++ })), { message: 'Les projets n’ont pas pu être relus : réessayer.' });
+  assert.deepEqual([imprimes.length, depart, toasts.length], [0, 0, 0], 'rien imprimé, boîte gardée ouverte (le message y est dit)');
+  assert.equal(o.AP2.journee.enPreparation(), false, 'un nouvel essai est possible');
+  // en ligne, mais la relecture échoue et l'appareil n'a aucune copie
+  srv.env.etat.apresLecture = () => { throw new Error('Drive indisponible'); };
+  await vivant(retablir(o));
+  assert.deepEqual([o.M.etat().enLigne, o.M.estCharge()], [true, false]);
+  await assert.rejects(preparer(o), { message: 'Les projets n’ont pas pu être relus : réessayer.' });
+  // la relecture réussit : la feuille part
+  srv.env.etat.apresLecture = null;
+  const r = await preparer(o);
+  assert.match(textes(r.modele).join('\n'), /Action du jour/);
+});
+
+test('envoi en vol et relecture impossible : la copie de l\'appareil a encore la saisie, la tête dit qu\'elle y figure (pas « n’y figure pas »)', async () => {
+  const srv = serveur2();
+  const f = srv.appel('interventions', 'appliquer', { code: '24-117', projet: srv.prj, rev: 0, op: 'op-mj-fiche-vol', operation: 'creerFiche', date: aujourdhui(), numero: 'INT-2026-001', creeLe: new Date().toISOString(), titre: 'Pompe P-12' }).r.fiches[0].id;
+  const o = await ouvert(srv, { noyau: NOYAU, reseau: { delai: (d, a) => (a === 'appliquer' ? 2500 : 1) } });
+  o.AP2.journee.delais.envoi = 300;
+  await o.M.appliquer('interventions', '24-117', srv.prj, { operation: 'modifierFiche', id: f, champs: { statut: 'a-suivre' }, avant: { statut: 'en-cours' } }, { retenir: 60000 });
+  srv.env.etat.apresLecture = () => { throw new Error('Drive indisponible'); };
+  const r = await preparer(o);
+  srv.env.etat.apresLecture = null;
+  assert.deepEqual(etatsFile(o), [['modifierFiche', 'envoi']], 'l\'envoi est encore en vol');
+  assert.match(textes(r.modele).join('\n'), /Intervention à suivre \| Pompe P-12/, 'la saisie est sur la copie de l\'appareil');
+  assert.match(r.modele.quand, /— relecture impossible : .*Drive indisponible — ⚠ 1 saisie de cet appareil pas encore envoyée : elle figure ici, pas encore chez les autres$/);
+  assert.doesNotMatch(r.modele.quand, /n’y figure pas/);
+  await vivant(attendre(2700)); await vivant(vider());
 });
