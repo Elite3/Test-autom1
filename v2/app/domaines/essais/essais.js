@@ -571,10 +571,12 @@
         '<label class="ess-visa-case"><input type="checkbox" data-champ="visas"' + (visas ? ' checked' : '') + dis + '> Imprimer le bloc de visas (client et intégrateur : nom, date, visa)</label>' +
         '<div class="ess-visa-grille">' + champVisa('visaObjet', 'Objet', 'Procès-verbal d’essais (ex. PV de FAT)') + champVisa('visaClient', 'Pour le client', 'Nom, fonction') +
         champVisa('visaIntegrateur', 'Pour l’intégrateur', c.auteur || 'Nom, fonction') + '</div>');
-      // 10. Plan d'actions (v19 renderActionPlan E:2777) : arrive avec la tranche E5 ; son compte est déjà dit
+      // 10. Plan d'actions (v19 renderActionPlan E:2777) : arrive avec la tranche E5 ; son compte est déjà dit, et
+      // son « ⬇ Export JSON » (v19 E:2825, dès une action) est là, grisé comme le volet, en lecture aussi
       var acts = c.actions || [], faites = acts.filter(function (x) { return x.statut === 'fait'; }).length;
       h += '<details class="ess-volet" data-volet="plan" data-tranche="E5" aria-disabled="true"><summary title="Arrive avec la tranche E5">📋 Plan d\'actions <span class="ess-volet-meta">' +
-        (acts.length ? faites + '/' + acts.length + ' terminé' + (faites !== 1 ? 's' : '') : 'à renseigner') + '</span></summary></details>';
+        (acts.length ? faites + '/' + acts.length + ' terminé' + (faites !== 1 ? 's' : '') : 'à renseigner') + '</span>' +
+        (acts.length ? bientot('E5', '⬇ Export JSON', 'Exporter le plan d\'actions en JSON', 'ess-export') : '') + '</summary></details>';
       return h;
     }
 

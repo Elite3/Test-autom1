@@ -3561,8 +3561,16 @@ await im.close();
   assert.deepEqual(await e.$$eval('.ess-meta label', l => l.map(x => x.textContent)), ['Campagne', 'Client', 'Machine / Installation', 'Site', 'Auteur / Responsable']);
   assert.deepEqual(await e.$$eval('.ess-meta input', l => l.map(x => x.placeholder)), ['Nom de la campagne', 'Nom du client', 'Machine ou installation', 'Site / lieu', 'Auteur du rapport']);
   assert.deepEqual(await e.$$eval('#ess-ecran > details > summary', l => l.map(x => x.textContent)), ['📝 Contexte & objectif général 162 caractères', '📚 Documents de référence 3 références',
-    '🏁 Conclusion générale 88 caractères', '✍ Visas du procès-verbal Réception usine de l\'armoire TE-01 — en fin de dossier', '📋 Plan d\'actions 1/3 terminé']);
+    '🏁 Conclusion générale 88 caractères', '✍ Visas du procès-verbal Réception usine de l\'armoire TE-01 — en fin de dossier', '📋 Plan d\'actions 1/3 terminé⬇ Export JSON']);
   assert.equal(await e.getAttribute('details[data-volet="plan"]', 'data-tranche'), 'E5', '📋 grisé jusqu\'en E5');
+  // en-tête du plan (v19 renderActionPlan E:2823-2825) : titre, « N/M terminé(s) », ⬇ Export JSON dès une action — grisé jusqu'en E5
+  assert.deepEqual(await e.$$eval('details[data-volet="plan"] > summary > *', l => l.map(x => x.textContent)), ['1/3 terminé', '⬇ Export JSON']);
+  assert.deepEqual(await e.$eval('details[data-volet="plan"] .ess-export', b => [b.tagName, b.className, b.getAttribute('aria-disabled'), b.dataset.tranche, b.title, b.getAttribute('aria-label')]),
+    ['BUTTON', 'btn petit ess-export', 'true', 'E5', 'Arrive avec la tranche E5', 'Exporter le plan d\'actions en JSON']);
+  await e.click('details[data-volet="plan"] .ess-export', { force: true });
+  await e.waitForSelector('.toast:has-text("Arrive avec la tranche E5")');
+  assert.equal(await e.getAttribute('details[data-volet="plan"]', 'open'), null, '⬇ n\'ouvre pas le volet grisé');
+  assert.equal(await fileVide(), 0, '⬇ grisé n\'écrit rien');
   assert.equal(await e.textContent('.ess-progression'), '1/8 validés · 1 rejetés · 4 en cours');
   assert.deepEqual(await e.$$eval('.ess-puce', l => l.map(x => x.textContent)), ['Tous', 'Brouillons · 1', 'À tester · 2', 'En cours · 1', 'Validés · 1', 'Rejetés · 1', 'Observations · 1', 'Sous réserve · 1']);
   assert.equal(await e.getAttribute('#ess-ajout', 'placeholder'), 'Titre du nouveau point d\'essai — Entrée pour ajouter');
@@ -3599,6 +3607,8 @@ await im.close();
   await e.selectOption('#ess-campagne', { label: 'SAT poste de relevage' });
   await e.waitForSelector('.ess-vide:has-text("Aucun point d\'essai")');
   assert.equal(await e.textContent('.ess-vide'), 'Aucun point d\'essaiAjoute un premier point ci-dessous pour commencer.');
+  assert.equal(await e.textContent('details[data-volet="plan"] > summary'), '📋 Plan d\'actions à renseigner', 'sans action : ni compte ni ⬇ (v19 totalCount > 0)');
+  assert.equal(await e.locator('details[data-volet="plan"] .ess-export').count(), 0);
   const CMP2 = /\/([^/]+)$/.exec(e.url())[1];
   assert.notEqual(CMP2, CMP);
   assert.deepEqual(JSON.parse(await e.evaluate(k => localStorage.getItem(k), 'ap2:essais:' + CLEP)), { cmp: CMP2, filtre: 'nok' });
@@ -3959,6 +3969,7 @@ await im.close();
     assert.equal(await l.locator(s).count(), 0, 'lecture : ' + s);
   assert.equal(await l.locator('.ess-meta input:not([readonly]), .ess-volet textarea:not([readonly]), .ess-visa-grille input:not([readonly]), .ess-volet input[type=radio]:not([disabled]), .ess-volet input[type=checkbox]:not([disabled])').count(), 0);
   assert.equal(await l.locator('.ess-dossier').count(), 1);
+  assert.equal(await l.locator('details[data-volet="plan"] .ess-export[data-tranche="E5"]').count(), 1, 'lecture : ⬇ Export JSON reste (v19 : exporter n\'écrit rien)');
   await l.click('#ess-plus');
   assert.deepEqual(await l.$$eval('#ess-plus-menu .btn', x => x.map(b => b.textContent)), ['↑ Exporter', '⚠ Punch list']);
   await l.keyboard.press('Escape');
@@ -3981,7 +3992,7 @@ await im.close();
   assert.equal(await m.isVisible('.ess-sous'), false);
   const ligne = await m.evaluate(() => [document.querySelector('.ess-titre'), ...document.querySelectorAll('#ess-actions > *:not(.ess-plus-menu)')].map(x => { const r = x.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; }));
   assert.ok(ligne.every(([h, b]) => h < ligne[0][1] && b > ligne[0][0]), 'en-tête sur une ligne à 390 px : ' + JSON.stringify(ligne));
-  const petits = await m.evaluate(() => [...document.querySelectorAll('.ess-pc, .ess-puce, .ess-poignee, .ess-volet > summary, #ess-actions > .btn, .ess-barre-projet .btn, .ess-barre-campagne .btn, #ess-ajouter, #ess-ajout')]
+  const petits = await m.evaluate(() => [...document.querySelectorAll('.ess-pc, .ess-puce, .ess-poignee, .ess-volet > summary, .ess-export, #ess-actions > .btn, .ess-barre-projet .btn, .ess-barre-campagne .btn, #ess-ajouter, #ess-ajout')]
     .filter(x => x.getBoundingClientRect().height < 44 || x.getBoundingClientRect().width < 44).map(x => x.className + ' ' + x.textContent.trim().slice(0, 20)));
   assert.deepEqual(petits, [], 'cibles de 44 px');
   const zoneAide = await m.evaluate(() => {
