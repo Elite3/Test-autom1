@@ -59,6 +59,11 @@ button.statut:hover span{text-decoration:underline}
 .bulle .attenue{margin:0}
 /* ---- onglets du téléphone, bandeaux, badge d'état (v19 : barre d'onglets, #apHorsLigne, #apEnvoi, #autopilot-barre) ---- */
 .onglets-modules{display:none}
+/* « 🗂 Affaire » sous la barre (v19 #apAffSel) : filtre d'affichage commun au Cockpit et au Suivi chantier */
+.choix-affaire{display:flex;align-items:center;gap:8px;min-width:0;padding:3px 12px;background:var(--panneau);color:var(--texte);border-bottom:1px solid var(--bord);font-weight:600;font-size:var(--second)}
+.choix-affaire[hidden]{display:none}
+.choix-affaire label{flex:none}
+.choix-affaire select{flex:0 1 320px;min-width:0;min-height:max(40px,var(--cible));border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:inherit;padding:0 8px}
 .bandeau-hl{background:var(--res-f);color:var(--res);border-bottom:1px solid var(--res);font-weight:600;font-size:var(--second);line-height:1.35;padding:7px 12px;text-align:center}
 .bandeau-hl.echec{display:flex;align-items:center;gap:10px;text-align:left;background:var(--nok-f);color:var(--nok);border-color:var(--nok);cursor:pointer}
 .bandeau-hl.echec span{flex:1}
@@ -171,8 +176,8 @@ button.rangee-ligne{appearance:none;width:100%;border:0;background:none;font:inh
   .actions-haut{gap:6px}
   .entete-page h1 span{display:block}
 }
-@media(max-width:600px){#btn-taille{display:none}}
-@media print{.lateral,.haut,.voile-menu,.bulle,.onglets-modules,.bandeau-hl,.barre-synchro{display:none!important}:root.ech .zone-page{zoom:1}.appli{display:block}.zone-page{padding:0}}
+@media(max-width:600px){#btn-taille{display:none}.choix-affaire select{flex:1 1 auto;font-size:16px}}
+@media print{.lateral,.haut,.voile-menu,.bulle,.onglets-modules,.choix-affaire,.bandeau-hl,.barre-synchro{display:none!important}:root.ech .zone-page{zoom:1}.appli{display:block}.zone-page{padding:0}}
 /* ---- Cockpit et Suivi chantier ---- */
 .cockpit-grille{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:18px;align-items:start}
 .cockpit-col{display:grid;gap:14px;align-content:start}
@@ -224,6 +229,10 @@ a.btn{text-decoration:none}
 .tete-chantier{display:grid;gap:10px}
 .tete-ligne{justify-content:space-between;flex-wrap:wrap;gap:8px}
 .tete-gauche,.tete-droite{gap:8px;align-items:center;flex-wrap:wrap}
+/* v19 prjProposerSeul_ : « Un seul projet dans l’affaire X : « P ». L’ouvrir ? » Ouvrir / Non */
+.bandeau-seul{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--cours-f);color:var(--texte);border:1px solid var(--cours);border-radius:var(--r-carte);padding:8px 10px}
+.bandeau-seul[hidden]{display:none}
+.bandeau-seul span{flex:1 1 200px;overflow-wrap:anywhere}
 .reglages-chantier .corps{display:grid;gap:10px;padding:14px}
 .reglages-chantier h3{margin:0;font-size:var(--corps)}
 .reglages-chantier hr{border:0;border-top:1px solid var(--bord);margin:4px 0;width:100%}

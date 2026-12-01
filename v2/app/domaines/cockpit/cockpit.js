@@ -1,7 +1,8 @@
 /* Cockpit : l'écran « quoi faire maintenant » (Bureau et Terrain), déroulé de la v19 (AT_Suivi ckPoser_) :
    bandeau (date, retards, prochain rendez-vous), forçages actifs et « ＋ Poser un shunt », 7 indicateurs, puis deux
    colonnes : filtre « Lignes », rubriques par échéance regroupées par projet, « ⚠ À surveiller » ; Journal, Agenda.
-   Ajouts v2 (ARCHITECTURE § 11) : filtre par affaire, saisie rapide, rubrique « En cours » (actions en cours non datées,
+   L'affaire choisie sous la barre (« 🗂 Affaire », commune avec le Suivi chantier : ctx.affaire) ne garde que ses projets,
+   comme en v19 (synVus_). Ajouts v2 (ARCHITECTURE § 11) : saisie rapide, rubrique « En cours » (actions en cours non datées,
    en retard ou lointaines : les autres sont rangées par échéance, comme en v19), mails liés.
    Les données viennent du magasin (préchargées) : le Cockpit reste consultable et utilisable hors ligne ; l'agenda
    et les mails affichent alors leur dernière copie. */
@@ -79,7 +80,8 @@
       return choix(nom, libelle || 'Projet', ps, ps.length === 1 ? ps[0][0] : '');
     }
 
-    function filtrer(p) { return !f.affaire || p.code === f.affaire; }
+    var affaire = ctx.affaire();   // « 🗂 Affaire » sous la barre (v19 PRJ_AFFAIRE) : '' = toutes
+    function filtrer(p) { return !affaire || p.code === affaire; }
 
     /** Responsables des lignes ouvertes, les plus chargés d'abord (v19 mjResponsables_). */
     function responsables() {
@@ -89,13 +91,9 @@
     }
 
     function peindreFiltres(resp, qui) {
-      var codes = {};
-      projets.forEach(function (p) { codes[p.code] = p.nomAffaire; });
       $('#filtres').innerHTML =
-        (resp.length ? ui.champ('f-qui', 'Lignes', qui, { choix: [['', 'Tout le monde']].concat(resp.map(function (r) { return [r.qui, '@' + r.qui + ' (' + r.n + ') et sans responsable']; })) }) : '') +
-        (Object.keys(codes).length > 1 ? ui.champ('f-affaire', 'Affaire', f.affaire || '', { choix: [['', 'Toutes les affaires en cours']].concat(Object.keys(codes).sort().map(function (c) { return [c, c + ' · ' + codes[c]]; })) }) : '');
-      var a = $('#ch-f-affaire'), q = $('#ch-f-qui');
-      if (a) a.addEventListener('change', function (e) { f.affaire = e.target.value; garderFiltres(f); peindre(); });
+        (resp.length ? ui.champ('f-qui', 'Lignes', qui, { choix: [['', 'Tout le monde']].concat(resp.map(function (r) { return [r.qui, '@' + r.qui + ' (' + r.n + ') et sans responsable']; })) }) : '');
+      var q = $('#ch-f-qui');
       if (q) q.addEventListener('change', function (e) { f.qui = e.target.value; garderFiltres(f); peindre(); });
     }
 
@@ -117,6 +115,7 @@
       var actif = document.activeElement, fc = actif && racine.contains(actif) && actif.getAttribute('data-ckc'), sel = null;
       try { if (fc) sel = [actif.selectionStart, actif.selectionEnd]; } catch (e) { /* pas de sélection pour ce champ */ }
       projets = projetsSuivis();
+      affaire = ctx.affaire();   // relue : une affaire archivée entre-temps vaut « Toutes »
       vus = projets.filter(filtrer);
       var resp = responsables(), qui = f.qui && resp.some(function (r) { return r.qui === f.qui; }) ? f.qui : '';   // v19 ckQui_
       var garde = function (a) { return !qui || !a.responsable || a.responsable.toLowerCase() === qui.toLowerCase(); };
@@ -394,7 +393,7 @@
       var zm = $('#mails'); zm.innerHTML = '';
       if (!mails) { zm.appendChild(ui.groupe({ titre: 'Mails liés', icone: 'mail', lignes: [], vide: mailsErreur || 'Mails indisponibles hors ligne (pas encore lus sur cet appareil).' })); return; }
       var deja = function (m) { return projets.some(function (p) { return p.chantier.mails.some(function (x) { return x.threadId === m.threadId; }); }); };
-      var liste = mails.valeur.filter(function (m) { return !f.affaire || m.codes.indexOf(f.affaire) >= 0; });
+      var liste = mails.valeur.filter(function (m) { return !affaire || m.codes.indexOf(affaire) >= 0; });
       var g = ui.groupe({ titre: 'Mails liés · 14 jours', icone: 'mail', compteur: mails.ancienne ? 'copie du ' + ui.date(mails.le) : liste.length, vide: 'Aucun mail récent ne cite vos affaires en cours.',
         lignes: liste.map(function (m, i) {
           var lie = deja(m);
@@ -489,6 +488,11 @@
     var arreter = M.sur(function (r) {
       if (!racine.isConnected) { arreter(); return; }
       if (r.le !== vuLe) { vuLe = r.le; peindre(); }   // nouvelle copie du serveur (synchronisation, retour du réseau)
+    });
+    // Une autre affaire choisie sous la barre : le Cockpit ne montre plus que ses projets (v19 prjEcouterAffaire → synPoserEcran_)
+    document.addEventListener('ap2:affaire', function changer() {
+      if (!racine.isConnected) { document.removeEventListener('ap2:affaire', changer); return; }
+      peindre();
     });
     peindre();
     var codes = projets.map(function (p) { return p.code; }).filter(function (c, i, t) { return t.indexOf(c) === i; });

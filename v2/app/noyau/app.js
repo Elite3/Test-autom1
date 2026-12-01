@@ -148,6 +148,24 @@
     return enCours[d.id];
   }
 
+  var avantQuitter = null, gardeEnCours = false;
+  function affairesEnCours() {
+    return AP2.magasin.liste().filter(function (a) { return a.statut === 'en-cours'; }).sort(function (x, y) { return String(x.code).localeCompare(String(y.code)); });
+  }
+  /** Sélecteur « 🗂 Affaire » sous la barre (v19 #apAffSel) : « Toutes les affaires », puis « code — nom » des affaires en cours. */
+  var signatureAffaires = null;
+  function peindreAffaire() {
+    var z = $('choix-affaire'), s = $('choix-affaire-liste');
+    if (!z || z.hidden || document.activeElement === s) return;   // liste ouverte : on ne la referme pas sous le doigt
+    var l = affairesEnCours(), c = ctx.affaire(), sig = JSON.stringify([c, l.map(function (a) { return [a.code, a.nom]; })]);
+    if (sig === signatureAffaires) return;
+    signatureAffaires = sig;
+    s.innerHTML = '<option value="">Toutes les affaires</option>' + l.map(function (a) {
+      return '<option value="' + esc(a.code) + '"' + (a.code === c ? ' selected' : '') + '>' + esc(a.code) + (a.nom ? ' — ' + esc(a.nom) : '') + '</option>';
+    }).join('');
+    s.value = c;
+  }
+
   var ctx = {
     rpc: function (d, a, x) { return AP2.rpc(d, a, x); }, ui: ui, moi: A.moi || { email: '', role: 'lecture' },
     peut: function (niveau) { return NIVEAUX.indexOf(ctx.moi.role) >= NIVEAUX.indexOf(niveau); },
@@ -159,14 +177,26 @@
       }).join('<span class="barre-oblique" aria-hidden="true">/</span>');
     },
     /**
-     * Affaire choisie, commune à tous les modules (v19 #apAffSel, « 🗂 Affaire »), gardée par appareil. '' = toutes.
+     * Affaire choisie, commune à tous les modules (v19 #apAffSel, « 🗂 Affaire » sous la barre), gardée par appareil.
+     * Filtre d'affichage seulement (rien n'est écrit) : le Cockpit et le sélecteur de projet du Suivi chantier ne montrent
+     * que ses projets. '' = « Toutes les affaires » ; un code qui n'est plus une affaire en cours vaut « Toutes » (v19 effectif).
      * choisirAffaire(code) la change et prévient les vues par l'événement « ap2:affaire » sur document.
      */
-    affaire: function () { try { return localStorage.getItem('ap2:affaire') || ''; } catch (e) { return ''; } },
+    affaire: function () {
+      var c = '';
+      try { c = localStorage.getItem('ap2:affaire') || ''; } catch (e) { return ''; }
+      return c && affairesEnCours().some(function (a) { return a.code === c; }) ? c : '';
+    },
     choisirAffaire: function (code) {
       try { localStorage.setItem('ap2:affaire', code || ''); } catch (e) { /* refusé : rien n'est retenu */ }
-      document.dispatchEvent(new CustomEvent('ap2:affaire', { detail: code || '' }));
+      peindreAffaire();
+      document.dispatchEvent(new CustomEvent('ap2:affaire', { detail: ctx.affaire() }));
     },
+    /**
+     * Garde de la vue affichée (v19 ckAvantChangement_) : fn(hashVise) est appelée avant tout changement de page ; elle
+     * rend vrai (on part), faux (on reste) ou une promesse de l'un ou l'autre. Effacée à chaque nouvelle vue.
+     */
+    avantDeQuitter: function (fn) { avantQuitter = typeof fn === 'function' ? fn : null; },
     /** Élément en cours, rappelé en bas du menu : { titre, libelle, hash } ou null. */
     contexte: function (c) {
       var el = $('contexte');
@@ -227,9 +257,37 @@
     return true;
   }
 
-  function afficher() {
+  /**
+   * Changement de page pendant une saisie de la vue (crochet ctx.avantDeQuitter, v19 ckAvantChangement_) : l'adresse
+   * d'avant est remise tout de suite ; si la vue répond « on part », la page visée est ouverte. Rend vrai si on peut repeindre.
+   */
+  function garderLaVue(ev) {
+    var vise = location.hash;
+    if (vise === hashAffiche || hashAffiche === null) return true;
+    // l'adresse d'avant : celle que l'événement donne (une vue peut l'avoir changée sans repeindre : onglets du Suivi)
+    var avant = ev && ev.oldURL ? ev.oldURL : hashAffiche || location.pathname + location.search;
+    if (gardeEnCours) { history.replaceState(null, '', avant); return false; }   // une question est déjà posée
+    if (!avantQuitter) return true;
+    var r;
+    try { r = avantQuitter(vise); } catch (e) { r = true; }
+    if (r === true || r === undefined || r === null) return true;
+    history.replaceState(null, '', avant);
+    gardeEnCours = true;
+    Promise.resolve(r).then(function (ok) { return ok; }, function () { return false; }).then(function (ok) {
+      gardeEnCours = false;
+      if (!ok) return;
+      avantQuitter = null;
+      if (location.hash === vise) afficher(); else location.hash = vise;
+    });
+    return false;
+  }
+
+  function afficher(ev) {
+    if (!garderLaVue(ev && ev.type === 'hashchange' ? ev : null)) return;
     if (!quitterLesModales()) return;
     hashAffiche = location.hash;
+    avantQuitter = null;   // la vue qui va être peinte pose sa propre garde
+    peindreAffaire();
     var morceaux = decodeURIComponent(location.hash.replace(/^#\/?/, '')).split('/');
     var route = morceaux[0] || (domaines[0] && domaines[0].routes[0]) || '';
     var params = morceaux.slice(1);
@@ -310,6 +368,13 @@
     });
     window.addEventListener('hashchange', afficher);
     AP2.magasin.sur(peindreEtat);
+    // « 🗂 Affaire » sous la barre, comme la v19, dès qu'un module a un sélecteur de projet (Suivi chantier)
+    if (domaines.some(function (d) { return d.id === 'chantier'; })) {
+      $('choix-affaire').hidden = false;
+      $('choix-affaire-liste').addEventListener('change', function (e) { ctx.choisirAffaire(e.target.value); });
+      $('choix-affaire-liste').addEventListener('blur', peindreAffaire);
+      AP2.magasin.sur(peindreAffaire);
+    }
     $('statut').addEventListener('click', fenetreSynchro);
     // Tout charger tant que le réseau est là : la navigation continuera s'il tombe.
     var deja = AP2.magasin.estCharge();

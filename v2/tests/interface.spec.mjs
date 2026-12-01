@@ -613,6 +613,108 @@ await k.selectOption('#choix-chantier', { label: '24-117 · BOUES' });
 await k.waitForFunction(() => /BOUES/.test(document.querySelector('#choix-chantier').selectedOptions[0].textContent));
 assert.equal(await k.locator('#choix-chantier option[value="__nouveau"]').count(), 1);
 
+// N2 (v19 ckAvantChangement_, L1-AT-68/70/73) : un « Modifier » déplié et modifié n'est jamais perdu sans rien dire.
+// Changer de projet, de page ou importer → « Modification non enregistrée sur « P » » : Enregistrer / Abandonner / Rester.
+const g = await page('bureau', 1280, 'chantiers');
+await g.waitForSelector('#choix-chantier');
+assert.match(await g.$eval('#choix-chantier', s => s.selectedOptions[0].textContent), /24-117 · BOUES/);
+const cleBoues = await g.inputValue('#choix-chantier');
+await g.click('[data-onglet="suivi"]');
+const carteM = '.carte-action:has-text("agitateur M-502")';
+await g.click(carteM + ' [data-geste="modifier"]');
+await g.fill(carteM + ' .panneau-edition input[id^="ed-desc-"]', 'Consignation de l\'agitateur M-502 (revue)');
+const QN2 = '.modale header:text-is("Modification non enregistrée sur « BOUES »")';
+await g.selectOption('#choix-chantier', { label: '24-117 · PRÉTRAITEMENT' });
+await g.waitForSelector(QN2);
+assert.match(await g.textContent('.modale .corps'), /Un « ✏ Modifier » est ouvert avec des changements\. Avant d’ouvrir « PRÉTRAITEMENT » :/);
+assert.deepEqual(await g.$$eval('.modale footer button', l => l.map(x => x.textContent)), ['Enregistrer', 'Abandonner', 'Rester']);
+await g.click('.modale button:text-is("Rester")');
+assert.equal(await g.inputValue('#choix-chantier'), cleBoues, '« Rester » remet le sélecteur sur le projet affiché');
+assert.match(await g.evaluate(() => location.hash), /\/suivi$/, "« Rester » garde l’adresse de l’onglet affiché");
+const hashBoues = await g.evaluate(() => location.hash);
+assert.equal(await g.inputValue(carteM + ' .panneau-edition input[id^="ed-desc-"]'), 'Consignation de l\'agitateur M-502 (revue)', 'la saisie est intacte');
+// changement de page (menu, Cockpit…) : même fenêtre ; « Rester » remet l'adresse
+await g.click('nav#nav >> text=Cockpit');
+await g.waitForSelector(QN2);
+assert.match(await g.textContent('.modale .corps'), /Avant d’ouvrir une autre page :/);
+await g.keyboard.press('Escape');                                    // Échap vaut « Rester »
+assert.equal(await g.evaluate(() => location.hash), hashBoues, '« Rester » remet le hash');
+assert.equal(await g.locator('#rubriques').count(), 0);
+assert.equal(await g.inputValue(carteM + ' .panneau-edition input[id^="ed-desc-"]'), 'Consignation de l\'agitateur M-502 (revue)');
+// import JSON IA : la question vient avant toute écriture ; « Rester » : rien n'est importé
+await g.click('#reglages');
+await g.fill('#ia-json', JSON.stringify({ type: 'chantier_actions', project: '', actions: [{ description: 'Action venue de l\'IA', responsible: '', deadline: '', status: 'todo' }] }));
+await g.click('#ia-importer');
+await g.waitForSelector(QN2);
+assert.match(await g.textContent('.modale .corps'), /Avant d’importer la réponse de l’IA :/);
+await g.click('.modale button:text-is("Rester")');
+await g.waitForSelector('#ia-message:has-text("Import annulé — rien n’a été importé : ton « ✏ Modifier » reste ouvert.")');
+assert.equal(await g.locator('.carte-action:has-text("Action venue de l\'IA")').count(), 0, 'rien n\'est importé');
+await g.click('#reglages');
+// « Enregistrer » : le « Modifier » est enregistré, puis le projet visé s'ouvre
+await g.selectOption('#choix-chantier', { label: '24-117 · PRÉTRAITEMENT' });
+await g.waitForSelector(QN2);
+await g.click('.modale button:text-is("Enregistrer")');
+await g.waitForSelector('.carte-action:has-text("dégrilleur")');   // le projet visé est ouvert (le sélecteur l'affichait déjà)
+assert.equal(await g.evaluate(() => { const a = AP2.magasin.liste(); const d = AP2.magasin.affaire('24-117'); const p = d.projets.filter(x => x.nom === 'BOUES')[0]; return AP2.magasin.chantier('24-117', p.id).actions.some(x => x.texte === 'Consignation de l\'agitateur M-502 (revue)'); }), true, 'modification enregistrée');
+// sans changement dans le « Modifier » : on change de projet sans question
+await g.click('[data-onglet="suivi"]');
+await g.click('.carte-action:has-text("dégrilleur") [data-geste="modifier"]');
+await g.selectOption('#choix-chantier', { label: '24-117 · BOUES' });
+await g.waitForSelector('[data-onglet="suivi"][aria-selected="true"]');
+await g.waitForSelector(carteM);
+assert.equal(await g.locator('.voile').count(), 0, 'panneau ouvert sans changement : aucune question');
+// « Abandonner » : la page visée s'ouvre, rien n'est enregistré
+await g.click('[data-onglet="suivi"]');
+await g.click(carteM + ' [data-geste="modifier"]');
+await g.fill(carteM + ' .panneau-edition input[id^="ed-resp-"]', 'Brouillon');
+await g.evaluate(() => { location.hash = 'cockpit'; });
+await g.waitForSelector(QN2);
+await g.click('.modale button:text-is("Abandonner")');
+await g.waitForSelector('#rubriques .groupe');
+assert.equal(await g.evaluate(() => location.hash), '#cockpit');
+assert.equal(await g.evaluate(() => AP2.magasin.chantier('24-117', AP2.magasin.affaire('24-117').projets.filter(x => x.nom === 'BOUES')[0].id).actions.some(x => x.responsable === 'Brouillon')), false);
+
+// E20 (v19 #apAffSel, L1-AT-74) : « 🗂 Affaire » sous la barre, commun au Cockpit et au Suivi chantier (ctx.affaire).
+// Le sélecteur de projet ne montre que ses projets, le projet ouvert hors de l'affaire reste, « — hors affaire » ;
+// un seul projet dans l'affaire : bandeau « L'ouvrir ? » (Ouvrir / Non). Filtre d'affichage, gardé sur l'appareil.
+assert.equal(await g.isVisible('#choix-affaire'), true);
+assert.equal(await g.textContent('#choix-affaire label'), '🗂 Affaire');
+assert.deepEqual(await g.$$eval('#choix-affaire-liste option', l => l.map(x => x.textContent)), ['Toutes les affaires', '24-117 — Station d\'épuration Lyon-Sud', '25-031 — Usine d\'eau potable', '25-044 — Poste de relevage Les Saules']);
+assert.equal(await g.locator('#ch-f-affaire').count(), 0, 'plus de filtre d\'affaire propre au Cockpit');
+assert.match(await g.textContent('#chiffres'), /4\s*Projets/);
+await g.selectOption('#choix-affaire-liste', '25-031');
+await g.waitForFunction(() => /1\s*Projets/.test(document.querySelector('#chiffres').textContent));
+assert.equal(await g.evaluate(() => localStorage.getItem('ap2:affaire')), '25-031');
+assert.equal(await g.evaluate(() => AP2.ctx.affaire()), '25-031');
+assert.deepEqual(await g.$$eval('#rubriques .intertitre', l => l.filter(x => /24-117/.test(x.textContent)).length), 0, 'le Cockpit ne montre que les projets de l\'affaire');
+await g.click('nav#nav >> text=Suivi chantier');
+await g.waitForSelector('#bandeau-seul:not([hidden])');
+assert.deepEqual(await g.$$eval('#choix-chantier option', l => l.map(x => x.textContent)), ['24-117 · BOUES — hors affaire', '25-031 · FILTRATION', '＋ Nouveau chantier…']);
+assert.match(await g.$eval('#choix-chantier', s => s.selectedOptions[0].textContent), /BOUES — hors affaire/, 'jamais basculé d\'office');
+assert.equal((await g.textContent('#bandeau-seul span')), 'Un seul projet dans l’affaire 25-031 : « FILTRATION ». L’ouvrir ?');
+await g.click('#bandeau-seul button:text-is("Non")');
+assert.equal(await g.isVisible('#bandeau-seul'), false);
+await g.click('[data-onglet="cr"]');
+await g.click('[data-onglet="saisie"]');
+assert.equal(await g.isVisible('#bandeau-seul'), false, '« Non » est retenu pour cette affaire');
+await g.selectOption('#choix-affaire-liste', '');
+await g.waitForFunction(() => document.querySelectorAll('#choix-chantier option').length === 5);
+assert.equal(await g.locator('#choix-chantier option:has-text("hors affaire")').count(), 0);
+await g.selectOption('#choix-affaire-liste', '25-031');
+await g.waitForSelector('#bandeau-seul:not([hidden])');
+await g.click('#bandeau-seul button:text-is("Ouvrir")');
+await g.waitForFunction(() => /FILTRATION/.test(document.querySelector('#choix-chantier').selectedOptions[0].textContent));
+assert.deepEqual(await g.$$eval('#choix-chantier option', l => l.map(x => x.textContent)), ['25-031 · FILTRATION', '＋ Nouveau chantier…']);
+assert.equal(await g.isVisible('#bandeau-seul'), false, 'le projet est ouvert : plus rien à proposer');
+// commun aux modules : le Cockpit rouvert garde l'affaire choisie (la démo efface ap2:* au rechargement)
+await g.click('nav#nav >> text=Affaires');
+await g.click('nav#nav >> text=Cockpit');
+await g.waitForSelector('#chiffres .puce');
+assert.match(await g.textContent('#chiffres'), /^\s*1\s*Projets/);
+assert.equal(await g.inputValue('#choix-affaire-liste'), '25-031');
+await g.close();
+
 // Écran Suivi chantier avec un réseau lent (Apps Script répond en une à deux secondes) : réponses tardives, saisies en cours
 const r = await page('bureau', 1280, 'chantiers');
 await r.waitForSelector('#choix-chantier');

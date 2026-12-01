@@ -53,18 +53,33 @@
     rec.unshift(cle); ecrireLocal(RECENTS, rec.slice(0, 12)); ecrireLocal(DERNIER, cle);
   }
 
-  /** Options du menu déroulant : un groupe par affaire en cours, puis « ＋ Nouveau chantier… ». */
+  /**
+   * Options du menu déroulant : un groupe par affaire en cours, puis « ＋ Nouveau chantier… ».
+   * Affaire choisie sous la barre (v19 prjAffaireOptions) : ses projets seulement ; le projet ouvert, s'il n'en est pas,
+   * reste dans la liste, marqué « — hors affaire » (jamais basculé d'office).
+   */
   function optionsChantiers(actif, ctx) {
-    var groupes = {}, ordre = [];
-    projets().sort(function (x, y) { return x.code.localeCompare(y.code) || x.nom.localeCompare(y.nom); }).forEach(function (p) {
+    var groupes = {}, ordre = [], aff = ctx.affaire();
+    projets().filter(function (p) { return !aff || p.code === aff || p.cle === actif; }).sort(function (x, y) { return x.code.localeCompare(y.code) || x.nom.localeCompare(y.nom); }).forEach(function (p) {
       if (!groupes[p.code]) { groupes[p.code] = { titre: p.code + ' · ' + p.nomAffaire, items: [] }; ordre.push(p.code); }
       groupes[p.code].items.push(p);
     });
     return ordre.map(function (c) {
       return '<optgroup label="' + esc(groupes[c].titre) + '">' + groupes[c].items.map(function (p) {
-        return '<option value="' + esc(p.cle) + '"' + (p.cle === actif ? ' selected' : '') + '>' + esc(p.code + ' · ' + p.nom) + '</option>';
+        return '<option value="' + esc(p.cle) + '"' + (p.cle === actif ? ' selected' : '') + '>' + esc(p.code + ' · ' + p.nom) + (aff && p.code !== aff ? ' — hors affaire' : '') + '</option>';
       }).join('') + '</optgroup>';
     }).join('') + (ctx.peut('ecriture') ? '<optgroup label="—"><option value="__nouveau">＋ Nouveau chantier…</option></optgroup>' : '');
+  }
+
+  /**
+   * Bandeau « Un seul projet dans l'affaire X : « P ». L'ouvrir ? » (v19 prjProposerSeul_) : l'affaire choisie n'a qu'un
+   * projet et ce n'est pas le projet ouvert. « Non » est retenu pour ce couple affaire / projet jusqu'au prochain choix d'affaire.
+   */
+  var refusSeul = '';
+  document.addEventListener('ap2:affaire', function () { refusSeul = ''; });
+  function seulAOuvrir(ctx, actif) {
+    var aff = ctx.affaire(), dans = aff ? projets().filter(function (p) { return p.code === aff; }) : [];
+    return dans.length === 1 && dans[0].cle !== actif ? dans[0] : null;
   }
 
   /** « ＋ Nouveau chantier » : le formulaire v19 du domaine Affaires (affaire nouvelle ou en cours, puis le projet). */
@@ -72,8 +87,9 @@
 
   /* ---------- « Suivi chantier » du menu : le dernier chantier (ou le premier), sans page intermédiaire ---------- */
   function vueEntree(zone, params, ctx) {
-    var d = lireLocal(DERNIER, ''), tous = projets();
-    var cible = d && tous.some(function (p) { return p.cle === d; }) ? d : (tous[0] && tous[0].cle);
+    var d = lireLocal(DERNIER, ''), tous = projets(), aff = ctx.affaire();
+    var premier = tous.filter(function (p) { return p.code === aff; })[0] || tous[0];   // sans dernier chantier : celui de l'affaire choisie
+    var cible = d && tous.some(function (p) { return p.cle === d; }) ? d : (premier && premier.cle);
     if (cible) { ctx.aller('chantier/' + cible + '/saisie'); return; }
     ctx.fil([['Suivi chantier']]); ctx.contexte(null);
     zone.innerHTML = ui.entete({ surtitre: 'Suivi chantier', titre: 'Aucun chantier en cours', sousTitre: 'Créez le premier : affaire et projet en un seul formulaire.' }) +
@@ -108,6 +124,7 @@
       '<span class="rang tete-droite"><span class="pastille-cr" id="pastille-cr"></span>' +
       (ctx.peut('ecriture') ? '<button class="btn petit" type="button" id="annuler" title="Annuler (Ctrl+Z)" aria-label="Annuler (Ctrl+Z)">↩</button>' : '') +
       '<button class="btn petit" type="button" id="reglages" title="Réglages" aria-label="Réglages" aria-expanded="false">☰</button></span></div>' +
+      '<div class="bandeau-seul" id="bandeau-seul" role="status" hidden></div>' +
       '<section class="carte reglages-chantier" id="panneau-reglages" hidden></section>' +
       '<div class="onglets onglets-etapes" role="tablist">' +
       '<button role="tab" type="button" data-onglet="saisie">' + AP2.icone('plus') + ' Saisie</button>' +
@@ -120,7 +137,74 @@
     zone.querySelector('#choix-chantier').addEventListener('change', function (e) {
       var v = e.target.value;
       if (v === '__nouveau') { e.target.value = code + '/' + projet; nouveauChantier(ctx, function (c, prj) { ctx.aller('chantier/' + c + '/' + prj + '/saisie'); }); return; }
-      ctx.aller('chantier/' + v + '/' + onglet);
+      ctx.aller('chantier/' + v + '/' + onglet);   // la garde (ctx.avantDeQuitter) protège un « Modifier » modifié
+    });
+
+    /* ---- Affaire choisie sous la barre (v19 L1-AT-74) : sélecteur filtré et bandeau « Un seul projet dans l'affaire » ---- */
+    function peindreAffaireChoisie() {
+      var sel = zone.querySelector('#choix-chantier'), b = zone.querySelector('#bandeau-seul');
+      if (document.activeElement !== sel) sel.innerHTML = optionsChantiers(cleP, ctx);
+      var aff = ctx.affaire(), seul = seulAOuvrir(ctx, cleP);
+      if (!seul || refusSeul === aff + '\n' + seul.cle) { b.hidden = true; b.innerHTML = ''; return; }
+      if (b.dataset.cle === seul.cle && !b.hidden) return;
+      b.dataset.cle = seul.cle; b.hidden = false;
+      b.innerHTML = '<span>Un seul projet dans l’affaire ' + esc(aff) + ' : « ' + esc(seul.nom) + ' ». L’ouvrir ?</span>' +
+        '<button class="btn petit prim" type="button" data-seul="ouvrir">Ouvrir</button><button class="btn petit" type="button" data-seul="non">Non</button>';
+    }
+    zone.querySelector('#bandeau-seul').addEventListener('click', function (e) {
+      var q = e.target.closest('[data-seul]'); if (!q) return;
+      var b = zone.querySelector('#bandeau-seul'), cle = b.dataset.cle, aff = ctx.affaire();
+      b.hidden = true;
+      if (q.dataset.seul !== 'ouvrir') { refusSeul = aff + '\n' + cle; return; }
+      var seul = seulAOuvrir(ctx, cleP);
+      if (!seul || seul.cle !== cle) return;   // v19 : archivé, déjà ouvert ou autre affaire depuis l'affichage → rien
+      ctx.aller('chantier/' + seul.cle + '/' + onglet);   // le chemin du sélecteur (garde comprise)
+    });
+    document.addEventListener('ap2:affaire', function changer() {
+      if (!contenu.isConnected) { document.removeEventListener('ap2:affaire', changer); return; }
+      peindreAffaireChoisie();
+    });
+    peindreAffaireChoisie();
+
+    /* ---- « Modification non enregistrée » (v19 ckAvantChangement_, L1-AT-68/70/73) ----
+       Avant de changer de projet ou de page, et avant un import : si un « Modifier » déplié a un champ modifié, fenêtre
+       Enregistrer / Abandonner / Rester. Rester (ou Enregistrer refusé) : rien ne change, le sélecteur revient au projet affiché. */
+    var question = null;
+    function editionsModifiees() {
+      return [].filter.call(contenu.querySelectorAll('.panneau-edition'), function (p) {
+        return [].some.call(p.querySelectorAll('input,textarea'), function (i) { return String(i.value) !== String(i.defaultValue); });
+      });
+    }
+    function garde(avantDe, apresRefus) {
+      if (question) return question;
+      if (!contenu.isConnected || !editionsModifiees().length) return Promise.resolve(true);
+      question = new Promise(function (fin) {
+        ui.modale({ titre: 'Modification non enregistrée sur « ' + nomProjet + ' »', corps: '<p>Un « ✏ Modifier » est ouvert avec des changements. Avant ' + esc(avantDe) + ' :</p>',
+          surFermeture: function () { fin(false); },
+          actions: [
+            { libelle: 'Enregistrer', prim: true, fn: function () {
+              var liste = editionsModifiees(), suite = Promise.resolve(true);
+              liste.forEach(function (p) { suite = suite.then(function (ok) { return ok && enregistrerEdition(p); }); });
+              suite.then(function (ok) { return ok ? '' : 'description vide'; }, function (err) { return err.message; }).then(function (pourquoi) {
+                if (pourquoi) ui.toast('« ✏ Modifier » non enregistré (' + pourquoi + ') : ' + apresRefus, 'nok');
+                fin(!pourquoi);
+              });
+            } },
+            { libelle: 'Abandonner', fn: function () { fin(true); } },
+            { libelle: 'Rester', fn: function () { fin(false); } }
+          ] });
+      });
+      question.then(function () { question = null; });
+      return question;
+    }
+    ctx.avantDeQuitter(function (vise) {
+      if (!question && !editionsModifiees().length) return true;
+      var k = decodeURIComponent(vise).replace(/^#\/?/, '').split('/'), cible = k[0] === 'chantier' && k[1] + '/' + k[2] !== cleP && projets().filter(function (x) { return x.cle === k[1] + '/' + k[2]; })[0];
+      return garde(cible ? 'd’ouvrir « ' + cible.nom + ' »' : 'd’ouvrir une autre page', 'tu restes sur « ' + nomProjet + ' »').then(function (ok) {
+        var sel = zone.querySelector('#choix-chantier');
+        if (!ok && sel) sel.value = cleP;
+        return ok;
+      });
     });
     var bArch = zone.querySelector('#archiver-projet');
     if (bArch) bArch.addEventListener('click', function () { AP2.affaires.archiverProjet(code, projet, function () { ctx.aller('chantiers'); }); });
@@ -257,7 +341,11 @@
         try { data = JSON.parse(lecteur.result); } catch (e) { ui.toast('Erreur de lecture du fichier', 'nok'); return; }
         var r = CHANTIER_.lireSauvegarde(data);
         if (!r.ok) { ui.toast(r.message, 'nok'); return; }
-        importer(r.actions).then(function (b) {
+        garde('d’importer la sauvegarde', 'rien n’est importé').then(function (ok) {   // v19 L1-AT-73 : avant toute écriture
+          if (!ok) { ui.toast('Import annulé : rien n’a été importé, ton « ✏ Modifier » reste ouvert', 'info'); return null; }
+          return importer(r.actions);
+        }).then(function (b) {
+          if (!b) return;
           ui.toast(b.n + ' item(s) importé(s)' + (b.local ? ' sur cet appareil — ' + M.quandEnvoi() : ' ✓'), b.local ? 'info' : 'ok');
           panneau.hidden = true; bReglages.setAttribute('aria-expanded', 'false');
         }, function (err) { ui.toast(err.message, 'nok'); });
@@ -272,6 +360,13 @@
       try { data = JSON.parse(brut); } catch (e) { dire('JSON invalide — vérifie les accolades/virgules/guillemets.'); return; }
       var plan = CHANTIER_.lireImportIA(data);
       if (!plan.ok) { dire(plan.message); return; }
+      garde('d’importer la réponse de l’IA', 'rien n’est importé').then(function (ok) {   // v19 L1-AT-73 : avant toute écriture
+        if (ok) importerPlan(plan); else dire('Import annulé — rien n’a été importé : ton « ✏ Modifier » reste ouvert.');
+      });
+    }
+    function importerPlan(plan) {
+      var champ = panneau.querySelector('#ia-json'), msg = panneau.querySelector('#ia-message');
+      var dire = function (t, ok) { msg.textContent = t; msg.className = ok ? 'msg-ok' : 'msg-nok'; };
       // Projet : vide = le projet ouvert ; sinon le même nom (casse, accents, espaces près) parmi les chantiers en cours.
       var cible = { code: code, projet: projet, nom: nomProjet };
       if (plan.projet) {
@@ -285,7 +380,7 @@
       };
       if (cible.code === code && cible.projet === projet) importer(plan.actions).then(fin, function (err) { dire(err.message); });
       else CU.appliquer(cible.code, cible.projet, { operation: 'importerActions', actions: plan.actions }).then(function (d) {
-        fin({ local: !!d._local }); ctx.aller('chantier/' + cible.code + '/' + cible.projet + '/' + onglet);
+        fin({ local: !!d._local }); ctx.avantDeQuitter(null); ctx.aller('chantier/' + cible.code + '/' + cible.projet + '/' + onglet);   // la question a déjà été posée avant l'import
       }, function (err) { dire(err.message); });
     }
 
@@ -530,18 +625,26 @@
         var idp = p.dataset.edition;
         if (e.target.closest('[data-edition-annuler]')) { delete edition[idp]; peindre(); return; }
         var g = e.target.closest('[data-edition-enregistrer]'); if (!g || g.disabled) return;
-        var a = parId(doc.actions, idp); if (!a) return;
-        var info = a.type === 'info', pre = info ? '#ei-' : '#ed-', val = function (k) { var c = p.querySelector(pre + k + '-' + CSS.escape(idp)); return c ? c.value.trim() : ''; };
-        var champs = {}, texte = val('desc');
-        if (!texte) return;   // v19 : description vide, rien n'est enregistré
-        if (texte !== a.texte) champs.texte = texte;
-        if (val('resp') !== (a.responsable || '')) champs.responsable = val('resp');
-        if (!info && (val('dead') || null) !== (a.echeance || null)) champs.echeance = val('dead') || null;
-        if (!Object.keys(champs).length) { delete edition[idp]; peindre(); ui.toast('Modifié ✓'); return; }
         g.disabled = true;
-        p.dataset.envoi = '1';
-        ecrireAnnulable({ operation: 'modifierAction', id: idp, champs: champs }, 'Modifié ✓').then(function () { delete edition[idp]; peindre(); }, function (err) { g.disabled = false; delete p.dataset.envoi; ui.toast(err.message, 'nok'); });
+        enregistrerEdition(p, true).then(function (ok) { if (ok) peindre(); else g.disabled = false; }, function (err) { g.disabled = false; ui.toast(err.message, 'nok'); });
       });
+    }
+    /**
+     * Enregistre un panneau « Modifier » (son bouton Enregistrer, ou la fenêtre « Modification non enregistrée »).
+     * Promesse : vrai = enregistré (ou rien à changer), faux = description vide (v19 : rien n'est enregistré) ; rejet = refus.
+     */
+    function enregistrerEdition(p, direInchange) {
+      var idp = p.dataset.edition, a = parId(doc.actions, idp);
+      if (!a) return Promise.resolve(true);
+      var info = a.type === 'info', pre = info ? '#ei-' : '#ed-', val = function (k) { var c = p.querySelector(pre + k + '-' + CSS.escape(idp)); return c ? c.value.trim() : ''; };
+      var champs = {}, texte = val('desc');
+      if (!texte) return Promise.resolve(false);
+      if (texte !== a.texte) champs.texte = texte;
+      if (val('resp') !== (a.responsable || '')) champs.responsable = val('resp');
+      if (!info && (val('dead') || null) !== (a.echeance || null)) champs.echeance = val('dead') || null;
+      if (!Object.keys(champs).length) { delete edition[idp]; if (direInchange) ui.toast('Modifié ✓'); return Promise.resolve(true); }
+      p.dataset.envoi = '1';
+      return ecrireAnnulable({ operation: 'modifierAction', id: idp, champs: champs }, 'Modifié ✓').then(function () { delete edition[idp]; return true; }, function (err) { delete p.dataset.envoi; throw err; });
     }
 
     var jjmm = function (iso) { var d = new Date(iso || ''); return isNaN(d) ? '' : ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear(); };
