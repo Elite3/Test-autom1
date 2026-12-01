@@ -9,7 +9,7 @@ _Mis à jour le 2026-11-30 vers 22 h 30. Dernier commit poussé : voir `git log 
 
 **Consignes de l'utilisateur à respecter en continu**
 - On enchaîne sans attendre de validation (travail de nuit) ; ne s'arrêter que sur une vraie décision.
-- RÈGLE N°1 : ne pas s'éloigner du prototype v19 (voir § 6) ; boucle d'audit de conformité à chaque module.
+- RÈGLE N°1 : ne pas s'éloigner du prototype v19 (voir § 6) ; boucle d'audit de conformité à chaque module. Précision du 01/12 : suivre le prototype au plus près, jusque dans ses petites fonctionnalités et petites manières de faire (c'est ce qui plaît à l'utilisateur) ; mais ne pas se brider : là où la v19 n'a rien ou ne suffit pas, faire preuve d'imagination et de créativité.
 - Régler l'`effort` et le modèle de chaque agent selon la tâche (voir § 6).
 - Tableau de suivi à mettre à jour à chaque étape (§ 5), démo à republier.
 - Autocompaction à 500 k : tenir ce § 0 à jour à chaque étape.
@@ -109,6 +109,7 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 ## 6. Conventions et pièges appris
 
 - **RÈGLE N°1 (consigne de l'utilisateur) : ne pas s'éloigner du prototype v19.** Le prototype montre le fonctionnement, les mécanismes, la navigation et la génération des documents : c'est la référence. La refonte change le code (propre, testé, hors ligne), pas le déroulé vu par l'utilisateur. Avant de coder un module, extraire le déroulé v19 exact (écrans, boutons et libellés, ordre des gestes, documents produits et leur mise en page). Après, faire une **boucle d'audit de conformité** (Workflow : comparaison v19 ↔ v2 écran par écran, document par document, vérification adversariale, corrections, nouvel audit jusqu'à « aucun écart non justifié »). Tout écart volontaire (correction d'un défaut v19) est listé et justifié dans ce plan.
+  - **Précision de l'utilisateur (01/12)** : « fais vraiment suivre au plus près le prototype, car c'est lui qui m'a permis de repérer telle petite fonctionnalité ou petite manière de faire qui est très bien ». Donc : reprendre aussi les petits gestes, raccourcis, textes d'aide, toasts, détails de mise en page. **Mais ne pas se brider** : pour ce que la v19 n'a pas (modules à venir, cas non prévus, ergonomie à 390 px, hors ligne), faire preuve d'imagination et de créativité. Une idée nouvelle s'ajoute **sans retirer ni changer** un geste v19 ; elle est notée en §7 « Ajouts v2 » pour que l'utilisateur la voie dans la démo.
 
 - **Apps Script ne garantit pas l'ordre de chargement des fichiers** : aucun code n'est exécuté au chargement, sauf des déclarations. Les routes sont assemblées au premier `rpc`.
 - **Seules `rpc` et `doGet` sont publiques** ; chaque domaine déclare `routes()` avec un niveau de droit. Les fonctions éditeur en MAJUSCULES (INSTALLER, ACTIVER_DERNIERE_VERSION, DIAGNOSTIC) vérifient `AP2_PROPRIETAIRE`.
