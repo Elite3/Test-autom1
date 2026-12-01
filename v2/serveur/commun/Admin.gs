@@ -119,6 +119,14 @@ var Admin_ = {
     try { routes_(); ok(true, 'Routes : ' + Object.keys(routes_()).join(', ')); } catch (e) { ok(false, 'Routes : ' + e.message); }
     var p = PropertiesService.getScriptProperties();
     ok(true, 'Rôle par défaut : ' + (p.getProperty('AP2_ROLE_DEFAUT') || 'aucun accès'));
+    // Feuille de route du matin (v19 verifierInstallation, S2:4791-4797) : d'après le document commun SEULEMENT, jamais
+    // ScriptApp (route lancée par un admin qui n'a pas posé le déclencheur, et Bureau n'a pas la portée ; C2).
+    try {
+      var j = Journee_.lireEtat_() || {}, fd = j.dernier, inst = j.installation, er = j.erreur;
+      ok(!!inst && !er, 'Feuille de route du matin : ' + (fd ? 'dernière le ' + fd.auj + ' à ' + fd.heure : 'jamais préparée')
+        + (inst ? ' (déclencheur posé dans AutoPilot Terrain)' : ' — AUCUN DÉCLENCHEUR : lancer INSTALLER_JOURNEE dans AutoPilot Terrain')
+        + (er ? ' — dernier échec le ' + er.auj + ' à ' + er.heure + ' : ' + er.message : ''));
+    } catch (e) { ok(false, 'Feuille de route du matin : ' + e.message); }
     return l;
   }
 };

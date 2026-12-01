@@ -360,10 +360,17 @@
       var demo = ui.el('<div style="display:grid;gap:8px;border-top:1px dashed var(--bord);padding-top:10px"><span class="attenue">Démonstration</span>' +
         '<button class="btn" type="button" id="demo-reseau">' + (coupe ? 'Rétablir le réseau' : 'Simuler une coupure réseau') + '</button>' +
         '<button class="btn" type="button" id="demo-collegue">Un collègue modifie l\'affaire 24-117</button>' +
-        '<button class="btn" type="button" id="demo-collegue-int">Un collègue ajoute une intervention (n° en double)</button></div>');
+        '<button class="btn" type="button" id="demo-collegue-int">Un collègue ajoute une intervention (n° en double)</button>' +
+        '<button class="btn" type="button" id="demo-journee">Préparer la feuille de route du matin</button></div>');
       demo.querySelector('#demo-reseau').addEventListener('click', function () { window.AP2_DEMO.reseau(!coupe); b.remove(); ui.toast(coupe ? 'Réseau rétabli : synchronisation' : 'Réseau coupé (simulation)', 'info'); });
       demo.querySelector('#demo-collegue').addEventListener('click', function () { window.AP2_DEMO.collegue('24-117'); b.remove(); ui.toast('Un collègue vient de modifier 24-117 sur le serveur', 'info'); });
       demo.querySelector('#demo-collegue-int').addEventListener('click', function () { window.AP2_DEMO.collegueIntervention(); b.remove(); ui.toast('Un collègue vient d\'ajouter une intervention sur 24-117 · Traitement eaux', 'info'); AP2.magasin.forcer(); });
+      // le vrai PREPARER_JOURNEE (comme le déclencheur de 6 h) sur le faux Drive : « 📄 Ouvrir le PDF de ce matin » apparaît
+      demo.querySelector('#demo-journee').addEventListener('click', function () {
+        b.remove();
+        try { ui.toast(window.AP2_DEMO.journee().split('\n')[0].split(' — ')[0] + ' : le PDF de ce matin est dans « 🖨 Ma journée »', 'ok'); }
+        catch (e) { ui.toast('Feuille de route du matin : ' + (e && e.message || e), 'nok'); }
+      });
       b.appendChild(demo);
     }
     document.body.appendChild(b);

@@ -20,6 +20,8 @@ const lire = f => readFileSync(f, 'utf8');
 const sha256 = t => createHash('sha256').update(t, 'utf8').digest('hex');
 const plat = chemin => chemin.replace(/^\.\.\//, '').split('/').join('__');
 const VERSION = JSON.parse(lire(path.join(RACINE, 'version.json')));
+/** Portée des déclencheurs (ScriptApp), ajoutée au seul manifeste de la cible qui porte la feuille de route du matin. */
+export const PORTEE_DECLENCHEURS = 'https://www.googleapis.com/auth/script.scriptapp';
 
 /** Ordre de chargement du noyau : fixe et explicite. */
 const NOYAU = { css: ['ui/jetons.css', 'ui/couleurs.css', 'ui/skins.css', 'ui/polices.css', 'ui/composants.css', 'ui/coque.css'], js: ['../partage/chantier.js', '../partage/interventions.js', '../partage/journee.js', '../partage/affaires.js', 'noyau/rpc.js', 'noyau/ui.js', 'noyau/icones.js', 'noyau/photos.js', 'noyau/magasin.js', 'noyau/chantier-ui.js', 'noyau/depots.js', 'noyau/interventions-docs.js', 'noyau/interventions-sauvegarde.js', 'noyau/apparence.js', 'noyau/journee.js', 'noyau/app.js'] };
@@ -67,6 +69,14 @@ export function construireCible(cible) {
   mkdirSync(dSrv, { recursive: true });
   const srv = path.join(RACINE, 'serveur');
   for (const d of ['commun', cible]) for (const f of readdirSync(path.join(srv, d))) writeFileSync(path.join(dSrv, f), lire(path.join(srv, d, f)));
+  // Feuille de route du matin : la cible qui la porte (Cible.gs « journee: true », Terrain) pose le déclencheur par ScriptApp
+  // (INSTALLER_JOURNEE) ; seul son manifeste reçoit la portée des déclencheurs. Les autres ne la demandent jamais à leurs
+  // utilisateurs (critique C2 b, D2).
+  if (/^\s*journee:\s*true\s*,?\s*$/m.test(lire(path.join(srv, cible, 'Cible.gs')))) {
+    const man = JSON.parse(lire(path.join(dSrv, 'appsscript.json')));
+    if (!man.oauthScopes.includes(PORTEE_DECLENCHEURS)) man.oauthScopes.push(PORTEE_DECLENCHEURS);
+    writeFileSync(path.join(dSrv, 'appsscript.json'), JSON.stringify(man, null, 2) + '\n');
+  }
   // Règles partagées : le même fichier que celui du navigateur, copié en .gs.
   for (const f of readdirSync(path.join(RACINE, 'partage'))) writeFileSync(path.join(dSrv, 'Partage_' + f.replace(/\.js$/, '.gs')), lire(path.join(RACINE, 'partage', f)));
   const verSrv = /SERVEUR_VERSION_ = '([^']+)'/.exec(lire(path.join(srv, 'commun', 'Entree.gs')))[1];

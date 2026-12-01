@@ -81,7 +81,8 @@
     if (FAUX_GAS.horsLigne) throw new Error('réseau coupé (simulation)');
     return rpc(requete);
   };
-  /** Outils de démonstration (menu du compte) : couper le réseau, faire modifier une affaire par un collègue. */
+  /** Outils de démonstration (menu du compte) : couper le réseau, faire modifier une affaire par un collègue, préparer la
+   *  feuille de route du matin. */
   window.AP2_DEMO = {
     reseau: function (coupe) { FAUX_GAS.horsLigne = !!coupe; if (coupe) AP2.magasin.passerHorsLigne(); else AP2.magasin.sonder(); },
     collegue: function (code) {
@@ -92,6 +93,8 @@
         Affaires_.modifier({ code: code, rev: d.rev, champs: { client: 'Modifié par un collègue à ' + new Date().toLocaleTimeString('fr-FR') + (d.client && d.client.indexOf(new Date().toLocaleTimeString('fr-FR')) >= 0 ? ' (bis ' + Date.now() + ')' : '') } }, { email: 'collegue@exemple.fr' });
       } finally { FAUX_GAS.email = avant; }
     },
+    /** Le PDF du matin, préparé tout de suite par le vrai serveur (PREPARER_JOURNEE, celui de l'éditeur) : rend le texte du journal. */
+    journee: function () { return PREPARER_JOURNEE(); },
     /** Un collègue crée, sur un autre appareil, une fiche qui reprend le n° de la plus récente de 24-117 · Traitement eaux (n° en double). */
     collegueIntervention: function () {
       var avant = FAUX_GAS.email; FAUX_GAS.email = 'collegue@exemple.fr';

@@ -643,11 +643,19 @@ assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/
   await ouvrir();
   assert.equal(await mj.textContent('#mj-imp-s'), 'Les projets finissent de se charger ; la feuille partira dès que c’est fini.');
   assert.equal(await mj.isEnabled('#mj-imp'), true);
-  // projets jamais chargés et pas de relecture possible (hors ligne) : rien ne s'imprime, la boîte le dit (v19 L1-AT-54)
+  // projets jamais chargés et pas de relecture possible (hors ligne) : rien ne s'imprime, la boîte le dit (v19 L1-AT-54) ;
+  // la réponse sur le PDF du matin, arrivée après (ici : en échec, réseau coupé), n'efface pas ce message (réparation MJ-J3 :
+  // l'ordre des deux réponses dépendait du réseau, le message d'échec pouvait disparaître)
+  await fermerParFermer();
+  await mj.evaluate(() => { window.__lachers = []; AP2.magasin.appel = (d, a, x, t) => (d === 'journee' ? new Promise((r, k) => window.__lachers.push(() => window.__appel(d, a, x, t).then(r, k))) : window.__appel(d, a, x, t)); });
+  await ouvrir();
   await mj.evaluate(() => { window.__imprimes = []; AP2.chantierUI.imprimerPuis = (html) => { window.__imprimes.push(html); return Promise.resolve(); }; window.AP2_DEMO.reseau(true); });
   await mj.click('#mj-imp');
   await mj.waitForFunction(() => document.querySelector('#mj-etat').classList.contains('mj-alerte'));
   assert.equal(await mj.textContent('#mj-etat'), 'Les projets n’ont pas pu être relus : réessayer.');
+  await mj.evaluate(() => { AP2.magasin.appel = window.__appel; window.__lachers.splice(0).forEach(f => f()); });
+  await mj.waitForTimeout(200);
+  assert.equal(await mj.textContent('#mj-etat'), 'Les projets n’ont pas pu être relus : réessayer.', 'réponse tardive du serveur : l\'échec reste dit');
   assert.equal(await mj.getAttribute('#mj-imp', 'aria-busy'), null);
   assert.equal(await mj.locator('.mj-boite').count(), 1, 'la boîte reste ouverte');
   assert.equal(await mj.evaluate(() => window.__imprimes.length), 0, 'rien d\'imprimé');
@@ -693,6 +701,42 @@ assert.match(await k.textContent('#ch-f-qui'), /@Paul \(1\) et sans responsable/
   await mt.evaluate(() => { AP2.ctx.moi.role = 'admin'; });
   assert.equal(erreurs.length, 0, erreurs.join('\n'));
   await mt.close();
+}
+// Ma journée J3 (v19 preparerJournee, Aide:1181-1187) : « Préparer la feuille de route du matin » (menu du compte de la démo)
+// lance le vrai PREPARER_JOURNEE sur le faux Drive → « 📄 Ouvrir le PDF de ce matin » ; chapitre d'aide « Administration »
+{
+  const mm = await page('terrain', 1280, '');
+  await mm.waitForSelector('#rub-retard .rangee');
+  await mm.click('#avatar');
+  await mm.click('#demo-journee');
+  await mm.waitForSelector('.toast:has-text("ligne(s) sur") >> text=le PDF de ce matin est dans « 🖨 Ma journée »');
+  const fdr = await mm.evaluate(() => {
+    const d = Stockage_.dossier(Stockage_.racine(), 'Feuilles de route', false), j = JSON.parse(Stockage_.fichier_(d, 'journee.json').getBlob().getDataAsString());
+    return { pdfs: d.f.filter(f => !f.corbeille && /\.pdf$/.test(f.nom)).map(f => f.nom), dernier: j.dernier, auj: Affaires_.jourParis_(new Date()) };
+  });
+  assert.deepEqual(fdr.pdfs, ['Feuille de route ' + fdr.auj + '.pdf']);
+  assert.ok(fdr.dernier.lignes > 0 && fdr.dernier.projets > 0, JSON.stringify(fdr.dernier));
+  await mm.click('[data-journee]');
+  await mm.waitForSelector('#mj-pdf:not([hidden])');
+  assert.equal(await mm.getAttribute('#mj-pdf', 'href'), fdr.dernier.url);
+  assert.equal(await mm.textContent('#mj-pdf-s'), 'Préparé à ' + fdr.dernier.heure + ' avec toutes les lignes, rangé dans le Drive (dossier « Feuilles de route »). Il ne tient pas compte de ce qui a changé depuis.');
+  await mm.click('.mj-boite footer button:text-is("Fermer")');
+  // aide : chapitre « Administration » (sans module), section « Feuille de route du matin — à poser une fois »
+  await mm.evaluate(() => { location.hash = 'aide/admin/admin-journee'; });
+  await mm.waitForSelector('#aide-admin.cible #aide-admin-journee');
+  assert.equal(await mm.textContent('#aide-admin-journee'), 'Feuille de route du matin — à poser une fois');
+  assert.deepEqual((await mm.locator('.aide-sommaire a').allTextContents()).slice(-1), ['Administration']);
+  const admin = await mm.textContent('#aide-admin');
+  for (const t of ['INSTALLER_JOURNEE', 'dans AutoPilot Terrain', 'ETAT_JOURNEE', 'PREPARER_JOURNEE', 'RETIRER_JOURNEE', '✓ feuille de route posée : du lundi au vendredi, entre 6 h et 7 h, dans le dossier « Feuilles de route »', 'plus de 30 jours', 'mail d\'échec des déclencheurs']) assert.ok(admin.includes(t), t);
+  // dernier chapitre : la page défile jusqu'en bas, la section est dans la moitié haute de l'écran
+  await mm.waitForFunction(() => { const t = document.querySelector('#aide-admin-journee').getBoundingClientRect().top; return t > -2 && t < innerHeight / 2; }, null, { timeout: 3000 });
+  // le dépannage du Cockpit y mène
+  await mm.evaluate(() => { location.hash = 'aide/cockpit/cockpit-journee-depannage'; });
+  await mm.waitForSelector('#aide-cockpit.cible');
+  await mm.click('#aide-cockpit-journee-depannage + p a[href="#aide/admin/admin-journee"]');
+  await mm.waitForFunction(() => location.hash === '#aide/admin/admin-journee' && document.querySelector('#aide-admin.cible'));
+  assert.equal(erreurs.length, 0, erreurs.join('\n'));
+  await mm.close();
 }
 // Rendez-vous : rattaché en un clic au projet cité par le titre (« ＋ projet ? »)
 await k.click('#agenda .ag-ev:has-text("Essais boucle") button:has-text("TRAITEMENT EAUX ?")');

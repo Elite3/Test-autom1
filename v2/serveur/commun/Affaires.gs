@@ -87,21 +87,38 @@ var Affaires_ = {
     var parent = Affaires_.dossierAffaires_(), docs = {}, chantiers = {}, interventions = {};
     var recentes = liste.slice().sort(function (a, b) { return String(b.modifie && b.modifie.le || '').localeCompare(String(a.modifie && a.modifie.le || '')); });
     recentes.slice(0, Affaires_.PRECHARGE_MAX).forEach(function (a) {
-      var d = Stockage_.dossier(parent, a.code, false);
-      var fichiers = d ? Stockage_.vivantsParNom(d) : {};
-      var lire = function (nom) { return Stockage_.lireJsonFichier(Object.prototype.hasOwnProperty.call(fichiers, nom) ? fichiers[nom] : null, nom); };
-      var lu = lire('affaire.json');
-      if (lu.existe) {
-        docs[a.code] = lu.doc;
-        AFFAIRES_.projetsActifs(lu.doc).forEach(function (p) {
-          // un projet sans aucune saisie n'a pas encore de fichier : on renvoie un document vide, pour que l'appareil le sache chargé
-          var c = lire(Chantier_.fichier(p.id)), i = lire(Interventions_.fichier(p.id));
-          chantiers[Chantier_.cle(a.code, p.id)] = c.existe ? c.doc : CHANTIER_.vide(a.code, p.id);
-          interventions[Interventions_.cle(a.code, p.id)] = i.existe ? i.doc : INTERVENTIONS_.vide(a.code, p.id);
-        });
-      }
+      var r = Affaires_.lireAffaire_(parent, a.code);
+      if (!r) return;
+      docs[a.code] = r.doc;
+      r.projets.forEach(function (x) {
+        chantiers[Chantier_.cle(a.code, x.projet.id)] = x.chantier;
+        interventions[Interventions_.cle(a.code, x.projet.id)] = x.interventions;
+      });
     });
     return { liste: liste, docs: docs, chantiers: chantiers, interventions: interventions, tronque: recentes.length > Affaires_.PRECHARGE_MAX, le: new Date().toISOString() };
+  },
+
+  /**
+   * Une affaire en cours et les documents de ses projets actifs (Suivi chantier, Interventions), lus en UN listage Drive
+   * du dossier ; seuls les fichiers qui existent sont lus. Un projet sans aucune saisie n'a pas encore de fichier : il
+   * reçoit un document vide (l'appareil le sait chargé ; la feuille de route ne le dit pas illisible).
+   * Commun au préchargement (tout) et à la feuille de route du matin (Journee_.donnees_).
+   * @param garde facultatif, function (lireDoc, module, projet) → document ou null : enveloppe la lecture de chaque
+   *        document (budget de temps, erreur notée au lieu de remonter) ; sans garde, une erreur remonte (tout).
+   * @return null si le dossier ou affaire.json manque ; sinon { doc, projets: [{ projet, chantier, interventions }] }.
+   */
+  lireAffaire_: function (parent, code, garde) {
+    var d = Stockage_.dossier(parent, code, false);
+    var fichiers = d ? Stockage_.vivantsParNom(d) : {};
+    var lire = function (nom) { return Stockage_.lireJsonFichier(Object.prototype.hasOwnProperty.call(fichiers, nom) ? fichiers[nom] : null, nom); };
+    var lu = lire('affaire.json');
+    if (!lu.existe) return null;
+    var g = garde || function (f) { return f(); };
+    return { doc: lu.doc, projets: AFFAIRES_.projetsActifs(lu.doc).map(function (p) {
+      var c = g(function () { var x = lire(Chantier_.fichier(p.id)); return x.existe ? x.doc : CHANTIER_.vide(code, p.id); }, 'chantier', p);
+      var i = g(function () { var x = lire(Interventions_.fichier(p.id)); return x.existe ? x.doc : INTERVENTIONS_.vide(code, p.id); }, 'interventions', p);
+      return { projet: p, chantier: c, interventions: i };
+    }) };
   },
 
   /** Dossier d'une affaire en cours ; une affaire archivée est refusée comme en v19 (« la rouvrir d'abord »). */

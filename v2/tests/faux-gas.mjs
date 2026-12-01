@@ -1,6 +1,11 @@
 // Faux environnement Apps Script pour tester le serveur v2 sous Node (sans Google).
 // Couvre seulement ce que le serveur utilise : DriveApp, PropertiesService, LockService, CacheService,
-// Session, Utilities, HtmlService, Logger.
+// Session, Utilities, HtmlService, Logger, ScriptApp (déclencheurs temporels).
+// Utilisateur actif (etat.email) et utilisateur effectif (etat.effectif, par défaut le même) : une application web
+// « exécutée en tant qu'utilisateur accédant » a les deux égaux (le visiteur) ; un déclencheur s'exécute au nom de celui
+// qui l'a posé (effectif), l'adresse active pouvant être vide. Les fichiers créés appartiennent à l'utilisateur effectif.
+// Date injectable : etat.maintenant (ms, ou null pour l'heure réelle) vaut pour `new Date()` et `Date.now()` du code
+// serveur et pour la date de création des fichiers du faux Drive.
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import vm from 'node:vm';
@@ -15,16 +20,16 @@ class Iter { constructor(t) { this.t = t; this.i = 0; } hasNext() { return this.
 
 class Fichier {
   constructor(nom, contenu, type, parent) {
-    this.id = nouvelId(); this.nom = nom; this.contenu = contenu; this.type = type || 'text/plain'; this.parent = parent; this.corbeille = false; this.cree = new Date();
-    // Exécution « en tant qu'utilisateur accédant » : le fichier appartient à celui qui le crée.
-    this.proprietaire = courant ? courant.email : null;
+    this.id = nouvelId(); this.nom = nom; this.contenu = contenu; this.type = type || 'text/plain'; this.parent = parent; this.corbeille = false; this.cree = maintenant();
+    // Exécution « en tant qu'utilisateur accédant » : le fichier appartient à celui qui le crée (l'utilisateur effectif).
+    this.proprietaire = courant ? effectif() : null;
     this.description = '';
     if (courant) courant.creations.push({ nom, type: this.type, sousVerrou: courant.verrouTenu });
   }
   getId() { return this.id; } getName() { return this.nom; } setName(n) { this.nom = n; return this; } isTrashed() { return this.corbeille; }
   getOwner() { const e = this.proprietaire; return e ? { getEmail: () => e } : null; }
   // Comme Drive (Mon Drive) : seul le propriétaire peut mettre un fichier à la corbeille.
-  setTrashed(b) { if (this.proprietaire && courant && courant.email !== this.proprietaire) throw new Error('Access denied: DriveApp.'); this.corbeille = b; return this; }
+  setTrashed(b) { if (this.proprietaire && courant && effectif() !== this.proprietaire) throw new Error('Access denied: DriveApp.'); this.corbeille = b; return this; }
   getMimeType() { return this.type; } getSize() { return Buffer.isBuffer(this.contenu) ? this.contenu.length : Buffer.byteLength(String(this.contenu)); }
   getParents() { return new Iter(this.parent ? [this.parent] : []); }
   getBlob() { const c = this.contenu, t = this.type; compter('getBlob'); if (courant && courant.apresLecture) courant.apresLecture(this); return { getDataAsString: () => (Buffer.isBuffer(c) ? c.toString('utf8') : c), getBytes: () => Array.from(Buffer.isBuffer(c) ? c : Buffer.from(String(c))), getContentType: () => t }; }
@@ -34,11 +39,15 @@ class Fichier {
   setDescription(d) { this.description = String(d); return this; }
   getDescription() { return this.description; }
 }
+/** Heure courante de l'environnement (date injectable). */
+const maintenant = () => new Date(courant && courant.maintenant !== null && courant.maintenant !== undefined ? courant.maintenant : Date.now());
+/** Utilisateur effectif (celui au nom de qui le script s'exécute). */
+const effectif = () => (courant && courant.effectif !== null && courant.effectif !== undefined ? courant.effectif : courant ? courant.email : null);
 /** Compte les appels Drive (mesure du préchargement). */
 const compter = (n) => { if (courant) courant.appels[n] = (courant.appels[n] || 0) + 1; };
 
 class Dossier {
-  constructor(nom) { this.id = nouvelId(); this.nom = nom; this.dossiers = []; this.fichiers = []; this.corbeille = false; this.cree = new Date(); }
+  constructor(nom) { this.id = nouvelId(); this.nom = nom; this.dossiers = []; this.fichiers = []; this.corbeille = false; this.cree = maintenant(); }
   getId() { return this.id; } getName() { return this.nom; } isTrashed() { return this.corbeille; } setTrashed(b) { this.corbeille = b; }
   getDateCreated() { return this.cree; }
   getFoldersByName(n) { return new Iter(this.dossiers.filter(d => d.nom === n)); }
@@ -76,11 +85,35 @@ export function environnement(fichiersGs) {
   const script = new Proprietes();
   const parUtilisateur = new Map();
   const cache = new Map();
-  const etat = { email: 'damien@exemple.fr', verrouLibre: true, verrouTenu: false, creations: [], apresLecture: null, evenements: [], fils: [], agendaRefuse: false, appels: {} };
+  const etat = { email: 'damien@exemple.fr', effectif: null, maintenant: null, verrouLibre: true, verrouTenu: false, creations: [], apresLecture: null, evenements: [], fils: [], agendaRefuse: false, appels: {}, declencheurs: [] };
   courant = etat;
+  // Date du code serveur : la vraie, sauf si etat.maintenant est posé (même classe que les dates du faux Drive).
+  class FauxDate extends Date {
+    constructor(...a) { if (a.length) super(...a); else super(etat.maintenant !== null && etat.maintenant !== undefined ? etat.maintenant : Date.now()); }
+    static now() { return etat.maintenant !== null && etat.maintenant !== undefined ? etat.maintenant : Date.now(); }
+  }
+  // Déclencheur temporel posé par ScriptApp : il appartient à celui qui l'a posé (utilisateur effectif).
+  let numDecl = 0;
+  const declencheur = (o) => ({ ...o, id: 'decl-' + (++numDecl), getHandlerFunction() { return o.fonction; }, getUniqueId() { return this.id; }, getEventType() { return 'CLOCK'; } });
   const ctx = {
     console: { log() {}, warn() {}, error() {} },
-    Logger: { log() {} },
+    Date: FauxDate,
+    Logger: { log(t) { (etat.journal = etat.journal || []).push(String(t)); } },
+    // Comme Apps Script : getProjectTriggers ne rend que les déclencheurs de l'utilisateur courant (effectif).
+    ScriptApp: {
+      newTrigger(fonction) {
+        const o = { fonction, proprio: effectif() };
+        const b = { timeBased() { o.temps = true; return b; }, everyDays(n) { o.jours = n; return b; }, atHour(h) { o.heure = h; return b; },
+          inTimezone(z) { o.fuseau = z; return b; }, create() { const d = declencheur(o); etat.declencheurs.push(d); return d; } };
+        return b;
+      },
+      getProjectTriggers() { return etat.declencheurs.filter(d => d.proprio === effectif()); },
+      deleteTrigger(t) {
+        const i = etat.declencheurs.findIndex(d => d.id === (t && t.id));
+        if (i < 0 || etat.declencheurs[i].proprio !== effectif()) throw new Error('Déclencheur introuvable pour cet utilisateur.');
+        etat.declencheurs.splice(i, 1);
+      }
+    },
     DriveApp: {
       getFolderById(id) { const d = index.get(id); if (!(d instanceof Dossier)) throw new Error('introuvable'); return d; },
       getFileById(id) { const f = index.get(id); if (!(f instanceof Fichier)) throw new Error('introuvable'); return f; },
@@ -93,7 +126,7 @@ export function environnement(fichiersGs) {
     },
     LockService: { getScriptLock: () => ({ tryLock: () => { if (etat.verrouLibre) etat.verrouTenu = true; return etat.verrouLibre; }, releaseLock() { etat.verrouTenu = false; } }) },
     CacheService: { getScriptCache: () => ({ get: k => (cache.has(k) ? cache.get(k) : null), put: (k, v) => cache.set(k, v) }) },
-    Session: { getActiveUser: () => ({ getEmail: () => etat.email }), getEffectiveUser: () => ({ getEmail: () => etat.email }), getScriptTimeZone: () => 'Europe/Paris' },
+    Session: { getActiveUser: () => ({ getEmail: () => etat.email }), getEffectiveUser: () => ({ getEmail: () => effectif() }), getScriptTimeZone: () => 'Europe/Paris' },
     Utilities: {
       DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
       computeDigest: (algo, texte) => Array.from(createHash('sha256').update(texte, 'utf8').digest()).map(o => (o > 127 ? o - 256 : o)),
@@ -127,7 +160,9 @@ export function environnement(fichiersGs) {
   };
   vm.createContext(ctx);
   for (const f of fichiersGs) vm.runInContext(readFileSync(f, 'utf8'), ctx, { filename: path.basename(f) });
-  return { ctx, etat, monDrive, script, cache, Dossier };
+  // activer() : cet environnement redevient le courant (propriétaire des fichiers créés, date injectable), quand un test en
+  // tient deux à la fois (Bureau et Terrain sur le même Drive).
+  return { ctx, etat, monDrive, script, cache, Dossier, activer() { courant = etat; } };
 }
 
 export function fichiersServeur(cible) {

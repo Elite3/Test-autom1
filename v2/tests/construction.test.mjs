@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import vm from 'node:vm';
-import { construireCible } from '../outils/construire.mjs';
+import { construireCible, PORTEE_DECLENCHEURS } from '../outils/construire.mjs';
 import { environnement, fichiersServeur } from './faux-gas.mjs';
 
 const sha = t => createHash('sha256').update(t, 'utf8').digest('hex');
@@ -70,4 +70,17 @@ test('aucun domaine ne contient de couleur en dur (tout passe par les jetons)', 
     const t = readFileSync(base + d + '/' + f, 'utf8');
     assert.doesNotMatch(t, /#[0-9a-fA-F]{3,8}\b|rgba?\(/, `${d}/${f} : couleur en dur`);
   }
+});
+
+test('manifestes : la portée des déclencheurs (script.scriptapp) dans celui de Terrain seulement ; Bureau inchangé', () => {
+  assert.equal(PORTEE_DECLENCHEURS, 'https://www.googleapis.com/auth/script.scriptapp');
+  const source = JSON.parse(readFileSync(new URL('../serveur/commun/appsscript.json', import.meta.url), 'utf8'));
+  assert.ok(!source.oauthScopes.includes(PORTEE_DECLENCHEURS), 'le manifeste commun ne la demande pas');
+  const man = (c) => JSON.parse(readFileSync(path.join(construireCible(c).dossierServeur, 'appsscript.json'), 'utf8'));
+  const terrain = man('terrain'), bureau = man('bureau');
+  assert.deepEqual(terrain.oauthScopes, [...source.oauthScopes, PORTEE_DECLENCHEURS]);
+  assert.deepEqual(bureau, source, 'Bureau : manifeste commun tel quel');
+  assert.deepEqual({ ...terrain, oauthScopes: source.oauthScopes }, source, 'Terrain : rien d\'autre ne change');
+  // la cible qui porte la feuille du matin est celle dont Cible.gs dit journee: true
+  for (const [c, v] of [['terrain', true], ['bureau', false]]) assert.equal(environnement(fichiersServeur(c)).ctx.CIBLE_.journee, v, c);
 });

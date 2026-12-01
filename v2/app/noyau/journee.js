@@ -183,6 +183,7 @@
       }).join('');
       var ferme = false, arreter = rien;
       var suivie = null;   // l'impression que cette boîte suit (lancée par elle, ou déjà en cours quand on y a cliqué)
+      var echecDit = false;   // un échec de l'impression est affiché : la réponse tardive sur le PDF du matin ne l'efface pas
       var m = ui.modale({
         titre: '🖨 Ma journée', classe: 'mj-boite',
         corps: '<p class="mj-jour">Feuille de route du ' + esc(JOURNEE_.jourLong(jour)) + ' — regroupée par projet.</p>'
@@ -207,7 +208,7 @@
       /** L'impression suivie a échoué (relecture sans projets, erreur) : dit dans la boîte, en alerte. */
       fermer.echec = function (p, message) {
         if (suivie !== p || !vivante()) return false;
-        suivie = null; imp.removeAttribute('aria-busy'); etat(message, true);
+        suivie = null; imp.removeAttribute('aria-busy'); etat(message, true); echecDit = true;
         return true;
       };
       function etat(t, alerte) {
@@ -258,7 +259,7 @@
           });
         } else p = AP2.journee.preparation();   // déjà en préparation (F5) : cette boîte la suit (lancée par une boîte fermée depuis)
         if (!p || p === suivie) return;
-        suivie = p;
+        suivie = p; echecDit = false;
         etat('Lecture des dernières saisies…');
         imp.setAttribute('aria-busy', 'true');
       });
@@ -272,7 +273,9 @@
       try { imp.focus(); } catch (e) { /* focus refusé : sans gravité */ }   // v19 : focus sur « Imprimer la version à jour »
 
       // PDF de ce matin (v19 Suivi:1332-1348) : « ce matin » d'après le jour de Paris rendu par le serveur (C14)
-      var poserEtat = function (t, alerte) { if (!suivie) etat(t, alerte); };   // « Lecture des dernières saisies… » reste affiché dans la boîte qui imprime
+      // « Lecture des dernières saisies… » reste affiché dans la boîte qui imprime, et l'échec d'une impression (« Les projets
+      // n’ont pas pu être relus : réessayer. ») n'est pas effacé par une réponse sur le PDF du matin arrivée après lui
+      var poserEtat = function (t, alerte) { if (!suivie && !echecDit) etat(t, alerte); };
       if (!M.etat().enLigne) { etat('Hors connexion au serveur : seule la version à jour peut s’imprimer.'); return; }
       M.appel('journee', 'etat', {}, 20000).then(function (r) {
         if (!vivante()) return;
