@@ -9,6 +9,7 @@ import { environnement, fichiersServeur } from './faux-gas.mjs';
 const APP = new URL('../app/', import.meta.url);
 const PARTAGE = new URL('../partage/chantier.js', import.meta.url);
 const PARTAGE_INTERV = new URL('../partage/interventions.js', import.meta.url);
+const PARTAGE_ESSAIS = new URL('../partage/essais.js', import.meta.url);
 const PARTAGE_AFFAIRES = new URL('../partage/affaires.js', import.meta.url);
 const PARTAGE_JOURNEE = new URL('../partage/journee.js', import.meta.url);
 
@@ -100,7 +101,7 @@ export function fauxIDB(stock0, o = {}) {
 }
 
 /**
- * Onglet : contexte navigateur avec chantier.js, interventions.js, photos.js, magasin.js.
+ * Onglet : contexte navigateur avec chantier.js, interventions.js, essais.js, photos.js, magasin.js.
  * lsPlein(cle, valeur) vrai : cette écriture localStorage lève (QuotaExceededError).
  * reseau = { coupe, delai(d,a,x), avant(d,a,x), perdreReponse(d,a,x), expirer(d,a,x) → 'avant' | 'apres' | falsy, journal: [] }
  *   expirer : simule un délai dépassé (rpc.js : RESEAU avec delai = vrai), la requête atteint le serveur ('apres') ou non ('avant').
@@ -119,6 +120,8 @@ export function onglet(srv, { ls = new Map(), stock = new Map(), idb = {}, resea
   ctx.CHANTIER_ = fenetre.CHANTIER_;
   vm.runInContext(readFileSync(PARTAGE_INTERV, 'utf8') + '\nwindow.INTERVENTIONS_ = INTERVENTIONS_;', ctx, { filename: 'interventions.js' });
   ctx.INTERVENTIONS_ = fenetre.INTERVENTIONS_;
+  vm.runInContext(readFileSync(PARTAGE_ESSAIS, 'utf8') + '\nwindow.ESSAIS_ = ESSAIS_;', ctx, { filename: 'essais.js' });
+  ctx.ESSAIS_ = fenetre.ESSAIS_;
   // règles des affaires et de la feuille de route (Ma journée : noyau/journee.js)
   vm.runInContext(readFileSync(PARTAGE_AFFAIRES, 'utf8') + '\nwindow.AFFAIRES_ = AFFAIRES_;', ctx, { filename: 'affaires.js' });
   ctx.AFFAIRES_ = fenetre.AFFAIRES_;

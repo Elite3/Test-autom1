@@ -9,9 +9,13 @@
      clé '<domaine>:<code>/<prj-id>'      → document « un par projet » d'un domaine déclaré (registre) :
          'chantier:…'       Suivi chantier  (rpc chantier.*, règles CHANTIER_)
          'interventions:…'  Interventions   (rpc interventions.*, règles INTERVENTIONS_)
+         'essais:…'         Essais          (rpc essais.*, règles ESSAIS_)
    plus des « copies » de lecture seule (agenda, mails) affichées hors ligne avec leur date.
    La file d'attente est gardée dans sa propre clé, écrite en premier : si le navigateur n'a plus de place pour les
    documents, les saisies en attente survivent quand même à la fermeture de l'onglet (« ⚠ stockage plein »).
+   Les documents d'un domaine déclaré « à part » (Essais : 300 points ≈ 1,6 Mo, Q12) ont leur propre clé
+   ('<clé>:docs:essais'), écrite après celle des autres documents, et qui leur cède sa place si le navigateur est plein :
+   un « stockage plein » des Essais ne prive jamais le Suivi chantier ni les Interventions de leur copie.
 
    - Les écritures d'un même document partent en série, chacune avec la révision rendue par la précédente (une
      écriture de l'utilisateur ne tombe jamais en conflit avec la sienne).
@@ -25,12 +29,14 @@
      elle ne s'y applique plus (élément supprimé…) ; l'émission d'un CR repart avec ses propres valeurs (n°, heure,
      contenu imprimé), sans renumérotation. Interventions : la fusion par champ est faite par le serveur (une op qui ne
      touche rien de ce qui a changé passe d'elle-même) ; un CONFLIT y veut dire « même champ changé des deux côtés ».
+     Essais : de même (fusion par champ du serveur, par élément : campagne, point, essai, critère, action).
      Sinon (affaires, conflit qui persiste) → l'utilisateur choisit (réappliquer sur la version actuelle, ou
      abandonner). Rien n'est écrasé en silence.
    - Op automatique (x.auto : règle « À valider » écrite par l'appareil qui la constate) : jamais de fenêtre ; sur
      CONFLIT ou refus, elle est abandonnée sans bruit et le document relu (la règle sera recalculée sur la version lue).
-   - Saisie continue d'une fiche (modifierFiche) : tant que la précédente attend dans la file sans avoir été tentée,
-     la suivante s'y fond (mêmes fiche et op) au lieu d'ajouter une entrée : une op par champ et par envoi, pas par frappe.
+   - Saisie continue d'une fiche (modifierFiche ; Essais : modifier) : tant que la précédente attend dans la file sans
+     avoir été tentée, la suivante s'y fond (même élément, même op) au lieu d'ajouter une entrée : une op par champ et par
+     envoi, pas par frappe.
      Une saisie « retenue » (opts.retenir, en ms) est projetée et rangée dans la file tout de suite (rien n'est perdu si
      l'onglet se ferme), mais ne part qu'au bout du délai, à M.envoyer (sortie du champ, navigation) ou dès qu'une autre
      écriture du même document arrive (l'ordre des saisies est gardé) : au plus un envoi toutes les 10 s pendant une frappe.
@@ -70,7 +76,9 @@
    * attente » par la projection), tout (clé de affaires.tout), rejouable (op relue et rejouée une fois par le navigateur
    * après un CONFLIT), coalescer (opération fondue dans la précédente encore en attente), completer(x) (champ ajouté
    * avant l'envoi), emporte(doc, x) (photos qu'une op retire avec son élément : leurs images sont effacées de
-   * l'appareil une fois l'op acceptée, comme celle d'une photo supprimée) }.
+   * l'appareil une fois l'op acceptée, comme celle d'une photo supprimée), aPart (documents gardés dans leur propre clé
+   * localStorage, qui cède sa place aux autres : domaine volumineux) }.
+   * revenu(k, voulue, vue, x) reçoit l'op fondue en 4e argument (Essais : le type du champ vient de l'élément visé).
    */
   var registre = {};
   function declarer(domaine, def) { registre[domaine] = def; }
@@ -82,18 +90,44 @@
       var f = x.operation === 'supprimerFiche' && doc ? INTERVENTIONS_.trouverFiche(doc, x.id) : null;
       return f ? (f.photos || []).map(function (p) { return p.id; }) : [];
     } });
+  declarer('essais', { regles: function () { return ESSAIS_; }, elements: ['campagnes'], tout: 'essais', coalescer: 'modifier', aPart: true,
+    // une campagne, un point ou un essai supprimé emporte ses photos (étude et essais) : images effacées après acceptation
+    emporte: function (doc, x) {
+      return doc && /^supprimer(Campagne|Point|Essai)$/.test(x.operation) ? ESSAIS_.photosDe(doc, x.id) : [];
+    } });
   var regles = function (d) { return registre[d].regles(); };
   var cleDoc = function (d, code, projet) { return d + ':' + code + '/' + projet; };
 
   var copie = function (o) { return o === undefined || o === null ? null : JSON.parse(JSON.stringify(o)); };
   /**
-   * Sauvegarde locale : la file d'abord, dans sa propre clé (petite, vitale), puis les documents. Un échec (stockage
-   * plein ou interdit) n'arrête pas la session (elle continue en mémoire) : il est annoncé (« ⚠ stockage plein »).
+   * Sauvegarde locale : la file d'abord, dans sa propre clé (petite, vitale), puis les documents, puis ceux des domaines
+   * « à part » (Essais), chacun dans sa clé. Si la file ou les documents ne trouvent plus de place, les clés à part la
+   * leur cèdent (la file, le Suivi chantier et les Interventions passent avant les Essais, relus du serveur au retour du
+   * réseau). Un échec (stockage plein ou interdit) n'arrête pas la session (elle continue en mémoire) : il est annoncé
+   * (« ⚠ stockage plein »).
    */
+  var cleAPart = function (d) { return CLE + ':docs:' + d; };
+  var domainesAPart = function () { return Object.keys(registre).filter(function (d) { return registre[d].aPart; }); };
   function sauver() {
-    var ok = true;
-    try { localStorage.setItem(CLE_FILE, JSON.stringify(etat.file)); } catch (e) { ok = false; }
-    try { localStorage.setItem(CLE, JSON.stringify({ liste: etat.liste, docs: etat.docs, copies: etat.copies, le: etat.le, aOublier: etat.aOublier })); } catch (e) { ok = false; }
+    var aPart = {}, docs = {}, ok;
+    Object.keys(etat.docs).forEach(function (k) {
+      var d = k.indexOf(':') > 0 ? k.slice(0, k.indexOf(':')) : '';
+      if (registre[d] && registre[d].aPart) (aPart[d] = aPart[d] || {})[k] = etat.docs[k]; else docs[k] = etat.docs[k];
+    });
+    var ecrire = function (cle, v) { try { localStorage.setItem(cle, v); return true; } catch (e) { return false; } };
+    var oter = function (cle) { try { localStorage.removeItem(cle); } catch (e) { /* refusé : rien à libérer */ } };
+    // la file, puis les autres documents : s'ils ne trouvent plus de place, les clés à part la leur cèdent
+    var avantLesAPart = function (cle, v) {
+      if (ecrire(cle, v)) return true;
+      domainesAPart().forEach(function (d) { oter(cleAPart(d)); });
+      return ecrire(cle, v);
+    };
+    ok = avantLesAPart(CLE_FILE, JSON.stringify(etat.file));
+    ok = avantLesAPart(CLE, JSON.stringify({ liste: etat.liste, docs: docs, copies: etat.copies, le: etat.le, aOublier: etat.aOublier })) && ok;
+    domainesAPart().forEach(function (d) {
+      if (!aPart[d]) oter(cleAPart(d));
+      else if (!ecrire(cleAPart(d), JSON.stringify(aPart[d]))) { oter(cleAPart(d)); ok = false; }   // jamais une copie périmée à côté d'une neuve
+    });
     plein = !ok;
   }
   function restaurer() {
@@ -105,6 +139,12 @@
       if (s && s.docs) { etat = s; delete etat.file; etat.copies = etat.copies || {}; etat.aOublier = etat.aOublier || []; etat.liste = etat.liste || []; }
       if (file) etat.file = file;
       etat.file = etat.file || [];
+      // documents des domaines « à part » (Essais) : leur propre clé ; illisible ou absente (stockage plein) → relus du serveur
+      domainesAPart().forEach(function (d) {
+        var p = null;
+        try { p = JSON.parse(localStorage.getItem(cleAPart(d)) || 'null'); } catch (e) { /* illisible : relu du serveur */ }
+        if (p && typeof p === 'object') Object.keys(p).forEach(function (k) { if (k.indexOf(d + ':') === 0) etat.docs[k] = p[k]; });
+      });
       // envoi interrompu par la fermeture de l'onglet : on renverra (le serveur reconnaît un op déjà appliqué) ;
       // la marque « tente » (envoi peut-être reçu par le serveur) est sauvée avec l'op et donc conservée
       etat.file.forEach(function (o) { if (o.etat === 'envoi') { o.etat = 'attente'; delete o.direct; if (o.a === 'envoyerPhoto') o.expire = true; } });
@@ -184,12 +224,15 @@
     return r;
   }
   /**
-   * Une écriture envoyée avec la révision s a rendu la révision r : les suivantes du même document en partent.
+   * Une écriture envoyée avec la révision s a rendu la révision r = s + 1 : les suivantes du même document en partent.
    * Les ops en attente de ce document ont été saisies après elle (sur une vue qui l'incluait) : elles partiront
    * de r, y compris après un rechargement de l'onglet (la file est sauvée).
+   * r > s + 1 : le serveur l'a fusionnée par-dessus l'écriture d'un collègue, que les ops en attente n'ont pas vue :
+   * elles gardent leur révision, et le serveur les contrôle à leur tour (fusion par champ, ou CONFLIT) ; sinon la
+   * mesure d'un collègue sur le même champ serait écrasée en silence.
    */
   function avancer(cle, s, r) {
-    if (!(r > s)) return;
+    if (r !== s + 1) return;
     (suiteRev[cle] = suiteRev[cle] || {})[s] = r;
     etat.file.forEach(function (o) { if (o.cle === cle && o.etat === 'attente') o.x.rev = r; });
   }
@@ -501,7 +544,7 @@
     Object.keys(c).forEach(function (k) {
       if (!a(der.x.champs, k) && a(av, k)) der.x.avant[k] = av[k];
       der.x.champs[k] = c[k];
-      if (R.revenu && a(der.x.avant, k) && R.revenu(k, c[k], der.x.avant[k])) { delete der.x.champs[k]; delete der.x.avant[k]; }
+      if (R.revenu && a(der.x.avant, k) && R.revenu(k, c[k], der.x.avant[k], der.x)) { delete der.x.champs[k]; delete der.x.avant[k]; }
     });
     if (!Object.keys(der.x.champs).length) {
       retirerDeFile(der);

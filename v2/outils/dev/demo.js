@@ -58,6 +58,62 @@
   // l'action « Valider l'échelle LT-101 » passée « À valider » par sa fiche terminée (règle du Suivi, v19 intAppliquer_)
   Chantier_.appliquer({ code: '24-117', projet: p2, rev: Chantier_.lire({ code: '24-117', projet: p2 }).rev, op: 'op-demo-valider', operation: 'validerParInterventions', id: lt101.id, fiches: [f003] }, u);
   fiche(jour(-1), '004', { titre: 'Visite de contrôle armoire AR-01', intervenant: 'Thomas', statut: 'en-cours', objectif: 'Relever les repères et vérifier les serrages.', suiteQuoi: 'Compléter le relevé des repères' });
+  // Essais d'exemple sur 24-117 · Traitement eaux : campagne « FAT armoire TE-01 » (méta, références, conclusion en fin,
+  // visas), 8 points couvrant tous les statuts (validé, sous réserve, rejeté, en cours avec un essai préparé, observation
+  // forcée, à faire, brouillon forcé), critères des quatre formes (égal ± tolérance, min, max, plage), un attendu libre
+  // « ≤ 2 s », une mesure non numérique, un plan d'actions de 3 actions ; une 2ᵉ campagne vide.
+  var erev = 0, ne = 0;
+  var ess = function (x) {
+    x.code = '24-117'; x.projet = p2; x.rev = erev; x.op = 'op-demo-ess-' + (++ne);
+    erev = Essais_.appliquer(x, u).rev;
+    return x.op.replace(/^op-/, '');
+  };
+  var mod = function (id, champs) { ess({ operation: 'modifier', id: id, champs: champs }); };
+  var cmp = 'cmp-' + ess({ operation: 'creerCampagne', nom: 'FAT armoire TE-01', creeLe: jour(-6) + 'T07:30:00.000Z' });
+  mod(cmp, { client: 'Métropole de Lyon', machine: 'Armoire de commande TE-01 (traitement eaux)', site: 'Atelier intégrateur, Vénissieux', auteur: 'Damien',
+    introduction: 'Essais de réception en usine de l\'armoire TE-01 avant livraison sur la STEP Lyon-Sud : sécurité des personnes, puissance, automatisme et remontées en supervision.',
+    references: 'Schémas électriques TE-01 ind. C\nAnalyse fonctionnelle AF-24117 rév. 4\nCCTP lot 3 — automatisme',
+    conclusion: 'Armoire acceptée sous réserve de la levée des points du plan d\'actions avant expédition.', positionConclusion: 'fin',
+    visaObjet: 'Réception usine de l\'armoire TE-01', visaClient: 'Métropole de Lyon', visaIntegrateur: 'Damien' });
+  var point = function (titre, categorie, champs) {
+    var p = 'pt-' + ess({ operation: 'creerPoint', campagne: cmp, titre: titre });
+    champs = champs || {}; champs.categorie = categorie; mod(p, champs);
+    return p;
+  };
+  var essai = function (p, date, champs) { var v = 'ess-' + ess({ operation: 'creerEssai', point: p, date: date }); if (champs) mod(v, champs); return v; };
+  var critere = function (v, champs) { var k = 'cri-' + ess({ operation: 'creerCritere', essai: v }); mod(k, champs); return k; };
+  // P001 validé : coupure effective (binaire) et temps de coupure (max)
+  var e1 = essai(point('Arrêt d\'urgence — coupure générale', 'Sécurité', { contexte: 'Coup de poing en façade et sur le pupitre.', 'etude.objectif': 'Vérifier que chaque arrêt d\'urgence coupe la puissance.' }),
+    jour(-3), { objectif: 'Appui sur chaque coup de poing, armoire sous tension.', operateur: 'Thomas', observations: 'Coupure franche, réarmement obligatoire.' });
+  critere(e1, { description: 'Coupure de la puissance', type: 'binaire', mesure: 'ok' });
+  critere(e1, { description: 'Temps de coupure', forme: 'max', cible: '0,5', unite: 's', mesure: '0,3' });
+  // P002 sous réserve
+  essai(point('Sectionneur de porte', 'Sécurité'), jour(-3), { operateur: 'Thomas', avis: 'reserve', motif: 'Étiquette de repérage du sectionneur absente.' });
+  // P003 rejeté : isolement (min)
+  var e3 = essai(point('Isolement des départs moteurs', 'Puissance', { 'etude.materiel': 'Mégohmmètre 500 V' }), jour(-2), { operateur: 'Damien', observations: 'Départ M-12 faible.' });
+  critere(e3, { description: 'Résistance d\'isolement M-12', forme: 'min', cible: '1', unite: 'MΩ', mesure: '0,6' });
+  // P004 en cours : un essai fait (plage), un essai préparé (attendu libre « ≤ 2 s », pas encore mesuré)
+  var p4 = point('Séquence de démarrage des pompes', 'Automatisme', { 'etude.protocole': '1. Passer en automatique.\n2. Simuler le niveau haut.\n3. Relever le courant et le temps de basculement.' });
+  var e4 = essai(p4, jour(-1), { operateur: 'Damien' });
+  critere(e4, { description: 'Courant de démarrage P-301', forme: 'plage', cible: '4,5', cible2: '5,5', unite: 'A', mesure: '4,9' });
+  var e4b = essai(p4, jour(0), { objectif: 'Basculement sur la pompe de secours.' });
+  critere(e4b, { description: 'Temps de basculement P-301 → P-302', forme: 'egal', cible: '≤ 2 s' });
+  // P005 observation (statut forcé) malgré un essai validé
+  var p5 = point('Remontée des alarmes en supervision', 'Supervision', { contexte: 'Liste des alarmes à compléter côté supervision.' });
+  ess({ operation: 'creerEssai', point: p5, date: jour(-1), verdict: 'ok' });
+  mod(p5, { statut: 'observation' });
+  // P006 à faire : mesure non numérique (égal ± tolérance)
+  var e6 = essai(point('Mesure de débit FT-201', 'Automatisme'), jour(0), { operateur: 'Thomas' });
+  critere(e6, { description: 'Débit affiché', forme: 'egal', cible: '12', tolerance: '0,5', unite: 'm³/h', mesure: 'environ 12' });
+  // P007 brouillon (statut forcé), P008 à faire sans essai
+  mod(point('Documentation constructeur', 'Documentation'), { statut: 'draft' });
+  point('Ventilation et filtres de l\'armoire', 'Puissance');
+  // plan d'actions (3 actions, une faite)
+  var act = function (description, champs) { var a = 'act-' + ess({ operation: 'creerAction', campagne: cmp, description: description }); if (champs) mod(a, champs); };
+  act('Poser l\'étiquette de repérage du sectionneur de porte', { responsable: 'Thomas', echeance: jour(2) });
+  act('Reprendre l\'isolement du départ M-12 et refaire la mesure', { responsable: 'Damien', echeance: jour(1) });
+  act('Envoyer la liste des alarmes à l\'exploitant', { responsable: 'Damien', statut: 'fait' });
+  ess({ operation: 'creerCampagne', nom: 'SAT poste de relevage', creeLe: jour(-1) + 'T08:00:00.000Z' });
   chantier(p1, [
     { operation: 'ajouterAction', texte: 'Relevé des repères de l\'armoire AR-01', responsable: 'Thomas', echeance: jour(-6) },
     { operation: 'ajouterAction', texte: 'Mise en service du dégrilleur', responsable: 'Damien', echeance: jour(2) }

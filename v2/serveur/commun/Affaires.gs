@@ -78,13 +78,14 @@ var Affaires_ = {
 
   /**
    * Préchargement à la connexion : la liste complète et, pour les affaires en cours les plus récentes (PRECHARGE_MAX),
-   * le document de l'affaire, le Suivi chantier et les Interventions de chaque projet en cours, pour que la navigation
-   * et la saisie continuent si le réseau tombe ensuite. Les fichiers d'une affaire sont listés en un seul appel à Drive
-   * (au lieu d'une recherche par nom et par document) ; seuls ceux qui existent sont lus.
+   * le document de l'affaire, le Suivi chantier, les Interventions et les Essais de chaque projet en cours, pour que la
+   * navigation et la saisie continuent si le réseau tombe ensuite (Essais : Cockpit, Ma journée et saisie hors ligne au
+   * FAT). Les fichiers d'une affaire sont listés en un seul appel à Drive (au lieu d'une recherche par nom et par
+   * document) ; seuls ceux qui existent sont lus.
    */
   tout: function () {
     var liste = Affaires_.liste();
-    var parent = Affaires_.dossierAffaires_(), docs = {}, chantiers = {}, interventions = {};
+    var parent = Affaires_.dossierAffaires_(), docs = {}, chantiers = {}, interventions = {}, essais = {};
     var recentes = liste.slice().sort(function (a, b) { return String(b.modifie && b.modifie.le || '').localeCompare(String(a.modifie && a.modifie.le || '')); });
     recentes.slice(0, Affaires_.PRECHARGE_MAX).forEach(function (a) {
       var r = Affaires_.lireAffaire_(parent, a.code);
@@ -93,19 +94,20 @@ var Affaires_ = {
       r.projets.forEach(function (x) {
         chantiers[Chantier_.cle(a.code, x.projet.id)] = x.chantier;
         interventions[Interventions_.cle(a.code, x.projet.id)] = x.interventions;
+        essais[Essais_.cle(a.code, x.projet.id)] = x.essais;
       });
     });
-    return { liste: liste, docs: docs, chantiers: chantiers, interventions: interventions, tronque: recentes.length > Affaires_.PRECHARGE_MAX, le: new Date().toISOString() };
+    return { liste: liste, docs: docs, chantiers: chantiers, interventions: interventions, essais: essais, tronque: recentes.length > Affaires_.PRECHARGE_MAX, le: new Date().toISOString() };
   },
 
   /**
-   * Une affaire en cours et les documents de ses projets actifs (Suivi chantier, Interventions), lus en UN listage Drive
+   * Une affaire en cours et les documents de ses projets actifs (Suivi chantier, Interventions, Essais), lus en UN listage Drive
    * du dossier ; seuls les fichiers qui existent sont lus. Un projet sans aucune saisie n'a pas encore de fichier : il
    * reçoit un document vide (l'appareil le sait chargé ; la feuille de route ne le dit pas illisible).
    * Commun au préchargement (tout) et à la feuille de route du matin (Journee_.donnees_).
    * @param garde facultatif, function (lireDoc, module, projet) → document ou null : enveloppe la lecture de chaque
    *        document (budget de temps, erreur notée au lieu de remonter) ; sans garde, une erreur remonte (tout).
-   * @return null si le dossier ou affaire.json manque ; sinon { doc, projets: [{ projet, chantier, interventions }] }.
+   * @return null si le dossier ou affaire.json manque ; sinon { doc, projets: [{ projet, chantier, interventions, essais }] }.
    */
   lireAffaire_: function (parent, code, garde) {
     var d = Stockage_.dossier(parent, code, false);
@@ -117,7 +119,8 @@ var Affaires_ = {
     return { doc: lu.doc, projets: AFFAIRES_.projetsActifs(lu.doc).map(function (p) {
       var c = g(function () { var x = lire(Chantier_.fichier(p.id)); return x.existe ? x.doc : CHANTIER_.vide(code, p.id); }, 'chantier', p);
       var i = g(function () { var x = lire(Interventions_.fichier(p.id)); return x.existe ? x.doc : INTERVENTIONS_.vide(code, p.id); }, 'interventions', p);
-      return { projet: p, chantier: c, interventions: i };
+      var e = g(function () { var x = lire(Essais_.fichier(p.id)); return x.existe ? x.doc : ESSAIS_.vide(code, p.id); }, 'essais', p);
+      return { projet: p, chantier: c, interventions: i, essais: e };
     }) };
   },
 

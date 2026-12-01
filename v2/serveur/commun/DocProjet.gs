@@ -1,16 +1,17 @@
 /**
- * Documents « un par projet » : Suivi chantier (chantier-<prj-id>.json) et Interventions (interventions-<prj-id>.json).
+ * Documents « un par projet » : Suivi chantier (chantier-<prj-id>.json), Interventions (interventions-<prj-id>.json) et
+ * Essais (essais-<prj-id>.json).
  * Mécanique commune : dossier de l'affaire et projet vérifiés, lecture (document vide s'il n'existe pas encore),
  * écriture d'une opération des règles partagées (verrou, révision, op idempotente, journal de l'affaire), photos
  * (image déposée dans Drive avec son op, relue pour un autre appareil, renommée par sa légende, mise à la corbeille).
  *
  * Chaque domaine fournit un descripteur (créé à l'appel : Apps Script ne garantit pas l'ordre de chargement) :
- *   nom            préfixe du journal (« Chantier », « Interventions »)
- *   ou             « du suivi », « de la fiche » (messages sur les fichiers de photos)
+ *   nom            préfixe du journal (« Chantier », « Interventions », « Essais »)
+ *   ou             « du suivi », « de la fiche », « du point » (messages sur les fichiers de photos)
  *   regles         règles partagées : vide, appliquer, decrire(x, doc), trouverPhoto, fusionnable (facultatif),
  *                  sansEffet(doc, x) (facultatif : op valide qui ne changerait rien, servie sans rien écrire)
  *   fichier(prj)   nom du document
- *   dossierPhotos  sous-dossier de l'affaire qui contient Photos/ (« Suivi chantier », « Interventions »)
+ *   dossierPhotos  sous-dossier de l'affaire qui contient Photos/ (« Suivi chantier », « Interventions », « Essais »)
  *   elementDe(doc, id)     élément qui porte les photos (pour la photo qui vient d'être ajoutée)
  *   fichiersPhotos(doc)    photos des éléments vivants qui ont un fichier : [{ photo, fichier, legende }]
  *   garde(doc, idPhoto)    une photo sortie des éléments vivants mais encore citée ailleurs : son fichier reste (texte à
@@ -20,8 +21,9 @@
  *
  * Fusion par champ (Interventions, comme la v19) : si les règles disent l'opération `fusionnable` sur la version actuelle,
  * elle s'applique même si la révision a bougé ; sinon, refus CONFLIT (rien n'est écrasé).
- * Fichiers des photos retirées : par différence entre avant et après l'opération (une suppression de fiche en retire
- * plusieurs) ; seul leur propriétaire peut les mettre à la corbeille, sinon une trace attend sa prochaine saisie.
+ * Fichiers des photos retirées : par différence entre avant et après l'opération, fichier par fichier (une suppression de
+ * fiche en retire plusieurs ; un fichier encore cité par une autre photo, copie d'un point des Essais, reste) ; seul leur
+ * propriétaire peut les mettre à la corbeille, sinon une trace attend sa prochaine saisie.
  */
 var DocProjet_ = {
   PHOTO_MAX: 8 * 1024 * 1024,   // longueur base64 (≈ 6 Mo d'image) ; le navigateur réduit à 1400 px avant l'envoi
@@ -144,13 +146,16 @@ var DocProjet_ = {
     doc.photosARetirer.push({ fichier: fichier, photo: photo, proprietaire: proprio, par: u.email, le: le });
   },
 
-  /** À chaque écriture de son propriétaire : met à la corbeille les fichiers de photos retirées par d'autres. */
+  /**
+   * À chaque écriture de son propriétaire : met à la corbeille les fichiers de photos retirées par d'autres. Un fichier de
+   * nouveau cité (la photo revenue, ou une autre photo qui cite le même fichier : copie d'un point des Essais) reste.
+   */
   retirerEnAttente_: function (d, doc, u) {
     if (!doc.photosARetirer || !doc.photosARetirer.length) return;
-    var moi = String(u.email).toLowerCase();
+    var moi = String(u.email).toLowerCase(), vivants = DocProjet_.photos_(d, doc);
     doc.photosARetirer = doc.photosARetirer.filter(function (p) {
       if (p.proprietaire !== moi) return true;
-      if (d.regles.trouverPhoto(doc, p.photo)) return false;   // de nouveau citée : on garde le fichier, la trace n'a plus lieu d'être
+      if (d.regles.trouverPhoto(doc, p.photo) || vivants[p.fichier]) return false;   // de nouveau cité : on garde le fichier, la trace n'a plus lieu d'être
       return !DocProjet_.corbeille_(p.fichier);
     });
   },

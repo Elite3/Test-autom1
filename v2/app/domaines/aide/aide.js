@@ -23,6 +23,7 @@
     { id: 'sauvegarde', titre: 'Sauvegarde et synchronisation', html:
       '<p>Il n\'y a pas de bouton Enregistrer : chaque saisie est écrite sur le Drive tout de suite, ou gardée sur l\'appareil puis envoyée dès que possible.</p>' +
       '<h3 id="aide-multi">Plusieurs appareils, plusieurs personnes</h3><p>Si un collègue a écrit sur le même projet entre-temps, votre saisie n\'est pas perdue : le projet est relu et votre geste (case cochée, note, statut, report…) est <b>rejoué sur la version à jour</b>, qui garde aussi ce qu\'a fait le collègue. Il n\'est refusé que s\'il ne s\'applique plus (action supprimée entre-temps, par exemple), avec la raison.</p>' +
+      '<p>Interventions et Essais : comme dans la v19, deux personnes qui écrivent sur deux fiches, deux points d\'essai, deux essais ou deux critères (deux mesures du même essai, par exemple) ne se gênent pas. Seul un même champ changé des deux côtés à des valeurs différentes, ou un élément supprimé entre-temps, donne « ⚠ conflit — toucher » : votre saisie reste sur l\'appareil, jamais écrasée ni perdue.</p>' +
       '<h3>Le badge en bas à droite</h3><div class="defile"><table class="tableau-aide"><tr><th>Badge</th><th>Signification</th></tr>' +
       '<tr><td><b>✓ sauvé 14:32</b> (vert)</td><td>Le Drive a tout ; l\'heure est celle de la dernière relecture (la date s\'ajoute si ce n\'est pas aujourd\'hui).</td></tr>' +
       '<tr><td><b>● à envoyer</b> (gris)</td><td>Gardé sur l\'appareil, pas encore parti : l\'envoi suit.</td></tr>' +
