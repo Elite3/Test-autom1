@@ -622,3 +622,12 @@ test('noms de fichiers v19 : dossier complet déposé (jour de l\'appareil, rev 
   assert.equal(E.nomPlanActions({ nom: 'FAT armoire TE-01 (rév.)' }, '2026-12-01'), 'plan-actions-FAT-armoire-TE-01--r-v---2026-12-01.json');
   assert.equal(E.nomPlanActions({ nom: 'FAT' }), 'plan-actions-FAT-' + E.jourParis() + '.json');
 });
+
+test('coalescence (magasin) : une mesure puis le Type d\'un critère restent deux ops (separees) ; le reste peut se fondre', () => {
+  const x = (id, champs) => ({ operation: 'modifier', id, champs });
+  assert.equal(E.separees(x('cri-k1', { mesure: '1,6' }), x('cri-k1', { type: 'binaire' })), true, 'fondues, « 1,6 » serait refusé pour un OK/NOK');
+  assert.equal(E.separees(x('cri-k1', { description: 'a', mesure: '1,6' }), x('cri-k1', { type: 'mesurable' })), true);
+  assert.equal(E.separees(x('cri-k1', { type: 'binaire' }), x('cri-k1', { mesure: 'ok' })), false, 'type puis OK : même sens qu\'à part');
+  assert.equal(E.separees(x('cri-k1', { mesure: '1' }), x('cri-k1', { mesure: '12' })), false, 'frappe continue');
+  assert.equal(E.separees(x('cri-k1', { cible: '5' }), x('cri-k1', { type: 'binaire' })), false);
+});

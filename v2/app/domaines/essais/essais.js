@@ -176,10 +176,16 @@
        encore les suivants : OK puis re-toucher, deux choix de liste) ne repeint pas l'écran en arrière ; une seule
        repeinture, s'il le faut, quand le dernier est revenu. */
     var enVol = 0;
+    /* Sortie d'un champ pendant qu'un geste est en vol (relecture attendue) : repeinte au retour du dernier geste, même si
+       le focus est alors dans un autre champ ; tout de suite, le document n'aurait pas encore le geste (en ligne, il n'y
+       entre qu'à la réponse) et l'écran reviendrait en arrière (Validé, En attente, Validé). */
+    var auRetour = false;
     function suivi(p) {
       enVol++;
       var fin = function () {
-        if (--enVol || !vivante() || !doc || signer(doc) === affiche) return;
+        if (--enVol || !vivante() || !doc) return;
+        if (auRetour) { auRetour = false; if (attendue) { peindreTout(); return; } }
+        if (signer(doc) === affiche) return;
         if (enSaisie()) attendue = true; else if (!doigt && !glisse) peindreTout();
       };
       p.then(fin, fin);
@@ -455,7 +461,14 @@
     racine.addEventListener('focusout', function (e) {
       var t = e.target;
       if (t.id === 'ess-projet') setTimeout(function () { if (vivante() && document.activeElement !== t) peindreProjets(); }, 0);
-      if (attendue && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) setTimeout(function () { if (vivante() && attendue && !enSaisie()) peindreTout(); }, 0);
+      /* même vers un autre champ de l'écran (v19 : render au blur, comme la fiche des Interventions ; peindreEcran lui rend
+         focus et curseur) : sinon ce champ montrerait l'ancienne valeur et la frappe finirait en faux conflit. Seul un
+         sélecteur de projet ou de campagne (hors de l'écran) qui prend le focus la diffère jusqu'à sa sortie : peindreTout
+         ne le change pas sous le doigt, la repeinture serait faite à moitié. */
+      if (attendue && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) setTimeout(function () {
+        if (!vivante() || !attendue || (enSaisie() && !ecran.contains(document.activeElement))) return;
+        if (enVol) auRetour = true; else peindreTout();
+      }, 0);
       if (t.dataset && t.dataset.champ && ecran.contains(t)) envoyer();
     });
     /* Avant de quitter (autre page, Retour, onglet masqué ou fermé) : ce qui est retenu part. Retour d'un point vers le

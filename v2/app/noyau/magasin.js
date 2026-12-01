@@ -72,9 +72,9 @@
 
   /*
    * Registre des documents « un par projet » : domaine → { regles() (règles partagées : vide, appliquer, decrire,
-   * trouverPhoto, revenu facultatif : champ fondu revenu à la valeur vue), elements (collections marquées « en
-   * attente » par la projection), tout (clé de affaires.tout), rejouable (op relue et rejouée une fois par le navigateur
-   * après un CONFLIT), coalescer (opération fondue dans la précédente encore en attente), completer(x) (champ ajouté
+   * trouverPhoto, revenu facultatif : champ fondu revenu à la valeur vue, separees(xDer, x) facultatif : deux saisies
+   * du même élément gardées à part), elements (collections marquées « en attente » par la projection), tout (clé de
+   * affaires.tout), rejouable (op relue et rejouée une fois par le navigateur après un CONFLIT), coalescer (opération fondue dans la précédente encore en attente), completer(x) (champ ajouté
    * avant l'envoi), emporte(doc, x) (photos qu'une op retire avec son élément : leurs images sont effacées de
    * l'appareil une fois l'op acceptée, comme celle d'une photo supprimée), aPart (documents gardés dans leur propre clé
    * localStorage, qui cède sa place aux autres : domaine volumineux) }.
@@ -526,10 +526,13 @@
   /**
    * Coalescence (saisie continue) : l'op peut se fondre dans la dernière du document si c'est la même opération sur le
    * même élément, encore en attente et jamais tentée (une op tentée a peut-être été appliquée : le serveur ignorerait
-   * ce qu'on y ajouterait, puisqu'il reconnaît son id).
+   * ce qu'on y ajouterait, puisqu'il reconnaît son id), et si les règles du domaine ne la gardent pas à part (separees).
    */
   function fondable(op) {
     var def = registre[op.d], der = def && def.coalescer === op.x.operation && !op.x.auto ? derniere(op.cle) : null;
+    var R = der && regles(op.d);
+    // les règles du domaine peuvent garder deux saisies à part (Essais : une mesure puis le Type du critère)
+    if (der && R.separees && R.separees(der.x, op.x)) return null;
     return der && der.etat === 'attente' && !der.tente && !der.expire && der.a === op.a && der.x.operation === op.x.operation && der.x.id === op.x.id ? der : null;
   }
   /**

@@ -582,6 +582,15 @@ var ESSAIS_ = (function () {
     return memeValeur(type, k, vue, v, true);
   }
   /**
+   * Coalescence (magasin, fondre) : deux saisies du même élément qui restent deux ops. Une mesure tapée puis le Type du
+   * critère changé : fondues, la mesure serait contrôlée avec le nouveau type (« 1,6 » refusé pour un OK/NOK) et les
+   * deux seraient perdues ; à part, chacune passe, et la mesure est gardée comme en v19 (updateCriterion E:5788).
+   */
+  function separees(xDer, x) {
+    var c1 = xDer && objet(xDer.champs) ? xDer.champs : {}, c2 = x && objet(x.champs) ? x.champs : {};
+    return typeDe(x && x.id) === 'critere' && a(c1, 'mesure') && a(c2, 'type');
+  }
+  /**
    * Op valide qui ne changerait rien au document : le serveur la sert sans écrire (ni révision, ni journal). Élément
    * déjà supprimé (par un autre appareil), note déjà retirée, point déjà à sa place (ou point / cible disparus).
    */
@@ -958,7 +967,7 @@ var ESSAIS_ = (function () {
     STATUTS: STATUTS, LIBELLES: LIBELLES, OPTIONS_STATUT: OPTIONS_STATUT, FILTRES: FILTRES, MAX: MAX,
     CHAMPS: (function () { var r = {}; Object.keys(CHAMPS).forEach(function (t) { r[t] = Object.keys(CHAMPS[t]); }); return r; })(),
     OPERATIONS: Object.keys(OPS),
-    vide: vide, appliquer: appliquer, fusionnable: fusionnable, revenu: revenu, sansEffet: sansEffet, decrire: decrire,
+    vide: vide, appliquer: appliquer, fusionnable: fusionnable, revenu: revenu, separees: separees, sansEffet: sansEffet, decrire: decrire,
     typeDe: typeDe, localiser: localiser, trouverCampagne: trouverCampagne, trouverPoint: trouverPoint, trouverEssai: trouverEssai,
     trouverCritere: trouverCritere, trouverAction: trouverAction, trouverPhoto: trouverPhoto, elementPhotos: elementPhotos,
     photosDe: photosDe, photoPresente: photoPresente,

@@ -3826,21 +3826,25 @@ await im.close();
   await conflitPuisAbandon();
   assert.equal((await serveur()).campagnes[0].site, 'Usine de Vénissieux (collègue)', 'la valeur du collègue n\'est pas écrasée');
   await s.waitForFunction(() => document.querySelector('#ess-c-site').value === 'Usine de Vénissieux (collègue)');
-  // même chose au clavier : une frappe dans « Machine », le collègue écrit « Site », Tab vers « Site » (pas de repeinture
-  // entre deux champs) ; la frappe dans « Site » finit en CONFLIT
+  // au clavier : une frappe dans « Machine », le collègue écrit « Site », Tab vers « Site » : l'écran est repeint au
+  // passage (v19 repeindreSiLibre_ : render au blur, même vers un autre champ ; comme la fiche des Interventions), « Site »
+  // montre la valeur du collègue, la frappe s'y ajoute : ni conflit ni écrasement
   await s.click('#ess-c-machine');
   await s.keyboard.press('End');
   await s.keyboard.type(' bis');
   await collegue({ operation: 'modifier', id: CMP, champs: { site: 'Usine de Vénissieux (collègue, bis)' } }, 'op-col-site-2');
   await surAppareil('d.campagnes[0].site === arg', 'Usine de Vénissieux (collègue, bis)');
+  await s.waitForTimeout(150);
+  assert.equal(await s.inputValue('#ess-c-site'), 'Usine de Vénissieux (collègue)', 'pendant la saisie dans « Machine » : rien ne bouge');
   await s.keyboard.press('Tab');
-  assert.equal(await s.evaluate(() => document.activeElement.id), 'ess-c-site');
-  assert.equal(await s.inputValue('#ess-c-site'), 'Usine de Vénissieux (collègue)');
+  await s.waitForFunction(() => document.querySelector('#ess-c-site').value === 'Usine de Vénissieux (collègue, bis)');
+  assert.equal(await s.evaluate(() => document.activeElement.id), 'ess-c-site', 'le focus suit le Tab malgré la repeinture');
   await s.keyboard.press('End');
   await s.keyboard.type(' - hall 3');
   await s.click('.ess-progression');
-  await conflitPuisAbandon();
-  assert.equal((await serveur()).campagnes[0].site, 'Usine de Vénissieux (collègue, bis)');
+  await s.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 10000 });
+  assert.equal(await s.evaluate(() => AP2.magasin.etat().conflits.length), 0, 'aucun faux conflit');
+  assert.equal((await serveur()).campagnes[0].site, 'Usine de Vénissieux (collègue, bis) - hall 3');
   assert.match((await serveur()).campagnes[0].machine, / bis$/, 'la frappe dans « Machine » est partie');
 
   // le focus sur le sélecteur de campagne, puis de projet (hors de l'écran) : la relecture est peinte en le quittant
@@ -4082,6 +4086,25 @@ await im.close();
   assert.equal(await e.evaluate(() => AP2.magasin.etat().conflits.length), 0, 'aucune fenêtre « Synchronisation »');
   const K2s = () => serveur().then(d => d.campagnes[0].points.find(p => p.id === P4.id).essais[1].criteres[1]);
   assert.equal((await K2s()).description, 'Courant P-302');
+  // le collègue mesure encore le 1er critère pendant une frappe dans le 2e ; on touche DIRECTEMENT la mesure du 1er (autre
+  // champ de l'écran) : repeint au passage (v19 : render au blur), sa valeur est montrée, la frappe s'y ajoute sans conflit
+  await e.click(k(K2, 'description'));
+  await e.keyboard.press('End');
+  await e.keyboard.type(' (secours)');
+  await collegue({ operation: 'modifier', id: K1.id, champs: { mesure: '1,7' } }, 'op-col-mesure-2');
+  await surAppareil('d.campagnes[0].points[3].essais[1].criteres[0].mesure === "1,7"');
+  await e.waitForTimeout(150);
+  assert.equal(await e.inputValue(k(K1, 'mesure')), '1,6', 'pendant la saisie : rien ne bouge');
+  await e.click(k(K1, 'mesure'));
+  await e.waitForFunction(s => document.querySelector(s).value === '1,7', k(K1, 'mesure'));
+  assert.equal(await e.evaluate(() => document.activeElement.id), 'ess-k-' + K1.id + '-mesure', 'le focus reste sur le champ touché');
+  await e.keyboard.press('End');
+  await e.keyboard.type('5');
+  await sortir();
+  assert.equal(await e.evaluate(() => AP2.magasin.etat().conflits.length), 0, 'aucun faux conflit');
+  const K1s = await serveur().then(d => d.campagnes[0].points.find(p => p.id === P4.id).essais[1].criteres[0]);
+  assert.deepEqual([K1s.mesure, (await K2s()).description], ['1,75', 'Courant P-302 (secours)']);
+  assert.equal(await texte('#ess-kstat-' + K1.id), 'Validé');
 
   // frappe dans l'attendu : ni repeinture ni curseur perdu, une seule op retenue, envoyée à la sortie du champ ;
   // statut, rouge, plage acceptée, badge et résumé de l'essai, badge du point mis à jour EN PLACE (refreshCriterionStatus)
@@ -4138,14 +4161,42 @@ await im.close();
   await e.fill(k(K2, 'mesure'), '49,5');
   await sortir();
   assert.deepEqual(await K2s().then(c => [c.forme, c.cible, c.cible2, c.tolerance, c.modeTolerance, c.unite, c.mesure, c.statutManuel]), ['egal', '50', '60', '2', 'rel', 'A', '49,5', 'auto'], 'statut manuel jamais écrit (A3)');
+  // hors ligne, une mesure tapée puis le Type « Binaire (OK/NOK) » : deux ops, jamais fondues (fondues, la règle
+  // « Critère OK/NOK » les refuserait toutes les deux) ; au retour du réseau, ni refus ni perte (v19 updateCriterion
+  // garde la mesure)
+  await e.evaluate(() => window.AP2_DEMO.reseau(true));
+  await e.fill(k(K2, 'mesure'), '50,5');
   // binaire : « OK attendu », pas de tolérance, unité vide (A8), bascule OK / NOK (re-toucher vide)
   await choisir(k(K2, 'type'), 'binaire');
+  await e.waitForFunction(() => AP2.magasin.file().length === 2);
+  assert.deepEqual((await fileEss()).map(o => [o.champs, o.etat]), [[{ mesure: '50,5' }, 'attente'], [{ type: 'binaire' }, 'attente']]);
+  await e.evaluate(() => window.AP2_DEMO.reseau(false));
+  await fileVide();
+  assert.equal(await e.evaluate(() => AP2.magasin.etat().conflits.length), 0, 'ni refus ni conflit');
+  assert.deepEqual(await K2s().then(c => [c.type, c.mesure]), ['binaire', '50,5'], 'rien de perdu');
   assert.deepEqual([await texte('#ess-crit-' + K2.id + ' .c-att'), await texte('#ess-crit-' + K2.id + ' .c-tol'), await e.innerHTML('#ess-crit-' + K2.id + ' .c-unite')], ['OK attendu', '—', '']);
   assert.equal(await e.locator('#ess-kbornes-' + K2.id).count(), 0);
+  // relecture d'un collègue attendue (la liste Type a le focus), serveur lent : OK touché, la sortie de la liste ne
+  // repeint pas l'écran en arrière avant la réponse (le document n'a pas encore le geste) ; repeint une fois revenu
+  await collegue({ operation: 'modifier', id: CMP, champs: { site: 'Usine de Vénissieux (collègue E3)' } }, 'op-col-site-e3');
+  await surAppareil('d.campagnes[0].site === arg', 'Usine de Vénissieux (collègue E3)');
+  assert.equal(await e.evaluate(() => document.activeElement.id), 'ess-k-' + K2.id + '-type');
+  await e.evaluate(cid => {
+    const brut = window.__rpcAvantLent = AP2.rpcBrut;
+    AP2.rpcBrut = (d, a, x, ms) => brut(d, a, x, ms).then(r => new Promise(ok => setTimeout(() => ok(r), a === 'appliquer' ? 300 : 0)));
+    const etat = () => (document.getElementById('ess-kstat-' + cid) || {}).textContent + ' / ' + (document.getElementById('ess-k-' + cid + '-ok') || { getAttribute: () => '' }).getAttribute('aria-pressed');
+    const vu = window.__vuOk = [etat()];
+    window.__obsOk = new MutationObserver(() => { const t = etat(); if (vu[vu.length - 1] !== t) vu.push(t); });
+    window.__obsOk.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+  }, K2.id);
   await e.click(k(K2, 'ok'));
   await e.waitForFunction(s => document.querySelector(s).getAttribute('aria-pressed') === 'true', k(K2, 'ok'));
   assert.equal(await e.evaluate(() => document.activeElement.id), 'ess-k-' + K2.id + '-ok', 'le focus reste sur la bascule');
   assert.deepEqual([await texte('#ess-kstat-' + K2.id), await texte('#ess-vsum-' + E2.id)], ['Validé', '2 OK · 0 NOK']);
+  await fileVide();
+  await e.waitForTimeout(100);
+  assert.deepEqual(await e.evaluate(() => { window.__obsOk.disconnect(); AP2.rpcBrut = window.__rpcAvantLent; return window.__vuOk; }), ['En attente / false', 'Validé / true'], 'jamais en arrière');
+  assert.equal(await e.evaluate(() => document.activeElement.id), 'ess-k-' + K2.id + '-ok', 'repeint au retour : le focus reste sur la bascule');
   await e.click(k(K2, 'ok'));
   await e.waitForFunction(s => document.querySelector(s).getAttribute('aria-pressed') === 'false', k(K2, 'ok'));
   assert.equal(await texte('#ess-kstat-' + K2.id), 'En attente');

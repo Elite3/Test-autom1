@@ -76,6 +76,29 @@ test('coalescence : la saisie d\'une mesure ne fait qu\'une op par critère (pre
   assert.deepEqual(lu(srv).campagnes[0].points[0].essais[0].criteres.map(c => c.mesure), ['12,6', '7']);
 });
 
+test('hors ligne, une mesure puis le Type « Binaire (OK/NOK) » : deux ops (jamais fondues), acceptées au retour du réseau, mesure gardée (v19 updateCriterion)', async () => {
+  const srv = serveur();
+  campagne(srv);
+  const o = await ouvert(srv);
+  couper(o);
+  await ap(o, srv, { operation: 'modifier', id: 'cri-ess-mag04', champs: { mesure: '1,6' }, avant: { mesure: '' } });
+  await ap(o, srv, { operation: 'modifier', id: 'cri-ess-mag04', champs: { type: 'binaire' }, avant: { type: 'mesurable' } });
+  assert.deepEqual(o.M.file().map(x => j(x.x.champs)), [{ mesure: '1,6' }, { type: 'binaire' }], 'fondues, la règle refuserait les deux (« Critère OK/NOK »)');
+  // un OK touché ensuite se fond dans l'op du type (même sens qu'à part)
+  await ap(o, srv, { operation: 'modifier', id: 'cri-ess-mag04', champs: { mesure: 'ok' }, avant: { mesure: '1,6' } });
+  assert.deepEqual(o.M.file().map(x => j(x.x.champs)), [{ mesure: '1,6' }, { type: 'binaire', mesure: 'ok' }]);
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), [], 'ni refus ni conflit');
+  assert.deepEqual(lu(srv).campagnes[0].points[0].essais[0].criteres.map(c => [c.type, c.mesure]), [['binaire', 'ok'], ['mesurable', '']]);
+  // sans le OK : la mesure tapée reste telle quelle sous le nouveau type, comme en v19
+  couper(o);
+  await ap(o, srv, { operation: 'modifier', id: 'cri-ess-mag05', champs: { mesure: '1,6' }, avant: { mesure: '' } });
+  await ap(o, srv, { operation: 'modifier', id: 'cri-ess-mag05', champs: { type: 'binaire' }, avant: { type: 'mesurable' } });
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), []);
+  assert.deepEqual(lu(srv).campagnes[0].points[0].essais[0].criteres[1], { ...lu(srv).campagnes[0].points[0].essais[0].criteres[1], type: 'binaire', mesure: '1,6' });
+});
+
 test('valeur revenue : « 1 » puis effacé (mesure), statut forcé puis rendu à « auto » → aucune op en file, rien n\'est envoyé (revenu reçoit l\'op)', async () => {
   const srv = serveur();
   campagne(srv);
