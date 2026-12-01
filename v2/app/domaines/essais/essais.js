@@ -246,7 +246,9 @@
       return (ecr ? bientot('E8', '⚡<span class="ess-lib"> Essais de boucles</span>', 'Importer le CSV d\'une campagne d\'essais de boucles : une fiche par écart, un récapitulatif nommé pour les conformes', 'ess-boucles') : '') +
         (ecr && c ? bientot('E8', '✍<span class="ess-lib"> Relevé à la main</span>', 'Relever les boucles à la main, repère par repère — même contrôle et mêmes fiches que l\'import', 'ess-releve') : '') +
         (c ? bientot('E6', '📚<span class="ess-lib"> Dossier complet</span>', 'Dossier complet avec toutes les preuves — pour diffusion (la révision monte) ou pour relecture (elle reste)', 'ess-dossier') +
-          '<a class="ess-aide" href="#aide/essais/essais-dossier" title="Aide" aria-label="Aide : dossier PDF">?</a>' : '') +
+          // son « ? » aussi, tant que la section d'aide « essais-dossier » n'existe pas (elle arrive avec E6) : sinon il
+          // ouvrirait en silence le haut du chapitre Essais
+          '<a class="ess-aide" href="#aide/essais/essais-dossier" aria-disabled="true" data-tranche="E6" title="Arrive avec la tranche E6" aria-label="Aide : dossier PDF">?</a>' : '') +
         // title v19 sans « historique, pièces » tant qu'ils sont reportés (il dirait faux, plan § 7)
         '<button class="btn petit" type="button" id="ess-plus" aria-haspopup="true" aria-expanded="false" aria-controls="ess-plus-menu" aria-label="Autres actions" title="Autres actions : importer, exporter, IA, punch list, archiver">⋯</button>' +
         '<div class="ess-plus-menu" id="ess-plus-menu" hidden>' +

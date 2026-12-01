@@ -3465,6 +3465,11 @@ await im.close();
   assert.deepEqual(await e.$$eval('#ess-actions > *:not(.ess-plus-menu)', l => l.map(x => x.textContent.trim())), ['⚡ Essais de boucles', '⋯']);
   assert.deepEqual(await e.$$eval('#ess-plus-menu .btn', l => l.map(x => x.textContent)), ['↓ Importer', '↑ Exporter', '🤖 IA']);
   assert.equal(await e.textContent('#ess-campagne'), '— aucune campagne —');
+  // 🗑 Archiver le projet sans campagne : pas de « et ses 0 campagne(s) » (v19 E:1534-1536, n > 0)
+  await e.click('#ess-archiver');
+  assert.match(await e.textContent('.modale p'), /^Archiver le projet "[^"]+" \? Les données ne sont jamais supprimées/);
+  await e.click('.modale button:text-is("Annuler")');
+  await e.waitForSelector('.modale', { state: 'detached' });
   await e.click('#ess-creer-campagne');
   await e.waitForSelector('.modale label:has-text("Nom de la campagne :")');
   await e.click('.modale button:text-is("OK")');
@@ -3501,8 +3506,14 @@ await im.close();
   assert.deepEqual(await e.$$eval('#ess-actions > [data-tranche]', l => l.map(x => [x.getAttribute('aria-disabled'), x.title, x.getAttribute('aria-label')])), [
     ['true', 'Arrive avec la tranche E8', 'Importer le CSV d\'une campagne d\'essais de boucles : une fiche par écart, un récapitulatif nommé pour les conformes'],
     ['true', 'Arrive avec la tranche E8', 'Relever les boucles à la main, repère par repère — même contrôle et mêmes fiches que l\'import'],
-    ['true', 'Arrive avec la tranche E6', 'Dossier complet avec toutes les preuves — pour diffusion (la révision monte) ou pour relecture (elle reste)']]);
-  assert.equal(await e.getAttribute('#ess-actions > .ess-aide', 'aria-label'), 'Aide : dossier PDF');
+    ['true', 'Arrive avec la tranche E6', 'Dossier complet avec toutes les preuves — pour diffusion (la révision monte) ou pour relecture (elle reste)'],
+    ['true', 'Arrive avec la tranche E6', 'Aide : dossier PDF']]);
+  // son « ? » : grisé comme 📚 tant que la section d'aide « essais-dossier » n'existe pas (E6) ; un appui le dit, sans partir
+  assert.deepEqual(await e.$eval('#ess-actions > .ess-aide', a => [a.getAttribute('aria-disabled'), a.dataset.tranche, a.title]), ['true', 'E6', 'Arrive avec la tranche E6']);
+  const avantAide = e.url();
+  await e.click('#ess-actions > .ess-aide', { force: true });
+  await e.waitForSelector('.toast:has-text("Arrive avec la tranche E6")');
+  assert.equal(e.url(), avantAide, '« ? » du dossier : on reste sur la page');
   await e.click('#ess-actions .ess-boucles', { force: true });   // aria-disabled : Playwright le croit inactif, le doigt non
   await e.waitForSelector('.toast:has-text("Arrive avec la tranche E8")');
   assert.equal(await fileVide(), 0, 'un geste grisé n\'écrit rien');
