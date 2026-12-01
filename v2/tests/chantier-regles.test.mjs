@@ -74,6 +74,12 @@ test('forçages, notes promues, rendez-vous et mails rattachés', () => {
   assert.equal(d.notes[0].promu, d.actions[0].id);
   appliquer(d, { operation: 'poserForcage', adresse: '%M10.0' });
   assert.equal(d.forcages[1].motif, '', 'motif / risque facultatif, comme en v19');
+  // N7 (v19 ckPoser) : « Posé par » vide s'il n'est pas saisi (pas d'adresse de l'utilisateur), 80 caractères au plus
+  assert.equal(d.forcages[1].posePar, '', 'sans saisie, pas de « · par tech »');
+  assert.equal(d.forcages[1].pose.par, 'tech@x.fr', 'la trace garde qui a fait le geste');
+  appliquer(d, { operation: 'poserForcage', adresse: '%M10.1', posePar: 'P'.repeat(80) });
+  assert.equal(d.forcages[2].posePar.length, 80);
+  assert.throws(() => appliquer(d, { operation: 'poserForcage', adresse: '%M10.2', posePar: 'P'.repeat(81) }), /posé par.*80/);
   const ev = { id: 'evt1', titre: 'Réunion 24-117', debut: '2026-12-01T09:00:00Z', fin: '2026-12-01T10:00:00Z', lieu: 'Saint-Fons' };
   appliquer(d, { operation: 'rattacherRdv', evenement: ev });
   assert.throws(() => appliquer(d, { operation: 'rattacherRdv', evenement: ev }), /déjà rattaché/);
@@ -102,7 +108,17 @@ test('Cockpit : après-demain toujours « Cette semaine », semaine prochaine, p
   assert.equal(C.semaineProchaine(act('2026-12-13'), SAMEDI), true, 'dimanche prochain');
   assert.equal(C.semaineProchaine(act('2026-12-14'), SAMEDI), false);
   assert.equal(C.semaineProchaine(act('2026-12-07'), LUNDI), true, 'lundi prochain vu d\'un lundi');
-  assert.equal(C.semaineProchaine(act('2026-12-08', 'en-cours'), SAMEDI), false, 'en cours : déjà dans sa rubrique');
+  // N9 (v19 synMesurerChantier_) : une action en cours datée est rangée par son échéance au Cockpit (rubriques et dues)
+  assert.equal(C.etatCockpit(act(SAMEDI, 'en-cours'), SAMEDI), 'aujourdhui', 'en cours pour aujourd\'hui : rubrique Aujourd\'hui');
+  assert.equal(C.etatCockpit(act('2026-12-06', 'en-cours'), SAMEDI), 'demain');
+  assert.equal(C.etatCockpit(act('2026-12-07', 'en-cours'), SAMEDI), 'semaine', 'après-demain : Cette semaine');
+  assert.equal(C.etatCockpit(act('2026-12-03', 'en-cours'), LUNDI), 'semaine');
+  assert.equal(C.etatCockpit(act('2026-12-08', 'en-cours'), SAMEDI), 'plustard');
+  assert.equal(C.semaineProchaine(act('2026-12-08', 'en-cours'), SAMEDI), true, 'en cours la semaine prochaine : À surveiller (v19 plusLoin)');
+  assert.equal(C.etatCockpit(act('2026-12-20', 'en-cours'), SAMEDI), 'encours', 'au-delà : rubrique En cours (ajout v2)');
+  assert.equal(C.etatCockpit(act('2026-12-01', 'en-cours'), SAMEDI), 'encours', 'échéance passée : jamais « en retard » (v19), rubrique En cours');
+  assert.equal(C.etatCockpit(act(null, 'en-cours'), SAMEDI), 'encours', 'sans échéance : rubrique En cours');
+  assert.equal(C.etat(act(SAMEDI, 'en-cours'), SAMEDI), 'encours', 'le Suivi garde son classement');
   const d = C.vide('24-117', 'prj-a'), maintenant = Date.parse('2026-11-30T08:00:00Z');
   C.appliquer(d, { operation: 'ajouterAction', texte: 'A' }, { par: 'x', le: '2026-10-20T08:00:00.000Z', op: 'op-d1' });
   assert.deepEqual(J(C.dormant(d, maintenant)), { ouvertes: 1, jours: 41 });
@@ -350,6 +366,73 @@ test('C1 emettreCR : n°, heure de l\'appareil et contenu imprimé gardés tels 
   assert.equal(d.cr.prochainNumero, 2, 'v19 : les suivants continuent à partir du n° repris');
   op({ operation: 'noterPdfCR', id: d.cr.emis[3].id, fichier: 'f9', nom: 'x.html', lien: 'https://drive.google.com/file/d/f9', voie: 'html' }, 'op-pdfh');
   assert.equal(d.cr.emis[3].pdf.voie, 'html');
+});
+
+test('N1 « nouveau » après un CR imprimé hors ligne ou à une horloge décalée : jugé sur ce qui a été imprimé, pas sur l\'heure de l\'appareil', () => {
+  const op = (doc, x, o, le) => C.appliquer(doc, x, { par: 'tech@x.fr', le, op: o });
+  // Serveur : CR n°1 la veille, deux actions ouvertes
+  const d = C.vide('24-117', 'prj-a');
+  op(d, { operation: 'ajouterAction', texte: 'Ancienne', echeance: '2026-12-03' }, 'op-a0', '2026-11-30T08:00:00.000Z');
+  op(d, { operation: 'ajouterAction', texte: 'À clore', echeance: '2026-12-04' }, 'op-a1', '2026-11-30T08:10:00.000Z');
+  op(d, { operation: 'emettreCR' }, 'op-cr1', '2026-11-30T09:00:00.000Z');
+  // Appareil hors ligne : à 10 h, une action, une clôture, un report, une note ; CR n°2 imprimé à 10 h 05
+  const gestes = [
+    [{ operation: 'ajouterAction', texte: 'Saisie hors ligne' }, 'op-h1'],
+    [{ operation: 'terminerAction', id: 'act-a1' }, 'op-h2'],
+    [{ operation: 'reporterAction', id: 'act-a0', vers: '2026-12-10' }, 'op-h3'],
+    [{ operation: 'commenterAction', id: 'act-a0', texte: 'Vu avec le client' }, 'op-h4']
+  ];
+  const local = J(d);
+  gestes.forEach(([x, o]) => op(local, x, o, '2026-12-01T10:00:00.000Z'));
+  const imprime = C.contenuCR(local, '2026-12-01', '2026-12-01T10:05:00.000Z');
+  // pendant ce temps, un collègue écrit en ligne à 12 h (après l'impression, pas dans le CR n°2)
+  op(d, { operation: 'ajouterAction', texte: 'Du collègue' }, 'op-c1', '2026-12-01T12:00:00.000Z');
+  // synchro à 17 h 30 : le serveur pose SES heures, puis reçoit l'émission imprimée à 10 h 05
+  gestes.forEach(([x, o], i) => op(d, x, o, '2026-12-01T17:30:0' + i + '.000Z'));
+  op(d, { operation: 'emettreCR', numero: 2, le: '2026-12-01T10:05:00.000Z', aujourdhui: '2026-12-01', instantane: imprime }, 'op-cr2', '2026-12-01T17:30:05.000Z');
+  const e = C.dernierCR(d);
+  assert.equal(e.le, '2026-12-01T10:05:00.000Z', 'heure imprimée gardée pour l\'affichage');
+  assert.equal(e.ref, '2026-12-01T17:30:05.000Z', 'référence = heure du serveur à l\'émission');
+  const c3 = C.contenuCR(d, '2026-12-02', '2026-12-02T09:00:00.000Z');
+  const l = t => c3.requises.concat(c3.terminees).find(r => r.texte === t);
+  assert.equal(l('Saisie hors ligne').nouveau, false, 'imprimée au CR n°2 : plus « NOUVEAU » au n°3');
+  assert.equal(l('À clore').cloturee, false, 'clôture imprimée au CR n°2 : plus « ● clôturée »');
+  assert.equal(l('Ancienne').etait, null, 'report imprimé au CR n°2 : plus « ● était le »');
+  assert.equal(l('Ancienne').notes[0].nouveau, false, 'note imprimée au CR n°2');
+  assert.equal(l('Du collègue').nouveau, true, 'écrite par un collègue et absente du CR imprimé : nouvelle');
+  const m = C.depuisCR(d);
+  assert.equal(m.nouveau(d.actions.find(a => a.texte === 'Saisie hors ligne')), false, 'plus rouge dans le Suivi');
+  assert.equal(m.noteNouvelle(d.actions[0].notes[0], d.actions[0]), false);
+  // après le CR n°2 (heure serveur), une clôture et un report : marqués
+  op(d, { operation: 'terminerAction', id: 'act-a0' }, 'op-t9', '2026-12-01T18:00:00.000Z');
+  op(d, { operation: 'commenterAction', id: 'act-a0', texte: 'Fait' }, 'op-n9', '2026-12-01T18:01:00.000Z');
+  const c4 = C.contenuCR(d, '2026-12-02', '2026-12-02T09:00:00.000Z');
+  const a0 = c4.terminees.find(r => r.texte === 'Ancienne');
+  assert.equal(a0.cloturee, true);
+  assert.deepEqual(J(a0.notes.map(n => n.nouveau)), [false, true]);
+
+  // Horloge de l'appareil en RETARD de 3 min, en ligne : l'action imprimée ne redevient pas nouvelle
+  const r = C.vide('24-117', 'prj-b');
+  op(r, { operation: 'emettreCR' }, 'op-r1', '2026-11-30T09:00:00.000Z');
+  op(r, { operation: 'ajouterAction', texte: 'B', echeance: '2026-12-05' }, 'op-r2', '2026-12-01T10:04:00.000Z');
+  op(r, { operation: 'reporterAction', id: 'act-r2', vers: '2026-12-08' }, 'op-r3', '2026-12-01T10:04:30.000Z');
+  op(r, { operation: 'emettreCR', numero: 2, le: '2026-12-01T10:02:00.000Z', instantane: C.contenuCR(r, '2026-12-01', '2026-12-01T10:02:00.000Z') }, 'op-r4', '2026-12-01T10:05:00.000Z');
+  const br = C.contenuCR(r, '2026-12-02', '2026-12-02T09:00:00.000Z').requises[0];
+  assert.equal(br.nouveau, false, 'horloge en retard : B imprimée n\'est plus nouvelle');
+  assert.equal(br.etait, null, 'horloge en retard : le report imprimé n\'est plus « était le »');
+
+  // Horloge de l'appareil en AVANCE de 10 min : ce qu'un collègue écrit juste après l'émission reste rouge
+  const v = C.vide('24-117', 'prj-c');
+  op(v, { operation: 'ajouterAction', texte: 'Imprimée', echeance: '2026-12-05' }, 'op-v1', '2026-12-01T09:00:00.000Z');
+  op(v, { operation: 'emettreCR' }, 'op-v0', '2026-12-01T09:30:00.000Z');
+  op(v, { operation: 'emettreCR', numero: 2, le: '2026-12-01T10:10:00.000Z', instantane: C.contenuCR(v, '2026-12-01', '2026-12-01T10:10:00.000Z') }, 'op-v2', '2026-12-01T10:00:00.000Z');
+  op(v, { operation: 'ajouterAction', texte: 'Juste après' }, 'op-v3', '2026-12-01T10:03:00.000Z');
+  op(v, { operation: 'terminerAction', id: 'act-v1' }, 'op-v4', '2026-12-01T10:04:00.000Z');
+  const cv = C.contenuCR(v, '2026-12-02', '2026-12-02T09:00:00.000Z');
+  assert.equal(cv.requises.find(x => x.texte === 'Juste après').nouveau, true, 'horloge en avance : l\'ajout du collègue reste nouveau');
+  assert.equal(cv.requises.find(x => x.texte === 'Juste après').notes.length, 0);
+  assert.equal(cv.terminees.find(x => x.texte === 'Imprimée').cloturee, true, 'horloge en avance : la clôture d\'après l\'émission est marquée');
+  assert.equal(cv.requises.find(x => x.texte === 'Imprimée'), undefined);
 });
 
 test('Suivi : ordre v19 (retard, en cours, à valider, à faire, planifié, puis échéance) ; terminées les plus récentes d\'abord', () => {

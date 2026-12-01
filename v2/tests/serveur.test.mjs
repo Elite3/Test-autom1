@@ -214,6 +214,13 @@ test('agenda et mails : lecture seule de l\'utilisateur, refus d\'autorisation e
   assert.deepEqual(m[0].codes, ['24-117']);
   assert.match(env.etat.derniereRecherche, /^newer_than:14d \("24-117" OR "25-031"\)$/, 'code invalide écarté de la requête');
   assert.deepEqual(appel(env, 'mails', 'lies', { codes: [] }).r, []);
+  // N4 : tous les codes que la règle des affaires permet (v19 : 1 à 40 caractères), et eux seuls
+  const long = 'CHANTIER-SAINT-FONS-2026-LIGNE-B.ETAPE-3';
+  assert.equal(long.length, 40);
+  env.etat.fils = [{ id: 't2', sujet: 'Point ' + long + ' et X', de: 'client@x.fr', date: new Date(), corps: '…' }];
+  const m2 = appel(env, 'mails', 'lies', { codes: [long, 'X', 'DEFAUT', 'ZZ-24-117', 'A_B'] }).r;
+  assert.match(env.etat.derniereRecherche, new RegExp('^newer_than:14d \\("' + long.replace(/\./g, '\\.') + '" OR "X"\\)$'), 'codes de 40 et d\'1 caractère gardés ; réservés et non normalisés écartés');
+  assert.deepEqual(m2[0].codes, [long, 'X']);
 });
 
 test('compte rendu : émission puis dépôt du PDF sur Drive, rejouable sans doublon', () => {

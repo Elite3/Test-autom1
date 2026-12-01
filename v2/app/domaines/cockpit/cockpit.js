@@ -1,7 +1,8 @@
 /* Cockpit : l'écran « quoi faire maintenant » (Bureau et Terrain), déroulé de la v19 (AT_Suivi ckPoser_) :
    bandeau (date, retards, prochain rendez-vous), forçages actifs et « ＋ Poser un shunt », 7 indicateurs, puis deux
    colonnes : filtre « Lignes », rubriques par échéance regroupées par projet, « ⚠ À surveiller » ; Journal, Agenda.
-   Ajouts v2 (ARCHITECTURE § 11) : filtre par affaire, saisie rapide, rubrique « En cours », mails liés.
+   Ajouts v2 (ARCHITECTURE § 11) : filtre par affaire, saisie rapide, rubrique « En cours » (actions en cours non datées,
+   en retard ou lointaines : les autres sont rangées par échéance, comme en v19), mails liés.
    Les données viennent du magasin (préchargées) : le Cockpit reste consultable et utilisable hors ligne ; l'agenda
    et les mails affichent alors leur dernière copie. */
 (function () {
@@ -220,7 +221,7 @@
       }
       if (formShunt) g.appendChild(ui.el('<div class="corps form-ck">' + choixProjet('sh-projet') + champ('sh-zone', 'Zone / équipement') + champ('sh-automate', 'Automate / CPU') +
         champ('sh-adresse', 'Adresse / mnémonique *', { req: true, max: 160 }) + choix('sh-type', 'Type', CU.choixTypesForcage(), 'forcage') +
-        champ('sh-valeur', 'Valeur forcée') + champ('sh-motif', 'Motif / risque', { large: true, zone: true, max: 500 }) + champ('sh-auteur', 'Posé par', { max: 40 }) +
+        champ('sh-valeur', 'Valeur forcée') + champ('sh-motif', 'Motif / risque', { large: true, zone: true, max: 500 }) + champ('sh-auteur', 'Posé par', { max: 80 }) +
         '<div class="rang large"><button class="btn petit prim" type="button" data-ck="poser">Poser</button><button class="btn petit" type="button" data-ck="fermer">Annuler</button></div></div>'));
       if (etats['form|shunt']) g.appendChild(ui.el('<div class="corps">' + etatHtml('form|shunt') + '</div>'));
       actifs.forEach(function (o, i) {

@@ -368,6 +368,7 @@ await k.waitForSelector('#forcages >> text=⚠ Choisis le projet et remplis l\'a
 await k.selectOption('[data-ckc="sh-projet"]', { label: '24-117 · TRAITEMENT EAUX' });
 await k.fill('[data-ckc="sh-adresse"]', '%M20.1');
 await k.selectOption('[data-ckc="sh-type"]', { label: 'Défaut inhibé' });
+assert.equal(await k.$eval('[data-ckc="sh-auteur"]', s => s.maxLength), 80, 'N7 : « Posé par » 80 caractères (v19)');
 await k.fill('[data-ckc="sh-auteur"]', 'Paul');
 await k.click('#forcages button:text-is("Poser")');
 await k.waitForSelector('#forcages:has-text("⚠ Forçages actifs") >> text=%M20.1');

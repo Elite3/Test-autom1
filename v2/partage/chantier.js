@@ -11,7 +11,7 @@ var CHANTIER_ = (function () {
   var LIBELLES_FORCAGE = { forcage: 'Forçage', shunt: 'Shunt', pontage: 'Pontage', simulation: 'Simulation', inhibition: 'Défaut inhibé', autre: 'Autre' };
   /** Au-delà de ce nombre de jours sans écriture, un projet qui a des actions ouvertes « dort » (v19 OUBLI_JOURS_DORMANT). */
   var JOURS_DORMANT = 30;
-  var MAX = { texte: 2000, responsable: 40, note: 2000, champ: 200, photos: 100, supprimees: 30, import: 500, notesImport: 50, instantane: 1000000 };
+  var MAX = { texte: 2000, responsable: 40, posePar: 80, note: 2000, champ: 200, photos: 100, supprimees: 30, import: 500, notesImport: 50, instantane: 1000000 };
 
   function Refus(message) { var e = new Error(message); e.saisie = true; return e; }
   function a(o, k) { return o !== null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k); }
@@ -122,6 +122,24 @@ var CHANTIER_ = (function () {
     });
     c.compte = compteCR(c.requises, c.terminees, c.journal);
     return c;
+  }
+  /**
+   * État imprimé d'un CR (v19 crEmettre_ etat) : { id: [statut, échéance] } pour chaque action, info ('info') et note
+   * ('note') du contenu imprimé. Lu par depuisCR : ce qui était imprimé n'est plus « nouveau », quelle que soit l'heure
+   * que le serveur a posée en recevant la saisie (hors ligne, horloge de l'appareil décalée).
+   */
+  function vusDe(c) {
+    var vus = {}, n = 0;
+    var noter = function (id, v) { if (typeof id === 'string' && id && n < 20000 && !a(vus, id.slice(0, 200))) { vus[id.slice(0, 200)] = v; n++; } };
+    var lignes = function (l, info) {
+      (Array.isArray(l) ? l : []).forEach(function (z) {
+        if (!z || typeof z !== 'object') return;
+        noter(z.id, info ? ['info', ''] : [String(z.statut || '').slice(0, 20), /^\d{4}-\d{2}-\d{2}$/.test(String(z.echeance || '')) ? String(z.echeance) : '']);
+        (Array.isArray(z.notes) ? z.notes : []).forEach(function (nt) { if (nt && typeof nt === 'object') noter(nt.id, ['note', '']); });
+      });
+    };
+    lignes(c.requises); lignes(c.terminees); lignes(c.journal, true);
+    return vus;
   }
   function compteCR(requises, terminees, journal) {
     return { requises: requises.length, terminees: terminees.length, notes: journal.length, clotures: terminees.filter(function (z) { return z.cloturee; }).length,
@@ -299,11 +317,12 @@ var CHANTIER_ = (function () {
     },
     poserForcage: function (doc, x, ctx) {
       var type = TYPES_FORCAGE.indexOf(x.type) >= 0 ? x.type : 'forcage';
-      // Comme en v19 : seule l'adresse / mnémonique est obligatoire.
+      // Comme en v19 (AT_Suivi ckPoser) : seule l'adresse / mnémonique est obligatoire ; « Posé par » (80 caractères) reste
+      // vide s'il n'est pas saisi (la trace pose.par garde qui a fait le geste).
       doc.forcages.push({
         id: ctx.id('frc'), type: type, adresse: txt(x.adresse, 'adresse / mnémonique', MAX.champ, true), automate: txt(x.automate, 'automate', MAX.champ),
         zone: txt(x.zone, 'zone / équipement', MAX.champ), valeur: txt(x.valeur, 'valeur forcée', MAX.champ), motif: txt(x.motif, 'motif / risque', MAX.note),
-        posePar: txt(x.posePar, 'posé par', MAX.responsable) || ctx.par, pose: { par: ctx.par, le: ctx.le }, leve: null
+        posePar: txt(x.posePar, 'posé par', MAX.posePar), pose: { par: ctx.par, le: ctx.le }, leve: null
       });
     },
     leverForcage: function (doc, x, ctx) {
@@ -382,7 +401,9 @@ var CHANTIER_ = (function () {
       var n = parseInt(x.numero, 10), numero = n >= 1 && n <= 9999 ? n : cr.prochainNumero;
       var deja = cr.emis.some(function (e) { return e.numero === numero; });
       var contenu = instantaneRecu(x.instantane, doc, numero, le) || contenuCR(doc, jour, le);
-      var e = { id: ctx.id('cr'), numero: numero, le: le, par: ctx.par, libelle: String(contenu.libelle || ''), presents: String(contenu.presents || ''), prochaine: String(contenu.prochaine || ''),
+      // le = heure imprimée (affichage, nom du PDF) ; ref = heure du serveur à l'émission ; vus = état imprimé de chaque
+      // élément et note (v19 crEmettre_ etat) : le rouge du CR suivant se juge sur eux, jamais sur l'heure de l'appareil.
+      var e = { id: ctx.id('cr'), numero: numero, le: le, ref: ctx.le, vus: vusDe(contenu), par: ctx.par, libelle: String(contenu.libelle || ''), presents: String(contenu.presents || ''), prochaine: String(contenu.prochaine || ''),
         compte: contenu.compte, instantane: contenu, pdf: null };
       // v19 « (n° repris volontairement) » : numéro déjà émis, repris par « ✎ n° » avant d'imprimer
       if (deja && x.reprise === true) e.reprise = true;
@@ -474,17 +495,45 @@ var CHANTIER_ = (function () {
 
   /* ---------- Compte rendu ---------- */
   function dernierCR(doc) { var e = (doc.cr && doc.cr.emis) || []; return e.length ? e[e.length - 1] : null; }
-  /** Marquages par rapport au dernier CR émis. Sans CR émis, tout est « nouveau » dans le suivi, mais rien n'est marqué au CR n°1. */
+  /**
+   * Marquages par rapport au dernier CR émis. Sans CR émis, tout est « nouveau » dans le suivi, mais rien n'est marqué au CR n°1.
+   * Comme en v19 (crChangements_, isNew remis à zéro à l'émission), on compare à ce qui a été imprimé (e.vus) : nouveau =
+   * absent du CR imprimé ; clôturée = terminée, et pas terminée au CR ; « était le » = échéance imprimée, changée depuis.
+   * Pour ce qui n'était pas dans le CR (archivé alors, ou créé après), la référence est l'heure du SERVEUR à l'émission
+   * (e.ref), comparable aux dates posées par le serveur ; jamais l'heure de l'appareil (e.le), qui peut être celle d'une
+   * impression hors ligne ou d'une horloge décalée. Un CR sans e.vus (ancien) se juge sur e.le.
+   */
   function depuisCR(doc) {
     var d = dernierCR(doc), depuis = d ? d.le : '';
+    var vus = d && d.vus && typeof d.vus === 'object' ? d.vus : null, ref = d ? String(d.ref || d.le) : '', borne = vus ? ref : depuis;
+    var vu = function (id) { return vus && typeof id === 'string' && a(vus, id) && Array.isArray(vus[id]) ? vus[id] : null; };
     return {
       dernier: d,
-      nouveau: function (el) { return !d || String(el.cree && el.cree.le || el.le || '') > depuis; },
-      cloturee: function (act) { return !!(d && act.termine && act.termine.le > depuis); },
+      nouveau: function (el) {
+        if (!d) return true;
+        var t = String(el.cree && el.cree.le || el.le || '');
+        if (!vus) return t > depuis;
+        if (vu(el.id)) return false;
+        return !el.archive || t > ref;   // absent du CR : créé après, ou pas encore connu de l'appareil (v19 : isNew gardé)
+      },
+      /** Note d'un élément : nouvelle si elle n'était pas imprimée (élément imprimé) ou postérieure à l'émission (sinon). */
+      noteNouvelle: function (n, el) {
+        if (!d) return true;
+        if (!vus) return String(n.le || '') > depuis;
+        if (vu(n.id)) return false;
+        return el && vu(el.id) ? true : String(n.le || '') > ref;
+      },
+      cloturee: function (act) {
+        if (!d || !act.termine) return false;
+        var s = vu(act.id);
+        return s ? s[0] !== 'termine' : String(act.termine.le) > borne;
+      },
       /** Échéance d'avant les reports faits depuis le dernier CR (« était le … »), ou null. */
       etait: function (act) {
         if (!d) return null;
-        var r = (act.reports || []).filter(function (x) { return x.le > depuis; });
+        var s = vu(act.id);
+        if (s) return s[1] && act.echeance && s[1] !== act.echeance ? s[1] : null;
+        var r = (act.reports || []).filter(function (x) { return x.le > borne; });
         return r.length && r[0].de !== act.echeance ? r[0].de : null;
       }
     };
@@ -504,7 +553,7 @@ var CHANTIER_ = (function () {
     var cr = doc.cr || { presents: '', prochaine: '', libelle: '', prochainNumero: 1, emis: [] }, m = depuisCR(doc), premier = !m.dernier;
     var depuis = m.dernier ? m.dernier.le : '';
     // Notes (fil de commentaires) et photos de chaque élément, reprises sous la ligne dans le CR.
-    var notesDe = function (el) { return filNotes(el.notes).map(function (n) { return { texte: n.texte, par: n.par, le: n.le, reponseA: n.reponseA || null, nouveau: !premier && String(n.le) > depuis }; }); };
+    var notesDe = function (el) { return filNotes(el.notes).map(function (n) { return { id: n.id, texte: n.texte, par: n.par, le: n.le, reponseA: n.reponseA || null, nouveau: !premier && m.noteNouvelle(n, el) }; }); };
     var ligne = function (act) {
       return { id: act.id, texte: act.texte, responsable: act.responsable || '', echeance: act.echeance || null, statut: act.statut, etat: etat(act, aujourdhui),
         reports: (act.reports || []).filter(function (r) { return r.a > r.de; }).length, echeanceInitiale: act.echeanceInitiale || null,
@@ -614,9 +663,18 @@ var CHANTIER_ = (function () {
   /**
    * Rubrique du Cockpit : l'état, sauf qu'après-demain est toujours dans « Cette semaine », même quand la semaine finit
    * avant (v19 : proche = aujourd'hui, demain, après-demain). Le Suivi garde etat().
+   * Une action EN COURS datée d'aujourd'hui ou plus tard est rangée par son échéance, comme les autres (v19
+   * synMesurerChantier_ : proche / plus, donc Aujourd'hui, Demain, Cette semaine, semaine prochaine, et dues dans
+   * l'agenda) ; jamais « en retard » (v19 classerAction_). La rubrique « En cours » (ajout v2) garde les autres : sans
+   * échéance, échéance passée, ou au-delà de la semaine prochaine.
    */
   function etatCockpit(act, aujourdhui) {
     var e = etat(act, aujourdhui);
+    if (e === 'encours') {
+      if (!act.echeance || act.echeance < aujourdhui) return e;
+      var d = etatCockpit({ type: act.type, statut: 'a-faire', echeance: act.echeance }, aujourdhui);
+      return d !== 'plustard' || act.echeance <= plusJours(finSemaine(aujourdhui), 7) ? d : e;
+    }
     return e === 'plustard' && act.echeance === plusJours(aujourdhui, 2) ? 'semaine' : e;
   }
   /** Action de la semaine prochaine (« ⚠ À surveiller » du Cockpit) : échéance après cette semaine et au plus tard dimanche prochain. */

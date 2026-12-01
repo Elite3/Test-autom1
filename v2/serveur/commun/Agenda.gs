@@ -32,8 +32,10 @@ var Mails_ = {
    * x = { codes: ['24-117', …], jours: 14 } → [{ threadId, sujet, de, date, extrait, lien, codes: [...] }]
    */
   lies: function (x) {
+    // Codes d'affaire valides selon la règle partagée (v19 AFFAIRE.code / refus : 1 à 40 caractères [A-Z0-9.-]) ;
+    // un texte non normalisé est écarté (jamais de guillemet dans la requête Gmail).
     var codes = (Array.isArray(x.codes) ? x.codes : []).map(function (c) { return String(c).toUpperCase(); })
-      .filter(function (c) { return /^[A-Z0-9][A-Z0-9._-]{1,30}$/.test(c); }).slice(0, 40);
+      .filter(function (c) { return AFFAIRES_.refusCode(c) === ''; }).slice(0, 40);
     if (!codes.length) return [];
     var jours = Math.min(Math.max(parseInt(x.jours, 10) || 14, 1), 90);
     var requete = 'newer_than:' + jours + 'd (' + codes.map(function (c) { return '"' + c + '"'; }).join(' OR ') + ')';

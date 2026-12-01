@@ -156,6 +156,9 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 - la transparence d'une capture PNG devient blanche (noire en v19) ;
 - Suivi chantier : ↩ Annuler ne revient pas sur une photo (ajout, légende, suppression : fichiers Drive) ; une action supprimée garde ses photos et ↩ la remet avec elles (copie des 30 dernières suppressions dans le document) ;
 - Suivi chantier : une note de l'agenda liée à un rendez-vous apparaît sous ce rendez-vous et dans « Notes du journal à traiter » (comme en v19).
+- CR du projet, rouge « nouveau / ● clôturée / ● était le » (N1) : jugé, comme en v19 (`etat` de crEmettre_), sur ce qui a été imprimé (`e.vus` : statut et échéance de chaque élément, notes), et pour ce qui n'y était pas sur l'heure du serveur à l'émission (`e.ref`) ; `e.le` (heure de l'appareil) ne sert qu'à l'affichage, au nom du PDF et à « édité le ». Un CR imprimé hors ligne ou à une horloge décalée ne laisse donc rien en rouge à tort ; ce qu'un collègue a écrit et que l'appareil n'avait pas encore reste « nouveau » au CR suivant (v19 : isNew gardé).
+- Cockpit, rubrique « En cours » (ajout v2, N9) : une action en cours datée d'aujourd'hui ou plus tard est rangée par son échéance (Aujourd'hui, Demain, Cette semaine, « 📅 Semaine prochaine » d'À surveiller) et compte dans les « ⚠ N actions dues » de l'agenda, comme en v19 (synMesurerChantier_) ; « Sous 3 j » mène donc à toutes ses lignes. « En cours » ne garde que les autres actions en cours : sans échéance, échéance passée (jamais « en retard », comme en v19) ou au-delà de la semaine prochaine (absentes du Cockpit v19).
+- Pose d'un shunt : « Posé par » (80 caractères) reste vide s'il n'est pas saisi, comme en v19 ; la trace `pose.par` garde l'auteur du geste.
 
 ## 8. Prochaines étapes, dans l'ordre proposé
 

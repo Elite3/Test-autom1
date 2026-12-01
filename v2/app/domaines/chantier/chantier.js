@@ -446,7 +446,7 @@
     /** Fil de notes d'un élément (v19) : notes datées, réponses « ↳ », « ↳ répondre » toujours là, × pour supprimer (sans confirmation). */
     function panneauNotes(a, m) {
       if (!notesOuvertes[a.id]) return '';
-      var ecr = ctx.peut('ecriture'), depuis = m.dernier ? m.dernier.le : '';
+      var ecr = ctx.peut('ecriture');
       var fil = CHANTIER_.filNotes(a.notes), html = '';
       var date = function (n) { var d = new Date(n.le); return isNaN(d) ? '' : CU.jourMois(n.le) + (n.reponseA ? '' : ' ' + ui.heure(n.le)); };
       var ligneReponse = function (id) {
@@ -454,7 +454,7 @@
           (ecr && reponsesOuvertes[id] ? '<form class="saisie-note" data-reponse-a="' + esc(id) + '" data-pour="' + esc(a.id) + '"><input type="text" maxlength="2000" placeholder="Réponse…" aria-label="Réponse"><button class="btn petit" type="submit" aria-label="Ajouter la réponse">+</button></form>' : '');
       };
       fil.forEach(function (n, i) {
-        var nouvelle = !depuis || String(n.le) > depuis;
+        var nouvelle = m.noteNouvelle(n, a);
         html += '<li class="note' + (n.reponseA ? ' reponse' : '') + (nouvelle ? ' nouvelle' : '') + '"><span class="txt">' + (n.reponseA ? '↳ ' : '') + esc(n.texte) + '</span> <span class="date">' + esc(date(n)) + ' · ' + esc(String(n.par || '').split('@')[0]) + '</span>' +
           (ecr ? '<button class="suppr-note" type="button" data-suppr-note="' + esc(n.id) + '" data-pour="' + esc(a.id) + '" aria-label="Supprimer" title="Supprimer">×</button>' : '') + '</li>';
         // après la dernière réponse d'une note : « ↳ répondre »

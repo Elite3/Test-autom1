@@ -196,7 +196,7 @@
   C.poserForcage = function (code, projet, apres) {
     ui.modale({ titre: 'Poser un shunt', corps: '<div class="formulaire"><div class="deux-col">' + ui.champ('zone', 'Zone / équipement', '', { max: 200 }) + ui.champ('automate', 'Automate / CPU', '', { max: 200, indice: 'ex. API-02' }) + '</div>' +
       '<div class="deux-col">' + ui.champ('adresse', 'Adresse / mnémonique', '', { requis: true, max: 200, indice: 'ex. %I0.4' }) + ui.champ('type', 'Type', 'forcage', { choix: C.choixTypesForcage() }) + '</div>' +
-      ui.champ('valeur', 'Valeur forcée', '', { max: 200 }) + ui.champ('motif', 'Motif / risque', '', { long: true, max: 2000 }) + ui.champ('posePar', 'Posé par', '', { max: 40 }) + '</div>',
+      ui.champ('valeur', 'Valeur forcée', '', { max: 200 }) + ui.champ('motif', 'Motif / risque', '', { long: true, max: 2000 }) + ui.champ('posePar', 'Posé par', '', { max: 80 }) + '</div>',
       actions: [{ libelle: 'Annuler' }, { libelle: 'Poser', prim: true, danger: false, fn: function (m) {
         var v = ui.valeurs(m.racine); v.operation = 'poserForcage';
         return appliquer(code, projet, v, 'Forçage posé').then(function (r) { if (apres) apres(); return r; });
