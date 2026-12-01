@@ -40,7 +40,13 @@ var Essais_ = {
         return t;
       },
       // une campagne, un point ou un essai supprimé emporte ses photos ; seule une photo encore citée garde son fichier
-      garde: function (doc, id) { return ESSAIS_.trouverPhoto(doc, id) ? '' : null; }
+      garde: function (doc, id) { return ESSAIS_.trouverPhoto(doc, id) ? '' : null; },
+      // photo retirée (✕, ou avec son point, son essai, sa campagne) dont le fichier sert encore à une copie (⎘) : dit
+      // (fenêtre ✕ : « il reste alors dans Drive, et un message le précise »)
+      texteCopie: function (n) {
+        return n > 1 ? n + ' photos retirées du point, mais leurs fichiers restent dans Drive : ils servent encore à la copie d\'un point (⎘).'
+          : 'Photo retirée du point, mais son fichier reste dans Drive : il sert encore à la copie d\'un point (⎘).';
+      }
     };
   },
 

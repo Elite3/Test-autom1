@@ -405,7 +405,14 @@
       }
       affiche = signer(montre);
     }
+    /* Sortie d'un champ en cours (change, focusout) : le focus n'a pas encore rejoint le champ suivant (document.activeElement
+       = body). L'envoi qu'elle lance prévient tout de suite les écouteurs du magasin ; une repeinture à ce moment
+       détruirait le champ touché avant qu'il ne prenne le focus (clic perdu). Elle compte comme une saisie : la
+       repeinture attendue suit, une fois le focus arrivé (focusout, setTimeout 0), qui le rend au champ. */
+    var sortie = false;
+    function envoyerEnSortie() { sortie = true; try { envoyer(); } finally { sortie = false; } }
     function enSaisie() {
+      if (sortie) return true;
       var el = document.activeElement;
       return !!(el && racine.contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && ['checkbox', 'radio', 'file', 'range', 'button', 'submit'].indexOf(el.type) < 0);
     }
@@ -453,7 +460,7 @@
       if (el.type === 'checkbox') { saisir(elementDe(el), k, el.checked, true).catch(function () {}); return; }
       if (el.type === 'radio') { if (el.checked) saisir(elementDe(el), k, el.value, true).catch(function () {}); return; }
       if (el.tagName === 'SELECT') { saisir(elementDe(el), k, el.value, true).catch(function () {}); return; }
-      envoyer();   // sortie d'un champ modifié : l'envoi part
+      envoyerEnSortie();   // sortie d'un champ modifié : l'envoi part
     });
     /* Relecture venue d'ailleurs pendant une saisie : repeinte à la sortie du champ (v19 repeindreSiLibre_ : au blur de
        l'élément actif, quel qu'il soit). Écouté sur toute la vue : les sélecteurs de projet et de campagne sont hors de
@@ -465,11 +472,11 @@
          focus et curseur) : sinon ce champ montrerait l'ancienne valeur et la frappe finirait en faux conflit. Seul un
          sélecteur de projet ou de campagne (hors de l'écran) qui prend le focus la diffère jusqu'à sa sortie : peindreTout
          ne le change pas sous le doigt, la repeinture serait faite à moitié. */
+      if (t.dataset && t.dataset.champ && ecran.contains(t)) envoyerEnSortie();
       if (attendue && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) setTimeout(function () {
         if (!vivante() || !attendue || (enSaisie() && !ecran.contains(document.activeElement))) return;
         if (enVol) auRetour = true; else peindreTout();
       }, 0);
-      if (t.dataset && t.dataset.champ && ecran.contains(t)) envoyer();
     });
     /* Avant de quitter (autre page, Retour, onglet masqué ou fermé) : ce qui est retenu part. Retour d'un point vers le
        tableau de bord (bouton, Retour du navigateur ou d'Android) : la carte quittée est retenue (ajout X6). */
@@ -673,6 +680,9 @@
       if (!actif) return;
       var el = document.getElementById(actif);
       if (!el || !ecran.contains(el)) return;
+      // légende en cours de frappe : écrite seulement en quittant le champ (Q11), le document ne l'a pas encore ; une
+      // repeinture (retour d'un geste parti d'un autre champ) ne la perd pas
+      if (ac.hasAttribute('data-legende') && el.hasAttribute('data-legende') && el.value !== valeur) el.value = valeur;
       el.focus({ preventScroll: true });
       try { if (sel) { if (el.value === valeur) el.setSelectionRange(sel[0], sel[1]); else el.setSelectionRange(el.value.length, el.value.length); } } catch (e) { /* type sans curseur */ }
     }

@@ -365,9 +365,34 @@
           var x = { operation: 'legenderPhoto', id: idEl, photo: idPh, legende: legende };
           V.montrerOp(x);
           return V.ecrire(x);
-        } };
+        },
+        // après un ajout de cet appareil (collage, dépôt, sélecteur) : la vignette paraît tout de suite (v19 render()),
+        // même si un champ a le focus (sa repeinture complète attend la sortie du champ)
+        apres: ajouterVignettes };
       // visionneuse aussi en lecture (ni ajout, ni légende, ni ✕)
       CU.brancherPhotos(V.racine, opts);
+      /* Vignettes des photos du document courant absentes des galeries affichées, insérées à leur place, sans rien
+         repeindre d'autre : le champ en cours de frappe (Objectif, Légende…) garde son focus, son curseur et sa valeur.
+         La repeinture complète (relecture d'un collègue, copie montrée) reste à la sortie du champ (repeindreSiLibre_). */
+      function ajouterVignettes() {
+        var d = V.vivante() && M.document('essais', V.code, V.projet);
+        if (!d) return;
+        [].forEach.call(ecran.querySelectorAll('.ess-photos[data-id]'), function (sec) {
+          var idEl = sec.getAttribute('data-id'), t = R.localiser(d, idEl);
+          var liste = (t && (t.type === 'point' ? (t.el.etude || {}).photos : t.type === 'essai' ? t.el.photos : null)) || [];
+          if (!liste.length) return;
+          var gal = sec.querySelector('.ess-galerie');
+          if (!gal) { gal = ui.el('<div class="ess-galerie"></div>'); sec.appendChild(gal); }
+          var vues = {}, prec = null;
+          [].forEach.call(gal.children, function (f) { if (f.dataset && f.dataset.photo) vues[f.dataset.photo] = f; });
+          liste.forEach(function (q) {
+            var f = vues[q.id];
+            if (!f) { f = ui.el(htmlVignette(q, idEl, V.ecr)); gal.insertBefore(f, prec ? prec.nextSibling : gal.firstChild); }
+            prec = f;
+          });
+        });
+        CU.remplirVignettes(ecran, V.code, V.projet, 'essais', cache);
+      }
       V.apresPeinture = function () { CU.remplirVignettes(ecran, V.code, V.projet, 'essais', cache); };
       if (!V.ecr) return;
       // la zone de dépôt est un bouton : Entrée ou Espace choisit des photos, comme le toucher
@@ -390,7 +415,7 @@
           if (!vs.length) { alerte('Coller une image', 'Crée d\'abord un essai de validation avant de coller une image.'); return; }
           cible = vs[vs.length - 1].id;
         }
-        CU.ajouterPhotos(V.code, V.projet, cible, im.slice(0, 1), null, 'essais', opts);
+        CU.ajouterPhotos(V.code, V.projet, cible, im.slice(0, 1), opts.apres, 'essais', opts);
       });
     }
 

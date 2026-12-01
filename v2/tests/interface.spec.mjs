@@ -4696,6 +4696,85 @@ await im.close();
   await shot(m, '29-essais-e4-telephone');
   await m.close();
 }
+{
+  // Réparation ES-E4 : une image collée (Ctrl+V, image seule) ou déposée pendant que le curseur est dans un champ du point
+  // paraît tout de suite dans la galerie (v19 addImageToTarget puis render()), sans quitter le champ : focus, valeur et
+  // curseur gardés ; la repeinture complète attend toujours la sortie du champ (repeindreSiLibre_)
+  const e = await page('bureau', 1280, 'essais');
+  await e.waitForSelector('#ess-projet');
+  await e.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await e.waitForSelector('.ess-carte');
+  const [, CODE, PRJ] = /#essais\/([^/]+)\/([^/]+)$/.exec(e.url());
+  const s0 = await e.evaluate(([c, p]) => Essais_.lire({ code: c, projet: p }), [CODE, PRJ]);
+  const CMP = s0.campagnes[0].id, P = s0.campagnes[0].points.find(q => q.ref === 'P004'), V1 = P.essais[0].id;
+  const ETU = '#ess-photos-' + P.id, ESS = '#ess-photos-' + V1;
+  const n0 = (P.etude.photos || []).length;
+  await e.evaluate(h => { location.hash = h; }, 'essais/' + CODE + '/' + PRJ + '/' + CMP + '/' + P.id);
+  await e.waitForSelector('#ess-p-objectif');
+  const imgsE = sel => e.locator(sel + ' .ess-vign img[src^="data:image/jpeg"]').count();
+  const collerIci = b64 => e.evaluate(b64 => {
+    const cb = new DataTransfer();
+    cb.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'capture.png', { type: 'image/png' }));
+    return !document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: cb, bubbles: true, cancelable: true }));
+  }, b64);
+  const focus = () => e.evaluate(() => { const a = document.activeElement; return [a.id, a.value, a.selectionStart]; });
+  // (1) curseur dans Objectif : collage d'une capture seule
+  const obj0 = await e.inputValue('#ess-p-objectif');
+  await e.click('#ess-p-objectif');
+  await e.keyboard.press('End');
+  await e.keyboard.type(' abc');
+  assert.equal(await collerIci(IMG64), true, 'collage pris dans le champ');
+  await e.waitForFunction(([s, n]) => document.querySelectorAll(s + ' .ess-vign img[src^="data:image/jpeg"]').length === n, [ETU, n0 + 1], { timeout: 5000 });
+  assert.deepEqual(await focus(), ['ess-p-objectif', obj0 + ' abc', (obj0 + ' abc').length], 'le champ garde focus, valeur et curseur');
+  await e.keyboard.type('d');
+  assert.equal(await e.inputValue('#ess-p-objectif'), obj0 + ' abcd', 'la frappe continue');
+  // (2) curseur dans la légende de cette photo : un nouveau collage ajoute une 2e vignette, la légende garde sa frappe
+  const idNeuf = await e.getAttribute(ETU + ' .ess-vign >> nth=' + n0, 'data-photo');
+  // serveur lent (1,5 s) : l'Objectif quitté part, la repeinture attendue suit son retour, pendant la frappe de la légende
+  await e.evaluate(() => {
+    const run = () => { let ok, ko; const b = { withSuccessHandler: f => { ok = f; return b; }, withFailureHandler: f => { ko = f; return b; },
+      rpc: r => setTimeout(() => { try { ok(window.AP2_FAUX_SERVEUR(JSON.parse(JSON.stringify(r)))); } catch (x) { ko(x); } }, 1500) }; return b; };
+    window.google = { script: { get run() { return run(); } } };
+  });
+  await e.click('#ess-cap-' + idNeuf);
+  await e.keyboard.type('Armoire');
+  await e.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 15000 });
+  await e.waitForTimeout(200);
+  await e.evaluate(() => { delete window.google; });
+  assert.deepEqual(await focus(), ['ess-cap-' + idNeuf, 'Armoire', 7], 'repeinte pendant la frappe : la légende garde sa frappe, son focus et son curseur');
+  assert.equal(await collerIci(IMG64), true);
+  await e.waitForFunction(([s, n]) => document.querySelectorAll(s + ' .ess-vign img[src^="data:image/jpeg"]').length === n, [ETU, n0 + 2], { timeout: 5000 });
+  assert.deepEqual(await focus(), ['ess-cap-' + idNeuf, 'Armoire', 7], 'la légende garde focus, valeur et curseur');
+  await e.keyboard.press('Tab');
+  await e.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 15000 });
+  let pt = (await e.evaluate(([c, p]) => Essais_.lire({ code: c, projet: p }), [CODE, PRJ])).campagnes[0].points.find(q => q.id === P.id);
+  assert.equal(pt.etude.photos.length, n0 + 2, 'deux photos, pas de doublon');
+  assert.equal(pt.etude.objectif, obj0 + ' abcd');
+  assert.equal(pt.etude.photos.find(q => q.id === idNeuf).legende, 'Armoire');
+  assert.equal(await imgsE(ETU), n0 + 2);
+  // (3) onglet des essais, curseur dans l'Objectif d'un essai : dépôt d'une image sur la zone de cet essai
+  await e.click('#ess-onglet-essais');
+  await e.waitForSelector('#ess-v-' + V1 + '-objectif');
+  const m0 = await imgsE(ESS);
+  await e.click('#ess-v-' + V1 + '-objectif');
+  await e.keyboard.type('Z');
+  const vObj = await e.inputValue('#ess-v-' + V1 + '-objectif');
+  const pris = await e.evaluate(([sel, b64]) => {
+    const z = document.querySelector(sel), dt = new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'glisse.png', { type: 'image/png' }));
+    z.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    return !z.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, ['#ess-depot-' + V1, IMG64]);
+  assert.equal(pris, true);
+  await e.waitForFunction(([s, n]) => document.querySelectorAll(s + ' .ess-vign img[src^="data:image/jpeg"]').length === n, [ESS, m0 + 1], { timeout: 5000 });
+  assert.deepEqual(await focus(), ['ess-v-' + V1 + '-objectif', vObj, vObj.length], 'dépôt : le champ de l\'essai garde focus, valeur et curseur');
+  await e.keyboard.press('Tab');
+  await e.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 15000 });
+  pt = (await e.evaluate(([c, p]) => Essais_.lire({ code: c, projet: p }), [CODE, PRJ])).campagnes[0].points.find(q => q.id === P.id);
+  assert.equal(pt.essais[0].photos.length, m0 + 1);
+  assert.equal(await e.locator(ESS + ' .ess-vign').count(), m0 + 1, 'après la sortie du champ : aucune vignette en double');
+  await e.close();
+}
 
 await b.close();
 assert.deepEqual(erreurs, []);

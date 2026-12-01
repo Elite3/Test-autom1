@@ -167,7 +167,7 @@ test('essais, fichier partagé par une copie (⎘, Q7) : jamais mis à la corbei
   // la photo d'origine retirée : le fichier reste (la copie le cite)
   const s = op(env, 'op-fp-retir01', { operation: 'retirerPhoto', id: 'pt-ess-p1', photo: 'pho-fp-photo01' });
   assert.equal(s.ok, true, s.message);
-  assert.equal(s.r.avertissement, undefined);
+  assert.equal(s.r.avertissement, 'Photo retirée du point, mais son fichier reste dans Drive : il sert encore à la copie d\'un point (⎘).', 'la fenêtre ✕ l\'annonce : un message le précise');
   assert.equal(vivants(photos).length, 1, 'fichier gardé tant que la copie le cite');
   // un collègue (pas propriétaire du fichier) supprime la copie : le fichier n'est plus cité → trace pour damien
   env.script.setProperty('AP2_ROLES', JSON.stringify({ 'tech@exemple.fr': 'ecriture' }));
@@ -188,6 +188,21 @@ test('essais, fichier partagé par une copie (⎘, Q7) : jamais mis à la corbei
   // plus aucune photo ne le cite : il part à la corbeille (son propriétaire écrit)
   assert.equal(op(env, 'op-fp-retir02', { operation: 'retirerPhoto', id: 'pt-ess-p2', photo: 'pho-autre-ref1' }).ok, true);
   assert.equal(vivants(photos).length, 0);
+});
+
+test('essais, fichier gardé pour une copie (⎘) : la suppression le dit (une ou plusieurs photos) ; sans copie, rien à dire', () => {
+  const env = installe();
+  let d = avecCampagne(env);
+  for (const o of ['op-fc-photo01', 'op-fc-photo02']) d = ess(env, 'envoyerPhoto', { rev: d.rev, op: o, id: 'pt-ess-p1', legende: '', donnees: JPEG }).r;
+  assert.equal(op(env, 'op-fc-dupli01', { operation: 'dupliquerPoint', id: 'pt-ess-p1' }).ok, true);
+  d = ess(env, 'envoyerPhoto', { rev: lire(env).rev, op: 'op-fc-photo03', id: 'pt-ess-p1', legende: '', donnees: JPEG }).r;
+  const seule = op(env, 'op-fc-retir03', { operation: 'retirerPhoto', id: 'pt-ess-p1', photo: 'pho-fc-photo03' });
+  assert.equal(seule.ok, true, seule.message);
+  assert.equal(seule.r.avertissement, undefined, 'photo sans copie : à la corbeille, sans message');
+  const t = op(env, 'op-fc-supP01', { operation: 'supprimerPoint', id: 'pt-ess-p1' });
+  assert.equal(t.ok, true, t.message);
+  assert.equal(t.r.avertissement, '2 photos retirées du point, mais leurs fichiers restent dans Drive : ils servent encore à la copie d\'un point (⎘).');
+  assert.equal(vivants(dossierAff(env, 'Essais', 'Photos')).length, 2);
 });
 
 test('essais, préchargement : affaires.tout rend les essais de chaque projet (vide sans fichier), un listage par affaire, une lecture par fichier existant ; lireAffaire_ aussi', () => {

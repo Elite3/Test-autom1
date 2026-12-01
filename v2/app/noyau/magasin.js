@@ -91,9 +91,17 @@
       return f ? (f.photos || []).map(function (p) { return p.id; }) : [];
     } });
   declarer('essais', { regles: function () { return ESSAIS_; }, elements: ['campagnes'], tout: 'essais', coalescer: 'modifier', aPart: true,
-    // une campagne, un point ou un essai supprimé emporte ses photos (étude et essais) : images effacées après acceptation
+    // une campagne, un point ou un essai supprimé emporte ses photos (étude et essais) : images effacées après acceptation.
+    // Une copie (⎘) s'affiche avec l'image de sa photo d'origine, rangée sous l'id de l'origine : retirée (✕) ou emportée,
+    // elle emporte aussi cette image, effacée seulement si plus rien ne s'en sert (imageCitee : l'origine, une autre copie)
     emporte: function (doc, x) {
-      return doc && /^supprimer(Campagne|Point|Essai)$/.test(x.operation) ? ESSAIS_.photosDe(doc, x.id) : [];
+      if (!doc) return [];
+      var ids = /^supprimer(Campagne|Point|Essai)$/.test(x.operation) ? ESSAIS_.photosDe(doc, x.id) : x.operation === 'retirerPhoto' ? [x.photo] : [], plus = [];
+      ids.forEach(function (id) {
+        var t = ESSAIS_.trouverPhoto(doc, id), o = t && t.photo.origine;
+        if (o && ids.indexOf(o) < 0 && plus.indexOf(o) < 0) plus.push(o);
+      });
+      return x.operation === 'retirerPhoto' ? plus : ids.concat(plus);
     } });
   var regles = function (d) { return registre[d].regles(); };
   var cleDoc = function (d, code, projet) { return d + ':' + code + '/' + projet; };
@@ -186,13 +194,21 @@
     });
   }
   /**
-   * Après une écriture acceptée : l'image envoyée est marquée, celle d'une photo supprimée est effacée, sauf si le
-   * document rendu la cite encore (CR émis : réimpression possible depuis l'appareil).
+   * L'image de cette photo sert-elle encore au document rendu : la photo y est (CR émis : réimpression possible depuis
+   * l'appareil), ou une copie la cite (Essais ⎘ : la copie s'affiche avec l'image de l'appareil de l'origine) ?
+   */
+  function imageCitee(d, doc, id) {
+    var r = regles(d);
+    return !!(doc && (r.trouverPhoto(doc, id) || (r.photoCopiee && r.photoCopiee(doc, id))));
+  }
+  /**
+   * Après une écriture acceptée : l'image envoyée est marquée, celle d'une photo supprimée (ou emportée avec son
+   * élément) est effacée, sauf si le document rendu s'en sert encore (imageCitee).
    */
   function envoye(op, doc) {
     if (op.a === 'envoyerPhoto') AP2.photos.marquerEnvoyee(idPhoto(op.id));
-    else if (registre[op.d] && op.x.operation === 'retirerPhoto' && !(doc && regles(op.d).trouverPhoto(doc, op.x.photo))) oublierImage(op.x.photo);
-    (op.emporte || []).forEach(function (id) { if (!(doc && regles(op.d).trouverPhoto(doc, id))) oublierImage(id); });
+    else if (registre[op.d] && op.x.operation === 'retirerPhoto' && !imageCitee(op.d, doc, op.x.photo)) oublierImage(op.x.photo);
+    (op.emporte || []).forEach(function (id) { if (!imageCitee(op.d, doc, id)) oublierImage(id); });
   }
   function aujourdhui() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 

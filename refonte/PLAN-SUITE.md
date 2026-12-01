@@ -5,7 +5,7 @@
 
 ## 0. ÉTAT EN COURS (à lire en premier après une compaction)
 
-_Mis à jour le 2026-12-01 (Essais E4). Dernier commit poussé : voir `git log -1`._
+_Mis à jour le 2026-12-01 (Essais E4, réparation ES-E4). Dernier commit poussé : voir `git log -1`._
 
 **Consignes de l'utilisateur à respecter en continu**
 - On enchaîne sans attendre de validation (travail de nuit) ; ne s'arrêter que sur une vraie décision.
@@ -582,6 +582,9 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 **Ajouts v2 (E4)** :
 - X10 : photos non copiées par ⎘ nommées par leur nombre dans un toast (v19 : perdues sans un mot).
 - Zone de dépôt atteignable au clavier (Entrée / Espace), comme aux Interventions.
+- Photo retirée (✕, ou avec son point, son essai, sa campagne) dont le fichier sert encore à la copie d'un point (⎘) : toast serveur « Photo retirée du point, mais son fichier reste dans Drive : il sert encore à la copie d'un point (⎘). » (« N photos retirées… » au pluriel), comme l'annonce la fenêtre ✕ (v19 : images recopiées, sans objet).
+
+- Réparation ES-E4 : (1) une image collée (Ctrl+V, image seule) ou déposée pendant que le curseur est dans un champ du point (Objectif, Matériel, une Légende, l'Objectif d'un essai…) paraît **tout de suite** dans la galerie, comme la v19 (addImageToTarget puis render) : `opts.apres` insère les vignettes manquantes depuis le document courant, sans repeindre le reste (le champ garde focus, valeur et curseur) ; la repeinture complète attend toujours la sortie du champ. En passant : quitter un champ (change, focusout) ne repeint plus l'écran avant que le focus ait rejoint le champ touché (le clic dans une Légende ou un autre champ était perdu quand une repeinture attendait) ; une légende en cours de frappe survit à une repeinture (retour d'un geste parti d'un autre champ, serveur lent). (2) ⎘ : l'image de l'appareil d'une photo d'origine reste tant qu'une copie la cite (`ESSAIS_.photoCopiee`, `imageCitee` du magasin), même l'origine retirée par ✕ ou emportée avec son point : la copie s'affiche encore hors ligne ; une copie retirée ou emportée emporte aussi l'image de son origine, effacée quand plus rien ne s'en sert. (3) Le message promis par la fenêtre ✕ quand le fichier sert encore à une copie est envoyé par le serveur (`texteCopie` du descripteur Essais, `DocProjet_.appliquer`). Tests : parcours (bloc « Réparation ES-E4 » : collage dans Objectif, dans une Légende sur serveur lent, dépôt avec le curseur dans un essai), banc `essais-magasin` (⎘, ✕ de l'origine, point supprimé, copie lue hors ligne, puis plus citée), `essais-serveur` (message au singulier et au pluriel, rien sans copie).
 
 **Reporté (E4)** : ☁ Importer depuis Google Drive, 🧩 Insérer un visuel HTML / SVG, ✎ Annoter dans la visionneuse (reports communs F25–F27, plan § 9) ; photos du dossier PDF (E6) et de la sauvegarde (E7). **À vérifier sur un vrai déploiement (E4)** : caméra arrière (`capture=environment`) sur Chrome Android et Safari iOS ; Ctrl+V d'une capture Windows (Outil Capture) dans Chrome et Edge ; légende quittée en changeant d'application sur Android (`visibilitychange`). Note de test : la légende écrite par le crochet « en changeant de page » n'est pas départagée dans Chromium (le champ retiré déclenche déjà `change`) ; le crochet reste pour les navigateurs qui ne le font pas, l'onglet fermé (`pagehide`) l'est.
 

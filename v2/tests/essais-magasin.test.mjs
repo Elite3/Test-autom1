@@ -299,6 +299,49 @@ test('⎘ hors ligne (Q7, X10) : seules les photos de l\'étude déjà envoyées
   assert.equal(srv.fichiers('Essais').length, 2, 'aucun fichier copié');
 });
 
+test('⎘ puis ✕ de la photo d\'origine, puis son point supprimé : l\'image de l\'appareil reste tant qu\'une copie la cite (copie lue hors ligne) ; plus citée, elle part', async () => {
+  const srv = serveur();
+  campagne(srv);
+  surServeur(srv, 'op-ess-mag06', { operation: 'creerPoint', campagne: 'cmp-ess-mag01', titre: 'Porte' });
+  const o = await ouvert(srv);
+  const a = await o.M.photo(D, '24-117', srv.prj, 'pt-ess-mag02', JPEG, 'Plaque');
+  const b = await o.M.photo(D, '24-117', srv.prj, 'pt-ess-mag02', JPEG, 'Bornier');
+  await vider();
+  const [idA, idB] = b.campagnes[0].points[0].etude.photos.map(q => q.id);
+  assert.equal(a.campagnes[0].points[0].etude.photos[0].id, idA);
+  const d = await ap(o, srv, { operation: 'dupliquerPoint', id: 'pt-ess-mag02', photos: [idA, idB] }, { op: 'op-ess-dup002' });
+  await vider();
+  const copie = d.campagnes[0].points.find(p => p.id === 'pt-ess-dup002');
+  assert.deepEqual(j(copie.etude.photos.map(q => q.origine)), [idA, idB]);
+  // ✕ de la photo d'origine : acceptée, son fichier reste (cité par la copie), son image aussi
+  await ap(o, srv, { operation: 'retirerPhoto', id: 'pt-ess-mag02', photo: idA });
+  await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.ok(o.stock.has(idA), 'image de l\'origine gardée : la copie la cite');
+  // l'original supprimé (emporte idB) : l'image de idB reste aussi
+  await ap(o, srv, { operation: 'supprimerPoint', id: 'pt-ess-mag02' });
+  await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.ok(o.stock.has(idB), 'image emportée avec le point gardée : la copie la cite');
+  // hors ligne : la copie s'affiche encore avec les images de l'appareil
+  couper(o);
+  const [cA, cB] = copie.etude.photos;
+  assert.equal(await o.P.lire('24-117', srv.prj, cA.id, D, cA.origine), JPEG, 'copie lue hors ligne (origine retirée par ✕)');
+  assert.equal(await o.P.lire('24-117', srv.prj, cB.id, D, cB.origine), JPEG, 'copie lue hors ligne (point d\'origine supprimé)');
+  await retablir(o);
+  // ✕ d'une photo de la copie : l'image de son origine (supprimée) n'a plus d'usage et part ; l'autre reste
+  await ap(o, srv, { operation: 'retirerPhoto', id: 'pt-ess-dup002', photo: cA.id });
+  await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.deepEqual([o.stock.has(idA), o.stock.has(idB)], [false, true]);
+  // la copie supprimée à son tour : plus rien ne cite ces images, elles partent avec elle
+  await ap(o, srv, { operation: 'supprimerPoint', id: 'pt-ess-dup002' });
+  await vider();
+  assert.deepEqual(etatsFile(o), []);
+  assert.deepEqual(j(lu(srv).campagnes[0].points.map(p => p.id)), ['pt-ess-mag06']);
+  assert.deepEqual([o.stock.has(idA), o.stock.has(idB)], [false, false], 'plus aucune copie ne les cite : effacées de l\'appareil');
+});
+
 // ── Volume (R4, Q12) ─────────────────────────────────────────────────────────────────────────────────────────────────
 /** Règles chargées hors navigateur pour fabriquer un gros document (même code que le serveur et l'appareil). */
 function regles() {

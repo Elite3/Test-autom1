@@ -66,19 +66,25 @@ var DocProjet_ = {
     // Une photo n'est ajoutée qu'avec son image (envoyerPhoto) : le serveur seul écrit `fichier`.
     if (x.operation === 'ajouterPhoto') throw erreur_('REQUETE', 'Une photo s\'envoie avec son image.');
     var op = Stockage_.op(x.op) || 'op-' + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
-    var moi = String(u.email).toLowerCase(), le = '', quoi = '', aJeter = [], aRenommer = [], gardes = [], proprios = [], inchange = false;
+    var moi = String(u.email).toLowerCase(), le = '', quoi = '', aJeter = [], aRenommer = [], gardes = [], proprios = [], inchange = false, copies = 0;
     var doc = Stockage_.modifier(c.dossier, d.fichier(c.projet), x.rev, function (doc, maintenant) {
       le = maintenant;   // heure prise sous le verrou (= doc.modifie.le)
       // op sans effet (restauration de fiches toutes déjà là) : ni révision, ni ligne au journal de l'affaire
       if (d.regles.sansEffet && d.regles.sansEffet(doc, x)) { inchange = true; return Stockage_.INCHANGE; }
       quoi = d.nom + ' ' + c.projet + ' · ' + d.regles.decrire(x, doc);
-      var avant = DocProjet_.photos_(d, doc);
+      var avant = DocProjet_.photos_(d, doc), avantL = d.texteCopie ? d.fichiersPhotos(doc) : null;
       var ctx = { par: u.email, le: le, op: op }, sup = d.contexte ? d.contexte(c, x) : null;
       if (sup) Object.keys(sup).forEach(function (k) { ctx[k] = sup[k]; });
       try { d.regles.appliquer(doc, x, ctx); }
       catch (e) { if (e.saisie) throw erreur_('SAISIE', e.message); throw e; }
       DocProjet_.retirerEnAttente_(d, doc, u);
       var apres = DocProjet_.photos_(d, doc);
+      // photos retirées dont le fichier reste parce qu'une autre photo le cite (Essais : copie d'un point, ⎘) : dit
+      if (avantL) {
+        var vivantes = {};
+        d.fichiersPhotos(doc).forEach(function (p) { vivantes[p.photo] = true; });
+        avantL.forEach(function (p) { if (p.fichier && !vivantes[p.photo] && apres[p.fichier]) copies++; });
+      }
       Object.keys(avant).forEach(function (f) {
         var p = avant[f], q = apres[f];
         if (q) { if (q.legende !== p.legende) aRenommer.push({ fichier: f, photo: q.photo, legende: q.legende }); return; }
@@ -97,6 +103,7 @@ var DocProjet_ = {
       });
     }, function () { return quoi; }, u, op, d.regles.vide(c.code, c.projet), DocProjet_.fusion_(d, x));
     var avert = gardes.slice();
+    if (copies) avert.push(d.texteCopie(copies));
     if (proprios.length) avert.push(DocProjet_.texteARetirer_(d, proprios, proprios.n));
     // Rangement Drive après coup, sans bloquer la saisie : corbeille (30 jours) des fichiers retirés.
     var refuses = aJeter.filter(function (p) { return !DocProjet_.corbeille_(p.fichier); });

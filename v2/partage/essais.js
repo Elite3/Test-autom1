@@ -228,6 +228,19 @@ var ESSAIS_ = (function () {
     }
     return null;
   }
+  /**
+   * Une photo du document est-elle la copie (⎘, origine) de celle-ci ? Elle s'affiche alors avec l'image de l'appareil
+   * de la photo d'origine (hors ligne compris) : cette image reste sur l'appareil tant qu'une copie la cite, même
+   * l'origine supprimée (✕, ou son point, son essai, sa campagne).
+   */
+  function photoCopiee(doc, id) {
+    var oui = false, voir = function (l) { (l || []).forEach(function (q) { if (q && q.origine === id) oui = true; }); };
+    if (!id) return false;
+    ((doc && doc.campagnes) || []).forEach(function (c) {
+      ((c && c.points) || []).forEach(function (p) { voir((p.etude || {}).photos); (p.essais || []).forEach(function (v) { voir(v && v.photos); }); });
+    });
+    return oui;
+  }
   /** Toutes les photos d'un point (étude puis essais), ou d'une campagne : pour ce qu'une suppression emporte. */
   function photosDe(doc, id) {
     var t = localiser(doc, id), ids = [];
@@ -970,7 +983,7 @@ var ESSAIS_ = (function () {
     vide: vide, appliquer: appliquer, fusionnable: fusionnable, revenu: revenu, separees: separees, sansEffet: sansEffet, decrire: decrire,
     typeDe: typeDe, localiser: localiser, trouverCampagne: trouverCampagne, trouverPoint: trouverPoint, trouverEssai: trouverEssai,
     trouverCritere: trouverCritere, trouverAction: trouverAction, trouverPhoto: trouverPhoto, elementPhotos: elementPhotos,
-    photosDe: photosDe, photoPresente: photoPresente,
+    photosDe: photosDe, photoPresente: photoPresente, photoCopiee: photoCopiee,
     refSuivante: refSuivante, revSuivante: revSuivante, comparerRev: comparerRev, jourLocal: jourLocal, jourParis: jourParis,
     nomDossier: nomDossier, nomPlanActions: nomPlanActions,
     num: num, nonNumerique: nonNumerique, forme: forme, verdict: verdict, fmtNum: fmtNum, bornes: bornes, attenduIllisible: attenduIllisible,
