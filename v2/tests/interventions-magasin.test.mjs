@@ -464,3 +464,42 @@ test('archivage d\'un projet : envoyerProjet envoie ce qui attend (saisie retenu
   assert.equal(srv.interv().fiches[0].titre, 'Dernière saisie');
   assert.deepEqual(j(await o.M.envoyerProjet('24-117', 'prj-autre')), [], 'autre projet : rien à envoyer');
 });
+
+// Audit T3 (exactitude) : une frappe qui revient à la valeur d'entrée (refus remis à la valeur de départ, ou « 1505 »
+// puis Retour arrière) n'a rien changé : aucune op ne reste, rien ne part, et le changement d'un collègue sur le même
+// champ ne devient pas un faux conflit.
+test('T3 saisie revenue à la valeur d\'entrée : aucune op en file, rien n\'est envoyé, pas de conflit avec un collègue', async () => {
+  const srv = serveur();
+  const fiche = ficheServeur(srv, 'op-int-ret008').fiches[0].id;
+  srv.appel(D, 'appliquer', { code: '24-117', projet: srv.prj, rev: srv.interv().rev, op: 'op-int-ret008d', operation: 'modifierFiche', id: fiche, champs: { duree: 150 } });
+  const o = await ouvert(srv);
+  assert.equal(o.M.document(D, '24-117', srv.prj).fiches[0].duree, 150);
+  // le collègue passe la durée à 200, pas encore relu par l'appareil
+  srv.appel(D, 'appliquer', { code: '24-117', projet: srv.prj, rev: srv.interv().rev, op: 'op-collegue-r8', operation: 'modifierFiche', id: fiche, champs: { duree: 200 }, avant: { duree: 150 } });
+  await saisir(o, srv, fiche, { duree: '2' }, { duree: 150 });
+  await saisir(o, srv, fiche, { duree: '20' }, { duree: '2' });
+  // frappe refusée : l'écran remet la valeur d'entrée (texte ou nombre : même valeur pour les règles)
+  const d = await saisir(o, srv, fiche, { duree: 150 }, { duree: '20' });
+  assert.deepEqual(etatsFile(o), [], 'plus rien en file');
+  assert.equal(d.fiches[0].duree, 150);
+  assert.ok(!d._local && !d.fiches[0]._local, 'plus de marque « en attente de synchronisation »');
+  await o.M.envoyer(D, '24-117', srv.prj); await vider();
+  assert.deepEqual(etatsFile(o), [], 'aucun conflit');
+  assert.equal(envoisModifier(o), 0, 'rien n\'est parti');
+  assert.equal(srv.interv().fiches[0].duree, 200, 'la valeur du collègue est intacte');
+  // « 1505 » puis Retour arrière : même chose
+  await saisir(o, srv, fiche, { duree: '1505' }, { duree: 150 });
+  await saisir(o, srv, fiche, { duree: '150' }, { duree: '1505' });
+  assert.deepEqual(etatsFile(o), []);
+  // plusieurs champs dans la même op : seul celui revenu au départ est retiré, l'autre part
+  await saisir(o, srv, fiche, { titre: 'Pompe' }, { titre: '' });
+  await saisir(o, srv, fiche, { duree: '15' }, { duree: 150 });
+  await saisir(o, srv, fiche, { duree: '150 ' }, { duree: '15' });
+  assert.deepEqual(o.M.file().map(x => j(x.x.champs)), [{ titre: 'Pompe' }]);
+  assert.deepEqual(o.M.file().map(x => j(x.x.avant)), [{ titre: '' }]);
+  assert.match(o.M.file()[0].quoi, /: titre$/);
+  await o.M.envoyer(D, '24-117', srv.prj); await vider();
+  assert.deepEqual(etatsFile(o), [], 'le titre part sans conflit (la durée n\'y est plus)');
+  const f = srv.interv().fiches[0];
+  assert.deepEqual([f.titre, f.duree], ['Pompe', 200]);
+});

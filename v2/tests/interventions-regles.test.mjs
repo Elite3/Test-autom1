@@ -351,3 +351,14 @@ test('decrire : journal lisible, la fiche nommée par son n°', () => {
   assert.equal(I.decrire({ operation: 'supprimerFiche', id }, d), 'Fiche INT-2026-002 supprimée');
   assert.equal(I.decrire({ operation: 'inconnue' }), 'Modification');
 });
+
+test('revenu : la saisie continue revenue à la valeur vue avant la frappe, contrôlée comme l\'écriture le fera', () => {
+  assert.equal(I.revenu('duree', '150', 150), true, 'texte tapé ou nombre : même durée');
+  assert.equal(I.revenu('duree', 150, '150'), true);
+  assert.equal(I.revenu('duree', '', null), true, 'vide des deux côtés');
+  assert.equal(I.revenu('duree', '1505', 150), false);
+  assert.equal(I.revenu('duree', '200000', '200000'), false, 'valeur voulue invalide : jamais revenue (le refus suit son cours)');
+  assert.equal(I.revenu('titre', 'Pompe  ', 'Pompe'), true, 'texte court rogné');
+  assert.equal(I.revenu('titre', 'Pompe', 'Pompes'), false);
+  assert.equal(I.revenu('inconnu', 'a', 'a'), false, 'champ non modifiable : pas de décision ici');
+});

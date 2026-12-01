@@ -347,6 +347,17 @@ var INTERVENTIONS_ = (function () {
     try { return vide_(CHAMPS[k](v)) === vide_(actuelle); } catch (e) { return vue ? vide_(v) === vide_(actuelle) : false; }
   }
 
+  /**
+   * Saisie continue revenue à son point de départ : la valeur voulue, contrôlée comme l'écriture le fera, est la valeur
+   * vue avant la frappe (« 150 » ou 150, « Thomas » ou « Thomas  »). Une valeur voulue invalide n'est jamais revenue.
+   */
+  function revenu(k, voulue, vue) {
+    if (!a(CHAMPS, k)) return false;
+    var v;
+    try { v = CHAMPS[k](voulue); } catch (e) { return false; }
+    return memeValeur(k, vue, v, true);
+  }
+
   var num = function (doc, id) { var f = trouverFiche(doc, id); return f ? (String(f.numero || '').trim() || 'sans n°') : ''; };
   var DESCRIPTIONS = {
     creerFiche: function (x) { return 'Fiche ' + (String(x.numero || '').trim() || 'sans n°') + ' créée' + (x.titre ? ' : ' + String(x.titre).slice(0, 80) : ''); },
@@ -506,7 +517,7 @@ var INTERVENTIONS_ = (function () {
   return {
     STATUTS: STATUTS, LIBELLES: LIBELLES, ETATS_FINAUX: ETATS_FINAUX, ORDRE_ETATS_FINAUX: ORDRE_ETATS_FINAUX, RUBRIQUES: RUBRIQUES, HEURES: HEURES,
     CHAMPS: LISTE_CHAMPS, OPERATIONS: Object.keys(OPS), MAX: MAX,
-    vide: vide, appliquer: appliquer, fusionnable: fusionnable, decrire: decrire,
+    vide: vide, appliquer: appliquer, fusionnable: fusionnable, revenu: revenu, decrire: decrire,
     lien: lien, trouverFiche: trouverFiche, trouverPhoto: trouverPhoto,
     anneeNumero: anneeNumero, numeroSuivant: numeroSuivant, numeroRenumerotation: numeroRenumerotation, anneeDeFiche: anneeDeFiche,
     numerosEnDouble: numerosEnDouble, doublonDe: doublonDe, nouveauxDoublons: nouveauxDoublons, texteNouveauxDoublons: texteNouveauxDoublons,

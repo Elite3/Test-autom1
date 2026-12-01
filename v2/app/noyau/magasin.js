@@ -66,9 +66,10 @@
 
   /*
    * Registre des documents « un par projet » : domaine → { regles() (règles partagées : vide, appliquer, decrire,
-   * trouverPhoto), elements (collections marquées « en attente » par la projection), tout (clé de affaires.tout),
-   * rejouable (op relue et rejouée une fois par le navigateur après un CONFLIT), coalescer (opération fondue dans la
-   * précédente encore en attente), completer(x) (champ ajouté avant l'envoi) }.
+   * trouverPhoto, revenu facultatif : champ fondu revenu à la valeur vue), elements (collections marquées « en
+   * attente » par la projection), tout (clé de affaires.tout), rejouable (op relue et rejouée une fois par le navigateur
+   * après un CONFLIT), coalescer (opération fondue dans la précédente encore en attente), completer(x) (champ ajouté
+   * avant l'envoi) }.
    */
   var registre = {};
   function declarer(domaine, def) { registre[domaine] = def; }
@@ -478,16 +479,30 @@
     var def = registre[op.d], der = def && def.coalescer === op.x.operation && !op.x.auto ? derniere(op.cle) : null;
     return der && der.etat === 'attente' && !der.tente && !der.expire && der.a === op.a && der.x.operation === op.x.operation && der.x.id === op.x.id ? der : null;
   }
-  /** Fond op dans der : ses champs remplacent ceux de der ; la valeur vue avant (fusion par champ) reste la première. */
+  /**
+   * Fond op dans der : ses champs remplacent ceux de der ; la valeur vue avant (fusion par champ) reste la première.
+   * Un champ revenu à cette valeur vue (selon les règles du domaine : frappe refusée remise au départ, « 1505 » puis
+   * Retour arrière) n'a rien changé : il est retiré de l'op, et l'op de la file s'il ne lui reste rien. Rien ne part
+   * alors, et le changement d'un collègue sur ce champ ne devient pas un faux conflit.
+   */
   function fondre(der, op) {
     var doc;
     try { doc = projeter(op, copie(etat.docs[op.cle])); } catch (e) { return Promise.reject(e); }
     var c = op.x.champs || {}, av = op.x.avant || {}, a = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
+    var R = regles(der.d);
     der.x.champs = der.x.champs || {}; der.x.avant = der.x.avant || {};
     Object.keys(c).forEach(function (k) {
       if (!a(der.x.champs, k) && a(av, k)) der.x.avant[k] = av[k];
       der.x.champs[k] = c[k];
+      if (R.revenu && a(der.x.avant, k) && R.revenu(k, c[k], der.x.avant[k])) { delete der.x.champs[k]; delete der.x.avant[k]; }
     });
+    if (!Object.keys(der.x.champs).length) {
+      retirerDeFile(der);
+      // plus rien n'attend pour ce document : ses marques « en attente de synchronisation » tombent
+      if (!enAttente(op.cle)) { delete doc._local; registre[der.d].elements.forEach(function (k) { (doc[k] || []).forEach(function (el) { delete el._local; }); }); }
+      poser(op.cle, doc); sauver(); signaler();
+      return Promise.resolve(copie(doc));
+    }
     der.quoi = libelle(der.d, der.x);
     poser(op.cle, doc); sauver(); signaler();
     if (enLigne) synchroniser();

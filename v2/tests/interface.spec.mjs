@@ -1568,6 +1568,30 @@ assert.equal(await fi.getAttribute('#int-f-duree', 'aria-invalid'), null);
 assert.equal(await dureeApp(), 150);
 assert.equal((await ficheSrv('Défaut capteur de niveau LT-101')).duree, 150, 'rien d\'enregistré sur le serveur');
 assert.equal(await toastsDuree(), 1, 'un seul toast pour le champ');
+// même frappe refusée pendant qu'un collègue passe la durée à 200 (pas encore relue ici) : l'appareil n'a rien changé
+// au final, donc rien ne part et aucun faux conflit (audit T3 exactitude) ; idem pour « 1505 » puis Retour arrière
+const dureeCollegue = (v, op) => fi.evaluate(([p, v, op]) => {
+  const d = Interventions_.lire({ code: '24-117', projet: p }), f = d.fiches.find(x => /capteur/.test(x.titre));
+  Interventions_.appliquer({ code: '24-117', projet: p, rev: d.rev, op, operation: 'modifierFiche', id: f.id, champs: { duree: v } }, { email: 'collegue@exemple.fr' });
+}, [PRJ, v, op]);
+await fi.click('#int-f-duree');
+await dureeCollegue(200, 'op-col-duree-200');
+await fi.press('#int-f-duree', 'Control+a');
+await fi.keyboard.type('200000', { delay: 15 });
+await fi.waitForFunction(() => document.querySelector('#int-f-duree').getAttribute('aria-invalid') === 'true');
+assert.deepEqual(await fileInterv(), [], 'frappe refusée : plus rien en file');
+await fi.press('#int-f-duree', 'Control+a');
+await fi.keyboard.type('1505', { delay: 15 });
+await fi.keyboard.press('Backspace');
+await fi.waitForFunction(() => !document.querySelector('#int-f-duree').hasAttribute('aria-invalid'));
+await fi.waitForTimeout(100);
+assert.deepEqual(await fileInterv(), [], 'revenue à 150 : plus rien en file');
+await fi.keyboard.press('Tab');
+await fi.waitForTimeout(300);
+assert.deepEqual(await fileInterv(), [], 'rien n\'est parti, aucun conflit');
+assert.equal(await fi.locator('.modale').count(), 0);
+assert.equal((await ficheSrv('Défaut capteur de niveau LT-101')).duree, 200, 'la durée du collègue est intacte');
+await dureeCollegue(150, 'op-col-duree-150');   // remise comme avant pour la suite
 // corrigée avant de sortir : la valeur valide est gardée, le signal retiré
 await fi.click('#int-f-duree');
 await fi.press('#int-f-duree', 'Control+a');
