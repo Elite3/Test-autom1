@@ -69,13 +69,19 @@
    * trouverPhoto, revenu facultatif : champ fondu revenu à la valeur vue), elements (collections marquées « en
    * attente » par la projection), tout (clé de affaires.tout), rejouable (op relue et rejouée une fois par le navigateur
    * après un CONFLIT), coalescer (opération fondue dans la précédente encore en attente), completer(x) (champ ajouté
-   * avant l'envoi) }.
+   * avant l'envoi), emporte(doc, x) (photos qu'une op retire avec son élément : leurs images sont effacées de
+   * l'appareil une fois l'op acceptée, comme celle d'une photo supprimée) }.
    */
   var registre = {};
   function declarer(domaine, def) { registre[domaine] = def; }
   declarer('chantier', { regles: function () { return CHANTIER_; }, elements: ['actions', 'forcages', 'notes', 'rdv', 'mails'], tout: 'chantiers', rejouable: true,
     completer: function (x) { if (x.operation === 'reporterAction' && !x.aujourdhui) x.aujourdhui = aujourdhui(); } });
-  declarer('interventions', { regles: function () { return INTERVENTIONS_; }, elements: ['fiches'], tout: 'interventions', coalescer: 'modifierFiche' });
+  declarer('interventions', { regles: function () { return INTERVENTIONS_; }, elements: ['fiches'], tout: 'interventions', coalescer: 'modifierFiche',
+    // une fiche supprimée emporte ses photos (v19 : images orphelines sur l'appareil, E2)
+    emporte: function (doc, x) {
+      var f = x.operation === 'supprimerFiche' && doc ? INTERVENTIONS_.trouverFiche(doc, x.id) : null;
+      return f ? (f.photos || []).map(function (p) { return p.id; }) : [];
+    } });
   var regles = function (d) { return registre[d].regles(); };
   var cleDoc = function (d, code, projet) { return d + ':' + code + '/' + projet; };
 
@@ -146,6 +152,7 @@
   function envoye(op, doc) {
     if (op.a === 'envoyerPhoto') AP2.photos.marquerEnvoyee(idPhoto(op.id));
     else if (registre[op.d] && op.x.operation === 'retirerPhoto' && !(doc && regles(op.d).trouverPhoto(doc, op.x.photo))) oublierImage(op.x.photo);
+    (op.emporte || []).forEach(function (id) { if (!(doc && regles(op.d).trouverPhoto(doc, id))) oublierImage(id); });
   }
   function aujourdhui() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 
@@ -542,6 +549,9 @@
     // une autre écriture du document : les saisies retenues partent d'abord (l'ordre est gardé)
     if (!op.retenu && liberer(cle)) sauver();
     if (registre[op.d] && op.x.operation === 'retirerPhoto') { var annule = annulerEnvoiPhoto(op); if (annule) return annule; }
+    // photos emportées par l'op, vues sur l'appareil à son tour (celles ajoutées juste avant comprises)
+    var em = registre[op.d] && registre[op.d].emporte ? registre[op.d].emporte(etat.docs[cle], op.x) : [];
+    if (em.length) op.emporte = em;
     var der = fondable(op);
     if (der) return fondre(der, op);   // une saisie retenue fondue garde le délai de la première (au plus un envoi par délai)
     op.x.rev = revSuivie(cle, op.x.rev);

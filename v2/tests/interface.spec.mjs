@@ -1489,7 +1489,7 @@ assert.equal(await fi.inputValue('#int-f-titre'), 'Défaut capteur de niveau LT-
 assert.equal(await fi.getAttribute('#int-f-titre', 'placeholder'), 'Objet de l\'intervention');
 assert.deepEqual(await fi.$$eval('.int-fiche-gestes .btn', l => l.map(x => x.textContent.trim())), ['📷 Photo', '🖼️ Galerie', '🖨 Imprimer', '⎘ Dupliquer', '🗑 Supprimer'], 'boutons dans l\'ordre v19 (reports absents)');
 assert.deepEqual(await fi.$$eval('.int-fiche-gestes .btn', l => l.map(x => (x.getAttribute('aria-label') || '') + '|' + (x.title || ''))),
-  ['Prendre une photo|Arrive avec la tranche T4', 'Choisir une photo du telephone|Arrive avec la tranche T4', 'Imprimer (ou enregistrer en PDF) le rapport de CETTE intervention, pour le client|Arrive avec la tranche T5', '|', '|'], 'infobulles v19 (⎘ et 🗑 sans infobulle)');
+  ['|Prendre une photo', '|Choisir une photo du telephone', 'Imprimer (ou enregistrer en PDF) le rapport de CETTE intervention, pour le client|Arrive avec la tranche T5', '|', '|'], 'infobulles v19 (⎘ et 🗑 sans infobulle ; 📷 et 🖼️ actifs depuis T4)');
 assert.ok(await fi.$eval('#int-supprimer', x => x.classList.contains('danger')));
 assert.deepEqual(await fi.$$eval('.int-fiche label, .int-fiche .int-sect-t', l => l.map(x => x.firstChild.textContent.trim())),
   ['Date', 'Site / client', 'Projet / ligne', 'Durée (min)', 'Statut', 'N° d’intervention', 'Intervenant', 'Heure d’appel', 'Arrivée', 'Fin', 'Équipement / référence',
@@ -1911,6 +1911,169 @@ await ft.evaluate(() => window.dispatchEvent(new Event('pagehide')));
 await ft.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 3000 });
 assert.equal((await ficheNeuve()).titre, 'Relais K4 bis', 'page fermée : partie');
 await ft.close();
+
+// Interventions T4 (v19 renderGalerie, ajouterImages) : 📷 (caméra arrière), 🖼️ (plusieurs), zone de dépôt (toucher,
+// glisser-déposer), Ctrl+V sur la fiche, légende, ✕ avec confirmation, visionneuse ; hors ligne : rangée sur l'appareil,
+// envoyée au retour du réseau dans Affaires/<code>/Interventions/Photos/ ; fiche supprimée : images effacées (E2) ; lecture
+const ph = await page('terrain', 1280, 'interventions');
+await ph.waitForSelector('#int-projet');
+await ph.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
+await ph.waitForSelector('.int-carte');
+const PRJ4 = ph.url().match(/prj-[^/]+$/)[0];
+const photosSrv = (re) => ph.evaluate(([p, re]) => { const f = Interventions_.lire({ code: '24-117', projet: p }).fiches.find(x => new RegExp(re).test(x.titre)); return f ? f.photos : null; }, [PRJ4, re]);
+const cheminDrive = (id) => ph.evaluate(id => { const f = DriveApp.getFileById(id), t = []; for (let d = f.parent; d; d = d.parent) t.unshift(d.nom); return { chemin: t.slice(t.indexOf('Affaires')).join('/'), type: f.type, corbeille: f.corbeille }; }, id);
+const IMG64 = image.toString('base64');
+await ph.click('.int-carte:has-text("Défaut capteur")');
+await ph.waitForSelector('.int-fiche');
+assert.equal(await ph.locator('.int-fiche [data-tranche="T4"], .int-depot[aria-disabled]').count(), 0, 'T4 livrée : plus rien de grisé pour les photos');
+assert.equal(await ph.textContent('.int-sect-t small >> nth=0'), 'aucune');
+// 📷 : un seul fichier, caméra arrière (capture=environment, v19 fileImagesCam) ; toast v19 « 1 photo ajoutée » (sans ✓)
+const [cam] = await Promise.all([ph.waitForEvent('filechooser'), ph.click('#int-photo')]);
+assert.equal(cam.isMultiple(), false);
+assert.equal(await cam.element().getAttribute('capture'), 'environment');
+await cam.setFiles({ name: 'armoire.png', mimeType: 'image/png', buffer: image });
+await ph.waitForSelector('.int-gitem img[src^="data:image/jpeg"]');
+await ph.waitForFunction(() => [...document.querySelectorAll('.toast')].some(t => t.textContent.trim() === '1 photo ajoutée'));
+assert.equal(await ph.textContent('.int-sect-t small >> nth=0'), '1');
+let phs = await photosSrv('Défaut capteur');
+assert.equal(phs.length, 1);
+assert.deepEqual(await cheminDrive(phs[0].fichier), { chemin: 'Affaires/24-117/Interventions/Photos', type: 'image/jpeg', corbeille: false }, 'PNG réduit en JPEG, rangé dans Interventions/Photos de l\'affaire');
+// 🖼️ : plusieurs à la fois ; un fichier qui n'est pas une image est ignoré (v19 : seuls les image/*)
+const [gal] = await Promise.all([ph.waitForEvent('filechooser'), ph.click('#int-galerie')]);
+assert.equal(gal.isMultiple(), true);
+assert.equal(await gal.element().getAttribute('capture'), null);
+await gal.setFiles([{ name: 'a.png', mimeType: 'image/png', buffer: image }, { name: 'b.png', mimeType: 'image/png', buffer: image }]);
+await ph.waitForFunction(() => document.querySelectorAll('.int-gitem img[src^="data:image/jpeg"]').length === 3);
+await ph.waitForFunction(() => [...document.querySelectorAll('.toast')].some(t => t.textContent.trim() === '2 photos ajoutées'));
+// zone de dépôt : le toucher ouvre la galerie (plusieurs) ; Entrée aussi (bouton au clavier)
+const [zone] = await Promise.all([ph.waitForEvent('filechooser'), ph.click('#int-depot')]);
+assert.equal(zone.isMultiple(), true);
+await zone.setFiles([]);
+const [zoneClavier] = await Promise.all([ph.waitForEvent('filechooser'), ph.focus('#int-depot').then(() => ph.keyboard.press('Enter'))]);
+assert.equal(zoneClavier.isMultiple(), true);
+await zoneClavier.setFiles([]);
+// glisser-déposer sur la zone (v19 dragover : zone en surbrillance ; drop : ajoutée)
+const depot = await ph.evaluate(b64 => {
+  const z = document.querySelector('#int-depot'), dt = new DataTransfer();
+  dt.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'glisse.png', { type: 'image/png' }));
+  z.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  const surligne = z.classList.contains('depot');
+  const pris = !z.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  return { surligne, pris };
+}, IMG64);
+assert.deepEqual(depot, { surligne: true, pris: true });
+await ph.waitForFunction(() => document.querySelectorAll('.int-gitem img[src^="data:image/jpeg"]').length === 4);
+// Ctrl+V sur la fiche (v19 : écouteur du document) : la capture est ajoutée ; du texte collé dans un champ reste au champ
+const colle4 = await ph.evaluate(b64 => {
+  const f = () => new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'capture.png', { type: 'image/png' });
+  const cb = new DataTransfer(); cb.items.add(f());
+  const image = !document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: cb, bubbles: true, cancelable: true }));
+  const cbTexte = new DataTransfer(); cbTexte.setData('text/plain', 'Texte Office'); cbTexte.items.add(f());
+  const texte = !document.querySelector('#int-f-technique').dispatchEvent(new ClipboardEvent('paste', { clipboardData: cbTexte, bubbles: true, cancelable: true }));
+  return { image, texte };
+}, IMG64);
+assert.deepEqual(colle4, { image: true, texte: false }, 'image prise (collage empêché), texte laissé au champ');
+await ph.waitForFunction(() => document.querySelectorAll('.int-gitem img[src^="data:image/jpeg"]').length === 5);
+await ph.waitForFunction(() => !AP2.magasin.file().length);
+phs = await photosSrv('Défaut capteur');
+assert.equal(phs.length, 5, 'cinq photos sur la fiche au serveur');
+assert.ok(phs.every(p => p.fichier), 'toutes dans Drive');
+// légende (placeholder v19 « Légende… ») : enregistrée en quittant le champ
+assert.deepEqual(await ph.$$eval('.int-gcap', l => l.map(x => x.placeholder)), ['Légende…', 'Légende…', 'Légende…', 'Légende…', 'Légende…']);
+await ph.fill('.int-gitem >> nth=0 >> .int-gcap', 'Armoire A3 avant reprise');
+await ph.press('.int-gitem >> nth=0 >> .int-gcap', 'Tab');
+await ph.waitForFunction(([p, id]) => Interventions_.lire({ code: '24-117', projet: p }).fiches.find(f => /Défaut capteur/.test(f.titre)).photos.find(x => x.id === id).legende === 'Armoire A3 avant reprise', [PRJ4, phs[0].id]);
+// légende en cours de frappe, puis changement de page : enregistrée (crochet avantDeQuitter), puis onglet fermé (pagehide)
+await ph.fill('.int-gitem >> nth=1 >> .int-gcap', 'Plaque signalétique');
+await ph.evaluate(() => { location.hash = 'cockpit'; });
+await ph.waitForSelector('#bandeau');
+await ph.waitForFunction(([p, id]) => Interventions_.lire({ code: '24-117', projet: p }).fiches.find(f => /Défaut capteur/.test(f.titre)).photos.find(x => x.id === id).legende === 'Plaque signalétique', [PRJ4, phs[1].id]);
+await ph.goBack();
+await ph.waitForSelector('.int-gitem');
+await ph.fill('.int-gitem >> nth=2 >> .int-gcap', 'Bornier X12');
+await ph.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+await ph.waitForFunction(([p, id]) => Interventions_.lire({ code: '24-117', projet: p }).fiches.find(f => /Défaut capteur/.test(f.titre)).photos.find(x => x.id === id).legende === 'Bornier X12', [PRJ4, phs[2].id]);
+// visionneuse : toucher la vignette l'agrandit (légende dessous), un toucher ou Échap ferme
+await ph.click('.int-gitem >> nth=0 >> .int-gthumb');
+await ph.waitForSelector('.visionneuse img[src^="data:image/jpeg"]');
+assert.equal(await ph.textContent('.visionneuse .vis-legende'), 'Armoire A3 avant reprise');
+await ph.keyboard.press('Escape');
+assert.equal(await ph.locator('.visionneuse').count(), 0);
+await ph.click('.int-gitem >> nth=0 >> .int-gthumb');
+await ph.click('.visionneuse');
+assert.equal(await ph.locator('.visionneuse').count(), 0);
+// ✕ : « Supprimer cette photo ? » (v19 confirm) ; Annuler ne change rien ; Supprimer → fichier à la corbeille de Drive
+const fichierRetire = phs[4].fichier;
+await ph.click('.int-gitem >> nth=4 >> .int-gdel');
+assert.equal(await ph.textContent('.modale header'), 'Supprimer la photo');
+assert.equal(await ph.textContent('.modale .corps p >> nth=0'), 'Supprimer cette photo ?');
+await ph.click('.modale button:text-is("Annuler")');
+assert.equal(await ph.locator('.int-gitem').count(), 5);
+await ph.click('.int-gitem >> nth=4 >> .int-gdel');
+await ph.click('.modale button:text-is("Supprimer")');
+await ph.waitForFunction(() => document.querySelectorAll('.int-gitem').length === 4);
+await ph.waitForFunction(([p]) => Interventions_.lire({ code: '24-117', projet: p }).fiches.find(f => /Défaut capteur/.test(f.titre)).photos.length === 4, [PRJ4]);
+assert.equal((await cheminDrive(fichierRetire)).corbeille, true, 'fichier à la corbeille');
+assert.equal(await ph.textContent('.int-sect-t small >> nth=0'), '4');
+// hors ligne : rangée sur l'appareil (« à envoyer », image affichée depuis l'appareil), envoyée au retour du réseau
+await ph.evaluate(() => window.AP2_DEMO.reseau(true));
+const [galHL] = await Promise.all([ph.waitForEvent('filechooser'), ph.click('#int-galerie')]);
+await galHL.setFiles({ name: 'hl.png', mimeType: 'image/png', buffer: image });
+await ph.waitForSelector('.int-gitem:has-text("à envoyer") img[src^="data:image/jpeg"]');
+await ph.waitForFunction(() => [...document.querySelectorAll('.toast')].some(t => /^1 photo ajoutée \(sur cet appareil, envoi au retour du réseau\)$/.test(t.textContent.trim())));
+assert.deepEqual(await ph.evaluate(() => AP2.magasin.file().map(o => [o.d, o.a])), [['interventions', 'envoyerPhoto']]);
+await shot(ph, '18-interventions-photos-hors-ligne');
+await ph.evaluate(() => window.AP2_DEMO.reseau(false));
+await ph.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 10000 });
+phs = await photosSrv('Défaut capteur');
+assert.equal(phs.length, 5);
+assert.equal((await cheminDrive(phs[4].fichier)).chemin, 'Affaires/24-117/Interventions/Photos');
+await ph.waitForFunction(() => !document.querySelector('.int-gitem .a-envoyer'));
+// rôle lecture : vignettes et légendes visibles ; ni zone, ni 📷 / 🖼️, ni légende modifiable, ni ✕
+await ph.evaluate(() => { AP2.ctx.moi.role = 'lecture'; AP2.ctx.aller(location.hash.slice(1)); });
+await ph.waitForSelector('.int-gitem img[src^="data:image/jpeg"]');
+assert.equal(await ph.locator('.int-gitem').count(), 5);
+assert.equal(await ph.locator('.int-gitem input, .int-gdel, #int-depot, #int-photo, #int-galerie').count(), 0);
+assert.equal(await ph.textContent('.int-gitem >> nth=0 >> figcaption'), 'Armoire A3 avant reprise');
+await ph.click('.int-gitem >> nth=0 >> .int-gthumb');
+await ph.waitForSelector('.visionneuse img[src^="data:image/jpeg"]');
+await ph.click('.visionneuse');
+await ph.evaluate(() => { AP2.ctx.moi.role = 'admin'; AP2.ctx.aller(location.hash.slice(1)); });
+await ph.waitForSelector('#int-depot');
+// Ctrl+V sur la liste : rien (v19 : seulement sur l'écran fiche)
+await ph.click('#int-retour');
+await ph.waitForSelector('.int-carte');
+assert.equal(await ph.evaluate(b64 => { const cb = new DataTransfer(); cb.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'x.png', { type: 'image/png' })); return !document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: cb, bubbles: true, cancelable: true })); }, IMG64), false, 'collage laissé au navigateur sur la liste');
+// E2 : fiche supprimée → ses fichiers à la corbeille de Drive, ses images effacées de l'appareil
+const idsPh = phs.map(p => p.id), fichiersPh = phs.map(p => p.fichier);
+assert.deepEqual(await ph.evaluate(ids => Promise.all(ids.map(id => AP2.photos.local(id).then(r => !!r))), idsPh), [true, true, true, true, true], 'images gardées sur l\'appareil');
+await ph.click('.int-carte:has-text("Défaut capteur")');
+await ph.waitForSelector('.int-fiche');
+await ph.click('#int-supprimer');
+await ph.click('.modale button:text-is("🗑 Supprimer")');
+await ph.waitForSelector('.int-carte');
+await ph.waitForFunction(() => !AP2.magasin.file().length);
+await ph.waitForFunction(ids => Promise.all(ids.map(id => AP2.photos.local(id))).then(l => l.every(r => !r)), idsPh);
+for (const f of fichiersPh) assert.equal((await cheminDrive(f)).corbeille, true, 'fichier de la fiche supprimée à la corbeille');
+await ph.close();
+// Téléphone 390 px : deux vignettes par ligne, ✕ et légende de 44 px, rien ne déborde
+const pt = await page('terrain', 390, 'interventions');
+await pt.waitForSelector('#int-projet');
+await pt.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
+await pt.waitForSelector('.int-carte');
+await pt.click('.int-carte:has-text("Défaut capteur")');
+await pt.waitForSelector('.int-fiche');
+const [galT] = await Promise.all([pt.waitForEvent('filechooser'), pt.click('#int-galerie')]);
+await galT.setFiles([{ name: 'a.png', mimeType: 'image/png', buffer: image }, { name: 'b.png', mimeType: 'image/png', buffer: image }, { name: 'c.png', mimeType: 'image/png', buffer: image }]);
+await pt.waitForFunction(() => document.querySelectorAll('.int-gitem img[src^="data:image/jpeg"]').length === 3);
+const mt = await pt.evaluate(() => {
+  const it = [...document.querySelectorAll('.int-gitem')].map(x => x.getBoundingClientRect());
+  return { large: document.documentElement.scrollWidth, parLigne: it.filter(r => Math.abs(r.top - it[0].top) < 2).length,
+    petits: [...document.querySelectorAll('.int-gdel, .int-gcap')].map(x => Math.round(Math.min(x.getBoundingClientRect().height, x.classList.contains('int-gdel') ? x.getBoundingClientRect().width : 99))).filter(h => h < 44) };
+});
+assert.deepEqual(mt, { large: 390, parLigne: 2, petits: [] }, 'téléphone : ' + JSON.stringify(mt));
+await shot(pt, '19-interventions-photos-telephone');
+await pt.close();
 
 // C12 : l'impression attend les polices et le décodage des images de l'iframe (photos d'une fiche ou d'un CR), 3 s au plus
 const im = await page('bureau', 1280, 'affaires');

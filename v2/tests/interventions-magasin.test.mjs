@@ -87,6 +87,52 @@ test('photo d\'une fiche prise puis supprimée hors ligne : envoi annulé sur pl
   assert.equal(o.reseau.journal.filter(x => x.d === D && x.a !== 'lire').length, 0, 'rien n\'a été envoyé pour la photo');
 });
 
+test('T4 (E2) : fiche supprimée hors ligne → ses images quittent l\'appareil seulement une fois la suppression acceptée ; fichiers Drive à la corbeille', async () => {
+  const srv = serveur();
+  const fiche = ficheServeur(srv, 'op-int-e2-001').fiches[0].id;
+  const autre = ficheServeur(srv, 'op-int-e2-002').fiches[0].id;
+  const o = await ouvert(srv);
+  const a = await o.M.photo(D, '24-117', srv.prj, fiche, JPEG, 'Armoire');
+  const b = await o.M.photo(D, '24-117', srv.prj, fiche, JPEG, 'Plaque');
+  const c = await o.M.photo(D, '24-117', srv.prj, autre, JPEG, 'Autre fiche');
+  await vider();
+  const idA = a.fiches.find(f => f.id === fiche).photos[0].id, idB = b.fiches.find(f => f.id === fiche).photos[1].id, idC = c.fiches.find(f => f.id === autre).photos[0].id;
+  assert.equal(srv.fichiers('Interventions').length, 3);
+  couper(o);
+  await o.M.appliquer(D, '24-117', srv.prj, { operation: 'supprimerFiche', id: fiche });
+  await vider();
+  assert.ok(o.stock.has(idA) && o.stock.has(idB), 'hors ligne : rien n\'est effacé tant que le serveur n\'a pas accepté');
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), []);
+  assert.equal(srv.interv().fiches.some(f => f.id === fiche), false);
+  assert.deepEqual([o.stock.has(idA), o.stock.has(idB)], [false, false], 'images de la fiche supprimée effacées de l\'appareil (v19 : orphelines)');
+  assert.equal(o.stock.has(idC), true, 'la photo d\'une autre fiche reste');
+  assert.equal(srv.fichiers('Interventions').length, 1, 'fichiers de la fiche à la corbeille de Drive');
+});
+
+test('T4 (E2) : fiche supprimée hors ligne, onglet rechargé, fiche supprimée aussi par un collègue : images effacées au retour du réseau', async () => {
+  const srv = serveur();
+  const fiche = ficheServeur(srv, 'op-int-e2-101').fiches[0].id;
+  const ls = new Map(), stock = new Map();
+  const o = await ouvert(srv, { ls, stock });
+  const a = await o.M.photo(D, '24-117', srv.prj, fiche, JPEG, '');
+  await vider();
+  const idA = a.fiches[0].photos[0].id;
+  couper(o);
+  await o.M.appliquer(D, '24-117', srv.prj, { operation: 'supprimerFiche', id: fiche });
+  await vider();
+  assert.deepEqual(j(o.M.file().map(x => x.emporte)), [[idA]], 'photos emportées notées avec l\'op (gardées avec la file)');
+  // un collègue supprime la même fiche ; l\'onglet est rechargé hors ligne, puis le réseau revient
+  const d = srv.interv();
+  srv.appel(D, 'appliquer', { code: '24-117', projet: srv.prj, rev: d.rev, op: 'op-col-e2', operation: 'supprimerFiche', id: fiche });
+  const o2 = onglet(srv, { ls, stock, reseau: { coupe: true } });
+  await o2.M.demarrer(); await vider();
+  assert.equal(stock.has(idA), true, 'toujours là tant que rien n\'est accepté');
+  await retablir(o2);
+  assert.deepEqual(etatsFile(o2), [], 'même résultat des deux côtés : pas de conflit');
+  assert.equal(stock.has(idA), false, 'image effacée de l\'appareil');
+});
+
 test('coalescence : la saisie continue d\'une fiche ne fait qu\'une op dans la file (champs fondus, première valeur vue gardée)', async () => {
   const srv = serveur();
   const fiche = ficheServeur(srv, 'op-int-coal01', { titre: 'Départ' }).fiches[0].id;

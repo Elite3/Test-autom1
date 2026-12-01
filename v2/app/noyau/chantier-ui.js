@@ -48,12 +48,13 @@
 
   /**
    * Écrit une opération et annonce le succès. Rend le document écrit (ou projeté s'il attend son envoi).
+   * domaine : document « un par projet » visé (« chantier » par défaut, « interventions »…).
    * Un collègue a écrit depuis : le magasin relit et rejoue l'op sur la version actuelle (C3, fusion v19). Un CONFLIT
    * n'arrive donc ici que pour une op non rejouable (émission d'un CR) : la vue est relue, puis la promesse est REJETÉE
    * (rien n'est enregistré) ; l'appelant garde la fenêtre ouverte ou rend le texte saisi, et affiche l'erreur.
    */
-  function appliquer(code, projet, x, succes) {
-    return M.chantierAppliquer(code, projet, x).then(function (doc) {
+  function appliquer(code, projet, x, succes, domaine) {
+    return (domaine && domaine !== 'chantier' ? M.appliquer(domaine, code, projet, x) : M.chantierAppliquer(code, projet, x)).then(function (doc) {
       // avertissement du serveur (ex. fichier de photo laissé dans Drive) : affiché à la place du succès
       if (doc.avertissement) ui.toast(doc.avertissement, 'info');
       else if (succes) ui.toast(doc._local ? succes + ' (sur cet appareil, ' + M.quandEnvoi() + ')' : succes, doc._local ? 'info' : 'ok');
@@ -236,10 +237,13 @@
       actions: [{ libelle: 'Annuler' }, { libelle: 'Rattacher', prim: true, fn: function (m) { return valider(projets[+m.racine.querySelector('#ch-projet').value]); } }] });
   };
 
-  /* ---------- Photos (cartes d'action et d'info du Suivi) ----------
+  /* ---------- Photos (cartes d'action et d'info du Suivi, fiche d'intervention) ----------
      Comme en v19 : 📷 « Prendre une photo » (caméra arrière, une photo) et 🖼️ « Choisir une photo du téléphone »
      (plusieurs) directement sur la carte ; vignettes 104×78 avec leur légende (enregistrée en quittant le champ) et
-     « × » pour supprimer (confirmation). Une photo prise hors ligne attend sur l'appareil et part au retour du réseau. */
+     « × » pour supprimer (confirmation). Une photo prise hors ligne attend sur l'appareil et part au retour du réseau.
+     Les mêmes gestes servent à la fiche d'intervention (domaine « interventions ») : seuls le document visé et la
+     présentation des vignettes changent. */
+  var COCHE = { chantier: ' ✓' };   // v19 : « N photos ajoutées ✓ » au Suivi, « N photos ajoutées » aux Interventions
   C.boutonsPhoto = function () {
     return '<button class="icone-btn petit" type="button" data-photo-prendre="camera" aria-label="Prendre une photo" title="Prendre une photo">' + AP2.icone('photo') + '</button>' +
       '<button class="icone-btn petit" type="button" data-photo-prendre="galerie" aria-label="Choisir une photo du téléphone" title="Choisir une photo du téléphone">' + AP2.icone('galerie') + '</button>';
@@ -259,12 +263,12 @@
     }).join('') + '</div>';
   };
 
-  /** Charge les images des vignettes affichées dans racine (appareil, sinon serveur). */
-  C.remplirVignettes = function (racine, code, projet) {
+  /** Charge les images des vignettes affichées dans racine (appareil, sinon serveur). domaine : « chantier » par défaut. */
+  C.remplirVignettes = function (racine, code, projet, domaine) {
     racine.querySelectorAll('.vignette[data-photo]').forEach(function (f) {
       var img = f.querySelector('img');
       if (img.getAttribute('src')) return;
-      AP2.photos.lire(code, projet, f.dataset.photo).then(function (d) {
+      AP2.photos.lire(code, projet, f.dataset.photo, domaine).then(function (d) {
         if (!d || !document.body.contains(f)) return;
         img.src = d; img.hidden = false;
         var a = f.querySelector('.attente'); if (a) a.remove();
@@ -292,22 +296,23 @@
    * Une à une, dans l'ordre ; le magasin met en série les écritures du projet (révision enchaînée, aussi entre
    * deux prises successives à la caméra) et garde la photo en file sur toute erreur passagère ou conflit :
    * une erreur ici veut dire que la photo n'a pas pu être rangée, ou qu'elle est refusée (elle reste alors dans
-   * la fenêtre Synchronisation).
+   * la fenêtre Synchronisation). domaine : document visé (« chantier » par défaut, « interventions »…).
    */
-  C.ajouterPhotos = function (code, projet, id, fichiers, apres) {
+  C.ajouterPhotos = function (code, projet, id, fichiers, apres, domaine) {
+    domaine = domaine || 'chantier';
     var liste = Array.prototype.slice.call(fichiers || []);
     var images = liste.filter(function (f) { return /^image\//.test(f.type || ''); });
     if (liste.length && !images.length) { ui.toast('Ce fichier n\'est pas une image : rien n\'a été ajouté.', 'nok'); return Promise.resolve(0); }
     var n = 0;
     return images.reduce(function (p, f) {
       return p.then(function () {
-        return AP2.photos.preparer(f).then(function (r) { return M.chantierPhoto(code, projet, id, r.donnees, ''); }).then(function () { n++; })
+        return AP2.photos.preparer(f).then(function (r) { return M.photo(domaine, code, projet, id, r.donnees, ''); }).then(function () { n++; })
           .catch(function (e) { ui.toast('Photo non enregistrée : ' + e.message, 'nok'); });
       });
     }, Promise.resolve()).then(function () {
       if (n) {
-        var doc = M.chantier(code, projet), local = doc && doc._local;
-        ui.toast((n > 1 ? n + ' photos ajoutées ✓' : '1 photo ajoutée ✓') + (local ? ' (sur cet appareil, ' + M.quandEnvoi() + ')' : ''), local ? 'info' : 'ok');
+        var doc = M.document(domaine, code, projet), local = doc && doc._local, coche = COCHE[domaine] || '';
+        ui.toast((n > 1 ? n + ' photos ajoutées' : '1 photo ajoutée') + coche + (local ? ' (sur cet appareil, ' + M.quandEnvoi() + ')' : ''), local ? 'info' : 'ok');
       }
       if (apres) apres();
       return n;
@@ -315,17 +320,21 @@
   };
 
   /**
-   * Gestes photo d'un conteneur (cartes du Suivi) : prendre / choisir, agrandir, légender, supprimer,
-   * glisser-déposer une image sur une carte. opts = { code, projet, ecr, apres (après ajout ou suppression), discret (après légende) }.
+   * Gestes photo d'un conteneur (cartes du Suivi, fiche d'intervention) : prendre / choisir (bouton
+   * [data-photo-prendre] dans un élément [data-id]), agrandir, légender, supprimer, glisser-déposer une image sur une
+   * cible [data-carte-el]. opts = { code, projet, ecr, apres (après ajout ou suppression), discret (après légende),
+   * domaine (« chantier » par défaut), suppression ({ titre, corps, succes } de la fenêtre de confirmation) }.
    */
+  var SUPPRESSION = { titre: 'Supprimer cette photo ?', corps: '<p>La photo est retirée de l\'élément. Son fichier part à la corbeille de Drive (récupérable 30 jours), sauf s\'il est cité par un compte rendu émis ou s\'il appartient à un collègue : il reste alors dans Drive, et un message le précise.</p>', succes: 'Photo supprimée' };
   C.brancherPhotos = function (racine, opts) {
+    var dom = opts.domaine || 'chantier', sup = opts.suppression || SUPPRESSION;
     var entrees = ui.el('<span hidden><input type="file" accept="image/*" capture="environment" data-entree="camera"><input type="file" accept="image/*" multiple data-entree="galerie"></span>');
     racine.appendChild(entrees);
     var cible = null;
     entrees.addEventListener('change', function (e) {
       var i = e.target; if (!cible || !i.files || !i.files.length) return;
       var id = cible; cible = null;
-      C.ajouterPhotos(opts.code, opts.projet, id, i.files, opts.apres).then(function () { i.value = ''; });
+      C.ajouterPhotos(opts.code, opts.projet, id, i.files, opts.apres, dom).then(function () { i.value = ''; });
     });
     racine.addEventListener('click', function (e) {
       var b = e.target.closest('[data-photo-prendre]');
@@ -339,18 +348,18 @@
       if (e.target.closest('[data-voir]')) { var img = f.querySelector('img'); if (img.getAttribute('src')) C.visionneuse(img.src, (f.querySelector('[data-legende]') || f.querySelector('figcaption') || {}).value || (f.querySelector('figcaption') || {}).textContent || ''); return; }
       if (e.target.closest('[data-retirer]')) {
         var idPh = f.dataset.photo, idEl = f.dataset.el;
-        ui.modale({ titre: 'Supprimer cette photo ?', corps: '<p>La photo est retirée de l\'élément. Son fichier part à la corbeille de Drive (récupérable 30 jours), sauf s\'il est cité par un compte rendu émis ou s\'il appartient à un collègue : il reste alors dans Drive, et un message le précise.</p>',
+        ui.modale({ titre: sup.titre, corps: sup.corps,
           actions: [{ libelle: 'Annuler' }, { libelle: 'Supprimer', danger: true, fn: function () {
             // l'image de l'appareil est effacée par le magasin : sur place si la photo n'était pas encore envoyée
             // (son envoi est annulé), sinon une fois la suppression acceptée par le serveur
-            return appliquer(opts.code, opts.projet, { operation: 'retirerPhoto', id: idEl, photo: idPh }, 'Photo supprimée').then(function (r) { if (opts.apres) opts.apres(); return r; });
+            return appliquer(opts.code, opts.projet, { operation: 'retirerPhoto', id: idEl, photo: idPh }, sup.succes, dom).then(function (r) { if (opts.apres) opts.apres(); return r; });
           } }] });
       }
     });
     racine.addEventListener('change', function (e) {
       var c = e.target.closest('[data-legende]'); if (!c) return;
       var f = c.closest('.vignette');
-      appliquer(opts.code, opts.projet, { operation: 'legenderPhoto', id: f.dataset.el, photo: f.dataset.photo, legende: c.value })
+      appliquer(opts.code, opts.projet, { operation: 'legenderPhoto', id: f.dataset.el, photo: f.dataset.photo, legende: c.value }, null, dom)
         .then(function () { if (opts.discret) opts.discret(); }, function (err) { ui.toast(err.message, 'nok'); });
     });
     // Glisser-déposer une image sur une carte (ordinateur).
@@ -360,7 +369,7 @@
     racine.addEventListener('drop', function (e) {
       var c = carte(e); if (!c) return;
       e.preventDefault(); c.classList.remove('depot');
-      C.ajouterPhotos(opts.code, opts.projet, c.dataset.carteEl, e.dataTransfer.files, opts.apres);
+      C.ajouterPhotos(opts.code, opts.projet, c.dataset.carteEl, e.dataTransfer.files, opts.apres, dom);
     });
   };
 
@@ -376,20 +385,27 @@
    * Seuls des fichiers sont pris : du texte glissé dans un champ, ou collé dans un champ (une copie Office expose
    * aussi une image PNG du texte), reste au navigateur. racine reçoit le collage, zone le dépôt.
    */
-  C.accepterPhotos = function (racine, zone, code, projet, id, apres) {
+  C.accepterPhotos = function (racine, zone, code, projet, id, apres, domaine) {
     racine.addEventListener('paste', function (ev) {
-      var cb = ev.clipboardData, cible = ev.target;
-      if (cible && /^(INPUT|TEXTAREA)$/.test(cible.tagName) && cb && types(cb).indexOf('text/plain') >= 0) return;
-      var im = C.imagesDe(cb); if (!im.length) return;
-      ev.preventDefault(); C.ajouterPhotos(code, projet, id, im, apres);
+      var im = C.imagesCollees(ev); if (!im.length) return;
+      ev.preventDefault(); C.ajouterPhotos(code, projet, id, im, apres, domaine);
     });
     zone.addEventListener('dragover', function (ev) { if (!deposeFichiers(ev)) return; ev.preventDefault(); ev.stopPropagation(); zone.classList.add('depot'); });
     zone.addEventListener('dragleave', function (ev) { if (!zone.contains(ev.relatedTarget)) zone.classList.remove('depot'); });
     zone.addEventListener('drop', function (ev) {
       if (!deposeFichiers(ev)) return;
       ev.preventDefault(); ev.stopPropagation(); zone.classList.remove('depot');
-      var im = C.imagesDe(ev.dataTransfer); if (im.length) C.ajouterPhotos(code, projet, id, im, apres); else ui.toast('Ce fichier n\'est pas une image : rien n\'a été ajouté.', 'nok');
+      var im = C.imagesDe(ev.dataTransfer); if (im.length) C.ajouterPhotos(code, projet, id, im, apres, domaine); else ui.toast('Ce fichier n\'est pas une image : rien n\'a été ajouté.', 'nok');
     });
+  };
+  /**
+   * Images d'un collage (Ctrl+V) : liste de File, vide s'il n'y en a pas. Du texte collé dans un champ reste au
+   * navigateur, même si le presse-papiers porte aussi une image (une copie Office expose une image PNG du texte).
+   */
+  C.imagesCollees = function (ev) {
+    var cb = ev.clipboardData, cible = ev.target;
+    if (cible && /^(INPUT|TEXTAREA)$/.test(cible.tagName) && cb && types(cb).indexOf('text/plain') >= 0) return [];
+    return C.imagesDe(cb);
   };
 
   /** Images (coller, glisser) d'un événement paste ou drop : liste de File. */

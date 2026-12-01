@@ -97,6 +97,18 @@
 .int-lien-act .btn{min-height:max(44px,var(--cible))}
 .int-avis-dbl .btn{margin-top:6px}
 .int-depot{border:1px dashed var(--bord);border-radius:var(--r-carte);padding:13px;text-align:center;font-size:12px;color:var(--discret);background:var(--panneau);min-height:var(--cible)}
+.int-depot[data-photo-prendre]{cursor:pointer}
+.int-depot[data-photo-prendre]:hover,.int-depot.depot{border-color:var(--texte);color:var(--texte);background:var(--select);outline:0}
+/* vignettes (v19 .gal / .gitem) : grille de 130 px au moins, image recadrée de 94 px, légende dessous, ✕ en haut à droite */
+.int-gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:9px}
+.int-gal .int-gitem{width:auto;gap:0;border:1px solid var(--bord);border-radius:var(--r-carte);overflow:hidden;background:var(--carte)}
+.int-gal .int-gthumb{width:100%;height:94px;border:0;border-radius:0;background:var(--panneau)}
+.int-gal .int-gthumb .attente{font-size:12px}
+.int-gal .a-envoyer{top:70px}
+.int-gal .int-gcap{width:100%;min-height:var(--cible);border:0;border-top:1px solid var(--bord);border-radius:0;padding:5px 7px;font-size:12px;background:var(--panneau);color:var(--texte);overflow-wrap:anywhere}
+.int-gal input.int-gcap:focus{outline:2px solid var(--texte);outline-offset:-2px}
+.int-gal .int-gdel{position:absolute;top:4px;right:4px;width:max(28px,calc(var(--cible) - 12px));height:max(28px,calc(var(--cible) - 12px));display:grid;place-items:center;padding:0;border:1px solid var(--bord);border-radius:min(var(--r-btn),8px);background:var(--carte);color:var(--nok);font-size:12px;cursor:pointer}
+.int-gal .int-gdel:hover,.int-gal .int-gdel:focus-visible{background:var(--nok-f)}
 .int-depot kbd{font-family:var(--mono);font-size:12px;background:var(--carte);border:1px solid var(--bord);padding:1px 5px;border-radius:3px;color:var(--texte)}
 @media(max-width:560px){
   .int-fiche{padding:14px}
@@ -104,9 +116,14 @@
   .int-meta .int-fld{grid-column:1/-1}
   .int-meta .int-fld.heure{grid-column:auto}
   .int-fiche-gestes .btn,.int-retour{min-height:max(44px,var(--cible))}
+  .int-gal{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .int-gal .int-gcap{min-height:max(44px,var(--cible))}
+  .int-gal .int-gdel{width:44px;height:44px}
 }
 @media(pointer:coarse){
   .int-fld input,.int-fld select,.int-sect textarea,.int-fiche-titre{font-size:16px}
   .int-fld input,.int-fld select,.int-fiche-titre{min-height:max(44px,var(--cible))}
   .int-fiche .btn{min-height:max(44px,var(--cible));min-width:44px}
+  .int-gal .int-gcap{font-size:16px;min-height:max(44px,var(--cible))}
+  .int-gal .int-gdel{width:44px;height:44px}
 }

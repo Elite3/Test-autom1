@@ -73,7 +73,7 @@ test('T2 : « + Projet » ouvre le formulaire commun avec « Créer le projet »
   assert.match(lire('app/domaines/interventions/interventions.js'), /bouton: 'Créer le projet'/);
 });
 
-test('T2 : aide, chapitre Interventions (le « ? » de l\'onglet y mène) et onglets du téléphone', () => {
+test('T2 à T4 : aide, chapitre Interventions (le « ? » de l\'onglet y mène) et onglets du téléphone', () => {
   let vue = null;
   const ctx = { window: {}, setTimeout: () => {} };
   ctx.window.AP2 = { ui: { esc: t => String(t), entete: () => '', recherche: () => '' }, domaine: d => { vue = d.vues.aide; } };
@@ -87,9 +87,11 @@ test('T2 : aide, chapitre Interventions (le « ? » de l\'onglet y mène) et ong
   vue(zone, ['interventions'], { fil(f) { fil = f; } });
   assert.deepEqual(JSON.parse(JSON.stringify(fil)), [['Aide'], ['Interventions']], 'le « ? » de l\'onglet Interventions ouvre ce chapitre');
   const t = sections.interventions;
-  for (const mot of ['Suivi d\'intervention · N', '📤', '☰', '+ Intervention', '⋯', '30 derniers jours', 'Temps cumulé', '⚠ N° en double', '💡 REX', '⌨ Prog.', 'en attente de synchronisation', 'lecture', 'Arrive avec la tranche T4',
+  for (const mot of ['Suivi d\'intervention · N', '📤', '☰', '+ Intervention', '⋯', '30 derniers jours', 'Temps cumulé', '⚠ N° en double', '💡 REX', '⌨ Prog.', 'en attente de synchronisation', 'lecture', 'Arrive avec la tranche T5',
     // T3 : la fiche
-    '← Retour à la liste', 'Tout s\'enregistre en tapant', 'quittant le champ', '10 s', 'Renuméroter celle-ci en INT-…', '⎘ Dupliquer', '🗑 Supprimer', '✂ Délier', '🗑 Archiver le projet', 'la plus récente'])
+    '← Retour à la liste', 'Tout s\'enregistre en tapant', 'quittant le champ', '10 s', 'Renuméroter celle-ci en INT-…', '⎘ Dupliquer', '🗑 Supprimer', '✂ Délier', '🗑 Archiver le projet', 'la plus récente',
+    // T4 : les photos de la fiche
+    '📷 Photo', '🖼️ Galerie', 'zone en pointillés', 'Ctrl + V', 'Interventions/Photos/', 'à envoyer', 'la légende s\'enregistre en quittant le champ', '✕'])
     assert.ok(t.includes(mot), 'aide Interventions : ' + mot);
   assert.match(sections.demarrer, /Cockpit · Chantier · Interv\. · Affaires/);
 });

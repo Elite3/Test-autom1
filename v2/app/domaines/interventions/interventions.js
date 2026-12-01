@@ -1,5 +1,5 @@
 /* Interventions (v19 AT_Interventions, « Suivi d'intervention ») : les fiches d'intervention d'un projet.
-   Tranches T2 (écran Liste) et T3 (écran Fiche), sur le déroulé de la v19.
+   Tranches T2 (écran Liste), T3 (écran Fiche) et T4 (photos de la fiche), sur le déroulé de la v19.
    - En-tête : « Suivi d'intervention · N » (N fiches du projet, sans filtre), puis 📤, ☰ (Export / sauvegarde), + Intervention
      et ⋯ (Autres actions : 📊 Temps passé) ; sous lui, la barre projet (sélecteur groupé par affaire, + Projet,
      🗑 Archiver le projet) et le bandeau « Un seul projet dans l'affaire » (affaire choisie sous la barre, comme le Suivi).
@@ -8,14 +8,17 @@
      n° en double l'annonce une fois (v19 annoncerDoublons_).
    - Fiche (#intervention/<code>/<prj>/<id>, v19 renderDetail) : « ← Retour à la liste », objet, 📷 🖼️ 🖨 ⎘ 🗑, les champs
      dans l'ordre v19, avis du n° en double (Renuméroter), lien d'action du Suivi (✂ Délier), 📷 Photos, rubriques.
+     Photos (T4) : 📷 (caméra), 🖼️ (galerie, plusieurs), zone de dépôt (toucher, glisser-déposer), Ctrl+V sur la fiche ;
+     vignettes avec légende (enregistrée en quittant le champ), ✕ (confirmation) et visionneuse ; hors ligne, l'image
+     attend sur l'appareil (IndexedDB) et part par la file (interventions.envoyerPhoto).
      Enregistrement continu (v19 : à chaque frappe) : chaque frappe est projetée sur l'appareil et rangée dans la file, sans
      repeindre la fiche (curseur gardé) ; l'envoi part à la sortie du champ, à la navigation, onglet masqué, et au plus
      toutes les 10 s pendant une frappe continue (magasin : saisie « retenue », fondue en une op). Seuls le statut
      (repeinture) et le n° (avis) redessinent. Une relecture venue d'ailleurs pendant une saisie attend la sortie du champ.
    - Rôle « lecture » : écran consultatif (+ Intervention, + Projet, 📤, Restaurer, 🗑, ⎘, ✂ Délier, Renuméroter masqués ;
-     champs de la fiche désactivés).
-   Les gestes des tranches suivantes sont présents mais désactivés (« Arrive avec la tranche Tn ») : les photos (T4), le
-   dépôt, l'impression et les documents (T5), le temps passé, les exports et la sauvegarde (T7). */
+     champs de la fiche désactivés, photos sans ajout, légende ni ✕).
+   Les gestes des tranches suivantes sont présents mais désactivés (« Arrive avec la tranche Tn ») : le dépôt,
+   l'impression et les documents (T5), le temps passé, les exports et la sauvegarde (T7). */
 (function () {
   var ui = AP2.ui, esc = ui.esc, M = AP2.magasin, CU = AP2.chantierUI, R = INTERVENTIONS_;
   var DERNIER = 'ap2:interventions:dernier';
@@ -396,8 +399,8 @@
           '<a class="int-retour" href="#' + esc(hashListe) + '" id="int-retour">← Retour à la liste</a>' +
           '<div class="int-fiche-tete"><input class="int-fiche-titre" id="int-f-titre" data-f="titre" maxlength="' + R.MAX.titre + '" value="' + esc(f.titre) + '" placeholder="Objet de l\'intervention" aria-label="Objet de l\'intervention"' + dis + '>' +
           '<div class="int-fiche-gestes">' +
-          (ecr ? '<button class="btn petit" type="button" id="int-photo" aria-label="Prendre une photo"' + plusTard('T4') + '>📷 Photo</button>' +
-            '<button class="btn petit" type="button" id="int-galerie" aria-label="Choisir une photo du telephone"' + plusTard('T4') + '>🖼️ Galerie</button>' : '') +
+          (ecr ? '<button class="btn petit" type="button" id="int-photo" data-photo-prendre="camera" title="Prendre une photo">📷 Photo</button>' +
+            '<button class="btn petit" type="button" id="int-galerie" data-photo-prendre="galerie" title="Choisir une photo du telephone">🖼️ Galerie</button>' : '') +
           '<button class="btn petit" type="button" id="int-imprimer" aria-label="Imprimer (ou enregistrer en PDF) le rapport de CETTE intervention, pour le client"' + plusTard('T5') + '>🖨 Imprimer</button>' +
           (ecr ? '<button class="btn petit" type="button" id="int-dupliquer">⎘ Dupliquer</button>' +
             '<button class="btn petit danger" type="button" id="int-supprimer">🗑 Supprimer</button>' : '') +
@@ -420,8 +423,7 @@
           champ(f, 'equipement', 'Équipement / référence', ' maxlength="' + R.MAX.equipement + '" placeholder="Ex : variateur M12, armoire A3"') +
           '</div>' +
           '<datalist id="int-sites">' + R.sites(fiches()).map(function (s) { return '<option value="' + esc(s) + '">'; }).join('') + '</datalist>' +
-          '<div class="int-sect"><div class="int-sect-t">📷 Photos <small>' + (nPh || 'aucune') + '</small></div>' +
-          (ecr ? '<div class="int-depot" role="button" tabindex="0"' + plusTard('T4') + '>Toucher pour choisir une photo, glisser-déposer ici, ou <kbd>Ctrl</kbd>+<kbd>V</kbd> pour coller une capture</div>' : '') + '</div>' +
+          galerie(f, nPh) +
           bloc(f, 'etat', 'État observé', 'à l\'arrivée', 'Ce que tu as trouvé en arrivant : symptôme, message, comportement…') +
           bloc(f, 'objectif', 'Objectif', 'ce qu\'il fallait obtenir', 'Résultat attendu à la fin de l\'intervention…') +
           bloc(f, 'technique', 'Cas technique', 'ce qui a été fait', 'Diagnostic, manipulations, câblage, mesures, remise en service…') +
@@ -437,13 +439,31 @@
           '</div>';
       }
 
+      /**
+       * 📷 Photos (v19 renderGalerie, I:1546-1568) : zone de dépôt (toucher : galerie ; glisser-déposer ; Ctrl+V sur la
+       * fiche), puis les vignettes : image (appareil, sinon Drive ; « ⏳ chargement… » en attendant), légende
+       * « Légende… », ✕. Toucher une vignette l'agrandit. « à envoyer » tant que la photo n'est pas sur Drive.
+       */
+      function galerie(f, nPh) {
+        return '<div class="int-sect"><div class="int-sect-t">📷 Photos <small>' + (nPh || 'aucune') + '</small></div>' +
+          (ecr ? '<div class="int-depot" id="int-depot" role="button" tabindex="0" data-photo-prendre="galerie" data-carte-el="' + esc(f.id) + '">Toucher pour choisir une photo, glisser-déposer ici, ou <kbd>Ctrl</kbd>+<kbd>V</kbd> pour coller une capture</div>' : '') +
+          (nPh ? '<div class="int-gal">' + f.photos.map(function (q) {
+            return '<figure class="int-gitem vignette" data-photo="' + esc(q.id) + '" data-el="' + esc(f.id) + '">' +
+              '<button type="button" class="int-gthumb voir" data-voir aria-label="Agrandir la photo' + (q.legende ? ' : ' + esc(q.legende) : '') + '" disabled><img alt="" hidden><span class="attente">⏳ chargement…</span></button>' +
+              (q.fichier ? '' : '<span class="a-envoyer" title="Pas encore envoyée sur Drive : elle partira avec la synchronisation">à envoyer</span>') +
+              (ecr ? '<input class="int-gcap" id="int-cap-' + esc(q.id) + '" type="text" data-legende maxlength="' + R.MAX.legende + '" placeholder="Légende…" aria-label="Légende de la photo" value="' + esc(q.legende) + '">' +
+                '<button type="button" class="int-gdel" data-retirer title="Supprimer" aria-label="Supprimer la photo">✕</button>'
+                : (q.legende ? '<figcaption class="int-gcap">' + esc(q.legende) + '</figcaption>' : '')) + '</figure>';
+          }).join('') + '</div>' : '') + '</div>';
+      }
+
       /** Valeur d'un champ telle que les règles la gardent (texte court rogné, durée en nombre) : pour comparer sans repeindre. */
       function norme(k, v) {
         if (k === 'duree') return v === '' || v === null || v === undefined ? '' : String(Number(v));
         if (CHAMPS_RUBRIQUES[k] || k === 'statut' || k === 'etatFinal') return String(v === null || v === undefined ? '' : v);
         return String(v === null || v === undefined ? '' : v).trim();
       }
-      var signer = function (f) { return JSON.stringify([R.CHAMPS.map(function (k) { return norme(k, f[k]); }), (f.photos || []).map(function (q) { return [q.id, q.legende]; }), R.lien(f), texteLien(f)]); };
+      var signer = function (f) { return JSON.stringify([R.CHAMPS.map(function (k) { return norme(k, f[k]); }), (f.photos || []).map(function (q) { return [q.id, q.legende, !!q.fichier]; }), R.lien(f), texteLien(f)]); };
 
       function peindreFiche(f) {
         modele = JSON.parse(JSON.stringify(f)); vus = {}; attendue = false;
@@ -452,6 +472,7 @@
         var actif = a ? a.id : '', valeur = a ? a.value : '', sel = null;
         try { if (a && typeof a.selectionStart === 'number') sel = [a.selectionStart, a.selectionEnd]; } catch (e) { /* date, nombre : pas de curseur */ }
         ecran.innerHTML = html(f);
+        CU.remplirVignettes(ecran, code, projet, 'interventions');
         if (!actif) return;
         var el = ecran.querySelector('#' + actif);
         if (!el) return;
@@ -528,15 +549,15 @@
       });
       ecran.addEventListener('focusout', function (e) {
         var k = e.target.dataset && e.target.dataset.f;
+        // relecture venue d'ailleurs pendant la saisie : repeinte dès la sortie du champ (une légende comprise), même vers
+        // un autre champ de la fiche (v19 apExterneInterv : render au blur) ; sinon le champ suivant montrerait l'ancienne
+        // valeur, et la frappe écraserait celle du collègue sans conflit (son « avant » serait celui d'avant la relecture)
+        if (attendue && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) setTimeout(function () { if (vivante() && attendue) repeindre(); }, 0);
         if (!k) return;
         remettre(e.target, k);
         delete signale[k];
         if (entree && entree.k === k) entree = null;
         envoyer();
-        // relecture venue d'ailleurs pendant la saisie : repeinte dès la sortie du champ, même vers un autre champ de la
-        // fiche (v19 apExterneInterv : render au blur) ; sinon le champ suivant montrerait l'ancienne valeur, et la frappe
-        // écraserait celle du collègue sans conflit (son « avant » serait celui d'avant la relecture)
-        if (attendue) setTimeout(function () { if (vivante() && attendue) repeindre(); }, 0);
       });
 
       /* ---- Gestes de la fiche ---- */
@@ -548,6 +569,35 @@
         if (t.closest('[data-renum]')) { renumeroter(); return; }
         if (t.closest('[data-delier]')) { delier(); }
       });
+      /* ---- Photos (v19 : 📷, 🖼️, zone de dépôt, Ctrl+V sur la fiche ; légende, ✕, visionneuse) ----
+         Mêmes gestes que les cartes du Suivi (AP2.chantierUI), sur le document Interventions : la photo est rangée sur
+         l'appareil (IndexedDB), puis part par la file (interventions.envoyerPhoto) ; hors ligne, au retour du réseau.
+         Les champs de choix de fichier sont posés hors de la fiche (elle est repeinte pendant que le sélecteur est ouvert). */
+      // visionneuse aussi en lecture (ni ajout, ni légende, ni ✕ : absents de la fiche)
+      CU.brancherPhotos(racine, { code: code, projet: projet, ecr: ecr, domaine: 'interventions',
+        // v19 : confirm('Supprimer cette photo ?') ; puis ce que fait la v2 du fichier Drive
+        suppression: { titre: 'Supprimer la photo', corps: '<p>Supprimer cette photo ?</p><p>Son fichier part à la corbeille de Drive (récupérable 30 jours), sauf s\'il appartient à un collègue : il reste alors dans Drive, et un message le précise.</p>' },
+        discret: function () { var d = M.document('interventions', code, projet), f = d && R.trouverFiche(d, idFiche); if (f && modele) modele.photos = JSON.parse(JSON.stringify(f.photos || [])); } });
+      if (ecr) {
+        // la zone de dépôt est un bouton : Entrée ou Espace choisit une photo, comme le toucher
+        ecran.addEventListener('keydown', function (e) {
+          if (e.target.id === 'int-depot' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); }
+        });
+        // Ctrl+V sur l'écran fiche (v19 : écouteur du document, seulement quand une fiche est ouverte)
+        document.addEventListener('paste', function coller(e) {
+          if (!vivante()) { document.removeEventListener('paste', coller); return; }
+          if (!modele || !R.trouverFiche(doc, idFiche)) return;
+          var im = CU.imagesCollees(e); if (!im.length) return;
+          e.preventDefault();
+          CU.ajouterPhotos(code, projet, idFiche, im, null, 'interventions');
+        });
+      }
+      /** Légende en cours de frappe : enregistrée en quittant le champ (avant de changer de page, onglet masqué ou fermé compris). */
+      function quitterLegende() {
+        var a = document.activeElement;
+        if (a && ecran.contains(a) && a.hasAttribute('data-legende')) a.blur();
+      }
+
       function courante() { return modele && R.trouverFiche(doc, modele.id); }
       function dupliquer(bouton) {
         var f = courante(); if (!f) return;
@@ -618,10 +668,10 @@
       }
 
       /* ---- Avant de quitter (autre page, Retour, onglet masqué ou fermé) : ce qui est retenu part ---- */
-      ctx.avantDeQuitter(function () { envoyer(); return true; });
+      ctx.avantDeQuitter(function () { quitterLegende(); envoyer(); return true; });
       function masque(e) {
         if (!vivante()) { document.removeEventListener('visibilitychange', masque); window.removeEventListener('pagehide', masque); return; }
-        if (e.type === 'pagehide' || document.visibilityState !== 'visible') envoyer();   // la saisie est déjà sur l'appareil ; elle part si le réseau le permet
+        if (e.type === 'pagehide' || document.visibilityState !== 'visible') { quitterLegende(); envoyer(); }   // la saisie est déjà sur l'appareil ; elle part si le réseau le permet
       }
       document.addEventListener('visibilitychange', masque);
       window.addEventListener('pagehide', masque);

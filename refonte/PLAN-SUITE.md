@@ -26,7 +26,7 @@ _Mis à jour le 2026-11-30 vers 22 h 30. Dernier commit poussé : voir `git log 
 
 **État 01/12 00 h 12** : lots cockpit (e46c323), suivi (e74c727), documents (a31529e) commités, CI verte, 100 tests verts. Démo republiée (version 1796083741-6940), tableau de suivi à jour. Nouvel audit de conformité en cours (dernier agent du workflow). Audit 2 rendu (`…/sauvegarde/audit/audit2.md`) : 69/76 fermés, 6 reportés acceptables, E20 ouvert, 9 nouveaux écarts N1–N9 (N1 haut). **Passe 3 lancée** (workflow `conformite-passe3`, run `wf_46aa41f4-ba8`) : lots règles (N1, N4, N7, N9), navigation (N2, E20), finitions (N3, N5, N6, N8) en série, 2 vérificateurs par lot, réparation, puis audit 3. Si interrompu : `git log` + `resumeFromRunId`. Passe 3 livrée (16a3cca, bbf2e10, 996a8c9, 39b071a, 63ef5a1, cc04564). Audit 3 (`…/sauvegarde/audit/audit3.md`) : N1–N9 et E20 fermés ; reste A1 (moyen, CR par responsable), A2–A5. **Workflow `passe4-et-interventions` (run `wf_f4284761-676`) lancé** : passe 4 puis Interventions T1→T7 (vérif ×2 + réparation par lot, audits après T3 et T7). Si interrompu : `git log` + `resumeFromRunId`. À valider par l'utilisateur : retrait du filtre « Affaire » propre au Cockpit (E20, §7).
 
-**Interventions T1 livrée (01/12)** : données, règles, serveur, magasin, sans écran. **T2 livrée** : écran Liste. **T3 livrée** : écran Fiche (détail, écarts et reports au § 7, « Interventions »), réparée après vérification (saisie croisée avec un collègue, faux conflits, double création, archivage qui envoie d'abord). Suite : audit de conformité après T3, puis T4 (photos de la fiche).
+**Interventions T1 livrée (01/12)** : données, règles, serveur, magasin, sans écran. **T2 livrée** : écran Liste. **T3 livrée** : écran Fiche (détail, écarts et reports au § 7, « Interventions »), réparée après vérification (saisie croisée avec un collègue, faux conflits, double création, archivage qui envoie d'abord). **T4 livrée** : photos de la fiche (📷, 🖼️, zone de dépôt, Ctrl+V, légende, ✕, visionneuse, hors ligne ; images d'une fiche supprimée effacées de l'appareil, E2). Suite : T5 (documents : 🖨, 📤, 🖼 Rapport complet, file des dépôts).
 
 **Interventions : conception terminée (wf_90d9caaa-d4c)**, plan corrigé dans `…/sauvegarde/interventions/plan-relu.md` (partie 2 = plan à suivre ; partie 1 = corrections déjà intégrées). Tranches T1 à T7. **Choix provisoires (réversibles, à confirmer par l'utilisateur)** :
 1. Interventions dans Bureau ET Terrain, comme le Suivi chantier (le bouton « 📋 Faire en intervention » existe donc des deux côtés).
@@ -164,7 +164,7 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 - « 🗂 Affaire » (E20, v19 #apAffSel) : un seul sélecteur sous la barre, commun au Cockpit et au Suivi chantier (`ctx.affaire` / `ctx.choisirAffaire`, clé `ap2:affaire` gardée sur l'appareil, filtre d'affichage). Il remplace le filtre « Affaire » propre au Cockpit (ajout v2 retiré : deux réglages pour la même chose). Le sélecteur de projet ne montre que les projets de l'affaire, le projet ouvert hors de l'affaire reste marqué « — hors affaire », et le bandeau « Un seul projet dans l'affaire X : « P ». L'ouvrir ? » (Ouvrir / Non, « Non » retenu jusqu'au prochain choix d'affaire) s'affiche dans l'en-tête du Suivi (en v19 : en bas de l'écran).
 - « Modification non enregistrée sur « P » » (N2, v19 ckAvantChangement_) : en v2 un changement d'onglet du menu remplace la vue (en v19, chaque module restait ouvert dans son cadre). La garde (`ctx.avantDeQuitter`, appelée par la coquille avant tout changement de page) protège donc aussi le passage à un autre module (« Avant d'ouvrir une autre page »), en plus du changement de projet (sélecteur, bandeau, « ＋ Nouveau chantier », Ouvrir du Cockpit) et des deux imports. « Rester » remet le sélecteur et l'adresse.
 
-### Interventions (v19 AT_Interventions) — tranches T1 (données, règles, serveur, magasin), T2 (écran Liste) et T3 (écran Fiche) livrées
+### Interventions (v19 AT_Interventions) — tranches T1 (données, règles, serveur, magasin), T2 (écran Liste), T3 (écran Fiche) et T4 (photos) livrées
 
 | Fait (T1) | Où |
 |---|---|
@@ -203,6 +203,26 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 | Téléphone 390 px : rien ne déborde, cibles de 44 px, grilles sur une colonne (heures par deux) | `interventions.css` |
 | Aide : chapitre Interventions, « La fiche » | `domaines/aide/aide.js` |
 
+| Fait (T4 : photos de la fiche, v19 renderGalerie / ajouterImages) | Où |
+|---|---|
+| 📷 Photo (caméra arrière, `capture=environment`, une photo) et 🖼️ Galerie (plusieurs) actifs, infobulles v19 (« Prendre une photo », « Choisir une photo du telephone ») ; zone de dépôt : toucher (ou Entrée) ouvre la galerie, glisser-déposer (zone en surbrillance) ; Ctrl+V sur l'écran fiche seulement (écouteur du document, comme la v19 ; rien sur la liste) | `domaines/interventions/interventions.js` |
+| Réduction 1400 px JPEG 0,82, rangée sur l'appareil (IndexedDB, domaine `interventions` et fiche), puis envoyée par la file (`interventions.envoyerPhoto`) dans `Affaires/<code>/Interventions/Photos/` ; hors ligne : « à envoyer » sur la vignette, image affichée depuis l'appareil, envoi au retour du réseau ; toasts v19 « 1 photo ajoutée » / « N photos ajoutées » (sans ✓, suivis de « (sur cet appareil, …) » si différée) ; un fichier qui n'est pas une image est ignoré | `noyau/chantier-ui.js` (gestes communs, paramètre `domaine`), `noyau/magasin.js`, `noyau/photos.js` |
+| Vignettes v19 (grille de 130 px, image recadrée de 94 px, « ⏳ chargement… », légende « Légende… », ✕ en haut à droite) ; image de l'appareil, sinon lue au serveur (`interventions.lirePhoto`) ; « 📷 Photos N » ; visionneuse (toucher ou Échap ferme, légende dessous) ; la fiche est repeinte quand une photo arrive sur Drive | `interventions.js`, `interventions.css` (jetons seulement) |
+| Légende enregistrée en quittant le champ, et aussi en changeant de page, onglet masqué ou fermé (le champ est quitté avant) ; ✕ : « Supprimer cette photo ? » (v19), fichier à la corbeille de Drive (sauf fichier d'un collègue : il reste, un message le dit) ; une photo jamais envoyée supprimée hors ligne : envoi annulé sur place (mécanique du chantier) | `interventions.js`, `chantier-ui.js` |
+| E2 : une fiche supprimée emporte ses photos : fichiers à la corbeille (serveur, T1) et images effacées de l'appareil une fois la suppression acceptée (`emporte` du registre du magasin, noté avec l'op dans la file : survit à un rechargement) ; rien n'est effacé tant que le serveur n'a pas accepté | `noyau/magasin.js` |
+| Rôle lecture : vignettes, légendes (texte) et visionneuse ; ni 📷, 🖼️, zone, légende modifiable ni ✕. Téléphone 390 px : deux vignettes par ligne, ✕ et légende de 44 px | `interventions.js`, `interventions.css` |
+| Aide : chapitre Interventions, « Photos » de la fiche | `domaines/aide/aide.js` |
+
+**Écarts T4 (volontaires)** :
+- Légende : enregistrée en quittant le champ (comme les cartes du Suivi), en changeant de page, onglet masqué ou fermé ; v19 : à chaque frappe (document entier envoyé).
+- ✕ : le `confirm()` v19 devient une fenêtre « Supprimer la photo » au même texte, suivie de ce que fait la v2 du fichier Drive. Pas de toast « Photo supprimée » (v19 : aucun).
+- Photo indécodable refusée (« Image illisible… », C36, comme le chantier) ; v19 : gardée sans réduction.
+- Photo ajoutée à une fiche déjà absente de la copie de l'appareil : refus « Photo non enregistrée : … » et image effacée (v19 : « Photo non rattachée… ») ; supprimée ailleurs pendant l'envoi : refus du serveur, la photo reste sur l'appareil (fenêtre Synchronisation : Réessayer ou Abandonner), jamais effacée sans accord.
+- Ctrl+V : du texte collé dans un champ reste au champ même si le presse-papiers porte aussi une image (copie Office) ; v19 : l'image était prise.
+- Une photo ajoutée pendant qu'on tape dans un champ de la fiche apparaît en quittant le champ (C32 : une frappe ne repeint jamais la fiche) ; v19 : repeinte tout de suite, curseur perdu.
+- Vignette : image de l'appareil, sinon lue par `interventions.lirePhoto` (pas d'URL directe Drive, comme le chantier).
+- Images de la fiche supprimée : une photo encore en cours de téléversement direct au moment de la suppression n'est pas dans la liste notée ; son image, marquée envoyée, quitte l'appareil avec le plafond du cache (60 images), pas tout de suite.
+
 **Écarts T3 (volontaires)** :
 - Enregistrement : v19 envoie le document entier après chaque frappe (socle) ; v2 range une op par champ, envoyée à la sortie du champ ou au plus toutes les 10 s (C2, journal de l'affaire non noyé). La copie de l'appareil, elle, suit chaque frappe, comme en v19.
 - Un même champ changé des deux côtés donne la fenêtre « Synchronisation » commune (Réappliquer / Abandonner) au lieu de la fusion du socle v19 ; jamais de perte.
@@ -215,7 +235,8 @@ Playwright est préinstallé. En ESM, l'importer par `createRequire(import.meta.
 **Écarts T2 (volontaires, mineurs)** : l'annonce des n° en double compare à la dernière version vue par le module pendant la session (le premier affichage n'annonce pas les doublons déjà là ; v19 : mémoire vide au chargement) ; un site filtré absent du projet ouvert reste dans la liste « site » (v19 : « Tous les sites » affiché alors que le filtre restait actif) ; le bandeau « Un seul projet dans l'affaire » est dans l'en-tête (v19 : en bas de l'écran), comme pour le Suivi.
 
 **Reporté (tranches suivantes du plan)** :
-- écrans : photos de la fiche (T4 : 📷, 🖼️, zone de dépôt, Ctrl+V, vignettes, légende, ✕, visionneuse ; effacement sur l'appareil des images d'une fiche supprimée, E2), documents fiche / rapport, 🖨 et 📤 dépôt et export (T5 : `noyau/depots.js`, `noyau/interventions-docs.js`), « 📋 Faire en intervention », bandeau « Demande du Suivi Chantier » et retour « À valider » (T6), temps passés et export (T7) ;
+- photos de la fiche : ✎ Annoter (F25), ☁ Drive (F27) et 🧩 Visuel (F26), avec les reports communs ci-dessus (boutons absents) ;
+- écrans : documents fiche / rapport (photos imprimées : T5), 🖨 et 📤 dépôt et export (T5 : `noyau/depots.js`, `noyau/interventions-docs.js`), « 📋 Faire en intervention », bandeau « Demande du Suivi Chantier » et retour « À valider » (T6), temps passés et export (T7) ;
 - T3 → T6 : la vérification « À valider » après un changement de statut d'une fiche liée, une suppression ou un ✂ Délier (`C.verifierInterventions`) ; en T3, le geste est écrit, la règle viendra avec T6 ;
 - émission de l'op automatique par l'interface (`C.verifierInterventions`, au geste Interventions et à l'affichage du Suivi) et compteur du Cockpit : T6 ;
 - `ui.telecharger` (exports) : T7 ;
