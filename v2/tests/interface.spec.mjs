@@ -2791,6 +2791,18 @@ await im.close();
   await t7.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 10000 });
   assert.equal(await t7.evaluate(([b]) => Interventions_.lire({ code: '24-117', projet: b }).fiches.length, [PRJB]), 3);
   await shot(t7, '22-interventions-t7');
+  // grosse sauvegarde (501 fiches, au-delà d'une op) : une seule question, plusieurs envois, un seul bilan (v19 : aucune limite)
+  const grosse = { format: 'autopilot2-interventions', sauvegarde: 1, projets: [{ code: '24-117', projet: PRJ7, nom: 'x', fiches: Array.from({ length: 501 }, (_, i) => ({ id: 'int-grosse-' + i, numero: 'INT-2027-' + String(i + 1).padStart(3, '0'), date: '2026-11-20', titre: 'Grosse ' + i, statut: 'terminee', photos: [] })) }] };
+  if (!(await t7.isVisible('#int-panneau-menu'))) await t7.click('#int-menu');
+  await restaurer('grosse.json', JSON.stringify(grosse));
+  await t7.waitForSelector('.modale header:text-is("Restaurer une sauvegarde")');
+  assert.match(await modaleTexte(), /^501 fiches vont être restaurées dans le projet « 24-117 · BOUES »\./);
+  await t7.click('.modale button:text-is("OK")');
+  await t7.waitForSelector('.toast:has-text("501 intervention(s) importée(s)")', { timeout: 20000 });
+  assert.equal(await t7.locator('.toast:has-text("Fichier invalide")').count(), 0);
+  await t7.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 20000 });
+  assert.equal(await t7.evaluate(([b]) => Interventions_.lire({ code: '24-117', projet: b }).fiches.length, [PRJB]), 504);
+  assert.deepEqual(await t7.evaluate(() => Affaires_.journal({ code: '24-117' }).map(e => e.quoi).filter(q => / · Restauration de /.test(q)).slice(0, 2).map(q => q.replace(/^.* · /, ''))), ['Restauration de 1 fiche', 'Restauration de 500 fiches'], 'deux envois (le plus récent en haut)');
   // rôle lecture : ⬇ Télécharger et les exports restent, ⬆ Restaurer masqué
   await t7.evaluate(() => { AP2.ctx.moi.role = 'lecture'; AP2.ctx.aller(location.hash.slice(1)); });
   await t7.waitForSelector('.int-carte');
@@ -2810,6 +2822,12 @@ await im.close();
   await t7m.click('#int-menu');
   const petits = await t7m.$$eval('#int-panneau-menu .btn', l => l.filter(x => x.getBoundingClientRect().height < 44).map(x => x.textContent));
   assert.deepEqual(petits, [], 'boutons du ☰ de 44 px');
+  // « ? » du titre et d'« Export » : rond de 28 px, zone de clic élargie à 44 px (v19 .ap-aide::after)
+  const zoneAide = await t7m.evaluate(() => ['.int-titre .int-aide', '#int-panneau-menu h3 .int-aide'].map(s => {
+    const a = document.querySelector(s), r = a.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return [[x - 21, y], [x + 21, y], [x, y - 21], [x, y + 21]].map(([px, py]) => { const e = document.elementFromPoint(px, py); return !!(e && e.closest(s)); });
+  }));
+  assert.deepEqual(zoneAide, [[true, true, true, true], [true, true, true, true]], '« ? » : cible de 44 px');
   assert.equal(await t7m.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '☰ : rien ne déborde');
   await shot(t7m, '23-interventions-t7-telephone');
   await t7m.close();

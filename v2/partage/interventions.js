@@ -295,10 +295,13 @@ var INTERVENTIONS_ = (function () {
      * creeLe et leur lien d'action (v19 : rien n'est écrasé). Les photos suivent par leurs propres envois.
      * Toutes déjà là (un autre appareil a restauré la même sauvegarde entre la question et l'envoi, ou pendant que
      * l'op attendait dans la file) : l'op ne change rien, sans refus (comme ajouterPhoto d'une origine déjà reprise) ;
-     * les photos du même geste partent quand même.
+     * les photos du même geste partent quand même. `sansEffet` le dit au serveur, qui n'écrit alors rien (ni révision,
+     * ni ligne au journal). Une liste vide est refusée (l'écran n'en envoie jamais).
+     * MAX.restauration borne une op (taille d'un appel) ; l'écran découpe une plus grosse sauvegarde en plusieurs ops.
      */
     restaurerFiches: function (doc, x, ctx) {
       var l = Array.isArray(x.fiches) ? x.fiches : [];
+      if (!l.length) throw Refus('Aucune fiche à restaurer.');
       if (l.length > MAX.restauration) throw Refus(MAX.restauration + ' fiches au plus par restauration.');
       var connus = {}, ajout = [];
       doc.fiches.forEach(function (f) { connus[f.id] = true; });
@@ -320,6 +323,22 @@ var INTERVENTIONS_ = (function () {
       if (ajout.length) doc.fiches = ajout.concat(doc.fiches);
     }
   };
+
+  /** Fiches de x (restaurerFiches) dont l'id n'est pas encore dans doc (doc absent : toutes). */
+  function fichesNouvelles(doc, x) {
+    var l = Array.isArray(x && x.fiches) ? x.fiches : [], connus = {};
+    ((doc && doc.fiches) || []).forEach(function (f) { connus[f.id] = true; });
+    return l.filter(function (o) { return !(o && typeof o === 'object' && connus[String(o.id || '')]); });
+  }
+  /**
+   * Vrai si l'op, valide, ne changerait rien au document : le serveur la sert sans écrire (ni révision, ni journal).
+   * Seulement restaurerFiches dont toutes les fiches sont déjà là. Rejouée (réponse perdue), elle est simplement
+   * réévaluée : ses fiches seraient ajoutées si elles manquaient, comme à son premier passage.
+   */
+  function sansEffet(doc, x) {
+    return !!(x && x.operation === 'restaurerFiches' && Array.isArray(x.fiches) && x.fiches.length &&
+      x.fiches.length <= MAX.restauration && !fichesNouvelles(doc, x).length);
+  }
 
   function appliquer(doc, x, ctx) {
     if (!x || !a(OPS, x.operation)) throw Refus('Opération inconnue : ' + (x && x.operation));
@@ -384,7 +403,8 @@ var INTERVENTIONS_ = (function () {
     ajouterPhoto: function (x, doc) { return 'Photo ajoutée' + (doc ? ' à la fiche ' + (num(doc, x.id) || '?') : '') + (x.legende ? ' : ' + String(x.legende).slice(0, 80) : ''); },
     legenderPhoto: function (x) { return 'Légende de photo : ' + String(x.legende || '').slice(0, 80); },
     retirerPhoto: function (x, doc) { return 'Photo supprimée' + (doc ? ' de la fiche ' + (num(doc, x.id) || '?') : ''); },
-    restaurerFiches: function (x) { var n = (x.fiches || []).length; return 'Restauration de ' + n + ' fiche' + (n > 1 ? 's' : ''); }
+    // doc : les fiches déjà là ne comptent pas (seules les absentes sont ajoutées)
+    restaurerFiches: function (x, doc) { var n = fichesNouvelles(doc, x).length; return n ? 'Restauration de ' + n + ' fiche' + (n > 1 ? 's' : '') : 'Restauration sans effet : fiches déjà là'; }
   };
   /** Texte du journal (doc : version d'avant l'opération, pour nommer la fiche par son n°). */
   function decrire(x, doc) { return a(DESCRIPTIONS, x && x.operation) ? DESCRIPTIONS[x.operation](x, doc || null) : 'Modification'; }
@@ -555,7 +575,7 @@ var INTERVENTIONS_ = (function () {
   return {
     STATUTS: STATUTS, LIBELLES: LIBELLES, ETATS_FINAUX: ETATS_FINAUX, ORDRE_ETATS_FINAUX: ORDRE_ETATS_FINAUX, RUBRIQUES: RUBRIQUES, HEURES: HEURES,
     CHAMPS: LISTE_CHAMPS, OPERATIONS: Object.keys(OPS), MAX: MAX,
-    vide: vide, appliquer: appliquer, fusionnable: fusionnable, revenu: revenu, decrire: decrire,
+    vide: vide, appliquer: appliquer, fusionnable: fusionnable, sansEffet: sansEffet, revenu: revenu, decrire: decrire,
     lien: lien, trouverFiche: trouverFiche, trouverPhoto: trouverPhoto, photoPresente: photoPresente,
     anneeNumero: anneeNumero, numeroSuivant: numeroSuivant, numeroRenumerotation: numeroRenumerotation, anneeDeFiche: anneeDeFiche,
     numerosEnDouble: numerosEnDouble, doublonDe: doublonDe, nouveauxDoublons: nouveauxDoublons, texteNouveauxDoublons: texteNouveauxDoublons,

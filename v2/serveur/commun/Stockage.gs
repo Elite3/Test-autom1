@@ -65,6 +65,9 @@ var Stockage_ = {
     if (f) f.setContent(texte); else dossier.createFile(nom, texte, 'application/json');
   },
 
+  /** Rendu par un mutateur de `modifier` : l'op ne change rien, il n'y a rien à écrire. */
+  INCHANGE: { inchange: true },
+
   sousVerrou: function (fn) {
     var v = LockService.getScriptLock();
     if (!v.tryLock(20000)) throw erreur_('OCCUPE', 'Le serveur est occupé par une autre écriture : réessayez dans quelques secondes.');
@@ -84,7 +87,8 @@ var Stockage_ = {
    * @param fusion facultatif, function(doc) → vrai si la modification peut s'appliquer sur la version actuelle même si sa
    *        révision a bougé (fusion par champ des Interventions : elle ne touche rien de ce qui a changé depuis). Le
    *        contrôle de révision est alors délégué ; la relecture juste avant l'écriture reste (autre projet Apps Script).
-   * @return le document enregistré (rev incrémentée).
+   * @return le document enregistré (rev incrémentée). Si le mutateur rend Stockage_.INCHANGE (op valide sans effet sur
+   *         le document), rien n'est écrit, ni document ni journal : le document est rendu tel quel (même rev).
    */
   modifier: function (dossier, nom, revAttendue, mutateur, quoi, utilisateur, op, modele, fusion) {
     return Stockage_.sousVerrou(function () {
@@ -94,7 +98,7 @@ var Stockage_ = {
       if (op && Stockage_.dejaFaite(dossier, op)) return doc;
       if (doc.rev !== revAttendue && !(fusion && fusion(doc))) throw Stockage_.conflit(doc);
       var revLue = doc.rev, le = new Date().toISOString();
-      mutateur(doc, le);
+      if (mutateur(doc, le) === Stockage_.INCHANGE) return doc;
       // Relecture juste avant l'écriture : l'autre projet Apps Script (Bureau / Terrain) ne partage pas ce verrou.
       var avant = Stockage_.lireJson(dossier, nom);
       if (avant.existe !== lu.existe || (avant.existe && avant.doc.rev !== revLue)) throw Stockage_.conflit(avant.existe ? avant.doc : {});

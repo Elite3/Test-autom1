@@ -472,13 +472,26 @@
       }).catch(interrompue);
     }
     /**
-     * restaurerFiches appliquée à blanc sur une copie du projet ouvert (les règles du serveur) → '' si elle passe, sinon
-     * la cause du refus (« Fiche INT-… : « objet » dépasse 200 caractères… »). La v19 ne vérifiait rien.
+     * Fiches à restaurer, en lots de R.MAX.restauration (taille d'un appel au serveur) : une op restaurerFiches par lot.
+     * La v19 n'avait pas de limite : une grosse sauvegarde passe en une seule question et un seul bilan.
+     */
+    function lotsRestauration(l) {
+      var lots = [];
+      for (var i = 0; i < l.length; i += R.MAX.restauration) lots.push(l.slice(i, i + R.MAX.restauration));
+      return lots;
+    }
+    /**
+     * restaurerFiches appliquée à blanc (chaque lot) sur une copie du projet ouvert (les règles du serveur) → '' si elle
+     * passe, sinon la cause du refus (« Fiche INT-… : « objet » dépasse 200 caractères… »). La v19 ne vérifiait rien.
      */
     function essaiRestauration(l) {
       var d = JSON.parse(JSON.stringify(M.document('interventions', code, projet) || doc || R.vide(code, projet)));
-      try { R.appliquer(d, { operation: 'restaurerFiches', fiches: l }, { op: 'op-essai', par: (ctx.moi && ctx.moi.email) || '', le: new Date().toISOString() }); return ''; }
-      catch (e) { if (e && e.saisie) return e.message; throw e; }
+      try {
+        lotsRestauration(l).forEach(function (lot, i) {
+          R.appliquer(d, { operation: 'restaurerFiches', fiches: lot }, { op: 'op-essai-' + i, par: (ctx.moi && ctx.moi.email) || '', le: new Date().toISOString() });
+        });
+        return '';
+      } catch (e) { if (e && e.saisie) return e.message; throw e; }
     }
     /**
      * Rien à restaurer (v19 fusionnerPerProjet_ rend 0 après l'alerte) : une fois la fenêtre fermée, le gestionnaire v19
@@ -522,7 +535,9 @@
             return true;
           });
           if (!an.nouvelles.length) return null;
-          return M.appliquer('interventions', code, projet, { operation: 'restaurerFiches', fiches: an.nouvelles });
+          return lotsRestauration(an.nouvelles).reduce(function (suite, lot) {
+            return suite.then(function () { return M.appliquer('interventions', code, projet, { operation: 'restaurerFiches', fiches: lot }); });
+          }, Promise.resolve());
         }).then(null, function (e) { oublier(gardees); throw e; });
       }).then(function () {
         // 3. chaque photo, dans le projet de sa fiche, l'une après l'autre (une refusée n'arrête pas les autres)

@@ -6,7 +6,9 @@
 .int-titre{margin:0;font:700 var(--titre)/1.2 var(--police-titre);display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
 .int-compte{font-weight:400;color:var(--discret);font-size:var(--second)}
 .int-compte:empty{display:none}
-.int-aide{display:inline-grid;place-items:center;min-width:28px;min-height:28px;border:1px solid var(--bord);border-radius:50%;font-size:var(--second);font-weight:700;color:var(--lien);text-decoration:none}
+.int-aide{display:inline-grid;place-items:center;min-width:28px;min-height:28px;border:1px solid var(--bord);border-radius:50%;font-size:var(--second);font-weight:700;color:var(--lien);text-decoration:none;position:relative}
+/* v19 .ap-aide::after : rond discret, zone de clic élargie à la cible tactile (44 px au moins) */
+.int-aide::after{content:'';position:absolute;inset:calc((28px - max(44px, var(--cible))) / 2)}
 .int-actions{position:relative;margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .int-actions>.btn{min-width:var(--cible);justify-content:center}
 .tete-interv [aria-disabled=true],.int-entete [aria-disabled=true]{opacity:.55;cursor:not-allowed}

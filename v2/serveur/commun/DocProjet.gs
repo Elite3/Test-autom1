@@ -7,7 +7,8 @@
  * Chaque domaine fournit un descripteur (créé à l'appel : Apps Script ne garantit pas l'ordre de chargement) :
  *   nom            préfixe du journal (« Chantier », « Interventions »)
  *   ou             « du suivi », « de la fiche » (messages sur les fichiers de photos)
- *   regles         règles partagées : vide, appliquer, decrire(x, doc), trouverPhoto, fusionnable (facultatif)
+ *   regles         règles partagées : vide, appliquer, decrire(x, doc), trouverPhoto, fusionnable (facultatif),
+ *                  sansEffet(doc, x) (facultatif : op valide qui ne changerait rien, servie sans rien écrire)
  *   fichier(prj)   nom du document
  *   dossierPhotos  sous-dossier de l'affaire qui contient Photos/ (« Suivi chantier », « Interventions »)
  *   elementDe(doc, id)     élément qui porte les photos (pour la photo qui vient d'être ajoutée)
@@ -65,6 +66,8 @@ var DocProjet_ = {
     var moi = String(u.email).toLowerCase(), le = '', quoi = '', aJeter = [], aRenommer = [], gardes = [], proprios = [];
     var doc = Stockage_.modifier(c.dossier, d.fichier(c.projet), x.rev, function (doc, maintenant) {
       le = maintenant;   // heure prise sous le verrou (= doc.modifie.le)
+      // op sans effet (restauration de fiches toutes déjà là) : ni révision, ni ligne au journal de l'affaire
+      if (d.regles.sansEffet && d.regles.sansEffet(doc, x)) return Stockage_.INCHANGE;
       quoi = d.nom + ' ' + c.projet + ' · ' + d.regles.decrire(x, doc);
       var avant = DocProjet_.photos_(d, doc);
       var ctx = { par: u.email, le: le, op: op }, sup = d.contexte ? d.contexte(c, x) : null;

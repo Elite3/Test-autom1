@@ -539,6 +539,31 @@ for (const cible of ['bureau', 'terrain']) {
   });
 }
 
+test('interventions, restaurerFiches sans effet (fiches déjà là, op rejouée de la file) : rien écrit, ni révision ni journal ; liste vide refusée', () => {
+  const env = installe('terrain');
+  avecProjet(env);
+  const fiches = [{ id: 'int-rest-a', numero: 'INT-2026-010', date: '2026-11-20', titre: 'A', statut: 'en-cours' }, { id: 'int-rest-b', numero: 'INT-2026-011', date: '2026-11-21', titre: 'B', statut: 'terminee' }];
+  const journal = () => appel(env, 'affaires', 'journal', { code: '24-117' }).r.map(e => e.quoi).filter(q => q.startsWith('Interventions'));
+  const r1 = int(env, 'appliquer', { rev: 0, op: 'op-rest-un0001', operation: 'restaurerFiches', fiches });
+  assert.equal(r1.ok, true, r1.message);
+  assert.deepEqual([r1.r.rev, r1.r.fiches.length], [1, 2]);
+  assert.deepEqual(journal(), ['Interventions prj-projet-traitement · Restauration de 2 fiches']);
+  // même sauvegarde restaurée par un autre appareil, ou op restée en file : servie sans rien écrire
+  const r2 = int(env, 'appliquer', { rev: 0, op: 'op-rest-deux01', operation: 'restaurerFiches', fiches });
+  assert.equal(r2.ok, true, r2.message);
+  assert.deepEqual([r2.r.rev, r2.r.fiches.length], [1, 2], 'pas de nouvelle révision');
+  assert.deepEqual(journal(), ['Interventions prj-projet-traitement · Restauration de 2 fiches'], 'aucune ligne au journal');
+  // en partie déjà là : le journal compte les fiches réellement ajoutées
+  const r3 = int(env, 'appliquer', { rev: 1, op: 'op-rest-trois1', operation: 'restaurerFiches', fiches: [...fiches, { id: 'int-rest-c', numero: 'INT-2026-012', date: '2026-11-22', titre: 'C', statut: 'a-suivre' }] });
+  assert.deepEqual([r3.r.rev, r3.r.fiches.length], [2, 3]);
+  assert.equal(journal()[0], 'Interventions prj-projet-traitement · Restauration de 1 fiche');
+  const r4 = int(env, 'appliquer', { rev: 2, op: 'op-rest-vide01', operation: 'restaurerFiches', fiches: [] });
+  assert.equal(r4.code, 'SAISIE');
+  assert.match(r4.message, /Aucune fiche à restaurer/);
+  assert.equal(int(env, 'lire', {}).r.rev, 2);
+  assert.equal(journal().length, 2);
+});
+
 test('interventions, fusion par champ (v19) : deux appareils sur deux fiches → pas de CONFLIT ; même champ des deux côtés → CONFLIT', () => {
   const env = installe('terrain');
   avecProjet(env);

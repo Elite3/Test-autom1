@@ -344,6 +344,14 @@ test('restaurerFiches : ids connus ignorés ; id, n°, creeLe et lien d\'action 
   assert.doesNotThrow(() => appliquer(e, { operation: 'restaurerFiches', fiches: sauvegarde }));
   assert.equal(JSON.stringify(e.fiches), avant, 'rien n\'a changé');
   assert.equal(e.compteurs['2026'], 7);
+  assert.equal(I.sansEffet(e, { operation: 'restaurerFiches', fiches: sauvegarde }), true, 'le serveur ne l\'écrira pas');
+  assert.equal(I.decrire({ operation: 'restaurerFiches', fiches: sauvegarde }, e), 'Restauration sans effet : fiches déjà là');
+  const plus = [...sauvegarde, { id: 'int-en-plus', numero: 'INT-2026-020' }];
+  assert.equal(I.sansEffet(e, { operation: 'restaurerFiches', fiches: plus }), false);
+  assert.equal(I.decrire({ operation: 'restaurerFiches', fiches: plus }, e), 'Restauration de 1 fiche', 'seules les fiches absentes comptent');
+  assert.equal(I.decrire({ operation: 'restaurerFiches', fiches: plus }), 'Restauration de 3 fiches');
+  assert.equal(I.sansEffet(e, { operation: 'restaurerFiches', fiches: [] }), false);
+  assert.throws(() => appliquer(e, { operation: 'restaurerFiches', fiches: [] }), /Aucune fiche à restaurer/);
   assert.throws(() => appliquer(e, { operation: 'restaurerFiches', fiches: [{ id: 'pas-une-fiche' }] }), /identifiant/);
   assert.throws(() => appliquer(e, { operation: 'restaurerFiches', fiches: [{ id: 'int-neuve', numero: 'N9', statut: 'bof' }] }), /Fiche N9 : Statut invalide/);
 });
