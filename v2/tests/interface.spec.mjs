@@ -4033,7 +4033,7 @@ await im.close();
     'Chaque ligne sera numérotée automatiquement dans le rapport PDF.',
     'Matériel / instrumentation', 'ph:Multimètre Fluke 87V (réf. XX), oscilloscope, capteur de pression 0-16 bar…',
     '🔍 Conclusion des observations préliminaires', 'ph:Synthèse de l\'étude préliminaire :\n• comportement observé conforme/non conforme aux hypothèses\n• anomalie ou point d\'attention identifié\n• prêt pour les essais de validation / pré-requis manquant…',
-    'Images / captures d\'écran', 'Choisir une photo du téléphone ou un fichier, glisse-dépose ici, ou Ctrl+V pour coller une capture — Arrive avec la tranche E4', '📷 Prendre une photo — Arrive avec la tranche E4'
+    'Images / captures d\'écran', 'Choisir une photo du téléphone ou un fichier, glisse-dépose ici, ou Ctrl+V pour coller une capture', '📷 Prendre une photo'
   ]);
   assert.equal(await e.inputValue('#ess-p-titre'), 'Séquence de démarrage des pompes');
   assert.equal(await e.inputValue('#ess-p-statut'), 'auto');
@@ -4056,7 +4056,7 @@ await im.close();
     'ph:±', 'sel:abs.|% — Mode de tolérance', 'ph:ex. V', 'ph:Valeur mesurée', 'En attente', '≤ 2 — Plage acceptée', '✕ — Supprimer', '+ Ajouter un critère',
     'Avis sur l\'essai', 'sel:Selon les critères (automatique)|Accepté sous réserve — Selon les critères, ou accepté sous réserve (avec le motif)',
     'Résultats bruts / observations', 'ph:Valeurs mesurées détaillées, anomalies, remarques de l\'opérateur…',
-    'Images / captures d\'écran', '📷 Prendre une photo — Arrive avec la tranche E4',
+    'Images / captures d\'écran', '📷 Prendre une photo',
     'Opérateur :', 'ph:Nom', 'Date :', '0 OK · 0 NOK · 1 en attente'
   ]);
   assert.equal(await e.inputValue('#ess-v-' + E2.id + '-nom'), 'Essai 2');
@@ -4390,7 +4390,7 @@ await im.close();
   await l.waitForSelector('.ess-point');
   await l.click('#ess-onglet-essais');
   await l.waitForSelector('.ess-essai');
-  for (const s of ['#ess-dupliquer', '#ess-supprimer-point', '#ess-ajout-essai', '[data-ajout-critere]', '[data-suppr-essai]', '[data-suppr-critere]', '.ess-depot', '[data-tranche="E4"]'])
+  for (const s of ['#ess-dupliquer', '#ess-supprimer-point', '#ess-ajout-essai', '[data-ajout-critere]', '[data-suppr-essai]', '[data-suppr-critere]', '.ess-depot', '.ess-cam', '.ess-point [data-tranche]'])
     assert.equal(await l.locator(s).count(), 0, 'lecture : ' + s);
   assert.equal(await l.locator('.ess-point :is(input, textarea):not([readonly]), .ess-point select:not([disabled]), .ess-bascule button:not([disabled])').count(), 0, 'champs en lecture seule');
   assert.equal(await l.locator('.ess-voisin').count(), 1);
@@ -4430,6 +4430,270 @@ await im.close();
   await m.click('#ess-k-' + B + '-ok');
   await m.waitForFunction(id => document.getElementById('ess-kstat-' + id).textContent === 'Validé', B);
   await shot(m, '27-essais-e3-telephone');
+  await m.close();
+}
+
+// Essais E4 (v19 renderImageSection E:5854, addImageToTarget E:1948, collage global E:2038, openImageModal E:2072) :
+// photos de l'étude et des essais : 📷, zone de dépôt (toucher : plusieurs ; glisser-déposer), Ctrl+V (A7), légende à la
+// sortie du champ (Q11), ✕ confirmé, visionneuse, cible disparue (texte v19), hors ligne puis envoi dans
+// Affaires/<code>/Essais/Photos/, ⎘ (photos partagées, photos non envoyées nommées : X10), essai supprimé (images
+// effacées de l'appareil), compteur 🖼 de la carte, rôle lecture, 390 px
+{
+  const e = await page('bureau', 1280, 'essais');
+  await e.waitForSelector('#ess-projet');
+  await e.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await e.waitForSelector('.ess-carte');
+  const [, CODE, PRJ] = /#essais\/([^/]+)\/([^/]+)$/.exec(e.url());
+  const serveur = () => e.evaluate(([c, p]) => Essais_.lire({ code: c, projet: p }), [CODE, PRJ]);
+  const fileVide = () => e.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 15000 });
+  const CMP = (await serveur()).campagnes[0].id;
+  const pt = async ref => (await serveur()).campagnes[0].points.find(p => p.ref === ref);
+  const ouvrir = async (ref, onglet) => {
+    const p = await pt(ref);
+    await e.evaluate(h => { location.hash = h; }, 'essais/' + CODE + '/' + PRJ + '/' + CMP + '/' + p.id + (onglet ? '/essais' : ''));
+    await e.waitForFunction(([id, o]) => document.querySelector('.ess-point[data-point="' + id + '"][data-onglet="' + o + '"]'), [p.id, onglet ? 'essais' : 'etude']);
+    return p;
+  };
+  const cheminDriveE = (id) => e.evaluate(id => { const f = DriveApp.getFileById(id), t = []; for (let d = f.parent; d; d = d.parent) t.unshift(d.nom); return { chemin: t.slice(t.indexOf('Affaires')).join('/'), type: f.type, corbeille: f.corbeille }; }, id);
+  const imgs = s => e.locator(s + ' .ess-vign img[src^="data:image/jpeg"]').count();
+  const attendreImgs = (s, n) => e.waitForFunction(([s, n]) => document.querySelectorAll(s + ' .ess-vign img[src^="data:image/jpeg"]').length === n, [s, n]);
+  const toasts = () => e.$$eval('.toast', l => l.map(t => t.textContent.trim()));
+  const coller = (sel, b64, o = {}) => e.evaluate(([sel, b64, o]) => {
+    const fichier = nom => new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], nom, { type: 'image/png' });
+    const cb = new DataTransfer();
+    if (o.texte) cb.setData('text/plain', o.texte);
+    for (let i = 0; i < (o.n || 1); i++) cb.items.add(fichier('capture' + i + '.png'));
+    return !document.querySelector(sel).dispatchEvent(new ClipboardEvent('paste', { clipboardData: cb, bubbles: true, cancelable: true }));
+  }, [sel, b64, o]);
+  const question = async (attendu, choix) => {
+    await e.waitForSelector('.modale p');
+    assert.equal(await e.textContent('.modale p'), attendu);
+    await e.click('.modale button:text-is("' + choix + '")');
+    await e.waitForSelector('.modale', { state: 'detached' });
+  };
+
+  // étude du point P004 : la section v19 dans l'ordre (titre, zone de dépôt, 📷), plus rien de grisé ; ni ☁ Drive ni 🧩 visuel
+  const P4 = await ouvrir('P004');
+  const ETUDE = '#ess-photos-' + P4.id;
+  assert.equal(await e.locator('.ess-point [data-tranche]').count(), 0, 'E4 livrée : rien de grisé dans le point');
+  assert.deepEqual(await e.$$eval(ETUDE + ' > *', l => l.map(x => x.textContent.trim())), ['Images / captures d\'écran', 'Choisir une photo du téléphone ou un fichier, glisse-dépose ici, ou Ctrl+V pour coller une capture', '📷 Prendre une photo']);
+  assert.equal(await e.locator('.ess-point :text("Google Drive"), .ess-point :text("visuel HTML")').count(), 0, '☁ et 🧩 reportés (absents)');
+  const contraste = await e.$eval('#ess-cam-' + P4.id, b => { const s = getComputedStyle(b); return s.color !== s.backgroundColor; });
+  assert.ok(contraste, '📷 lisible (texte et fond différents, v19 .btn-cam sombre)');
+  // 📷 : un seul fichier, caméra arrière (v19 fileInputCam) ; aucune annonce (v19 : la galerie se repeint, sans message)
+  const [cam] = await Promise.all([e.waitForEvent('filechooser'), e.click('#ess-cam-' + P4.id)]);
+  assert.equal(cam.isMultiple(), false);
+  assert.equal(await cam.element().getAttribute('capture'), 'environment');
+  await cam.setFiles({ name: 'plaque.png', mimeType: 'image/png', buffer: image });
+  await attendreImgs(ETUDE, 1);
+  await fileVide();
+  let p4 = await pt('P004');
+  assert.equal(p4.etude.photos.length, 1);
+  assert.deepEqual(await cheminDriveE(p4.etude.photos[0].fichier), { chemin: 'Affaires/24-117/Essais/Photos', type: 'image/jpeg', corbeille: false }, 'PNG réduit en JPEG, rangé dans Essais/Photos de l\'affaire');
+  assert.equal((await toasts()).filter(t => /photo/i.test(t)).length, 0, 'v19 : aucun message à l\'ajout');
+  // zone de dépôt : le toucher choisit plusieurs photos (v19 fileInputImages multiple) ; Entrée aussi (bouton au clavier)
+  const [zone] = await Promise.all([e.waitForEvent('filechooser'), e.click('#ess-depot-' + P4.id)]);
+  assert.equal(zone.isMultiple(), true);
+  assert.equal(await zone.element().getAttribute('capture'), null);
+  await zone.setFiles([{ name: 'a.png', mimeType: 'image/png', buffer: image }, { name: 'b.png', mimeType: 'image/png', buffer: image }]);
+  await attendreImgs(ETUDE, 3);
+  const [zoneClavier] = await Promise.all([e.waitForEvent('filechooser'), e.focus('#ess-depot-' + P4.id).then(() => e.keyboard.press('Enter'))]);
+  assert.equal(zoneClavier.isMultiple(), true);
+  await zoneClavier.setFiles([]);
+  // glisser-déposer (v19 ondragover : zone en surbrillance ; ondrop : ajoutée)
+  const depot = await e.evaluate(([sel, b64]) => {
+    const z = document.querySelector(sel), dt = new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], 'glisse.png', { type: 'image/png' }));
+    z.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    const surligne = z.classList.contains('depot');
+    z.dispatchEvent(new DragEvent('dragleave', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    const eteinte = !z.classList.contains('depot');
+    z.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    const pris = !z.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    return { surligne, eteinte, pris, apres: z.classList.contains('depot') };
+  }, ['#ess-depot-' + P4.id, IMG64]);
+  assert.deepEqual(depot, { surligne: true, eteinte: true, pris: true, apres: false });
+  await attendreImgs(ETUDE, 4);
+  await fileVide();
+  p4 = await pt('P004');
+  assert.equal(p4.etude.photos.length, 4);
+  assert.ok(p4.etude.photos.every(q => q.fichier), 'toutes dans Drive');
+  assert.equal(await e.locator(ETUDE + ' .a-envoyer').count(), 0);
+
+  // Ctrl+V (A7) : onglet 1 → l'étude ; UNE image par collage ; du texte collé dans un champ reste au champ
+  assert.equal(await coller('body', IMG64, { n: 2 }), true, 'collage pris');
+  await attendreImgs(ETUDE, 5);
+  await e.waitForTimeout(300);
+  assert.equal(await imgs(ETUDE), 5, 'une seule image par collage');
+  assert.equal(await coller('#ess-p-objectif', IMG64, { texte: 'Texte Office' }), false, 'texte (avec son image) collé dans un champ : laissé au champ');
+  await e.waitForTimeout(300);
+  assert.equal(await imgs(ETUDE), 5);
+  await fileVide();
+  // onglet 2 → le DERNIER essai
+  await e.click('#ess-onglet-essais');
+  await e.waitForSelector('.ess-essai');
+  const E1 = p4.essais[0].id, E2 = p4.essais[1].id;
+  assert.equal(await coller('body', IMG64), true);
+  await attendreImgs('#ess-photos-' + E2, 1);
+  assert.equal(await e.locator('#ess-photos-' + E1 + ' .ess-vign').count(), 0, 'le dernier essai, pas le premier');
+  await fileVide();
+  // point sans essai, onglet 2 : message v19, rien d'ajouté
+  const P8 = await ouvrir('P008', true);
+  assert.equal(await coller('body', IMG64), true);
+  await question('Crée d\'abord un essai de validation avant de coller une image.', 'OK');
+  assert.equal(await e.evaluate(() => AP2.magasin.file().length), 0);
+  // tableau de bord : collage laissé au navigateur, rien d'ajouté
+  await e.click('#ess-retour');
+  await e.waitForSelector('.ess-liste');
+  assert.equal(await coller('body', IMG64), false, 'tableau de bord : rien');
+  await e.waitForTimeout(300);
+  assert.equal(await e.evaluate(() => AP2.magasin.file().length), 0);
+  // compteur « 🖼 N » de la carte (étude et essais)
+  assert.equal(await e.textContent('#ess-carte-' + P4.id + ' [title="Images"]'), '🖼 6');
+
+  // légende (« Légende… ») : écrite en quittant le champ (Q11), une seule op ; puis en quittant la page, et onglet fermé
+  await ouvrir('P004');
+  const ids = (await pt('P004')).etude.photos.map(q => q.id);
+  assert.deepEqual(await e.$$eval(ETUDE + ' .ess-vcap', l => l.map(x => x.placeholder)), Array(5).fill('Légende…'));
+  await e.fill('#ess-cap-' + ids[0], 'Plaque signalétique TE-01');
+  await e.waitForTimeout(300);
+  assert.equal(await e.evaluate(() => AP2.magasin.file().length), 0, 'rien n\'est écrit pendant la frappe');
+  await e.press('#ess-cap-' + ids[0], 'Tab');
+  await e.waitForFunction(([c, p, id]) => Essais_.lire({ code: c, projet: p }).campagnes[0].points.some(x => (x.etude.photos || []).some(q => q.id === id && q.legende === 'Plaque signalétique TE-01')), [CODE, PRJ, ids[0]]);
+  assert.equal(await e.inputValue('#ess-cap-' + ids[0]), 'Plaque signalétique TE-01');
+  await e.fill('#ess-cap-' + ids[1], 'Bornier X12');
+  await e.evaluate(() => { location.hash = 'cockpit'; });
+  await e.waitForFunction(([c, p, id]) => Essais_.lire({ code: c, projet: p }).campagnes[0].points.some(x => (x.etude.photos || []).some(q => q.id === id && q.legende === 'Bornier X12')), [CODE, PRJ, ids[1]]);
+  await e.goBack();
+  await e.waitForSelector(ETUDE + ' .ess-vign');
+  await e.fill('#ess-cap-' + ids[2], 'Câblage repris');
+  await e.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await e.waitForFunction(([c, p, id]) => Essais_.lire({ code: c, projet: p }).campagnes[0].points.some(x => (x.etude.photos || []).some(q => q.id === id && q.legende === 'Câblage repris')), [CODE, PRJ, ids[2]]);
+  await e.evaluate(() => document.activeElement.blur());
+  await fileVide();
+  // visionneuse (v19 openImageModal : l'image seule) : Échap, un toucher, ou Fermer
+  await e.click('.ess-vign[data-photo="' + ids[0] + '"] .ess-vthumb');
+  await e.waitForSelector('.visionneuse img[src^="data:image/jpeg"]');
+  assert.equal(await e.locator('.visionneuse .vis-legende').count(), 0, 'sans légende (v19)');
+  await e.keyboard.press('Escape');
+  assert.equal(await e.locator('.visionneuse').count(), 0);
+  await e.click('.ess-vign[data-photo="' + ids[0] + '"] .ess-vthumb');
+  await e.click('.visionneuse img');
+  assert.equal(await e.locator('.visionneuse').count(), 0);
+  await e.click('.ess-vign[data-photo="' + ids[0] + '"] .ess-vthumb');
+  await e.click('.visionneuse button[aria-label="Fermer"]');
+  assert.equal(await e.locator('.visionneuse').count(), 0);
+  // ✕ : « Supprimer cette image ? » (v19 confirm) ; Annuler ne change rien ; Supprimer → fichier à la corbeille de Drive
+  const retire = (await pt('P004')).etude.photos[4];
+  await e.click('.ess-vign[data-photo="' + retire.id + '"] .ess-vdel');
+  assert.equal(await e.textContent('.modale header'), 'Supprimer l\'image');
+  assert.equal(await e.textContent('.modale .corps p >> nth=0'), 'Supprimer cette image ?');
+  await e.click('.modale button:text-is("Annuler")');
+  assert.equal(await e.locator(ETUDE + ' .ess-vign').count(), 5);
+  await e.click('.ess-vign[data-photo="' + retire.id + '"] .ess-vdel');
+  await e.click('.modale button:text-is("Supprimer")');
+  await e.waitForFunction(s => document.querySelectorAll(s + ' .ess-vign').length === 4, ETUDE);
+  await fileVide();
+  assert.equal((await pt('P004')).etude.photos.length, 4);
+  assert.equal((await cheminDriveE(retire.fichier)).corbeille, true, 'fichier à la corbeille');
+
+  // cible disparue pendant l'ajout (v19 alerteNonRattachee_) : un collègue supprime l'essai pendant que le sélecteur est ouvert
+  await e.click('#ess-onglet-essais');
+  await e.waitForSelector('#ess-cam-' + E1);
+  const [camE1] = await Promise.all([e.waitForEvent('filechooser'), e.click('#ess-cam-' + E1)]);
+  await e.evaluate(([c, p, id]) => {
+    Essais_.appliquer({ code: c, projet: p, rev: Essais_.lire({ code: c, projet: p }).rev, op: 'op-collegue-suppr-e1', operation: 'supprimerEssai', id }, { email: 'collegue@exemple.fr' });
+    return AP2.magasin.forcer();
+  }, [CODE, PRJ, E1]);
+  await e.waitForSelector('#ess-essai-' + E1, { state: 'detached' });
+  await camE1.setFiles({ name: 'tard.png', mimeType: 'image/png', buffer: image });
+  await question('Photo non rattachée : le point ou l\'essai visé n\'existe plus (supprimé ou remplacé pendant l\'ajout). Elle n\'a pas été ajoutée ; reprends-la sur le bon point.', 'OK');
+  assert.equal(await e.evaluate(() => AP2.magasin.file().length), 0, 'rien en file');
+  assert.equal(await e.evaluate(() => AP2.photos.enAttente().then(l => l.length)), 0, 'image oubliée sur l\'appareil');
+
+  // hors ligne : rangée sur l'appareil (« à envoyer », image de l'appareil), envoyée au retour du réseau au bon chemin
+  await e.evaluate(() => window.AP2_DEMO.reseau(true));
+  const E2S = '#ess-photos-' + E2;
+  const [camE2] = await Promise.all([e.waitForEvent('filechooser'), e.click('#ess-cam-' + E2)]);
+  await camE2.setFiles({ name: 'hl.png', mimeType: 'image/png', buffer: image });
+  await e.waitForSelector(E2S + ' .ess-vign:has-text("à envoyer") img[src^="data:image/jpeg"]');
+  assert.deepEqual(await e.evaluate(() => AP2.magasin.file().map(o => [o.d, o.a, o.x.id])), [['essais', 'envoyerPhoto', E2]]);
+  // hors ligne toujours : une photo de l'étude pas encore envoyée, puis ⎘ Dupliquer (Q7, X10)
+  await e.click('#ess-onglet-etude');
+  await e.waitForSelector('#ess-cam-' + P4.id);
+  const [camP] = await Promise.all([e.waitForEvent('filechooser'), e.click('#ess-cam-' + P4.id)]);
+  await camP.setFiles({ name: 'pas-partie.png', mimeType: 'image/png', buffer: image });
+  await e.waitForSelector(ETUDE + ' .ess-vign:has-text("à envoyer") img[src^="data:image/jpeg"]');
+  await shot(e, '28-essais-e4-photos-hors-ligne');
+  const n0 = (await serveur()).campagnes[0].points.length;
+  await e.click('#ess-dupliquer');
+  await e.waitForFunction(() => [...document.querySelectorAll('.toast')].some(t => t.textContent.trim() === '1 photo(s) pas encore envoyée(s) n’ont pas été copiée(s) : reprends-les sur la copie après l’envoi.'));
+  assert.ok((await toasts()).some(t => /^Copie ajoutée en fin de liste : P\d+ Séquence de démarrage des pompes \(copie\)$/.test(t)));
+  assert.equal(await e.getAttribute('.ess-point', 'data-point'), P4.id, 'on reste sur l\'original');
+  // la copie, ouverte hors ligne : ses photos partagées s'affichent avec l'image de l'appareil de la photo d'origine
+  const copieApp = await e.evaluate(([c, p]) => { const d = AP2.magasin.document('essais', c, p); return d.campagnes[0].points[d.campagnes[0].points.length - 1]; }, [CODE, PRJ]);
+  assert.deepEqual(copieApp.etude.photos.map(q => q.origine), ids.slice(0, 4), 'les 4 photos envoyées, partagées ; pas celle hors ligne');
+  await e.evaluate(h => { location.hash = h; }, 'essais/' + CODE + '/' + PRJ + '/' + CMP + '/' + copieApp.id);
+  await e.waitForSelector('.ess-point[data-point="' + copieApp.id + '"]');
+  await attendreImgs('#ess-photos-' + copieApp.id, 4);
+  assert.equal(await e.locator('#ess-photos-' + copieApp.id + ' .a-envoyer').count(), 0, 'même fichier Drive : rien à envoyer');
+  // retour du réseau : tout part ; au serveur, la copie cite les mêmes fichiers (aucun fichier copié)
+  await e.evaluate(() => window.AP2_DEMO.reseau(false));
+  await fileVide();
+  const s = await serveur(), pts = s.campagnes[0].points, copie = pts[pts.length - 1];
+  assert.equal(pts.length, n0 + 1);
+  assert.equal(copie.id, copieApp.id);
+  p4 = pts.find(q => q.id === P4.id);
+  assert.deepEqual(copie.etude.photos.map(q => [q.origine, q.fichier]), p4.etude.photos.slice(0, 4).map(q => [q.id, q.fichier]), 'mêmes fichiers Drive');
+  assert.equal(p4.etude.photos.length, 5, 'la photo hors ligne est arrivée sur l\'original');
+  const e2 = p4.essais.find(v => v.id === E2);
+  assert.equal(e2.photos.length, 2);
+  assert.equal((await cheminDriveE(e2.photos[1].fichier)).chemin, 'Affaires/24-117/Essais/Photos');
+  // essai supprimé : ses images quittent l'appareil une fois la suppression acceptée
+  const idsE2 = e2.photos.map(q => q.id);
+  assert.deepEqual(await e.evaluate(l => Promise.all(l.map(id => AP2.photos.local(id).then(r => !!r))), idsE2), [true, true]);
+  await ouvrir('P004', true);
+  await e.waitForFunction(s => !document.querySelector(s + ' .a-envoyer') && document.querySelectorAll(s + ' .ess-vign').length === 2, E2S);
+  await e.click('[data-suppr-essai="' + E2 + '"]');
+  await question('Supprimer cet essai ?', 'OK');
+  await fileVide();
+  await e.waitForFunction(l => Promise.all(l.map(id => AP2.photos.local(id))).then(r => r.every(x => !x)), idsE2);
+  assert.equal((await cheminDriveE(e2.photos[0].fichier)).corbeille, true);
+
+  // rôle lecture : vignettes, légendes en texte, visionneuse ; ni zone, ni 📷, ni légende modifiable, ni ✕, ni collage
+  await ouvrir('P004');
+  await e.evaluate(() => { AP2.ctx.moi.role = 'lecture'; AP2.ctx.aller(location.hash.slice(1)); });
+  await e.waitForSelector('.vue-essais.lecture ' + ETUDE + ' .ess-vign img[src^="data:image/jpeg"]');
+  assert.equal(await e.locator(ETUDE + ' .ess-vign').count(), 5);
+  assert.equal(await e.locator('.ess-point :is(.ess-depot, .ess-cam, .ess-vdel, input[data-legende])').count(), 0);
+  assert.deepEqual(await e.$$eval(ETUDE + ' figcaption', l => l.map(x => x.textContent)), ['Plaque signalétique TE-01', 'Bornier X12', 'Câblage repris']);
+  assert.equal(await coller('body', IMG64), false, 'lecture : aucun collage');
+  await e.click(ETUDE + ' .ess-vign >> nth=0 >> .ess-vthumb');
+  await e.waitForSelector('.visionneuse img[src^="data:image/jpeg"]');
+  await e.click('.visionneuse');
+  assert.equal(await e.evaluate(() => AP2.magasin.file().length), 0);
+  await e.close();
+}
+{
+  // téléphone 390 px : deux vignettes par ligne, ✕ et légende de 44 px, rien ne déborde
+  const m = await page('terrain', 390, 'essais');
+  await m.waitForSelector('#ess-projet');
+  await m.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await m.waitForSelector('.ess-carte');
+  await m.click('.ess-carte >> nth=0');
+  await m.waitForSelector('.ess-point');
+  const idP = await m.getAttribute('.ess-point', 'data-point');
+  const [ch] = await Promise.all([m.waitForEvent('filechooser'), m.click('#ess-depot-' + idP)]);
+  await ch.setFiles([1, 2, 3].map(i => ({ name: i + '.png', mimeType: 'image/png', buffer: image })));
+  await m.waitForFunction(() => document.querySelectorAll('.ess-vign img[src^="data:image/jpeg"]').length === 3);
+  await m.waitForFunction(() => !AP2.magasin.file().length);
+  const g = await m.$$eval('.ess-vign', l => l.map(x => { const r = x.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.left)]; }));
+  assert.ok(g[0][0] === g[1][0] && g[2][0] > g[0][0] && g[0][1] < g[1][1], 'deux vignettes par ligne : ' + JSON.stringify(g));
+  const tailles = await m.$$eval('.ess-vign .ess-vdel, .ess-vign .ess-vcap, .ess-cam', l => l.map(x => { const r = x.getBoundingClientRect(); return Math.min(r.height, x.matches('.ess-vdel') ? r.width : 99); }));
+  assert.ok(tailles.every(t => t >= 44), 'cibles de 44 px : ' + tailles);
+  assert.equal(await m.evaluate(() => document.documentElement.scrollWidth), 390, 'rien ne déborde');
+  await m.evaluate(s => document.querySelector(s).scrollIntoView(), '.ess-photos');
+  await shot(m, '29-essais-e4-telephone');
   await m.close();
 }
 

@@ -7,7 +7,7 @@
      « Contexte / description courte » ; onglets « 1. Étude préliminaire » / « 2. Essais de validation · N » (l'onglet est
      dans l'adresse, en changer n'écrit rien).
    - Étude : Objectif, Hypothèses, « Protocole | Procédure — une étape par ligne » (le choix est celui de LA CAMPAGNE),
-     Matériel, 🔍 Conclusion des observations préliminaires, photos (tranche E4, grisées).
+     Matériel, 🔍 Conclusion des observations préliminaires, photos.
    - Essais : « + Ajouter un essai de validation » (daté du jour de l'appareil), 🏁 Conclusion des essais ; carte d'un
      essai dans l'ordre v19 (nom, badge, 🗑 ; objectif ; conditions ; critères ; avis et motif ; observations ; photos ;
      Opérateur, Date, résumé « N OK · N NOK · N en attente »).
@@ -16,6 +16,11 @@
      Ajout X2 : sous 560 px, chaque ligne devient une carte (mêmes champs, mêmes libellés, même ordre, mêmes gestes).
    - Ajout X5 : « ‹ P003 · P005 › » mène au point voisin de la liste FILTRÉE du tableau de bord (Alt+← / Alt+→ hors
      d'un champ) ; l'onglet ouvert est gardé.
+   - Photos (tranche E4, v19 renderImageSection E:5854) dans l'étude et dans chaque essai : zone de dépôt (toucher :
+     choisir plusieurs ; glisser-déposer), 📷 Prendre une photo, Ctrl+V (point ouvert : l'étude à l'onglet 1, sinon le
+     dernier essai), galerie (vignette, « Légende… » écrite en quittant le champ, ✕ confirmé, visionneuse), « à envoyer »
+     tant que la photo n'est pas sur Drive ; cible disparue pendant l'ajout : message v19, rien d'ajouté. ⎘ partage les
+     photos de l'étude déjà envoyées (même fichier Drive) et nomme celles qui ne sont pas copiées (ajout X10).
    Toute saisie passe par la saisie retenue d'essais.js (V.saisir : op « modifier » de l'élément, envoyée à la sortie du
    champ, en quittant la page, onglet masqué, ou au plus 10 s après ; une relecture venue d'ailleurs est peinte à la sortie
    du champ). Le statut manuel d'un critère n'est jamais écrit (A3). */
@@ -29,19 +34,37 @@
   var COLONNES = ['#', 'Critère', 'Type', 'Attendu', 'Tol. ±', 'Unité', 'Mesuré', 'Statut', ''];
   var val = function (v) { return v === undefined || v === null ? '' : String(v); };
   var indice = function (t) { return esc(t).replace(/\n/g, '&#10;'); };
-  /** Tranche qui apporte les photos du point (zone grisée jusque-là). */
-  E.tranchePhotos = 'E4';
+  /** Texte v19 (alerteNonRattachee_ E:1938) : la cible d'une photo a disparu pendant l'ajout. */
+  var NON_RATTACHEE = 'Photo non rattachée : le point ou l\'essai visé n\'existe plus (supprimé ou remplacé pendant l\'ajout). Elle n\'a pas été ajoutée ; reprends-la sur le bon point.';
 
   /* ======================= HTML ======================= */
 
-  /** Section « Images / captures d'écran » (v19 renderImageSection E:5854) : arrive avec la tranche E4, présente et grisée. */
-  function htmlPhotos(liste, ecr) {
-    var n = (liste || []).length;
-    return '<div class="ess-section ess-photos"><div class="ess-section-titre">Images / captures d\'écran</div>' +
-      (ecr ? '<div class="ess-depot" role="button" tabindex="0" aria-disabled="true" data-tranche="E4" title="Arrive avec la tranche E4" aria-label="Choisir une photo du téléphone ou un fichier, glisse-dépose ici, ou Ctrl+V pour coller une capture">' +
+  /**
+   * Une vignette (v19 .img-item) : l'image (appareil, sinon Drive ; « ⏳ chargement… » en attendant), « à envoyer » tant
+   * que la photo n'est pas sur Drive, « Légende… » et ✕ ; en lecture, la légende en texte. data-origine : copie d'une photo
+   * par ⎘ (même fichier Drive), affichée avec l'image de l'appareil de la photo d'origine.
+   */
+  function htmlVignette(q, idEl, ecr) {
+    var id = esc(q.id);
+    return '<figure class="ess-vign vignette" data-photo="' + id + '" data-el="' + esc(idEl) + '"' + (q.origine ? ' data-origine="' + esc(q.origine) + '"' : '') + '>' +
+      '<button type="button" class="ess-vthumb voir" data-voir aria-label="Agrandir la photo' + (q.legende ? ' : ' + esc(q.legende) : '') + '" disabled><img alt="" hidden><span class="attente">⏳ chargement…</span></button>' +
+      (q.fichier ? '' : '<span class="a-envoyer" title="Pas encore envoyée sur Drive : elle partira avec la synchronisation">à envoyer</span>') +
+      (ecr ? '<input class="ess-vcap" id="ess-cap-' + id + '" type="text" data-legende maxlength="' + R.MAX.legende + '" placeholder="Légende…" aria-label="Légende de la photo" value="' + esc(val(q.legende)) + '">' +
+        '<button type="button" class="ess-vdel" data-retirer title="Supprimer" aria-label="Supprimer l\'image">✕</button>'
+        : (q.legende ? '<figcaption class="ess-vcap">' + esc(q.legende) + '</figcaption>' : '')) + '</figure>';
+  }
+  /**
+   * Section « Images / captures d'écran » (v19 renderImageSection E:5854) de l'étude (idEl = id du point) ou d'un essai
+   * (idEl = id de l'essai) : zone de dépôt (toucher : choisir une ou plusieurs photos ; glisser-déposer, en surbrillance),
+   * « 📷 Prendre une photo » (caméra arrière), puis la galerie. ☁ Drive et 🧩 visuel : reportés (absents).
+   */
+  function htmlPhotos(liste, idEl, ecr) {
+    var ph = liste || [];
+    return '<div class="ess-section ess-photos" id="ess-photos-' + esc(idEl) + '" data-id="' + esc(idEl) + '"><div class="ess-section-titre">Images / captures d\'écran</div>' +
+      (ecr ? '<div class="ess-depot" id="ess-depot-' + esc(idEl) + '" role="button" tabindex="0" data-photo-prendre="galerie" data-carte-el="' + esc(idEl) + '">' +
         'Choisir une photo du téléphone ou un fichier, glisse-dépose ici, ou <kbd>Ctrl</kbd>+<kbd>V</kbd> pour coller une capture</div>' +
-        '<div class="ess-photo-gestes"><button class="btn petit" type="button" aria-disabled="true" data-tranche="E4" title="Arrive avec la tranche E4" aria-label="Prendre une photo">📷 Prendre une photo</button></div>' : '') +
-      (n ? '<p class="ess-aide-texte">' + n + ' photo' + (n > 1 ? 's' : '') + ' : la galerie arrive avec la tranche E4.</p>' : '') + '</div>';
+        '<button class="btn ess-cam" type="button" id="ess-cam-' + esc(idEl) + '" data-photo-prendre="camera">📷 Prendre une photo</button>' : '') +
+      (ph.length ? '<div class="ess-galerie">' + ph.map(function (q) { return htmlVignette(q, idEl, ecr); }).join('') + '</div>' : '') + '</div>';
   }
   /** Zone de texte d'une section (v19 .section-area), champ d'un élément (data-el) : saisie retenue d'essais.js. */
   function zone(idEl, idHtml, k, valeur, ph, max, ecr, classe) {
@@ -122,7 +145,7 @@
       '<option value=""' + (v.avis !== 'reserve' ? ' selected' : '') + '>Selon les critères (automatique)</option><option value="reserve"' + (v.avis === 'reserve' ? ' selected' : '') + '>Accepté sous réserve</option></select>' +
       (v.avis === 'reserve' ? htmlMotif(v, ecr) : '') + '</div></div>' +
       section('Résultats bruts / observations', base + 'observations', texte('observations', 'Valeurs mesurées détaillées, anomalies, remarques de l\'opérateur…')) +
-      htmlPhotos(v.photos, ecr) +
+      htmlPhotos(v.photos, v.id, ecr) +
       '<div class="ess-pied"><label class="ess-pied-champ">Opérateur : <input id="' + base + 'operateur" data-el="' + id + '" data-champ="operateur" maxlength="' + R.MAX.court + '" value="' + esc(val(v.operateur)) + '" placeholder="Nom"' + ro + '></label>' +
       '<label class="ess-pied-champ">Date : <input type="date" id="' + base + 'date" data-el="' + id + '" data-champ="date" value="' + esc(val(v.date)) + '"' + ro + '></label>' +
       '<span class="ess-resume" id="ess-vsum-' + id + '">' + htmlResume(v) + '</span></div></div>';
@@ -178,7 +201,7 @@
         '<div class="ess-aide-texte">Chaque ligne sera numérotée automatiquement dans le rapport PDF.</div></div>' +
         section('Matériel / instrumentation', 'ess-p-materiel', tz('materiel', 'ess-p-materiel', 'Multimètre Fluke 87V (réf. XX), oscilloscope, capteur de pression 0-16 bar…')) +
         section('🔍 Conclusion des observations préliminaires', 'ess-p-conclusion-etude', tz('conclusion', 'ess-p-conclusion-etude', 'Synthèse de l\'étude préliminaire :\n• comportement observé conforme/non conforme aux hypothèses\n• anomalie ou point d\'attention identifié\n• prêt pour les essais de validation / pré-requis manquant…'), 'ess-bloc-conclusion') +
-        htmlPhotos(et.photos, ecr);
+        htmlPhotos(et.photos, p.id, ecr);
     } else {
       h += (vs.length ? vs.map(function (v) { return htmlEssai(v, ecr); }).join('') : '<div class="ess-vide ess-vide-essais"><p>Aucun essai de validation pour ce point.</p></div>') +
         (ecr ? '<button class="ess-ajout-tiret" type="button" id="ess-ajout-essai" data-ajout-essai="' + id + '">+ Ajouter un essai de validation</button>' : '') +
@@ -260,13 +283,22 @@
       occupe = true;
       return V.ecrire(x, opts).then(function (d) { occupe = false; return d; }, function (err) { occupe = false; ui.toast(err.message, 'nok'); return null; });
     }
-    /** ⎘ Dupliquer (v19 duplicatePoint E:1834 + A2) : sans question, on reste sur l'original ; la copie arrive en fin de liste. */
+    /**
+     * ⎘ Dupliquer (v19 duplicatePoint E:1834 + A2) : sans question, on reste sur l'original ; la copie arrive en fin de liste.
+     * Photos de l'étude (Q7) : celles que l'appareil voit déjà dans le document (envoyées) sont partagées par leur fichier
+     * Drive ; celles pas encore envoyées ne sont pas copiées, et un message le dit (ajout X10 : la v19 les perdait sans un mot).
+     */
     function dupliquer() {
+      var d = AP2.magasin.document('essais', V.code, V.projet), o = d && R.trouverPoint(d, V.idPoint);
+      var ph = (o && o.etude && o.etude.photos) || [], envoyees = ph.filter(function (q) { return q.fichier; }).map(function (q) { return q.id; });
+      var reste = ph.length - envoyees.length;
       var op = AP2.magasin.nouvelOp(), nid = 'pt-' + op.replace(/^op-/, '');
-      geste({ operation: 'dupliquerPoint', id: V.idPoint }, { op: op }).then(function (d) {
-        var q = d && R.trouverPoint(d, nid);
+      geste({ operation: 'dupliquerPoint', id: V.idPoint, photos: envoyees }, { op: op }).then(function (r) {
+        var q = r && R.trouverPoint(r, nid);
+        if (!q) return;
         // la v19 ne disait rien ; la copie n'est pas à l'écran : un message la nomme (ajout v2)
-        if (q && V.vivante()) ui.toast('Copie ajoutée en fin de liste : ' + q.ref + ' ' + q.titre, 'ok');
+        if (V.vivante()) ui.toast('Copie ajoutée en fin de liste : ' + q.ref + ' ' + q.titre, 'ok');
+        if (reste) ui.toast(reste + ' photo(s) pas encore envoyée(s) n’ont pas été copiée(s) : reprends-les sur la copie après l’envoi.', 'nok');
       });
     }
     function supprimerPoint() {
@@ -310,6 +342,58 @@
         repeindreCritere(k);
       }
     });
+    if (V.idPoint) brancherPhotos();
+    /* ---- Photos de l'étude et des essais (v19 renderImageSection, addImageToTarget, collage global) ----
+       Mêmes gestes que la fiche d'intervention (AP2.chantierUI) sur le document Essais : l'image, réduite (1400 px, JPEG
+       0,82), est rangée sur l'appareil (IndexedDB, domaine « essais », élément = point pour l'étude, essai), puis part par
+       la file (essais.envoyerPhoto → Affaires/<code>/Essais/Photos/) ; hors ligne, au retour du réseau. Les champs de choix
+       de fichier sont posés hors de l'écran (il est repeint pendant que le sélecteur est ouvert). */
+    function brancherPhotos() {
+      var M = AP2.magasin, CU = AP2.chantierUI, cache = {};   // images déjà lues : une repeinture ne fait pas clignoter
+      var alerte = function (titre, texte) { ui.modale({ titre: titre, corps: '<p>' + esc(texte) + '</p>', actions: [{ libelle: 'OK', prim: true }] }); };
+      var opts = { code: V.code, projet: V.projet, ecr: V.ecr, domaine: 'essais',
+        // v19 confirm('Supprimer cette image ?') ; puis ce que fait la v2 du fichier Drive (message commun)
+        suppression: { titre: 'Supprimer l\'image', corps: '<p>Supprimer cette image ?</p><p>Son fichier part à la corbeille de Drive (récupérable 30 jours), sauf s\'il sert encore à la copie d\'un point (⎘), ou s\'il appartient à un collègue : il reste alors dans Drive, et un message le précise.</p>' },
+        // adresse résolue au geste, cherchée dans le document COURANT après la réduction (v19 L1-AT-07)
+        rattachee: function (id) {
+          var d = M.document('essais', V.code, V.projet), t = d && R.localiser(d, id);
+          return !!(t && (t.type === 'point' || t.type === 'essai'));
+        },
+        nonRattachee: function () { alerte('Photo non rattachée', NON_RATTACHEE); },
+        // légende quittée (Q11) : écrite tout de suite, portée par la copie montrée (son retour ne repeint pas)
+        legender: function (idEl, idPh, legende) {
+          var x = { operation: 'legenderPhoto', id: idEl, photo: idPh, legende: legende };
+          V.montrerOp(x);
+          return V.ecrire(x);
+        } };
+      // visionneuse aussi en lecture (ni ajout, ni légende, ni ✕)
+      CU.brancherPhotos(V.racine, opts);
+      V.apresPeinture = function () { CU.remplirVignettes(ecran, V.code, V.projet, 'essais', cache); };
+      if (!V.ecr) return;
+      // la zone de dépôt est un bouton : Entrée ou Espace choisit des photos, comme le toucher
+      ecran.addEventListener('keydown', function (e) {
+        if (e.target.classList && e.target.classList.contains('ess-depot') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); }
+      });
+      /* Ctrl+V (v19 collage global E:2038, A7) : seulement un point ouvert ; UNE image par collage ; onglet 1 → l'étude,
+         sinon le DERNIER essai, sans essai → message v19. Du texte collé dans un champ reste au champ. */
+      document.addEventListener('paste', function coller(e) {
+        if (!V.vivante()) { document.removeEventListener('paste', coller); return; }
+        if (!surPoint() || !V.saisieOk()) return;
+        var im = CU.imagesCollees(e);
+        if (!im.length) return;
+        e.preventDefault();
+        var d = M.document('essais', V.code, V.projet), p = d && R.trouverPoint(d, V.idPoint), cible;
+        if (!p) return;
+        if (ecran.querySelector('.ess-point').getAttribute('data-onglet') === 'etude') cible = p.id;
+        else {
+          var vs = p.essais || [];
+          if (!vs.length) { alerte('Coller une image', 'Crée d\'abord un essai de validation avant de coller une image.'); return; }
+          cible = vs[vs.length - 1].id;
+        }
+        CU.ajouterPhotos(V.code, V.projet, cible, im.slice(0, 1), null, 'essais', opts);
+      });
+    }
+
     /* Ajout X5 : Alt+← / Alt+→ hors d'un champ, vers le point voisin de la liste filtrée (Alt+← ne fait pas « page précédente ») */
     function clavier(e) {
       if (!V.vivante()) { document.removeEventListener('keydown', clavier); return; }

@@ -156,9 +156,21 @@
 .ess-onglet[aria-selected=true]{color:var(--texte);border-bottom-color:var(--texte)}
 .ess-onglet:hover{color:var(--texte)}
 .ess-panneau{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;min-width:0}
-/* photos (tranche E4 : présentes, grisées) */
-.ess-depot{border:1px dashed var(--bord);border-radius:var(--r-carte);padding:16px;text-align:center;font-size:var(--second);color:var(--discret);min-height:max(44px,var(--cible))}
-.ess-photo-gestes{display:flex;gap:6px;flex-wrap:wrap}
+/* photos (v19 .img-drop, .btn-cam, .img-gallery) : zone de dépôt en pointillés, bouton caméra pleine largeur, galerie */
+.ess-depot{border:1px dashed var(--bord);border-radius:var(--r-carte);padding:14px;text-align:center;font-size:12px;color:var(--discret);background:var(--panneau);min-height:max(44px,var(--cible));cursor:pointer}
+.ess-depot:hover,.ess-depot:focus-visible,.ess-depot.depot{border-color:var(--texte);color:var(--texte);background:var(--select);outline:0}
+.ess-depot kbd{font-family:var(--mono);font-size:12px;background:var(--carte);border:1px solid var(--bord);padding:1px 5px;border-radius:3px;color:var(--texte)}
+.ess-photos .btn.ess-cam{width:100%;justify-content:center;min-height:max(44px,var(--cible));background:var(--texte);color:var(--fond);border-color:var(--texte);font-weight:600}
+.ess-photos .btn.ess-cam:hover{opacity:.88;background:var(--texte);color:var(--fond)}
+.ess-galerie{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.ess-galerie .ess-vign{width:auto;gap:0;border:1px solid var(--bord);border-radius:var(--r-carte);overflow:hidden;background:var(--carte)}
+.ess-galerie .ess-vthumb{width:100%;height:100px;border:0;border-radius:0;background:var(--panneau)}
+.ess-galerie .attente{font-size:12px}
+.ess-galerie .a-envoyer{top:76px}
+.ess-galerie .ess-vcap{width:100%;min-height:var(--cible);border:0;border-top:1px solid var(--bord);border-radius:0;padding:6px 8px;font-size:12px;background:var(--panneau);color:var(--texte);overflow-wrap:anywhere}
+.ess-galerie input.ess-vcap:focus{outline:2px solid var(--texte);outline-offset:-2px}
+.ess-galerie .ess-vdel{position:absolute;top:4px;right:4px;width:max(28px,calc(var(--cible) - 12px));height:max(28px,calc(var(--cible) - 12px));display:grid;place-items:center;padding:0;border:1px solid var(--bord);border-radius:min(var(--r-btn),8px);background:var(--carte);color:var(--nok);font-size:12px;cursor:pointer}
+.ess-galerie .ess-vdel:hover,.ess-galerie .ess-vdel:focus-visible{background:var(--nok-f)}
 /* ajouts en pointillés (v19 .add-validation, .add-criterion) */
 .ess-ajout-tiret{width:100%;min-height:max(44px,var(--cible));padding:10px;border:1px dashed var(--bord);border-radius:var(--r-carte);background:transparent;font:inherit;font-size:var(--second);color:var(--discret);cursor:pointer}
 .ess-ajout-tiret:hover{border-color:var(--texte);color:var(--texte);background:var(--panneau)}
@@ -269,6 +281,11 @@
   .ess-criteres input,.ess-criteres select{border-color:var(--bord)}
   .ess-criteres .c-st{text-align:left}
   .ess-tol input{flex:1 1 auto}
+  /* photos : deux vignettes par ligne, ✕ et légende de 44 px */
+  .ess-galerie{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ess-galerie .ess-vcap{min-height:max(44px,var(--cible))}
+  .ess-galerie .ess-vdel{width:44px;height:44px}
+  .ess-galerie .a-envoyer{top:70px}
 }
 @media(pointer:coarse){
   .ess-champ input,.ess-volet-corps textarea,.ess-visa-grille input,.ess-ajout input,.ess-pc-form input,.ess-sel-campagne select,.ess-barre-projet select{font-size:16px}
@@ -277,5 +294,7 @@
   .ess-point input:not([type=checkbox]):not([type=radio]),.ess-point select,.ess-point textarea{font-size:16px}
   .ess-point input:not([type=checkbox]):not([type=radio]),.ess-point select,.ess-bascule button,.ess-kx{min-height:max(44px,var(--cible))}
   .ess-bascule button,.ess-kx{min-width:44px}
+  .ess-galerie .ess-vcap{min-height:max(44px,var(--cible))}
+  .ess-galerie .ess-vdel{width:44px;height:44px}
 }
-@media print{.ess-zone,.ess-poignee{display:none!important}}
+@media print{.ess-zone,.ess-poignee,.ess-depot,.ess-cam,.ess-vdel{display:none!important}}

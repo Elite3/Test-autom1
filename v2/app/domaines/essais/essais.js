@@ -474,7 +474,13 @@
     /* Avant de quitter (autre page, Retour, onglet masqué ou fermé) : ce qui est retenu part. Retour d'un point vers le
        tableau de bord (bouton, Retour du navigateur ou d'Android) : la carte quittée est retenue (ajout X6). */
     var sansCarte = false;
+    /** Légende de photo en cours de frappe : enregistrée en quittant le champ (Q11), avant de changer de page, onglet masqué ou fermé compris. */
+    function quitterLegende() {
+      var l = document.activeElement;
+      if (l && ecran.contains(l) && l.hasAttribute('data-legende')) l.blur();
+    }
     ctx.avantDeQuitter(function (vise) {
+      quitterLegende();
       var c = lu ? courante() : null;
       if (idPoint && c && !sansCarte && (vise === '#' + hashTableau(c) || vise === '#' + hashProjet) && R.trouverPoint(doc, idPoint)) E.quittee = { cle: cleP + '/' + c.id, id: idPoint };
       envoyer();
@@ -482,7 +488,7 @@
     });
     function masque(ev) {
       if (!vivante()) { document.removeEventListener('visibilitychange', masque); window.removeEventListener('pagehide', masque); return; }
-      if (ev.type === 'pagehide' || document.visibilityState !== 'visible') envoyer();
+      if (ev.type === 'pagehide' || document.visibilityState !== 'visible') { quitterLegende(); envoyer(); }
     }
     document.addEventListener('visibilitychange', masque);
     window.addEventListener('pagehide', masque);
@@ -651,6 +657,7 @@
       ecran.innerHTML = contenu();
       Object.keys(garde).forEach(function (id) { var i = document.getElementById(id); if (i && ecran.contains(i)) i.value = garde[id]; });
       montre = copie(doc); affiche = signer(montre); attendue = false; vus = {};
+      if (V && V.apresPeinture) V.apresPeinture();
       if (lu) { var c = courante(); if (c) noterMemo(cleP, { cmp: c.id }); }
       // ajout X6 : de retour d'un point, la carte quittée est montrée (centrée) et reçoit le focus, après le « haut de page » de la vue
       var q = E.quittee;
@@ -940,8 +947,14 @@
       });
     }
     /* L'écran d'un point (essais-point.js) : ses gestes, et la mise à jour en place après une saisie (V.apresSaisie) */
-    var V = { ecran: ecran, ctx: ctx, code: code, projet: projet, ecr: ecr, idPoint: idPoint, apresSaisie: null,
-      vivante: vivante, doc: function () { return doc; }, montre: function () { return montre; }, campagne: courante, saisieOk: saisieOk,
+    /** Un geste de l'écran d'un point (légende quittée) porté tout de suite par la copie montrée : son retour ne repeint pas. */
+    function montrerOp(x) {
+      if (!montre) return;
+      try { R.appliquer(montre, x, { op: 'op-montre', par: '', le: '' }); } catch (e) { return; }
+      affiche = signer(montre);
+    }
+    var V = { ecran: ecran, racine: racine, ctx: ctx, code: code, projet: projet, ecr: ecr, idPoint: idPoint, apresSaisie: null, apresPeinture: null,
+      vivante: vivante, doc: function () { return doc; }, montre: function () { return montre; }, montrerOp: montrerOp, campagne: courante, saisieOk: saisieOk,
       saisir: saisir, ecrire: ecrire, question: question, retourTableau: retourTableau, changerOnglet: changerOnglet, allerVoisin: allerVoisin, voisins: voisins };
     if (E.brancherPoint) E.brancherPoint(V);
     var arret = M.sur(suivre);

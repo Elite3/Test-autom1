@@ -169,11 +169,13 @@
     },
     /**
      * Image d'une photo : l'appareil d'abord, sinon le serveur (si en ligne), mise en cache. domaine = document qui la
-     * porte (« chantier » par défaut, « interventions »…).
+     * porte (« chantier » par défaut, « interventions »…). origine (facultatif) : photo dont celle-ci est la copie (⎘ d'un
+     * point des Essais : même fichier Drive) ; son image sur l'appareil sert, avant le serveur (hors ligne compris).
      * Renvoie la data URL, ou null si elle n'est pas disponible maintenant (hors ligne, pas encore envoyée…).
      */
-    lire: function (code, projet, id, domaine) {
-      return P.local(id).catch(function () { return null; }).then(function (enr) {
+    lire: function (code, projet, id, domaine, origine) {
+      var deLAppareil = function (k) { return k ? P.local(k).catch(function () { return null; }) : Promise.resolve(null); };
+      return deLAppareil(id).then(function (enr) { return enr && enr.donnees ? enr : deLAppareil(origine); }).then(function (enr) {
         if (enr && enr.donnees) return enr.donnees;
         var M = AP2.magasin;
         if (!M || !M.etat().enLigne) return null;

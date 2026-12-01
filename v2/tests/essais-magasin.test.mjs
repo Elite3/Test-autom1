@@ -254,6 +254,51 @@ test('photos : étude d\'un point et essai hors ligne → Essais/Photos ; point 
   assert.deepEqual(srv.fichiers('Essais').map(f => f.nom), [idC + ' - Autre point.jpg'], 'fichiers du point à la corbeille de Drive');
 });
 
+test('photos (E4) : essai supprimé → ses images quittent l\'appareil une fois la suppression acceptée, celles de l\'étude restent', async () => {
+  const srv = serveur();
+  campagne(srv);
+  const o = await ouvert(srv);
+  const a = await o.M.photo(D, '24-117', srv.prj, 'pt-ess-mag02', JPEG, 'Plaque');
+  const b = await o.M.photo(D, '24-117', srv.prj, 'ess-ess-mag03', JPEG, 'Mesure');
+  await vider();
+  const idA = a.campagnes[0].points[0].etude.photos[0].id, idB = b.campagnes[0].points[0].essais[0].photos[0].id;
+  couper(o);
+  await ap(o, srv, { operation: 'supprimerEssai', id: 'ess-ess-mag03' });
+  await vider();
+  assert.deepEqual(j(o.M.file().map(x => x.emporte)), [[idB]], 'seules les photos de l\'essai');
+  assert.ok(o.stock.has(idB), 'hors ligne : gardée tant que le serveur n\'a pas accepté');
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), []);
+  assert.deepEqual([o.stock.has(idA), o.stock.has(idB)], [true, false]);
+  assert.deepEqual(srv.fichiers('Essais').map(f => f.nom), [idA + ' - Plaque.jpg']);
+});
+
+test('⎘ hors ligne (Q7, X10) : seules les photos de l\'étude déjà envoyées sont partagées (même fichier, origine) ; la copie s\'affiche avec l\'image de l\'appareil de l\'origine, hors ligne compris', async () => {
+  const srv = serveur();
+  campagne(srv);
+  const o = await ouvert(srv);
+  const a = await o.M.photo(D, '24-117', srv.prj, 'pt-ess-mag02', JPEG, 'Plaque');
+  await vider();
+  const idA = a.campagnes[0].points[0].etude.photos[0].id;
+  couper(o);
+  const b = await o.M.photo(D, '24-117', srv.prj, 'pt-ess-mag02', JPEG, 'Pas partie');
+  const ph = b.campagnes[0].points[0].etude.photos;
+  assert.deepEqual(ph.map(q => !!q.fichier), [true, false], 'l\'appareil voit laquelle est envoyée');
+  const envoyees = ph.filter(q => q.fichier).map(q => q.id);
+  const d = await ap(o, srv, { operation: 'dupliquerPoint', id: 'pt-ess-mag02', photos: envoyees }, { op: 'op-ess-dup001' });
+  const copie = d.campagnes[0].points.find(p => p.id === 'pt-ess-dup001');
+  assert.deepEqual(j(copie.etude.photos.map(q => q.origine)), [idA], 'projetée : la photo envoyée seulement');
+  // hors ligne : l'image de la copie (nouvel id, rien sur l'appareil) est celle de la photo d'origine
+  assert.equal(await o.P.lire('24-117', srv.prj, copie.etude.photos[0].id, D), null, 'sans origine : rien hors ligne');
+  assert.equal(await o.P.lire('24-117', srv.prj, copie.etude.photos[0].id, D, idA), JPEG, 'avec l\'origine : l\'image de l\'appareil');
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), []);
+  const s = lu(srv).campagnes[0].points, orig = s.find(p => p.id === 'pt-ess-mag02'), cp = s.find(p => p.id === 'pt-ess-dup001');
+  assert.equal(orig.etude.photos.length, 2, 'la photo hors ligne est arrivée sur l\'original');
+  assert.deepEqual(cp.etude.photos.map(q => [q.origine, q.fichier]), [[idA, orig.etude.photos[0].fichier]], 'la copie partage le fichier ; la photo arrivée entre-temps n\'est pas copiée');
+  assert.equal(srv.fichiers('Essais').length, 2, 'aucun fichier copié');
+});
+
 // ── Volume (R4, Q12) ─────────────────────────────────────────────────────────────────────────────────────────────────
 /** Règles chargées hors navigateur pour fabriquer un gros document (même code que le serveur et l'appareil). */
 function regles() {

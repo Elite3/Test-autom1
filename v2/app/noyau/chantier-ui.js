@@ -320,6 +320,8 @@
   var NON_IMAGE_DITE = { chantier: true };
   // v19 Interventions (ouvrirImage) : la visionneuse montre l'image seule, sans sa légende
   var LEGENDE_VISIONNEUSE = { chantier: true };
+  // v19 Essais (addImageToTarget puis render) : la photo paraît dans la galerie, sans message
+  var AJOUT_SILENCIEUX = { essais: true };
   C.boutonsPhoto = function () {
     return '<button class="icone-btn petit" type="button" data-photo-prendre="camera" aria-label="Prendre une photo" title="Prendre une photo">' + AP2.icone('photo') + '</button>' +
       '<button class="icone-btn petit" type="button" data-photo-prendre="galerie" aria-label="Choisir une photo du téléphone" title="Choisir une photo du téléphone">' + AP2.icone('galerie') + '</button>';
@@ -339,16 +341,26 @@
     }).join('') + '</div>';
   };
 
-  /** Charge les images des vignettes affichées dans racine (appareil, sinon serveur). domaine : « chantier » par défaut. */
-  C.remplirVignettes = function (racine, code, projet, domaine) {
+  /**
+   * Charge les images des vignettes affichées dans racine (appareil, sinon serveur). domaine : « chantier » par défaut.
+   * data-origine (copie d'une photo par ⎘ des Essais, même fichier Drive) : l'image de l'appareil de la photo d'origine sert.
+   * cache (facultatif, { id: data URL }) : images déjà lues par la vue, posées sans attendre (une repeinture ne fait pas
+   * clignoter les vignettes) ; complété à chaque lecture.
+   */
+  C.remplirVignettes = function (racine, code, projet, domaine, cache) {
     racine.querySelectorAll('.vignette[data-photo]').forEach(function (f) {
-      var img = f.querySelector('img');
+      var img = f.querySelector('img'), id = f.dataset.photo;
       if (img.getAttribute('src')) return;
-      AP2.photos.lire(code, projet, f.dataset.photo, domaine).then(function (d) {
-        if (!d || !document.body.contains(f)) return;
+      var poser = function (d) {
         img.src = d; img.hidden = false;
         var a = f.querySelector('.attente'); if (a) a.remove();
         f.querySelector('[data-voir]').disabled = false;
+      };
+      if (cache && cache[id]) { poser(cache[id]); return; }
+      AP2.photos.lire(code, projet, id, domaine, f.dataset.origine || '').then(function (d) {
+        if (!d) return;
+        if (cache) cache[id] = d;
+        if (document.body.contains(f) && !img.getAttribute('src')) poser(d);
       });
     });
   };
@@ -373,20 +385,32 @@
    * deux prises successives à la caméra) et garde la photo en file sur toute erreur passagère ou conflit :
    * une erreur ici veut dire que la photo n'a pas pu être rangée, ou qu'elle est refusée (elle reste alors dans
    * la fenêtre Synchronisation). domaine : document visé (« chantier » par défaut, « interventions »…).
+   * o = { rattachee(id) (l'élément visé existe-t-il encore ? relu dans le document COURANT, après la réduction de
+   * l'image), nonRattachee() (il a disparu pendant l'ajout : le message du domaine, une fois ; rien n'est ajouté) }.
    */
-  C.ajouterPhotos = function (code, projet, id, fichiers, apres, domaine) {
-    domaine = domaine || 'chantier';
+  C.ajouterPhotos = function (code, projet, id, fichiers, apres, domaine, o) {
+    domaine = domaine || 'chantier'; o = o || {};
     var liste = Array.prototype.slice.call(fichiers || []);
     var images = liste.filter(function (f) { return /^image\//.test(f.type || ''); });
     if (liste.length && !images.length) { if (NON_IMAGE_DITE[domaine]) ui.toast('Ce fichier n\'est pas une image : rien n\'a été ajouté.', 'nok'); return Promise.resolve(0); }
-    var n = 0;
+    var n = 0, perdue = false;
+    var orpheline = function () { return o.rattachee && !o.rattachee(id); };
     return images.reduce(function (p, f) {
       return p.then(function () {
-        return AP2.photos.preparer(f).then(function (r) { return M.photo(domaine, code, projet, id, r.donnees, ''); }).then(function () { n++; })
-          .catch(function (e) { ui.toast('Photo non enregistrée : ' + e.message, 'nok'); });
+        if (perdue) return;
+        return AP2.photos.preparer(f).then(function (r) {
+          // v19 addImageToTarget (L1-AT-07) : la cible, retenue au geste, est cherchée dans l'état courant
+          if (orpheline()) { perdue = true; return false; }
+          return M.photo(domaine, code, projet, id, r.donnees, '').then(function () { return true; });
+        }).then(function (ok) { if (ok) n++; })
+          .catch(function (e) {
+            if (orpheline()) { perdue = true; return; }   // supprimé pendant l'envoi : le refus des règles devient le message du domaine
+            ui.toast('Photo non enregistrée : ' + e.message, 'nok');
+          });
       });
     }, Promise.resolve()).then(function () {
-      if (n) {
+      if (perdue && o.nonRattachee) o.nonRattachee();
+      if (n && !AJOUT_SILENCIEUX[domaine]) {
         var doc = M.document(domaine, code, projet), local = doc && doc._local, coche = COCHE[domaine] || '';
         ui.toast((n > 1 ? n + ' photos ajoutées' : '1 photo ajoutée') + coche + (local ? ' (sur cet appareil, ' + M.quandEnvoi() + ')' : ''), local ? 'info' : 'ok');
       }
@@ -399,7 +423,9 @@
    * Gestes photo d'un conteneur (cartes du Suivi, fiche d'intervention) : prendre / choisir (bouton
    * [data-photo-prendre] dans un élément [data-id]), agrandir, légender, supprimer, glisser-déposer une image sur une
    * cible [data-carte-el]. opts = { code, projet, ecr, apres (après ajout ou suppression), discret (légende écrite ou refusée : id de la photo, erreur),
-   * domaine (« chantier » par défaut), suppression ({ titre, corps, succes } de la fenêtre de confirmation) }.
+   * domaine (« chantier » par défaut), suppression ({ titre, corps, succes } de la fenêtre de confirmation),
+   * rattachee / nonRattachee (voir ajouterPhotos), legender(idElement, idPhoto, legende) (la légende quittée est écrite
+   * par le domaine : rend une promesse) }.
    */
   var SUPPRESSION = { titre: 'Supprimer cette photo ?', corps: '<p>La photo est retirée de l\'élément. Son fichier part à la corbeille de Drive (récupérable 30 jours), sauf s\'il est cité par un compte rendu émis ou s\'il appartient à un collègue : il reste alors dans Drive, et un message le précise.</p>', succes: 'Photo supprimée' };
   C.brancherPhotos = function (racine, opts) {
@@ -410,7 +436,7 @@
     entrees.addEventListener('change', function (e) {
       var i = e.target; if (!cible || !i.files || !i.files.length) return;
       var id = cible; cible = null;
-      C.ajouterPhotos(opts.code, opts.projet, id, i.files, opts.apres, dom).then(function () { i.value = ''; });
+      C.ajouterPhotos(opts.code, opts.projet, id, i.files, opts.apres, dom, opts).then(function () { i.value = ''; });
     });
     racine.addEventListener('click', function (e) {
       var b = e.target.closest('[data-photo-prendre]');
@@ -435,7 +461,7 @@
     racine.addEventListener('change', function (e) {
       var c = e.target.closest('[data-legende]'); if (!c) return;
       var f = c.closest('.vignette'), idPh = f.dataset.photo;
-      appliquer(opts.code, opts.projet, { operation: 'legenderPhoto', id: f.dataset.el, photo: idPh, legende: c.value }, null, dom)
+      (opts.legender ? opts.legender(f.dataset.el, idPh, c.value) : appliquer(opts.code, opts.projet, { operation: 'legenderPhoto', id: f.dataset.el, photo: idPh, legende: c.value }, null, dom))
         .then(function () { if (opts.discret) opts.discret(idPh); }, function (err) { ui.toast(err.message, 'nok'); if (opts.discret) opts.discret(idPh, err); });
     });
     // Glisser-déposer une image sur une carte (ordinateur).
@@ -445,7 +471,7 @@
     racine.addEventListener('drop', function (e) {
       var c = carte(e); if (!c) return;
       e.preventDefault(); c.classList.remove('depot');
-      C.ajouterPhotos(opts.code, opts.projet, c.dataset.carteEl, e.dataTransfer.files, opts.apres, dom);
+      C.ajouterPhotos(opts.code, opts.projet, c.dataset.carteEl, e.dataTransfer.files, opts.apres, dom, opts);
     });
   };
 

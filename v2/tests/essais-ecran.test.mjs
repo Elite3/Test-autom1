@@ -74,7 +74,7 @@ test('E3 : aide, sections « Le point » (essais-point) et « Critères d\'accep
   for (const mot of ['⎘ Dupliquer', '🗑 Supprimer', 'Supprimer ce point ?', 'Catégorie', 'toutes les campagnes', 'Statut', 'Contexte / description courte', '‹ P003 · P005 ›', 'filtrée', 'Alt+←', 'Alt+→', 'l\'onglet ouvert est gardé',
     '1. Étude préliminaire', 'une étape par ligne', 'Procédure', 'pour toute la campagne', '🔍 conclusion des observations préliminaires', '2. Essais de validation · N', '+ Ajouter un essai de validation', 'jour de l\'appareil',
     '2 OK · 0 NOK · 1 en attente', '🏁 Conclusion des essais', 'après confirmation', 'Tout s\'enregistre en tapant', '10 s', 'dans l\'adresse', 'un autre critère', 'quand vous quittez votre champ', '⚠ conflit — toucher', 'rien n\'est perdu',
-    'en Brouillon', 'sans les mesures', 'On reste sur l\'original', 'en fin de liste', 'grisée', 'lecture'])
+    'en Brouillon', 'sans les mesures', 'On reste sur l\'original', 'en fin de liste', 'lecture'])
     assert.ok(point.includes(mot), 'aide « Le point » : ' + mot);
   const crit = texte(h.slice(h.indexOf('aide-essais-criteres')));
   // le tableau des formes de la v19 (A:728-735), mot pour mot
@@ -84,3 +84,29 @@ test('E3 : aide, sections « Le point » (essais-point) et « Critères d\'accep
     assert.ok(crit.includes(mot), 'aide « Critères d\'acceptation » : ' + mot);
   assert.ok(!h.includes('les critères et les photos du point arrivent'), 'l\'étude, les essais et les critères sont là (E3)');
 });
+
+test('E4 : aide, section « Photos » du chapitre Essais (entre « Le point » et les critères), plus rien de grisé pour les photos', () => {
+  let vue = null;
+  const ctx = { window: {}, setTimeout: () => {} };
+  ctx.window.AP2 = { ui: { esc: t => String(t), entete: () => '', recherche: () => '' }, domaine: d => { vue = d.vues.aide; } };
+  vm.runInNewContext(lire('app/domaines/aide/aide.js'), ctx);
+  const brut = {};
+  const zone = {
+    set innerHTML(h) { for (const m of h.matchAll(/<section class="groupe aide-chapitre[^"]*" id="aide-([^"]+)">([\s\S]*?)<\/section>/g)) brut[m[1]] = m[2]; },
+    querySelector: () => ({ addEventListener() {} })
+  };
+  vue(zone, ['essais', 'essais-photos'], { fil() {} });
+  const h = brut.essais;
+  assert.match(h, /<h3 id="aide-essais-photos">Photos<\/h3>/, '#aide/essais/essais-photos mène à la section');
+  assert.ok(h.indexOf('aide-essais-point') < h.indexOf('aide-essais-photos') && h.indexOf('aide-essais-photos') < h.indexOf('aide-essais-criteres'), 'ordre des sections');
+  const t = h.slice(h.indexOf('aide-essais-photos'), h.indexOf('aide-essais-criteres')).replace(/<[^>]+>/g, '');
+  for (const mot of ['Images / captures d\'écran', 'une ou plusieurs photos', 'glisser-déposer', '📷 Prendre une photo', 'Ctrl + V', 'une image par collage', 'dernier essai',
+    'Crée d\'abord un essai de validation avant de coller une image.', '1400 px', 'Affaires/&lt;code&gt;/Essais/Photos/', 'à envoyer', 'reprends-la sur le bon point',
+    'Légende…', 'en quittant le champ', 'Supprimer cette image ?', 'corbeille', '🖼 N', '⎘ Dupliquer', 'même fichier Drive',
+    'N photo(s) pas encore envoyée(s) n’ont pas été copiée(s) : reprends-les sur la copie après l’envoi.', 'emporte ses images', 'lecture'])
+    assert.ok(t.includes(mot), 'aide « Photos » : ' + mot);
+  assert.ok(!h.includes('leur zone est déjà à sa place, grisée'), 'les photos sont là (E4)');
+  const pt = lire('app/domaines/essais/essais-point.js');
+  assert.ok(!/data-tranche="E4"|tranchePhotos/.test(pt), 'plus de geste grisé « E4 » dans le point');
+});
+
