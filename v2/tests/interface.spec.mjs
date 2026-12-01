@@ -3791,6 +3791,110 @@ await im.close();
   await e.close();
 }
 {
+  // Écritures d'un collègue reçues pendant une saisie (repeinture différée, v19 repeindreSiLibre_) : jamais écrasées en
+  // silence, toujours peintes à la sortie de l'élément actif, sélecteurs compris, barres et adresse comprises
+  const s = await page('bureau', 1280, 'essais');
+  await s.waitForSelector('#ess-projet');
+  await s.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await s.waitForSelector('.ess-carte');
+  const [, CODE, PRJ] = /#essais\/([^/]+)\/([^/]+)$/.exec(s.url());
+  const serveur = () => s.evaluate(([c, p]) => Essais_.lire({ code: c, projet: p }), [CODE, PRJ]);
+  const surAppareil = (fn, arg) => s.waitForFunction(([c, p, f, arg]) => new Function('d', 'arg', 'return ' + f)(AP2.magasin.document('essais', c, p), arg), [CODE, PRJ, fn, arg]);
+  const [CMP, CMP2] = (await serveur()).campagnes.map(c => c.id);
+  const carte = async ref => '#ess-carte-' + (await serveur()).campagnes[0].points.find(p => p.ref === ref).id;
+  const collegue = (x, op) => s.evaluate(([c, p, x, op]) => {
+    Essais_.appliquer(Object.assign({ code: c, projet: p, rev: Essais_.lire({ code: c, projet: p }).rev, op }, x), { email: 'collegue@exemple.fr' });
+    AP2.magasin.forcer();
+  }, [CODE, PRJ, x, op]);
+  const conflitPuisAbandon = async () => {
+    await s.waitForFunction(() => AP2.magasin.file().some(o => o.etat === 'conflit'), null, { timeout: 10000 });
+    await s.evaluate(() => AP2.magasin.resoudre(AP2.magasin.file().find(o => o.etat === 'conflit').id, 'abandonner'));
+    await s.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 10000 });
+  };
+  // le curseur est dans « Site » ; un collègue y écrit ; le champ montre encore l'ancienne valeur, la frappe part avec
+  // elle pour « avant » et la révision montrée : CONFLIT (« Réappliquer » / « Abandonner »), pas d'écrasement silencieux
+  const site0 = await s.inputValue('#ess-c-site');
+  await s.click('#ess-c-site');
+  await collegue({ operation: 'modifier', id: CMP, champs: { site: 'Usine de Vénissieux (collègue)' } }, 'op-col-site-1');
+  await surAppareil('d.campagnes[0].site === arg', 'Usine de Vénissieux (collègue)');
+  await s.waitForTimeout(150);
+  assert.equal(await s.inputValue('#ess-c-site'), site0, 'repeinture différée pendant la saisie');
+  await s.keyboard.press('End');
+  await s.keyboard.type(' - hall 2');
+  assert.deepEqual(await s.evaluate(() => AP2.magasin.file().map(o => o.x.avant)), [{ site: site0 }], '« avant » : la valeur montrée');
+  await s.click('.ess-progression');
+  await conflitPuisAbandon();
+  assert.equal((await serveur()).campagnes[0].site, 'Usine de Vénissieux (collègue)', 'la valeur du collègue n\'est pas écrasée');
+  await s.waitForFunction(() => document.querySelector('#ess-c-site').value === 'Usine de Vénissieux (collègue)');
+  // même chose au clavier : une frappe dans « Machine », le collègue écrit « Site », Tab vers « Site » (pas de repeinture
+  // entre deux champs) ; la frappe dans « Site » finit en CONFLIT
+  await s.click('#ess-c-machine');
+  await s.keyboard.press('End');
+  await s.keyboard.type(' bis');
+  await collegue({ operation: 'modifier', id: CMP, champs: { site: 'Usine de Vénissieux (collègue, bis)' } }, 'op-col-site-2');
+  await surAppareil('d.campagnes[0].site === arg', 'Usine de Vénissieux (collègue, bis)');
+  await s.keyboard.press('Tab');
+  assert.equal(await s.evaluate(() => document.activeElement.id), 'ess-c-site');
+  assert.equal(await s.inputValue('#ess-c-site'), 'Usine de Vénissieux (collègue)');
+  await s.keyboard.press('End');
+  await s.keyboard.type(' - hall 3');
+  await s.click('.ess-progression');
+  await conflitPuisAbandon();
+  assert.equal((await serveur()).campagnes[0].site, 'Usine de Vénissieux (collègue, bis)');
+  assert.match((await serveur()).campagnes[0].machine, / bis$/, 'la frappe dans « Machine » est partie');
+
+  // le focus sur le sélecteur de campagne, puis de projet (hors de l'écran) : la relecture est peinte en le quittant
+  for (const sel of ['#ess-campagne', '#ess-projet']) {
+    await s.focus(sel);
+    const ref = await s.evaluate(() => { const r = window.AP2_DEMO.collegueEssai(); AP2.magasin.forcer(); return r; });
+    const n = (await serveur()).campagnes[0].points.find(p => p.ref === ref).essais.length;
+    await surAppareil('d.campagnes[0].points.find(x => x.ref === arg[0]).essais.length === arg[1]', [ref, n]);
+    await s.waitForTimeout(150);
+    assert.doesNotMatch(await s.textContent(await carte(ref) + ' .ess-meta-pt'), new RegExp('^' + n + ' essai'), sel + ' : rien ne bouge sous le sélecteur');
+    await s.click('.ess-progression');
+    await s.waitForSelector(await carte(ref) + ' .ess-meta-pt:has-text("' + n + ' essai")', { timeout: 5000 });
+  }
+  // la liste des projets aussi : un projet créé ailleurs pendant que le sélecteur de projet a le focus
+  await s.focus('#ess-projet');
+  await s.evaluate(() => {
+    const a = Affaires_.lire({ code: '24-117' });
+    Affaires_.ajouterProjet({ code: '24-117', rev: a.rev, nom: 'Bassin tampon' }, { email: 'collegue@exemple.fr' });
+    AP2.magasin.forcer();
+  });
+  await s.waitForFunction(() => AP2.magasin.affaire('24-117').projets.some(p => p.nom === 'BASSIN TAMPON'));
+  await s.waitForTimeout(150);
+  assert.equal(await s.locator('#ess-projet option:has-text("BASSIN TAMPON")').count(), 0, 'la liste ouverte ne change pas sous le doigt');
+  await s.click('.ess-progression');
+  await s.waitForSelector('#ess-projet option:has-text("BASSIN TAMPON")', { state: 'attached', timeout: 5000 });
+
+  // campagne renommée puis supprimée par un collègue pendant une saisie dans la méta : à la sortie du champ, la barre
+  // campagne et l'adresse suivent (comme sans saisie)
+  await s.evaluate(h => { location.hash = h; }, 'essais/' + CODE + '/' + PRJ + '/' + CMP);
+  await s.waitForFunction(c => location.hash.endsWith('/' + c) && document.querySelector('.ess-carte'), CMP);
+  await s.click('#ess-c-site');
+  await s.keyboard.press('End');
+  await s.keyboard.type('.');
+  await collegue({ operation: 'modifier', id: CMP, champs: { nom: 'FAT renommée par un collègue' } }, 'op-col-nom');
+  await surAppareil('d.campagnes[0].nom === arg', 'FAT renommée par un collègue');
+  await s.waitForTimeout(150);
+  assert.equal(await s.inputValue('#ess-c-nom'), 'FAT armoire TE-01', 'pendant la saisie : rien ne bouge');
+  await s.click('.ess-progression');
+  await s.waitForSelector('#ess-campagne option:checked:text-is("FAT renommée par un collègue — Métropole de Lyon")', { state: 'attached', timeout: 5000 });
+  assert.equal(await s.inputValue('#ess-c-nom'), 'FAT renommée par un collègue');
+  await s.click('#ess-c-site');
+  await s.keyboard.press('End');
+  await s.keyboard.type('.');
+  await collegue({ operation: 'supprimerCampagne', id: CMP }, 'op-col-suppr');
+  await surAppareil('d.campagnes.length === 1');
+  await s.waitForTimeout(150);
+  await s.click('.ess-progression');
+  await s.waitForFunction(h => location.hash === '#' + h, 'essais/' + CODE + '/' + PRJ, { timeout: 5000 });
+  await s.waitForSelector('.ess-meta');
+  assert.deepEqual(await s.$$eval('#ess-campagne option', l => l.map(x => [x.value, x.selected])), [[CMP2, true]], 'la campagne restante');
+  assert.equal(await s.inputValue('#ess-c-nom'), 'SAT poste de relevage');
+  await s.close();
+}
+{
   // adresse d'un point (E3 le complètera) : « ← Retour au tableau de bord » sans historique remplace l'adresse ; adresses périmées
   const q = await page('bureau', 1280, 'essais');
   await q.waitForSelector('#ess-projet');

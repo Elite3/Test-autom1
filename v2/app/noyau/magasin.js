@@ -727,12 +727,15 @@
    * au bout de ce délai, à M.envoyer, ou avant la prochaine autre écriture du document. Rend le document projeté.
    * opts.op (identifiant d'op imposé, M.nouvelOp) : l'appelant connaît d'avance les ids que l'op créera (Essais : l'essai
    * posé par ✓ ✗ ⚠, que « Annuler » retire par son id).
+   * opts.rev (révision de la copie MONTRÉE, plus ancienne que celle de l'appareil) : un écran qui diffère sa repeinture
+   * pendant une saisie n'a pas montré l'écriture reçue d'un collègue ; l'op part de la révision vue, et le serveur la
+   * contrôle (fusion par champ, ou CONFLIT) au lieu d'écraser en silence ce que l'utilisateur n'a jamais vu.
    */
   function appliquerDoc(d, code, projet, x, opts) {
     var def = registre[d];
     if (!def) return Promise.reject(new Error('Domaine inconnu : ' + d));
-    var cle = cleDoc(d, code, projet), doc = etat.docs[cle];
-    x = copie(x); x.code = code; x.projet = projet; x.rev = doc ? doc.rev : 0;
+    var cle = cleDoc(d, code, projet), doc = etat.docs[cle], vue = opts && typeof opts.rev === 'number' ? opts.rev : null;
+    x = copie(x); x.code = code; x.projet = projet; x.rev = doc ? (vue !== null && vue < doc.rev ? vue : doc.rev) : 0;
     if (def.completer) def.completer(x);
     if (x.auto && aResoudre(cle)) return Promise.resolve(null);
     // retenir : seulement une op qui se fond (saisie continue) ; une autre part tout de suite

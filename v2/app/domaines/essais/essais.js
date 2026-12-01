@@ -378,11 +378,17 @@
       var c = courante();
       if (!c || !saisieOk()) return Promise.resolve(null);
       var cle = c.id + ':' + k, avant = {}, champs = {};
-      avant[k] = a(vus, cle) ? vus[cle] : (a(c, k) ? c[k] : '');
+      /* « avant » : la valeur MONTRÉE (copie peinte), jamais celle du document à jour : une écriture d'un collègue reçue
+         pendant la saisie (repeinture différée) n'est pas à l'écran, la fusion par champ (R1) doit la voir en conflit */
+      var m = montre && R.trouverCampagne(montre, c.id), vu = m || c;
+      avant[k] = a(vus, cle) ? vus[cle] : (a(vu, k) ? vu[k] : '');
       champs[k] = valeur;
       vus[cle] = valeur;
       montrer(c.id, k, valeur);
-      return M.appliquer('essais', code, projet, { operation: 'modifier', id: c.id, champs: champs, avant: avant }, immediat ? null : { retenir: RETENIR_MS }).then(null, function (err) {
+      // révision de la copie montrée : une écriture reçue pendant la saisie (pas encore peinte) est contrôlée par le serveur
+      var opts = { rev: montre ? montre.rev : undefined };
+      if (!immediat) opts.retenir = RETENIR_MS;
+      return M.appliquer('essais', code, projet, { operation: 'modifier', id: c.id, champs: champs, avant: avant }, opts).then(null, function (err) {
         if (vivante()) ui.toast(err.message, 'nok');
         throw err;
       });
@@ -400,10 +406,14 @@
       if (el.type === 'radio') { if (el.checked) saisir(k, el.value, true).catch(function () {}); return; }
       envoyer();   // sortie d'un champ modifié : l'envoi part
     });
-    ecran.addEventListener('focusout', function (e) {
-      // relecture venue d'ailleurs pendant la saisie : repeinte à la sortie du champ (v19 repeindreSiLibre_ : au blur)
-      if (attendue && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) setTimeout(function () { if (vivante() && attendue && !enSaisie()) peindreEcran(); }, 0);
-      if (e.target.dataset && e.target.dataset.champ) envoyer();
+    /* Relecture venue d'ailleurs pendant une saisie : repeinte à la sortie du champ (v19 repeindreSiLibre_ : au blur de
+       l'élément actif, quel qu'il soit). Écouté sur toute la vue : les sélecteurs de projet et de campagne sont hors de
+       l'écran ; repeinture complète (barres, adresse d'une campagne ou d'un point supprimé ailleurs), comme suivre(). */
+    racine.addEventListener('focusout', function (e) {
+      var t = e.target;
+      if (t.id === 'ess-projet') setTimeout(function () { if (vivante() && document.activeElement !== t) peindreProjets(); }, 0);
+      if (attendue && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) setTimeout(function () { if (vivante() && attendue && !enSaisie()) peindreTout(); }, 0);
+      if (t.dataset && t.dataset.champ && ecran.contains(t)) envoyer();
     });
     /* Avant de quitter (autre page, Retour, onglet masqué ou fermé) : ce qui est retenu part */
     ctx.avantDeQuitter(function () { envoyer(); return true; });

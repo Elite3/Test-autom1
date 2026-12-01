@@ -180,6 +180,32 @@ test('op sans effet servie juste après l\'écriture d\'un collègue : la révis
   assert.equal(lu(srv).rev, rev + 1, 'seul le collègue a écrit (déplacement servi sans écrire, mesure en conflit)');
 });
 
+test('opts.rev (révision de la copie montrée, repeinture différée pendant une saisie) : l\'op en part, le serveur la contrôle → CONFLIT sur le même champ ; plus récente que l\'appareil : ignorée', async () => {
+  const srv = serveur();
+  campagne(srv);
+  const o = await ouvert(srv);
+  const vue = o.M.rev(D, '24-117', srv.prj);
+  // un collègue écrit le site ; l'appareil le reçoit, l'écran (en saisie) montre encore la version « vue »
+  surServeur(srv, 'op-collegue-04', { operation: 'modifier', id: 'cmp-ess-mag01', champs: { site: 'Usine (collègue)' } });
+  await o.M.rafraichir(); await vider();
+  assert.equal(o.M.rev(D, '24-117', srv.prj), vue + 1);
+  couper(o);
+  await ap(o, srv, { operation: 'modifier', id: 'cmp-ess-mag01', champs: { site: 'Atelier - hall 2' }, avant: { site: '' } }, { rev: vue });
+  assert.equal(o.M.file()[0].x.rev, vue, 'l\'op part de la révision montrée');
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), [['modifier', 'conflit']], 'le site changé des deux côtés attend un choix');
+  assert.equal(lu(srv).campagnes[0].site, 'Usine (collègue)', 'rien d\'écrasé en silence');
+  // sans écriture d'ailleurs dans le champ : la même révision montrée passe (fusion par champ)
+  await o.M.resoudre(o.M.file()[0].id, 'abandonner'); await vider();
+  couper(o);
+  await ap(o, srv, { operation: 'modifier', id: 'cmp-ess-mag01', champs: { machine: 'TE-01' }, avant: { machine: '' } }, { rev: vue });
+  await ap(o, srv, { operation: 'modifier', id: 'cri-ess-mag04', champs: { mesure: '7' }, avant: { mesure: '' } }, { rev: 1e6 });
+  assert.deepEqual(o.M.file().map(x => x.x.rev), [vue, vue + 1], 'une révision « montrée » plus récente que l\'appareil est ignorée');
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), []);
+  assert.deepEqual([lu(srv).campagnes[0].machine, lu(srv).campagnes[0].site], ['TE-01', 'Usine (collègue)']);
+});
+
 test('photos : étude d\'un point et essai hors ligne → Essais/Photos ; point supprimé hors ligne → ses images quittent l\'appareil une fois la suppression acceptée', async () => {
   const srv = serveur();
   campagne(srv);
