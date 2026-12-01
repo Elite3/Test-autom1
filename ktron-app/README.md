@@ -32,17 +32,25 @@ node ktron-app/build.mjs
 
 ## 1. Déploiement Google Apps Script
 
-### Option A — Copier-coller (5 min)
+### Option A — Copier-coller dans l'éditeur (5 min)
+
+L'éditeur Apps Script ne contient que des fichiers `.gs` et `.html`. Seuls **2 fichiers** sont à créer ; tout le reste du dossier (`app/`, `build.mjs`, `tests/`, `samples/`) sert à fabriquer et tester l'app et ne va pas dans Apps Script.
+
+| Fichier dans Apps Script | Contenu à coller |
+|---|---|
+| `Code.gs` (déjà présent dans un nouveau projet) | `src/Code.gs` |
+| `index.html` : **+ → HTML**, nommer **`index`** (l'éditeur ajoute `.html`) | `src/index.html` |
 
 1. Ouvrir <https://script.google.com> → **Nouveau projet**, le nommer « K-Tron Diag Parc ».
-2. **Paramètres du projet** (roue dentée) → cocher **Afficher le fichier manifeste « appsscript.json »**.
-3. Remplacer le contenu de `Code.gs` par `src/Code.gs`.
-4. Remplacer le contenu de `appsscript.json` par `src/appsscript.json`.
-5. **+ → HTML**, nommer le fichier **`index`** (sans extension), coller le contenu de `src/index.html`.
-6. **Déployer → Nouveau déploiement → Application Web** :
+2. Remplacer tout le contenu de `Code.gs` par celui de `src/Code.gs`.
+3. **+ → HTML**, nommer le fichier `index`, remplacer son contenu par celui de `src/index.html`.
+4. Facultatif, recommandé au-delà de quelques centaines d'exports : **Services** (colonne de gauche) **→ +** → **Drive API** → **Ajouter**. L'indexation du parc est alors bien plus rapide ; sans ce service, l'app utilise `DriveApp` automatiquement.
+5. **Déployer → Nouveau déploiement** → type **Application Web** :
    - *Exécuter en tant que* : **Moi** ;
-   - *Qui a accès* : **Moi uniquement** (par défaut), ou **Tous les utilisateurs de \<domaine\>** si vous êtes sur Google Workspace et que l'équipe Maintenance/Métrologie doit l'utiliser.
-7. Autoriser les accès demandés (Drive, Sheets, adresse e-mail), puis ouvrir l'URL `/exec`.
+   - *Qui a accès* : **Moi uniquement**, ou **Tous les utilisateurs de \<domaine\>** sur Google Workspace si l'équipe doit l'utiliser.
+6. Autoriser les accès demandés (Google Drive, Google Sheets, adresse e-mail), puis ouvrir l'URL qui se termine par `/exec`.
+
+`src/appsscript.json` est le **manifeste** du projet : ce n'est pas un fichier à ajouter (il existe déjà, caché par défaut) et il n'est **pas nécessaire** avec cette méthode, car Apps Script déduit les autorisations du code. Il ne sert qu'avec `clasp` (option B), ou si l'on veut fixer les autorisations à l'avance : **Paramètres du projet → Afficher le fichier manifeste « appsscript.json »**, puis coller son contenu.
 
 > Après toute modification du code : **Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version**. L'URL `/dev` (bouton *Tester les déploiements*) reflète toujours le dernier code enregistré.
 

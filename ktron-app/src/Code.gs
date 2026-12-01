@@ -4,6 +4,13 @@
  * =====================================================================
  *  Back-end de l'application web (HtmlService) connecté à Google Drive.
  *
+ *  Projet Apps Script = 2 fichiers seulement :
+ *    - Code.gs     (ce fichier)
+ *    - index.html  (fichier HTML nommé « index », contenu de src/index.html)
+ *  Le manifeste appsscript.json est facultatif (autorisations déduites du code).
+ *  Service avancé Drive facultatif (menu Services → Drive API) : indexation plus
+ *  rapide ; sans lui, repli automatique sur DriveApp.
+ *
  *  Arborescence Drive gérée (créée automatiquement si absente) :
  *    <Racine> (par défaut « KTRON_KCM_III_Parc » dans Mon Drive)
  *      ├── E01 … E16 (zone 1), E21 … E32 (zone 2)  (17–20 n'existent pas)
