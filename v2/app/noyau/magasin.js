@@ -725,6 +725,8 @@
    * l'utilisateur choisisse ; refusée ou en conflit, elle est abandonnée sans bruit (résolu à null).
    * opts.retenir (ms, saisie continue d'une op qui se fond : modifierFiche) : projetée et rangée tout de suite, envoyée
    * au bout de ce délai, à M.envoyer, ou avant la prochaine autre écriture du document. Rend le document projeté.
+   * opts.op (identifiant d'op imposé, M.nouvelOp) : l'appelant connaît d'avance les ids que l'op créera (Essais : l'essai
+   * posé par ✓ ✗ ⚠, que « Annuler » retire par son id).
    */
   function appliquerDoc(d, code, projet, x, opts) {
     var def = registre[d];
@@ -735,7 +737,7 @@
     if (x.auto && aResoudre(cle)) return Promise.resolve(null);
     // retenir : seulement une op qui se fond (saisie continue) ; une autre part tout de suite
     var retenir = opts && opts.retenir > 0 && def.coalescer === x.operation && !x.auto ? opts.retenir : 0;
-    return ecrireDoc(cle, d, 'appliquer', x, libelle(d, x), null, retenir);
+    return ecrireDoc(cle, d, 'appliquer', x, libelle(d, x), (opts && opts.op) || null, retenir);
   }
   /**
    * Ajoute une photo (data URL déjà réduite) à un élément (action, fiche…). L'image est d'abord rangée sur l'appareil,

@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { construireCible } from '../outils/construire.mjs';
+import { assemblerCible } from '../outils/construire.mjs';
 
 const v2 = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const lire = f => readFileSync(path.join(v2, f), 'utf8');
@@ -19,10 +19,10 @@ test('T2 : domaine Interventions dans Bureau et Terrain, menu à la place 8, ong
   assert.equal(d.ordre, 8, 'entre le Suivi chantier (5) et les Affaires (10) ; 6 et 7 gardés pour MES et Essais');
   assert.deepEqual(d.routes, ['interventions', 'intervention']);
   for (const cible of ['bureau', 'terrain']) {
-    const m = construireCible(cible).manifeste;
+    const m = assemblerCible(cible).manifeste;
     const dom = m.domaines.find(x => x.id === 'interventions');
     assert.ok(dom, cible + ' : domaine présent');
-    assert.deepEqual(m.domaines.filter(x => x.menu).sort((a, b) => a.ordre - b.ordre).map(x => x.id), ['cockpit', 'chantier', 'interventions', 'affaires'], cible + ' : ordre du menu');
+    assert.deepEqual(m.domaines.filter(x => x.menu).sort((a, b) => a.ordre - b.ordre).map(x => x.id), ['cockpit', 'chantier', 'essais', 'interventions', 'affaires'], cible + ' : ordre du menu');
     assert.equal(dom.icone, 'intervention');
     assert.equal(dom.fichiers.css.length, 1);
   }
@@ -103,5 +103,5 @@ test('T2 à T5 : aide, chapitre Interventions (le « ? » de l\'onglet y mène) 
   assert.doesNotMatch(t, /Arrive avec la tranche|En cours de reprise/, 'T7 livrée : plus de geste grisé');
   for (const mot of ['📋 Faire en intervention', '📋 INT-… · date · statut', 'N action(s) à valider : interventions terminées', 'ne repasse pas « À valider »']) assert.ok(sections.chantier.includes(mot), 'aide Suivi chantier : ' + mot);
   assert.ok(sections.cockpit.includes('Intervention à suivre'), 'aide Cockpit : Intervention à suivre');
-  assert.match(sections.demarrer, /Cockpit · Chantier · Interv\. · Affaires/);
+  assert.match(sections.demarrer, /Cockpit · Chantier · Essais · Interv\. · Affaires/);
 });

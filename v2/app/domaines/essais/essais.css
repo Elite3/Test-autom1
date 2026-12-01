@@ -1,0 +1,149 @@
+/* Essais (v19 AT_Essais) : en-tête, barres projet et campagne, tableau de bord, cartes des points, verdict rapide. Jetons seulement. */
+.vue-essais{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+/* v19 .header : en-tête collant (titre, ⚡, ✍, 📚, ⋯), sous les barres collées de la coque (--haut-colle) */
+.ess-entete{position:sticky;top:var(--haut-colle,0px);z-index:15;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--carte);border:1px solid var(--bord);border-radius:var(--r-carte);padding:8px 12px}
+.ess-titre{margin:0;font:700 var(--titre)/1.2 var(--police-titre);display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.ess-sous{font-weight:400;color:var(--discret);font-size:var(--second)}
+.ess-aide{display:inline-grid;place-items:center;min-width:28px;min-height:28px;border:1px solid var(--bord);border-radius:50%;font-size:var(--second);font-weight:700;color:var(--lien);text-decoration:none;position:relative;flex:none}
+/* v19 .ap-aide::after : rond discret, zone de clic élargie à la cible tactile (44 px au moins) */
+.ess-aide::after{content:'';position:absolute;inset:calc((28px - max(44px, var(--cible))) / 2)}
+.ess-actions{position:relative;margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.ess-actions>.btn{min-width:var(--cible);justify-content:center}
+.vue-essais [aria-disabled=true]{opacity:.55;cursor:not-allowed}
+.ess-plus-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;min-width:250px;max-width:calc(100vw - 28px);padding:6px;display:grid;gap:2px;background:var(--carte);border:1px solid var(--bord);border-radius:var(--r-carte);box-shadow:var(--ombre)}
+.ess-plus-menu[hidden]{display:none}
+.ess-plus-menu .btn{width:100%;justify-content:flex-start;min-height:max(44px,var(--cible));border-color:transparent;background:none}
+.ess-plus-menu .btn:hover,.ess-plus-menu .btn:focus-visible{background:var(--panneau);border-color:var(--bord)}
+.ess-tete{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.ess-barre-projet{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;background:var(--panneau);border:1px solid var(--bord);border-radius:var(--r-carte)}
+.ess-barre-projet .selecteur-chantier{flex:1 1 220px;min-width:0}
+.ess-barre-projet .selecteur-chantier select{width:100%;font-size:max(16px,var(--corps));font-weight:600;letter-spacing:0}
+/* v19 .campaign-bar : sélecteur, + Nouvelle campagne, badge de révision, 🗑 */
+.ess-barre-campagne{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ess-sel-campagne{flex:0 1 auto;min-width:0;max-width:100%}
+.ess-sel-campagne select{min-width:240px;max-width:100%;min-height:var(--cible);padding:0 12px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte);font:inherit}
+.ess-sel-campagne select:focus{border-color:var(--texte);outline:none}
+.ess-rev{display:inline-flex;align-items:center;gap:4px;background:var(--cours-f);color:var(--cours);padding:4px 10px;border-radius:min(var(--r-btn),12px);font:500 var(--second) var(--mono)}
+.ess-rev.vide{background:var(--panneau);color:var(--discret);font-family:var(--police);font-style:italic}
+.ess-ecran{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+.ess-vide{text-align:center;padding:40px 20px;color:var(--discret);font-size:var(--second)}
+.ess-vide h3{margin:0 0 6px;color:var(--texte);font-size:15px}
+.ess-vide p{margin:0 0 10px}
+/* méta de la campagne (v19 .campaign-meta) : champs soulignés */
+.ess-meta{background:var(--carte);border:1px solid var(--bord);border-radius:var(--r-carte);padding:14px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.ess-champ label{display:block;font-size:12px;color:var(--discret);text-transform:uppercase;letter-spacing:.04em;margin-bottom:3px;font-weight:500}
+.ess-champ input{width:100%;min-height:var(--cible);border:0;border-bottom:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:0;padding:3px 0;font:inherit;background:transparent;color:var(--texte);outline:none}
+.ess-champ input:focus{border-bottom-color:var(--texte)}
+/* volets (v19 .fold) : résumé de 44 px au moins, ▸ qui tourne */
+.ess-volet{background:var(--carte);border:1px solid var(--bord);border-radius:var(--r-carte);overflow:hidden}
+.ess-volet>summary{list-style:none;cursor:pointer;padding:10px 14px;min-height:max(44px,var(--cible));font-size:var(--corps);font-weight:600;display:flex;align-items:center;gap:8px;user-select:none}
+.ess-volet>summary::-webkit-details-marker{display:none}
+.ess-volet>summary::after{content:'▸';margin-left:auto;color:var(--discret);font-size:12px;transition:transform .15s}
+.ess-volet[open]>summary::after{transform:rotate(90deg)}
+.ess-volet>summary:hover{background:var(--panneau)}
+.ess-volet[data-tranche]>summary{cursor:not-allowed}
+.ess-volet-meta{font-size:var(--second);color:var(--discret);font-weight:400}
+.ess-volet-corps{padding:4px 14px 14px;display:grid;gap:8px}
+.ess-volet-corps textarea{width:100%;min-height:70px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);padding:8px 10px;font:inherit;line-height:1.5;background:var(--carte);color:var(--texte);outline:none;resize:vertical}
+.ess-volet-corps textarea:focus{border-color:var(--texte)}
+.ess-aide-texte{font-size:var(--second);color:var(--discret)}
+.ess-position{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:var(--second)}
+.ess-position label,.ess-visa-case{display:inline-flex;align-items:center;gap:6px;min-height:max(44px,var(--cible));cursor:pointer}
+.ess-visa-case{font-size:var(--second)}
+.ess-visa-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.ess-visa-grille label{display:grid;gap:3px;font-size:12px;color:var(--discret);text-transform:uppercase;letter-spacing:.04em;font-weight:500}
+.ess-visa-grille input{min-height:var(--cible);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);padding:0 10px;font:inherit;text-transform:none;letter-spacing:0;background:var(--carte);color:var(--texte);outline:none}
+.ess-visa-grille input:focus{border-color:var(--texte)}
+/* progression (v19 .progress) : texte puis barre ok / nok / en cours */
+.ess-progression{display:flex;align-items:center;gap:10px;font-size:var(--second);color:var(--discret);flex-wrap:wrap}
+.ess-progression strong{font-family:var(--mono);color:var(--texte)}
+.ess-rouge{color:var(--nok)}
+.ess-barre{flex:1 1 120px;height:6px;background:var(--bord);border-radius:999px;overflow:hidden;display:flex}
+.ess-barre .s-ok{background:var(--ok)}.ess-barre .s-nok{background:var(--nok)}.ess-barre .s-wip{background:var(--res)}
+/* filtres (v19 .filter-chip, 44 px) : le compte en pastille mono */
+.ess-filtres{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ess-puce{display:inline-flex;align-items:center;gap:6px;min-height:max(44px,var(--cible));padding:4px 12px;border:1px solid var(--bord);border-radius:999px;background:transparent;color:var(--discret);font:inherit;font-size:var(--second);cursor:pointer}
+.ess-puce[aria-pressed=true]{background:var(--texte);color:var(--fond);border-color:var(--texte)}
+.ess-sep{display:none}
+.ess-n{font-family:var(--mono);font-size:12px;padding:0 6px;border-radius:999px;background:var(--panneau);color:var(--texte)}
+.ess-puce[aria-pressed=true] .ess-n{background:var(--fond);color:var(--texte)}
+/* cartes des points (v19 .point-card : ⠿, réf., titre, méta, badge ; ✓ ✗ ⚠ sur la ligne suivante) */
+.ess-liste{display:flex;flex-direction:column;gap:8px}
+.ess-carte{background:var(--carte);border:1px solid var(--bord);border-left:var(--bord-etat) solid var(--bord);border-radius:var(--r-carte);padding:12px 14px 12px 11px;display:grid;grid-template-columns:24px 60px minmax(0,1fr) auto auto;gap:10px;align-items:center;cursor:pointer;min-height:var(--cible)}
+.lecture .ess-carte{grid-template-columns:60px minmax(0,1fr) auto auto}
+.ess-carte:hover{border-color:var(--texte)}
+.ess-carte:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.ess-carte[data-st=ok]{border-left-color:var(--ok)}
+.ess-carte[data-st=nok]{border-left-color:var(--nok)}
+.ess-carte[data-st=reserve],.ess-carte[data-st=wip]{border-left-color:var(--res)}
+.ess-carte[data-st=todo],.ess-carte[data-st=observation]{border-left-color:var(--cours)}
+.ess-carte[draggable=true]{cursor:grab}
+.ess-carte.drag-over{border-color:var(--texte);background:var(--select);box-shadow:0 0 0 2px var(--focus)}
+.ess-carte.dragging{opacity:.4}
+/* ⠿ : glisser à la souris (HTML5) et au doigt (événements pointer, ajout X7) ; touch-action:none, la page ne défile pas sous la poignée */
+.ess-poignee{display:grid;place-items:center;align-self:stretch;min-height:max(44px,var(--cible));margin:-6px 0;color:var(--discret);font-size:14px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none}
+.ess-poignee:hover{color:var(--texte)}
+.ess-ref{font-family:var(--mono);font-size:var(--second);color:var(--discret);font-weight:500;overflow-wrap:anywhere}
+.ess-principal{min-width:0}
+.ess-titre-pt{font-weight:600;margin-bottom:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ess-attente{font-weight:400;font-size:12px;color:var(--res)}
+.ess-contexte{font-size:var(--second);color:var(--discret);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ess-contexte:empty{display:none}
+.ess-meta-pt{display:flex;gap:10px;font-size:var(--second);color:var(--discret);white-space:nowrap}
+.ess-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:var(--second);font-weight:500;white-space:nowrap}
+.ess-badge::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.ess-badge.b-draft{color:var(--discret);background:var(--panneau)}
+.ess-badge.b-todo,.ess-badge.b-observation{color:var(--cours);background:var(--cours-f)}
+.ess-badge.b-wip,.ess-badge.b-reserve{color:var(--res);background:var(--res-f)}
+.ess-badge.b-ok{color:var(--ok);background:var(--ok-f)}
+.ess-badge.b-nok{color:var(--nok);background:var(--nok-f)}
+/* verdict rapide (v19 .pc-zone, L1-AT-87) : sur toute la largeur de la carte, boutons de 44 px au moins */
+.ess-zone{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;cursor:default}
+.ess-pc{min-width:max(44px,var(--cible));min-height:max(44px,var(--cible));padding:0 12px;font:inherit;font-size:18px;line-height:1;border:1px solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);cursor:pointer}
+.ess-pc:disabled{opacity:.45;cursor:not-allowed}
+.ess-pc-ok{color:var(--ok)}.ess-pc-nok{color:var(--nok)}.ess-pc-reserve{color:var(--res)}
+.ess-pc-form{display:flex;flex-wrap:wrap;gap:8px;width:100%;align-items:center}
+.ess-pc-form input{flex:1 1 160px;min-width:0;min-height:max(44px,var(--cible));padding:8px 10px;font:inherit;border:1px solid var(--bord);border-radius:min(var(--r-btn),12px);background:var(--carte);color:var(--texte)}
+.ess-pc-form .btn{min-height:max(44px,var(--cible))}
+.ess-pc-note,.ess-pc-err{font-size:12px;color:var(--discret);flex-basis:100%}
+.ess-pc-err{color:var(--nok)}
+/* ajout d'un point (v19 .add-point-row) */
+.ess-ajout{display:flex;gap:8px}
+.ess-ajout input{flex:1;min-width:0;min-height:var(--cible);border:1px solid var(--bord);border-radius:min(var(--r-btn),12px);padding:10px 12px;font:inherit;background:var(--carte);color:var(--texte);outline:none}
+.ess-ajout input:focus{border-color:var(--texte)}
+/* lecture seule : champs consultatifs */
+.lecture .ess-champ input,.lecture .ess-volet-corps textarea,.lecture .ess-visa-grille input{cursor:default}
+/* écran d'un point (E2 : retour et titre ; E3 le complète) */
+.ess-point{background:var(--carte);border:1px solid var(--bord);border-radius:var(--r-carte);padding:16px 20px;display:grid;gap:12px}
+.ess-retour{justify-self:start;min-height:max(44px,var(--cible))}
+.ess-point-titre{margin:0;font:700 19px/1.3 var(--police-titre);overflow-wrap:anywhere}
+.ess-point-titre .ess-ref{margin-right:6px}
+.ess-point-bientot{margin:0;color:var(--discret);font-size:var(--second)}
+/* au doigt, ⠿ a sa cible de 44 px (v19 : 24 px, la souris suffit) */
+@media(pointer:coarse) and (min-width:721px){.ess-carte{grid-template-columns:44px 60px minmax(0,1fr) auto auto}}
+/* v19 720 px : la carte perd la réf. et la méta ; ⠿ garde 44 px de large (cible tactile) */
+@media(max-width:720px){
+  .ess-carte{grid-template-columns:44px minmax(0,1fr) auto;gap:8px}
+  .lecture .ess-carte{grid-template-columns:minmax(0,1fr) auto}
+  .ess-carte .ess-ref,.ess-meta-pt{display:none}
+  .ess-point-titre .ess-ref{display:inline}
+}
+/* téléphone (v19, 560 px) : sous-titre et libellés des actions masqués, menu ⋯ pleine largeur, cibles de 44 px */
+@media(max-width:560px){
+  .ess-sous,.ess-lib{display:none}
+  /* en-tête sur une ligne (plan § 3.11) : libellés courts, boutons de 44 px, l'aria-label garde le nom complet */
+  .ess-entete{flex-wrap:nowrap;gap:6px;padding:6px 8px}
+  .ess-actions{position:static;flex-wrap:nowrap;gap:4px}
+  .ess-actions>.btn{min-width:44px;padding:0 6px}
+  .ess-plus-menu{left:0;right:0;min-width:0;max-width:none}
+  .ess-actions>.btn,.ess-barre-projet .btn,.ess-barre-campagne .btn{min-height:max(44px,var(--cible))}
+  .ess-barre-projet .selecteur-chantier,.ess-sel-campagne,.ess-sel-campagne select{flex:1 1 100%;min-width:0;width:100%}
+  .ess-meta{padding:12px;grid-template-columns:minmax(0,1fr)}
+  .ess-point{padding:14px}
+}
+@media(pointer:coarse){
+  .ess-champ input,.ess-volet-corps textarea,.ess-visa-grille input,.ess-ajout input,.ess-pc-form input,.ess-sel-campagne select,.ess-barre-projet select{font-size:16px}
+  .ess-champ input,.ess-visa-grille input,.ess-ajout input,.ess-sel-campagne select{min-height:max(44px,var(--cible))}
+  .ess-actions>.btn,.ess-barre-projet .btn,.ess-barre-campagne .btn,.ess-ajout .btn,.ess-point .btn{min-height:max(44px,var(--cible));min-width:44px}
+}
+@media print{.ess-zone,.ess-poignee{display:none!important}}

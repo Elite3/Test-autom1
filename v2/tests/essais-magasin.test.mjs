@@ -118,6 +118,34 @@ test('saisie retenue : projetée et rangée tout de suite, une seule op pour tou
   assert.deepEqual([s.titre, s.essais[0].criteres.length], ['Porte avant', 3]);
 });
 
+test('verdict rapide (E2) : op imposée (M.nouvelOp) → l\'essai porte l\'id qui en dérive, ici et au serveur ; « Annuler » le retire par cet id, même hors ligne, sans toucher la saisie retenue', async () => {
+  const srv = serveur();
+  campagne(srv);
+  const o = await ouvert(srv);
+  // en ligne : l'id annoncé est celui du serveur
+  const op1 = o.M.nouvelOp(), id1 = 'ess-' + op1.replace(/^op-/, '');
+  let d = await ap(o, srv, { operation: 'creerEssai', point: 'pt-ess-mag02', date: '2026-12-01', verdict: 'ok' }, { op: op1 });
+  assert.ok(d.campagnes[0].points[0].essais.some(e => e.id === id1), 'essai projeté sous l\'id dérivé de l\'op imposée');
+  await vider();
+  assert.ok(lu(srv).campagnes[0].points[0].essais.some(e => e.id === id1), 'même id au serveur');
+  // hors ligne, une saisie retenue (nom de la campagne) puis ✗ et « Annuler » : trois ops distinctes, rien de fondu
+  couper(o);
+  await ap(o, srv, { operation: 'modifier', id: 'cmp-ess-mag01', champs: { nom: 'FAT 2' }, avant: { nom: 'FAT armoire TE-01' } }, { retenir: 10000 });
+  const op2 = o.M.nouvelOp(), id2 = 'ess-' + op2.replace(/^op-/, '');
+  d = await ap(o, srv, { operation: 'creerEssai', point: 'pt-ess-mag02', date: '2026-12-01', verdict: 'nok' }, { op: op2 });
+  assert.equal(ESSAIS(o).statutEffectif(d.campagnes[0].points[0]), 'nok');
+  assert.ok(o.M.file().some(x => x.id === op2 && x.x.operation === 'creerEssai'), 'l\'op en file porte l\'identifiant imposé');
+  d = await ap(o, srv, { operation: 'supprimerEssai', id: id2 });
+  assert.ok(!d.campagnes[0].points[0].essais.some(e => e.id === id2), 'retiré de la copie de l\'appareil');
+  assert.equal(d.campagnes[0].nom, 'FAT 2', 'la saisie retenue reste');
+  assert.deepEqual(etatsFile(o).map(x => x[0]), ['modifier', 'creerEssai', 'supprimerEssai'], 'jamais fondue avec la saisie retenue');
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), []);
+  const s = lu(srv).campagnes[0];
+  assert.equal(s.nom, 'FAT 2');
+  assert.deepEqual(s.points[0].essais.map(e => e.id), ['ess-ess-mag03', id1], 'l\'essai annulé n\'est plus au serveur, l\'autre reste');
+});
+
 test('fusion par champ entre appareils : deux mesures de deux critères (dont une hors ligne) → pas de conflit ; même mesure → « Réappliquer »', async () => {
   const srv = serveur();
   campagne(srv);

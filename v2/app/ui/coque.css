@@ -143,6 +143,13 @@ button.rangee-ligne{appearance:none;width:100%;border:0;background:none;font:inh
 .toast,.toast.ok,.toast.nok,.toast.info{background:var(--texte);color:var(--fond);border:0;display:flex;align-items:center;gap:10px;font-weight:500}
 .toast::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
 .toast.nok::before{background:var(--nok)}.toast.info::before{background:var(--cours)}
+/* toast avec action (ui.toastAction, v19 .pc-toast : sombre, en bas, au-dessus de la barre d'état) : fond par jeton,
+   « Annuler » de 44 px au moins ; les toasts ordinaires montent au-dessus de lui tant qu'il est là */
+.toast-action{position:fixed;left:12px;right:12px;bottom:64px;z-index:61;display:flex;gap:12px;align-items:center;justify-content:space-between;max-width:420px;margin:0 auto;padding:8px 8px 8px 14px;background:var(--texte);color:var(--fond);border-radius:min(var(--r-carte),12px);box-shadow:var(--ombre);font-size:var(--second);font-weight:500;line-height:1.35}
+.toast-action .ta-texte{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.toast-action .ta-action{flex:none;min-height:max(44px,var(--cible));min-width:max(44px,var(--cible));justify-content:center;background:var(--fond);color:var(--texte);border-color:var(--fond)}
+.avec-toast-action .toasts{bottom:140px}
+@media print{.toast-action{display:none!important}}
 /* ---- disposition « menu en haut » ---- */
 :root[data-n=haut] .appli{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
 :root[data-n=haut] .lateral{position:sticky;height:auto;flex-direction:row;align-items:center;gap:18px;padding:8px 20px;border-right:0;border-bottom:max(var(--trait),var(--trait-min),1px) solid var(--bord);overflow-x:auto}

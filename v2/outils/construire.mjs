@@ -47,7 +47,11 @@ function verifierInlinable(nom, t) {
   if (/\.css$/.test(nom) && /<\/style/i.test(t)) erreur(`${nom} contient « </style »`);
 }
 
-export function construireCible(cible) {
+/**
+ * Manifeste et fichiers d'interface d'une cible, sans rien écrire : les tests qui ne lisent que le manifeste s'en servent
+ * (node --test lance les fichiers en parallèle : deux construireCible simultanés se disputaient dist/<cible>).
+ */
+export function assemblerCible(cible) {
   const v = VERSION.version;
   const fichiers = {};
   const ajouter = rel => { const t = lire(path.join(APP, rel)); verifierInlinable(rel, t); fichiers[plat(rel)] = t; return plat(rel); };
@@ -62,8 +66,12 @@ export function construireCible(cible) {
     fichiers: {}
   };
   for (const [n, t] of Object.entries(fichiers)) manifeste.fichiers[n] = sha256(t);
+  return { manifeste, fichiers };
+}
 
-  const dApp = path.join(DIST, cible, 'app', 'v' + v);
+export function construireCible(cible) {
+  const { manifeste, fichiers } = assemblerCible(cible);
+  const dApp = path.join(DIST, cible, 'app', 'v' + manifeste.version);
   rmSync(path.join(DIST, cible), { recursive: true, force: true });
   mkdirSync(dApp, { recursive: true });
   for (const [n, t] of Object.entries(fichiers)) writeFileSync(path.join(dApp, n), t);

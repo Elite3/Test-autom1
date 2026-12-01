@@ -160,8 +160,8 @@
   }
 
   /*
-   * 🗑 Archiver le projet (v19 AT-F12), depuis le Suivi chantier, les Affaires ou les Interventions (opts.outil :
-   * 'interventions', opts.n fiches ; v19 archiverProjetActif). D'abord la question ; puis, comme la v19
+   * 🗑 Archiver le projet (v19 AT-F12), depuis le Suivi chantier, les Affaires, les Interventions ou les Essais (opts.outil :
+   * 'interventions', opts.n fiches ; 'essais', opts.n campagnes ; v19 archiverProjetActif, confirmArchiveProject). D'abord la question ; puis, comme la v19
    * (prjEnvoyerAvantArchive, E-107), ce qui n'est pas encore parti, dans n'importe quel module (Suivi chantier,
    * Interventions), est envoyé et attendu ; s'il en reste (hors ligne, refus, conflit), rien ne bouge. Archiver, c'est
    * archiver partout : le projet sort de tous les sélecteurs (statut dans l'affaire), ses documents restent dans le
@@ -172,9 +172,11 @@
     var aff = M.affaire(code), p = aff && aff.projets.filter(function (x) { return x.id === projet; })[0];
     if (!p) { ui.toast('Projet introuvable sur cet appareil.', 'nok'); return; }
     var c = M.chantier(code, projet), n = c ? c.actions.length : 0;
-    // Interventions : le texte de la v19 (« et ses N intervention(s) »), avec ce que l'archivage fait en v2
-    var texte = opts.outil === 'interventions'
-      ? 'Archiver le projet "' + p.nom + '"' + (opts.n > 0 ? ' et ses ' + opts.n + ' intervention(s)' : '') + ' ? Les données ne sont jamais supprimées : le projet sort des sélecteurs ; ses documents restent dans Affaires/' + code + '/ sur Drive.'
+    // Interventions et Essais : le texte de la v19 (« et ses N intervention(s) », « et ses N campagne(s) », E:1526), avec ce
+    // que l'archivage fait en v2
+    var MOTS = { interventions: 'intervention(s)', essais: 'campagne(s)' };
+    var texte = MOTS[opts.outil]
+      ? 'Archiver le projet "' + p.nom + '"' + (opts.n > 0 ? ' et ses ' + opts.n + ' ' + MOTS[opts.outil] : '') + ' ? Les données ne sont jamais supprimées : le projet sort des sélecteurs ; ses documents restent dans Affaires/' + code + '/ sur Drive.'
       : 'Archiver le projet « ' + p.nom + ' »' + (n > 0 ? ' et ses ' + n + ' élément(s)' : '') + ' ? Les données sont gardées (jamais supprimées), dans le dossier de l’affaire ' + code + ' sur Drive.';
     ui.modale({ titre: 'Archiver le projet', corps: '<p>' + esc(texte) + '</p>',
       actions: [{ libelle: 'Annuler' }, { libelle: '🗑 Archiver le projet', danger: true, fn: function () {

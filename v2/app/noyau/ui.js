@@ -51,6 +51,41 @@
   };
 
   /**
+   * Toast avec une action (v19 pcToast_ des Essais : « Essai ajouté · P002 ✓ » et « Annuler ») : un seul à la fois (le
+   * suivant remplace le précédent, son action n'est plus possible), role=status, au-dessus de la barre du bas (les toasts
+   * ordinaires montent au-dessus de lui tant qu'il est là), fermé au bout de opts.ms (7 s par défaut, v19). Le bouton (44 px
+   * au moins) ferme le toast puis appelle fn, une seule fois. opts.surFermeture est appelé à chaque fermeture (délai, action,
+   * remplacement par le suivant, fermer()) : v19 « toast fermé → pcAnnuler = null ». Rend { fermer }.
+   */
+  ui.toastAction = function (texte, libelle, fn, opts) {
+    opts = opts || {};
+    var ancien = document.querySelector('.toast-action');
+    if (ancien && ancien._fermer) ancien._fermer();
+    var t = ui.el('<div class="toast-action" role="status"><span class="ta-texte">' + esc(texte) + '</span><button type="button" class="btn ta-action">' + esc(libelle) + '</button></div>');
+    var minuterie = 0, fait = false;
+    function fermer() {
+      clearTimeout(minuterie);
+      if (!t.parentNode) return;
+      var bas = document.activeElement && t.contains(document.activeElement);
+      t.remove();
+      if (!document.querySelector('.toast-action')) document.documentElement.classList.remove('avec-toast-action');
+      if (bas) { var z = document.getElementById('zone'); if (z && z.focus) z.focus({ preventScroll: true }); }
+      if (opts.surFermeture) opts.surFermeture();
+    }
+    t._fermer = fermer;
+    t.querySelector('.ta-action').addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (fait) return;
+      fait = true; fermer();
+      if (fn) fn();
+    });
+    document.body.appendChild(t);
+    document.documentElement.classList.add('avec-toast-action');
+    minuterie = setTimeout(fermer, opts.ms || 7000);
+    return { fermer: fermer };
+  };
+
+  /**
    * Modale. opts = { titre, corps (HTML), actions: [{ libelle, prim, danger, fn }], garder, classe (ajoutée à .modale),
    * surFermeture (le voile et Échap ferment sans protéger la saisie, puis l'appellent) }.
    * fn(modale) peut renvoyer une Promise : la modale reste ouverte et affiche l'erreur si elle échoue,

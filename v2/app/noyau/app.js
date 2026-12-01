@@ -361,11 +361,17 @@
         '<button class="btn" type="button" id="demo-reseau">' + (coupe ? 'Rétablir le réseau' : 'Simuler une coupure réseau') + '</button>' +
         '<button class="btn" type="button" id="demo-collegue">Un collègue modifie l\'affaire 24-117</button>' +
         '<button class="btn" type="button" id="demo-collegue-int">Un collègue ajoute une intervention (n° en double)</button>' +
+        '<button class="btn" type="button" id="demo-collegue-essai">Un collègue pose un verdict</button>' +
         '<button class="btn" type="button" id="demo-journee">Préparer la feuille de route du matin</button>' +
         '<button class="btn" type="button" id="demo-parcours-journee">Jeu complet « Ma journée » (parcours guidé)</button></div>');
       demo.querySelector('#demo-reseau').addEventListener('click', function () { window.AP2_DEMO.reseau(!coupe); b.remove(); ui.toast(coupe ? 'Réseau rétabli : synchronisation' : 'Réseau coupé (simulation)', 'info'); });
       demo.querySelector('#demo-collegue').addEventListener('click', function () { window.AP2_DEMO.collegue('24-117'); b.remove(); ui.toast('Un collègue vient de modifier 24-117 sur le serveur', 'info'); });
       demo.querySelector('#demo-collegue-int').addEventListener('click', function () { window.AP2_DEMO.collegueIntervention(); b.remove(); ui.toast('Un collègue vient d\'ajouter une intervention sur 24-117 · Traitement eaux', 'info'); AP2.magasin.forcer(); });
+      // Essais : un collègue pose ✓ sur un point « À tester » de « FAT armoire TE-01 » ; la relecture le montre sans toucher à une saisie en cours
+      demo.querySelector('#demo-collegue-essai').addEventListener('click', function () {
+        var ref = window.AP2_DEMO.collegueEssai(); b.remove();
+        ui.toast(ref ? 'Un collègue vient de valider ' + ref + ' (FAT armoire TE-01, 24-117 · Traitement eaux)' : 'Aucun point dans « FAT armoire TE-01 »', 'info'); AP2.magasin.forcer();
+      });
       // le vrai PREPARER_JOURNEE (comme le déclencheur de 6 h) sur le faux Drive : « 📄 Ouvrir le PDF de ce matin » apparaît
       demo.querySelector('#demo-journee').addEventListener('click', function () {
         b.remove();

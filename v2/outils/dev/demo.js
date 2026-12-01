@@ -189,6 +189,19 @@
         Interventions_.appliquer({ code: '24-117', projet: p2, rev: d.rev, op: 'op-demo-collegue-' + Date.now().toString(36), operation: 'creerFiche', date: jour(0), numero: numero,
           creeLe: new Date().toISOString(), titre: 'Dépannage variateur M12 (saisi par un collègue)' }, { email: 'collegue@exemple.fr' });
       } finally { FAUX_GAS.email = avant; }
+    },
+    /** Un collègue pose ✓ sur le 1er point « À tester » de « FAT armoire TE-01 » (sinon le dernier point) ; rend sa réf. */
+    collegueEssai: function () {
+      var avant = FAUX_GAS.email; FAUX_GAS.email = 'collegue@exemple.fr';
+      try {
+        PropertiesService.getScriptProperties().setProperty('AP2_ROLES', JSON.stringify({ 'collegue@exemple.fr': 'ecriture' }));
+        var d = Essais_.lire({ code: '24-117', projet: p2 }), c = d.campagnes.filter(function (x) { return x.nom === 'FAT armoire TE-01'; })[0];
+        if (!c || !c.points.length) return '';
+        var p = c.points.filter(function (x) { return ESSAIS_.statutEffectif(x) === 'todo'; })[0] || c.points[c.points.length - 1];
+        Essais_.appliquer({ code: '24-117', projet: p2, rev: d.rev, op: 'op-demo-collegue-' + Date.now().toString(36), operation: 'creerEssai', point: p.id, date: jour(0), verdict: 'ok' },
+          { email: 'collegue@exemple.fr' });
+        return p.ref;
+      } finally { FAUX_GAS.email = avant; }
     }
   };
 })();

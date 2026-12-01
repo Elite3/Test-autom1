@@ -1784,7 +1784,7 @@ await t.click('#voile-menu', { position: { x: 370, y: 400 } });
 assert.equal(await t.locator('.lateral.ouvert').count(), 0);
 // v19 : sur téléphone, tous les onglets restent dans la barre (icône + nom court) ; un seul appui pour changer de module.
 // L'état de la synchronisation reste visible (badge en bas à droite et ↻) ; Aa est masqué (on zoome aux doigts).
-assert.deepEqual(await t.$$eval('#onglets a', l => l.map(a => a.textContent.trim())), ['Cockpit', 'Chantier', 'Interv.', 'Affaires']);
+assert.deepEqual(await t.$$eval('#onglets a', l => l.map(a => a.textContent.trim())), ['Cockpit', 'Chantier', 'Essais', 'Interv.', 'Affaires']);
 assert.ok(await t.isVisible('#onglets a[aria-current]:has-text("Affaires")'));
 assert.ok(await t.isVisible('#badge-synchro:has-text("✓ sauvé")'));
 assert.ok(await t.isVisible('#btn-forcer'));
@@ -1843,7 +1843,7 @@ await shot(t, '13-terrain-cr');
 // gestes des tranches à venir désactivés, rôle lecture, téléphone 390 px (T3 : + Intervention, 🗑 Archiver et les cartes sont actifs)
 const iv = await page('terrain', 1280, 'cockpit');
 await iv.waitForSelector('#bandeau');
-assert.deepEqual(await iv.$$eval('#nav a', l => l.map(a => a.textContent.trim())), ['Cockpit', 'Suivi chantier', 'Interventions', 'Affaires'], 'Interventions entre le Suivi (5) et les Affaires (10)');
+assert.deepEqual(await iv.$$eval('#nav a', l => l.map(a => a.textContent.trim())), ['Cockpit', 'Suivi chantier', 'Essais', 'Interventions', 'Affaires'], 'Essais (7) et Interventions (8) entre le Suivi (5) et les Affaires (10)');
 await iv.click('nav#nav >> text=Interventions');
 await iv.waitForSelector('#int-projet');
 assert.match(iv.url(), /#intervention\/24-117\/prj-/, 'sans projet retenu : le premier projet (pas de page intermédiaire)');
@@ -3445,6 +3445,427 @@ await im.close();
   assert.equal(await t7m.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '☰ : rien ne déborde');
   await shot(t7m, '23-interventions-t7-telephone');
   await t7m.close();
+}
+
+// Essais E2 (v19 AT_Essais : en-tête, barres projet et campagne, tableau de bord, cartes, ⠿, verdict rapide, toast « Annuler »)
+{
+  const e = await page('bureau', 1280, 'cockpit');
+  await e.waitForSelector('#bandeau');
+  // « Essais » du menu : le premier projet de l'affaire (pas de page intermédiaire) ; Retour revient au Cockpit
+  await e.click('nav#nav >> text=Essais');
+  await e.waitForSelector('#ess-projet');
+  assert.match(e.url(), /#essais\/24-117\/prj-[^/]+$/, 'sans projet retenu : le premier projet');
+  await e.goBack();
+  await e.waitForSelector('#bandeau');
+  assert.match(e.url(), /#cockpit$/, 'l\'adresse qui redirige n\'est pas gardée');
+  await e.click('nav#nav >> text=Essais');
+  await e.waitForSelector('.ess-vide');
+  // projet sans campagne (A1) : ni ✍ ni 📚, ni ⚠ Punch list ni 📤 Archiver ; « + Créer une campagne », nom vide → « Nouvelle campagne »
+  assert.equal(await e.textContent('.ess-vide'), 'Aucune campagneCrée une première campagne pour commencer à ajouter des points d\'essai.+ Créer une campagne');
+  assert.deepEqual(await e.$$eval('#ess-actions > *:not(.ess-plus-menu)', l => l.map(x => x.textContent.trim())), ['⚡ Essais de boucles', '⋯']);
+  assert.deepEqual(await e.$$eval('#ess-plus-menu .btn', l => l.map(x => x.textContent)), ['↓ Importer', '↑ Exporter', '🤖 IA']);
+  assert.equal(await e.textContent('#ess-campagne'), '— aucune campagne —');
+  await e.click('#ess-creer-campagne');
+  await e.waitForSelector('.modale label:has-text("Nom de la campagne :")');
+  await e.click('.modale button:text-is("OK")');
+  await e.waitForSelector('.ess-vide:has-text("Aucun point d\'essai")');
+  assert.deepEqual(await e.$$eval('#ess-campagne option', l => l.map(x => x.textContent)), ['Nouvelle campagne']);
+  assert.deepEqual(await e.$$eval('#ess-actions > *:not(.ess-plus-menu)', l => l.map(x => x.textContent.trim())), ['⚡ Essais de boucles', '✍ Relevé à la main', '📚 Dossier complet', '?', '⋯']);
+  await e.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await e.waitForSelector('.ess-carte');
+  const [, CODE, PRJ] = /#essais\/([^/]+)\/([^/]+)$/.exec(e.url());
+  const CMP = await e.inputValue('#ess-campagne');
+  const CLEP = CODE + '/' + PRJ;
+  assert.equal(await e.evaluate(() => localStorage.getItem('ap2:essais:dernier')), CLEP);
+  // dernier projet retenu : « Essais » y revient
+  await e.click('nav#nav >> text=Cockpit');
+  await e.waitForSelector('#bandeau');
+  await e.click('nav#nav >> text=Essais');
+  await e.waitForSelector('.ess-carte');
+  assert.ok(e.url().endsWith('#essais/' + CLEP), 'le dernier projet : ' + e.url());
+  assert.equal(await e.inputValue('#ess-campagne'), CMP);
+  const fileVide = () => e.evaluate(() => AP2.magasin.file().length);
+  const doc = () => e.evaluate(([c, p]) => AP2.magasin.document('essais', c, p), [CODE, PRJ]);
+  const nEssais = async () => (await doc()).campagnes[0].points.reduce((t, p) => t + p.essais.length, 0);
+  const ids = async () => Object.fromEntries((await doc()).campagnes[0].points.map(p => [p.ref, p.id]));
+  const ID = await ids();
+  const carte = ref => '#ess-carte-' + ID[ref];
+  const toastA = () => e.textContent('.toast-action .ta-texte');
+  const serveur = () => e.evaluate(([c, p]) => Essais_.lire({ code: c, projet: p }), [CODE, PRJ]);
+  const synchro = () => e.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 10000 });
+
+  // En-tête (v19 renderHeader) : titre, ⚡ ✍ 📚 ? ⋯ dans cet ordre ; gestes des tranches à venir grisés, l'infobulle v19 dans aria-label
+  assert.equal(await e.textContent('.ess-titre'), 'Essais— rapports d\'essais industriels?');
+  assert.equal(await e.getAttribute('.ess-titre .ess-aide', 'href'), '#aide/essais/essais');
+  assert.deepEqual(await e.$$eval('#ess-actions > *:not(.ess-plus-menu)', l => l.map(x => x.textContent.trim())), ['⚡ Essais de boucles', '✍ Relevé à la main', '📚 Dossier complet', '?', '⋯']);
+  assert.deepEqual(await e.$$eval('#ess-actions > [data-tranche]', l => l.map(x => [x.getAttribute('aria-disabled'), x.title, x.getAttribute('aria-label')])), [
+    ['true', 'Arrive avec la tranche E8', 'Importer le CSV d\'une campagne d\'essais de boucles : une fiche par écart, un récapitulatif nommé pour les conformes'],
+    ['true', 'Arrive avec la tranche E8', 'Relever les boucles à la main, repère par repère — même contrôle et mêmes fiches que l\'import'],
+    ['true', 'Arrive avec la tranche E6', 'Dossier complet avec toutes les preuves — pour diffusion (la révision monte) ou pour relecture (elle reste)']]);
+  assert.equal(await e.getAttribute('#ess-actions > .ess-aide', 'aria-label'), 'Aide : dossier PDF');
+  await e.click('#ess-actions .ess-boucles', { force: true });   // aria-disabled : Playwright le croit inactif, le doigt non
+  await e.waitForSelector('.toast:has-text("Arrive avec la tranche E8")');
+  assert.equal(await fileVide(), 0, 'un geste grisé n\'écrit rien');
+  // ⋯ (v19 plusBascule_) : focus sur la 1re action, Échap ferme et rend le focus à ⋯, un clic ailleurs ferme
+  assert.equal(await e.getAttribute('#ess-plus', 'aria-label'), 'Autres actions');
+  await e.click('#ess-plus');
+  assert.equal(await e.getAttribute('#ess-plus', 'aria-expanded'), 'true');
+  assert.deepEqual(await e.$$eval('#ess-plus-menu .btn', l => l.map(x => [x.textContent, x.dataset.tranche, x.getAttribute('aria-label')])), [
+    ['↓ Importer', 'E7', 'Importer une sauvegarde'], ['↑ Exporter', 'E7', 'Exporter une sauvegarde JSON'],
+    ['🤖 IA', 'E7', 'Préparer une campagne avec une IA : copier le prompt, coller sa réponse, importer'],
+    ['⚠ Punch list', 'E5', 'Ce qui reste à lever : points rejetés ou sous réserve, observations, actions ouvertes — sur une ou deux pages'],
+    ['📤 Archiver', 'E6', 'Déposer ce dossier dans le Drive du projet']]);
+  assert.equal(await e.evaluate(() => document.activeElement.textContent), '↓ Importer', 'focus sur la 1re action');
+  await e.keyboard.press('Escape');
+  assert.equal(await e.isVisible('#ess-plus-menu'), false);
+  assert.equal(await e.evaluate(() => document.activeElement.id), 'ess-plus', 'Échap rend le focus à ⋯');
+  await e.click('#ess-plus');
+  await e.click('.ess-progression');
+  assert.equal(await e.isVisible('#ess-plus-menu'), false, 'un clic ailleurs ferme');
+  await e.click('#ess-plus');
+  await e.click('#ess-plus');
+  assert.deepEqual([await e.isVisible('#ess-plus-menu'), await e.getAttribute('#ess-plus', 'aria-expanded')], [false, 'false'], 'un 2ᵉ clic sur ⋯ referme');
+  // Barre projet et barre campagne (v19 E:5077) : campagnes triées « Nom — Client », badge de révision
+  assert.deepEqual((await e.$$eval('.ess-barre-projet .btn', l => l.map(x => x.textContent.trim()))), ['+ Projet', '🗑 Archiver le projet']);
+  assert.deepEqual(await e.$$eval('#ess-campagne option', l => l.map(x => x.textContent)), ['FAT armoire TE-01 — Métropole de Lyon', 'SAT poste de relevage']);
+  assert.deepEqual(await e.$$eval('#ess-barre-campagne > .btn, #ess-barre-campagne > .ess-rev', l => l.map(x => x.textContent.trim())), ['+ Nouvelle campagne', 'Aucun rapport généré', '🗑 Supprimer campagne']);
+  assert.match(await e.getAttribute('#ess-rev', 'title'), /^Indice de révision du dernier dossier diffusé/);
+
+  // Tableau de bord dans l'ordre v19 (renderDashboard E:5153)
+  assert.deepEqual(await e.$$eval('#ess-ecran > *', l => l.map(x => x.dataset.volet || x.className)), ['ess-meta', 'contexte', 'references', 'ess-progression', 'ess-filtres', 'ess-liste', 'ess-ajout', 'conclusion', 'visas', 'plan']);
+  assert.deepEqual(await e.$$eval('.ess-meta label', l => l.map(x => x.textContent)), ['Campagne', 'Client', 'Machine / Installation', 'Site', 'Auteur / Responsable']);
+  assert.deepEqual(await e.$$eval('.ess-meta input', l => l.map(x => x.placeholder)), ['Nom de la campagne', 'Nom du client', 'Machine ou installation', 'Site / lieu', 'Auteur du rapport']);
+  assert.deepEqual(await e.$$eval('#ess-ecran > details > summary', l => l.map(x => x.textContent)), ['📝 Contexte & objectif général 162 caractères', '📚 Documents de référence 3 références',
+    '🏁 Conclusion générale 88 caractères', '✍ Visas du procès-verbal Réception usine de l\'armoire TE-01 — en fin de dossier', '📋 Plan d\'actions 1/3 terminé']);
+  assert.equal(await e.getAttribute('details[data-volet="plan"]', 'data-tranche'), 'E5', '📋 grisé jusqu\'en E5');
+  assert.equal(await e.textContent('.ess-progression'), '1/8 validés · 1 rejetés · 4 en cours');
+  assert.deepEqual(await e.$$eval('.ess-puce', l => l.map(x => x.textContent)), ['Tous', 'Brouillons · 1', 'À tester · 2', 'En cours · 1', 'Validés · 1', 'Rejetés · 1', 'Observations · 1', 'Sous réserve · 1']);
+  assert.equal(await e.getAttribute('#ess-ajout', 'placeholder'), 'Titre du nouveau point d\'essai — Entrée pour ajouter');
+  // carte (v19 renderPointCard) : ⠿, réf., titre, « catégorie · contexte », méta, badge, ✓ ✗ ⚠
+  assert.deepEqual(await e.$$eval(carte('P001') + ' > *', l => l.map(x => x.className)), ['ess-poignee', 'ess-ref', 'ess-principal', 'ess-meta-pt', 'ess-badge b-ok', 'ess-zone']);
+  assert.equal(await e.textContent(carte('P001') + ' .ess-contexte'), 'Sécurité · Coup de poing en façade et sur le pupitre.');
+  assert.deepEqual(await e.$$eval(carte('P001') + ' .ess-meta-pt span', l => l.map(x => [x.title, x.textContent])), [['Essais', '1 essai'], ['Critères', '2 critères']]);
+  assert.deepEqual(await e.$$eval(carte('P001') + ' .ess-pc', l => l.map(x => [x.textContent, x.title])), [['✓', 'Essai validé aujourd’hui'], ['✗', 'Essai rejeté aujourd’hui'], ['⚠', 'Accepté sous réserve… (le motif est demandé)']]);
+  assert.equal(await e.getAttribute(carte('P001') + ' .ess-poignee', 'title'), 'Glisser pour réordonner');
+
+  // Méta : saisie retenue, sans repeinture ; partie à la sortie du champ. Un verdict d'un collègue pendant la frappe : montré à la sortie
+  await e.evaluate(() => { document.querySelector('#ess-liste').dataset.temoin = '1'; });
+  await e.click('#ess-c-client');
+  await e.keyboard.press('End');
+  await e.keyboard.type(' (usine)');
+  assert.deepEqual(await e.evaluate(() => AP2.magasin.file().map(o => [o.x.operation, Object.keys(o.x.champs).join(), !!o.retenu])), [['modifier', 'client', true]], 'une seule op retenue pour toute la frappe');
+  const refCollegue = await e.evaluate(() => { const r = window.AP2_DEMO.collegueEssai(); AP2.magasin.forcer(); return r; });
+  assert.equal(refCollegue, 'P006');
+  await e.waitForFunction(([c, p]) => AP2.magasin.document('essais', c, p).campagnes[0].points[5].essais.length === 2, [CODE, PRJ]);
+  await e.waitForTimeout(150);
+  assert.equal(await e.getAttribute('#ess-liste', 'data-temoin'), '1', 'aucune repeinture pendant la frappe');
+  assert.equal(await e.textContent(carte('P006') + ' .ess-meta-pt'), '1 essai1 critère', 'la relecture attend la sortie du champ');
+  assert.equal(await e.evaluate(() => document.activeElement.id), 'ess-c-client');
+  await e.click('.ess-progression');
+  await e.waitForSelector(carte('P006') + ' .ess-meta-pt:has-text("2 essais")');
+  await synchro();
+  assert.equal((await serveur()).campagnes[0].client, 'Métropole de Lyon (usine)', 'envoyée à la sortie du champ');
+
+  // Filtres et campagne : gardés sur l'appareil, jamais écrits (R10)
+  const revAvant = (await serveur()).rev;
+  await e.click('.ess-puce:has-text("Rejetés")');
+  assert.deepEqual(await e.$$eval('.ess-carte .ess-ref', l => l.map(x => x.textContent)), ['P003']);
+  assert.equal(await e.getAttribute('.ess-puce:has-text("Rejetés")', 'aria-pressed'), 'true');
+  await e.selectOption('#ess-campagne', { label: 'SAT poste de relevage' });
+  await e.waitForSelector('.ess-vide:has-text("Aucun point d\'essai")');
+  assert.equal(await e.textContent('.ess-vide'), 'Aucun point d\'essaiAjoute un premier point ci-dessous pour commencer.');
+  const CMP2 = /\/([^/]+)$/.exec(e.url())[1];
+  assert.notEqual(CMP2, CMP);
+  assert.deepEqual(JSON.parse(await e.evaluate(k => localStorage.getItem(k), 'ap2:essais:' + CLEP)), { cmp: CMP2, filtre: 'nok' });
+  await e.click('nav#nav >> text=Cockpit');
+  await e.waitForSelector('#bandeau');
+  await e.click('nav#nav >> text=Essais');
+  await e.waitForSelector('.ess-vide');
+  assert.equal(await e.inputValue('#ess-campagne'), CMP2, 'la campagne retenue sur l\'appareil');
+  await e.selectOption('#ess-campagne', { label: 'FAT armoire TE-01 — Métropole de Lyon (usine)' });
+  await e.waitForSelector('.ess-carte');
+  assert.deepEqual(await e.$$eval('.ess-carte .ess-ref', l => l.map(x => x.textContent)), ['P003'], 'le filtre retenu');
+  await e.click('.ess-puce:text-is("Tous")');
+  assert.equal(await fileVide(), 0);
+  assert.equal((await serveur()).rev, revAvant, 'ni campagne ni filtre n\'écrivent');
+
+  // X1 : un volet ouvert le reste (repeinture, point ouvert puis retour, autre campagne)
+  await e.click('details[data-volet="contexte"] > summary');
+  await e.click('.ess-puce:has-text("Validés")');
+  await e.click('.ess-puce:text-is("Tous")');
+  assert.equal(await e.getAttribute('details[data-volet="contexte"]', 'open'), '', 'ouvert après une repeinture');
+  assert.equal(await e.getAttribute('details[data-volet="conclusion"]', 'open'), null);
+
+  // Ajout (v19 E:5249) : Entrée crée ET ouvre ; « ← Retour au tableau de bord » revient ; « + Ajouter » vide : « Nouveau point »
+  await e.fill('#ess-ajout', '  Contrôle des borniers ');
+  await e.press('#ess-ajout', 'Enter');
+  await e.waitForSelector('.ess-point');
+  assert.match(e.url(), new RegExp('#essais/' + CLEP + '/' + CMP + '/pt-[^/]+$'));
+  assert.equal(await e.textContent('.ess-point-titre'), 'P009 Contrôle des borniers');
+  assert.equal(await e.textContent('#ess-retour'), '← Retour au tableau de bord');
+  await e.click('#ess-retour');
+  await e.waitForSelector('.ess-liste');
+  assert.match(e.url(), new RegExp('#essais/' + CLEP + '(/' + CMP + ')?$'), 'retour par l\'historique : ' + e.url());
+  assert.equal(await e.inputValue('#ess-ajout'), '');
+  assert.equal(await e.getAttribute('details[data-volet="contexte"]', 'open'), '', 'X1 : ouvert au retour d\'un point');
+  await e.press('#ess-ajout', 'Enter');
+  assert.equal(await e.locator('.ess-carte').count(), 9, 'Entrée sans titre : rien');
+  await e.click('#ess-ajouter');
+  await e.waitForSelector('.ess-point-titre:has-text("P010 Nouveau point")');
+  await e.click('#ess-retour');
+  await e.waitForSelector('.ess-liste');
+  assert.equal(await e.locator('.ess-carte').count(), 10);
+  Object.assign(ID, await ids());
+
+  // ⠿ à la souris (glisser HTML5) puis au doigt (événements pointer, X7) : le point se pose juste avant la carte visée
+  const titres = () => e.$$eval('.ess-carte .ess-ref', l => l.map(x => x.textContent));
+  // (cartes voisines : pendant un glisser, la page ne défile pas sous la souris de Playwright)
+  await e.dragAndDrop(carte('P010') + ' .ess-poignee', carte('P009'));
+  await e.waitForFunction(() => [...document.querySelectorAll('.ess-carte .ess-ref')].map(x => x.textContent).slice(-3).join() === 'P008,P010,P009');
+  await e.evaluate(([de, vers]) => {
+    document.querySelector(vers).scrollIntoView({ block: 'center' });
+    const h = document.querySelector(de + ' .ess-poignee'), r0 = h.getBoundingClientRect(), r1 = document.querySelector(vers).getBoundingClientRect();
+    const ev = (cible, type, x, y) => cible.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', clientX: x, clientY: y }));
+    ev(h, 'pointerdown', r0.left + 4, r0.top + 4);
+    ev(document, 'pointermove', r1.left + 200, r1.top + r1.height / 2);
+    if (!document.querySelector(vers).classList.contains('drag-over')) throw new Error('drag-over absent');
+    if (!document.querySelector(de).classList.contains('dragging')) throw new Error('dragging absent');
+    ev(document, 'pointerup', r1.left + 200, r1.top + r1.height / 2);
+  }, [carte('P009'), carte('P008')]);
+  await e.waitForFunction(() => [...document.querySelectorAll('.ess-carte .ess-ref')].map(x => x.textContent).slice(-3).join() === 'P009,P008,P010');
+  assert.equal(await e.locator('.ess-carte.dragging, .ess-carte.drag-over').count(), 0);
+  // une relecture (un collègue change le contexte de P001) pendant un glisser au doigt n'est pas peinte sous le doigt ; geste annulé : elle l'est
+  await e.evaluate(h => { const p = document.querySelector(h), r = p.getBoundingClientRect(); p.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 8, pointerType: 'touch', clientX: r.left + 4, clientY: r.top + 4 })); }, carte('P002') + ' .ess-poignee');
+  await e.evaluate(([c, p, id]) => {
+    Essais_.appliquer({ code: c, projet: p, rev: Essais_.lire({ code: c, projet: p }).rev, op: 'op-collegue-glisse', operation: 'modifier', id, champs: { contexte: 'Repris par un collègue' } }, { email: 'collegue@exemple.fr' });
+    AP2.magasin.forcer();
+  }, [CODE, PRJ, ID.P001]);
+  await e.waitForFunction(([c, p]) => AP2.magasin.document('essais', c, p).campagnes[0].points.some(x => x.contexte === 'Repris par un collègue'), [CODE, PRJ]);
+  await e.waitForTimeout(150);
+  assert.equal(await e.locator(carte('P002') + '.dragging').count(), 1, 'pas de repeinture pendant le geste');
+  assert.equal(await e.textContent(carte('P001') + ' .ess-contexte'), 'Sécurité · Coup de poing en façade et sur le pupitre.');
+  await e.evaluate(() => document.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 8, pointerType: 'touch' })));
+  await e.waitForSelector(carte('P001') + ' .ess-contexte:text-is("Sécurité · Repris par un collègue")');
+  assert.equal(await e.locator('.ess-carte.dragging').count(), 0);
+  await e.click(carte('P002') + ' .ess-poignee');
+  assert.equal(await e.locator('.ess-point').count(), 0, 'toucher ⠿ n\'ouvre pas le point');
+  await synchro();
+  assert.deepEqual((await serveur()).campagnes[0].points.slice(-3).map(p => p.ref), ['P009', 'P008', 'P010'], 'ordre écrit');
+
+  // Verdict rapide (v19 L1-AT-87) : ✓ sur P008 → essai du jour, toast « Essai ajouté · P008 ✓ » 7 s ; Annuler le retire par son id
+  const n0 = await nEssais();
+  await e.click(carte('P008') + ' .ess-pc-ok');
+  await e.waitForSelector('.toast-action');
+  assert.equal(await toastA(), 'Essai ajouté · P008 ✓');
+  assert.equal(await e.getAttribute('.toast-action', 'role'), 'status');
+  assert.equal(await e.textContent('.toast-action .ta-action'), 'Annuler');
+  assert.ok((await e.$eval('.toast-action .ta-action', x => x.getBoundingClientRect().height)) >= 44, 'Annuler : 44 px');
+  await e.waitForSelector(carte('P008') + ' .ess-badge:text-is("Validé")');
+  assert.equal(await e.locator(carte('P008')).count(), 1, 'la carte n\'a pas ouvert le point');
+  assert.equal(await nEssais(), n0 + 1);
+  const pose = (await doc()).campagnes[0].points.find(p => p.ref === 'P008').essais[0];
+  assert.deepEqual([pose.date, pose.criteres.map(c => [c.description, c.mesure])], [await e.evaluate(() => ESSAIS_.jourLocal()), [['Verdict rapide', 'ok']]], 'daté du jour local');
+  await e.click('.toast-action .ta-action');
+  await e.waitForSelector('.toast-action', { state: 'detached' });
+  await e.waitForSelector(carte('P008') + ' .ess-badge:text-is("À tester")');
+  await synchro();
+  assert.equal((await serveur()).campagnes[0].points.find(p => p.ref === 'P008').essais.length, 0, 'Annuler : retiré au serveur');
+  // ✗ ; puis note A4 : ✓ sur un point qui a un essai préparé, puis sur un point au statut forcé (la note suit le dernier verdict
+  // posé, reste après les 7 s du toast, disparaît quand le statut rejoint le verdict)
+  await e.click(carte('P008') + ' .ess-pc-nok');
+  await e.waitForSelector('.toast-action:has-text("Essai ajouté · P008 ✗")');
+  await e.waitForSelector(carte('P008') + ' .ess-badge:text-is("Rejeté")');
+  await e.click(carte('P004') + ' .ess-pc-ok');
+  await e.waitForSelector('.toast-action:has-text("Essai ajouté · P004 ✓ · En cours : il reste 1 essai préparé à faire")');
+  await e.waitForSelector(carte('P004') + ' .ess-pc-note:text-is("En cours · il reste 1 essai préparé à faire")');
+  await e.waitForTimeout(650);
+  const t0 = Date.now();
+  await e.click(carte('P007') + ' .ess-pc-ok');
+  assert.equal(await toastA(), 'Essai ajouté · P007 ✓ · Statut forcé : passe le Statut du point sur Auto pour que l’essai compte');
+  assert.equal(await e.locator('.toast-action').count(), 1, 'un seul toast à la fois');
+  await e.waitForSelector(carte('P007') + ' .ess-pc-note');
+  assert.equal(await e.locator(carte('P004') + ' .ess-pc-note').count(), 0);
+  await e.waitForSelector('.toast-action', { state: 'detached', timeout: 10000 });
+  const duree = Date.now() - t0;
+  assert.ok(duree >= 6500 && duree < 9500, 'toast de 7 s : ' + duree);
+  assert.equal(await e.textContent(carte('P007') + ' .ess-pc-note'), 'Statut forcé : passe le Statut du point sur Auto pour que l’essai compte', 'la note reste après le toast');
+  await e.evaluate(([c, p, id]) => AP2.magasin.appliquer('essais', c, p, { operation: 'modifier', id, champs: { statut: 'auto' }, avant: { statut: 'draft' } }), [CODE, PRJ, ID.P007]);
+  await e.waitForSelector(carte('P007') + ' .ess-badge:text-is("Validé")');
+  assert.equal(await e.locator(carte('P007') + ' .ess-pc-note').count(), 0, 'statut rejoint : la note disparaît');
+
+  // ⚠ : motif obligatoire (Entrée valide, Échap annule), champ centré
+  await e.waitForTimeout(650);
+  await e.click(carte('P008') + ' .ess-pc-reserve');
+  await e.waitForSelector('#ess-motif');
+  assert.deepEqual(await e.evaluate(() => [document.activeElement.id, document.activeElement.placeholder, document.activeElement.getAttribute('aria-label')]), ['ess-motif', 'Motif de la réserve', 'Motif de la réserve']);
+  assert.deepEqual(await e.$$eval('.ess-pc-form .btn', l => l.map(x => x.textContent)), ['Valider', 'Annuler']);
+  const vue = await e.evaluate(() => { const r = document.querySelector('#ess-motif').getBoundingClientRect(), h = document.querySelector('#ess-entete').getBoundingClientRect(); return [r.top >= h.bottom, r.bottom <= innerHeight - 60, Math.abs((r.top + r.bottom) / 2 - innerHeight / 2) < 120]; });
+  assert.deepEqual(vue, [true, true, true], 'champ du motif centré, ni sous l\'en-tête ni sous la barre du bas');
+  await e.click('#ess-motif-valider');
+  await e.waitForSelector('.ess-pc-err[role="alert"]:text-is("Le motif est obligatoire.")');
+  assert.equal(await e.evaluate(() => document.activeElement.id), 'ess-motif');
+  await e.keyboard.press('Escape');
+  assert.equal(await e.locator('#ess-motif').count(), 0, 'Échap ferme le formulaire');
+  assert.equal(await e.evaluate(() => document.activeElement.id), 'ess-pc-reserve-' + ID.P008, 'le focus revient au ⚠ de la carte');
+  await e.click(carte('P008') + ' .ess-pc-reserve');
+  await e.fill('#ess-motif', 'Étiquette absente');
+  await e.press('#ess-motif', 'Enter');
+  await e.waitForSelector('.toast-action:has-text("Essai ajouté · P008 ⚠")');
+  await e.waitForSelector(carte('P008') + ' .ess-badge:text-is("Sous réserve")');
+  const reserve = (await doc()).campagnes[0].points.find(p => p.ref === 'P008').essais.slice(-1)[0];
+  assert.deepEqual([reserve.avis, reserve.motif, reserve.date], ['reserve', 'Étiquette absente', await e.evaluate(() => ESSAIS_.jourLocal())]);
+  // A5 : un motif commencé sur une AUTRE carte VISIBLE n'est pas remplacé (le champ revient) ; vide, ou carte hors filtre : le formulaire bascule
+  await e.waitForTimeout(650);
+  await e.click(carte('P001') + ' .ess-pc-reserve');
+  await e.fill('#ess-motif', 'Repère');
+  await e.click(carte('P002') + ' .ess-pc-reserve');
+  assert.deepEqual(await e.evaluate(() => [document.activeElement.id, document.activeElement.dataset.pid, document.activeElement.value]), ['ess-motif', ID.P001, 'Repère'], 'le motif en cours garde le formulaire');
+  await e.fill('#ess-motif', '');
+  await e.click(carte('P002') + ' .ess-pc-reserve');
+  assert.equal(await e.getAttribute('#ess-motif', 'data-pid'), ID.P002, 'motif vide : le formulaire bascule');
+  await e.fill('#ess-motif', 'Plaque');
+  await e.click('.ess-puce:has-text("Validés")');
+  assert.equal(await e.locator('#ess-motif').count(), 0);
+  await e.click(carte('P001') + ' .ess-pc-reserve');
+  assert.equal(await e.getAttribute('#ess-motif', 'data-pid'), ID.P001, 'carte du motif hors filtre : le formulaire bascule');
+  await e.keyboard.press('Escape');
+  await e.click('.ess-puce:text-is("Tous")');
+
+  // Anti double appui (600 ms) : même point → ignoré ; filtre actif → ignoré (la carte d'à côté vient sous le doigt) ; « Tous », autre point → posé
+  const double = (a, b) => e.evaluate(([a, b]) => { document.querySelector(a).click(); document.querySelector(b).click(); }, [a, b]);
+  /** Attend k essais dans la copie de l'appareil, puis vérifie qu'aucun autre n'arrive. */
+  const essaisAttendus = async (k, m) => {
+    await e.waitForFunction(([c, p, k]) => AP2.magasin.document('essais', c, p).campagnes[0].points.reduce((t, x) => t + x.essais.length, 0) >= k, [CODE, PRJ, k]);
+    await e.waitForTimeout(200);
+    assert.equal(await nEssais(), k, m);
+  };
+  let n = await nEssais();
+  await double(carte('P005') + ' .ess-pc-ok', carte('P005') + ' .ess-pc-ok');
+  await essaisAttendus(n + 1, 'même point : un seul essai');
+  await e.waitForTimeout(650);
+  await e.click('.ess-puce:has-text("À tester")');
+  const aTester = await titres();
+  assert.ok(aTester.length >= 2, 'deux points à tester : ' + aTester);
+  n = await nEssais();
+  await double('.ess-carte:nth-child(1) .ess-pc-ok', '.ess-carte:nth-child(1) .ess-pc-ok');
+  await essaisAttendus(n + 1, 'filtre actif : la carte suivante n\'est pas validée par le rebond');
+  assert.equal(await e.locator('.toast-action').count(), 1);
+  await e.waitForTimeout(650);
+  await e.click('.ess-puce:text-is("Tous")');
+  n = await nEssais();
+  await double(carte('P009') + ' .ess-pc-ok', carte('P010') + ' .ess-pc-nok');
+  await essaisAttendus(n + 2, 'filtre « Tous », deux points : deux essais');
+  assert.equal(await toastA(), 'Essai ajouté · P010 ✗');
+
+  // X11 : « · en attente de synchronisation » tant que la saisie du point n'est pas partie
+  await synchro();
+  await e.evaluate(() => window.AP2_DEMO.reseau(true));
+  await e.waitForTimeout(650);
+  await e.click(carte('P003') + ' .ess-pc-ok');
+  await e.waitForSelector(carte('P003') + ' .ess-attente:text-is("· en attente de synchronisation")');
+  assert.equal(await e.locator('.ess-attente').count(), 1, 'seulement le point concerné');
+  await e.evaluate(() => window.AP2_DEMO.reseau(false));
+  await e.waitForSelector('.ess-attente', { state: 'detached', timeout: 10000 });
+
+  // + Nouvelle campagne (« Nom de la campagne : ») : créée et ouverte ; Annuler : rien ; 🗑 Supprimer campagne → la 1re restante (A15)
+  await e.click('#ess-nouvelle');
+  await e.waitForSelector('.modale label:has-text("Nom de la campagne :")');
+  await e.click('.modale button:text-is("Annuler")');
+  assert.equal(await fileVide(), 0);
+  await e.click('#ess-nouvelle');
+  await e.fill('#ess-demande', 'Essais pompes');
+  await e.press('#ess-demande', 'Enter');
+  await e.waitForSelector('.ess-vide:has-text("Aucun point d\'essai")');
+  assert.deepEqual(await e.$$eval('#ess-campagne option', l => l.map(x => [x.textContent, x.selected])), [['Essais pompes', true], ['FAT armoire TE-01 — Métropole de Lyon (usine)', false], ['SAT poste de relevage', false]]);
+  await e.click('#ess-suppr-campagne');
+  assert.equal(await e.textContent('.modale .corps, .modale-corps, .modale p'), 'Supprimer la campagne "Essais pompes" et tous ses points ? Cette action est irréversible.');
+  await e.click('.modale button:text-is("OK")');
+  await e.waitForSelector('.ess-carte');
+  assert.equal(await e.inputValue('#ess-campagne'), CMP, 'la première campagne restante, par création (A15)');
+  await shot(e, '24-essais-e2');
+
+  // compte : « Un collègue pose un verdict » (démo)
+  await e.click('#avatar');
+  await e.click('#demo-collegue-essai');
+  await e.waitForSelector('.toast:has-text("Un collègue vient de valider")');
+  await e.close();
+}
+{
+  // adresse d'un point (E3 le complètera) : « ← Retour au tableau de bord » sans historique remplace l'adresse ; adresses périmées
+  const q = await page('bureau', 1280, 'essais');
+  await q.waitForSelector('#ess-projet');
+  await q.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await q.waitForSelector('.ess-carte');
+  const base = q.url().split('#')[1] + '/' + await q.inputValue('#ess-campagne'), pt = await q.getAttribute('.ess-carte >> nth=1', 'data-id');
+  await q.evaluate(h => { location.hash = h; }, base + '/' + pt + '/essais');
+  await q.waitForSelector('.ess-point-titre:has-text("P002 Sectionneur de porte")');
+  await q.click('#ess-retour');
+  await q.waitForSelector('.ess-liste');
+  assert.ok(q.url().endsWith(base), 'tableau de bord');
+  await q.evaluate(h => { location.hash = h; }, base + '/pt-inconnu');
+  await q.waitForFunction(b => location.hash === '#' + b, base);
+  await q.evaluate(h => { location.hash = h; }, base.replace(/\/[^/]+$/, '/cmp-inconnue'));
+  await q.waitForFunction(b => location.hash === '#' + b.replace(/\/[^/]+$/, ''), base);
+  // 🗑 Archiver le projet (v19 « et ses N campagne(s) ») : le projet sort des sélecteurs ; « Essais » ouvre un autre projet
+  await q.click('#ess-archiver');
+  assert.match(await q.textContent('.modale p'), /^Archiver le projet "TRAITEMENT EAUX" et ses 2 campagne\(s\) \? Les données ne sont jamais supprimées/);
+  await q.click('.modale button:text-is("🗑 Archiver le projet")');
+  await q.waitForFunction(() => /^#essais\/[^/]+\/[^/]+/.test(location.hash) && ![...document.querySelectorAll('#ess-projet option')].some(o => /TRAITEMENT EAUX/.test(o.textContent)));
+  await q.close();
+}
+{
+  // Rôle lecture (Q17) : consultatif — ni ✓ ✗ ⚠, ni ⠿, ni + ni 🗑 ; champs en lecture seule ; filtres, 📚 et ⋯ (↑ Exporter, ⚠ Punch list) restent
+  const l = await page('terrain', 1280, 'essais');
+  await l.waitForSelector('#ess-projet');
+  await l.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await l.waitForSelector('.ess-carte');
+  await l.evaluate(() => { AP2.ctx.moi.role = 'lecture'; AP2.ctx.aller(location.hash.slice(1)); });
+  await l.waitForSelector('.vue-essais.lecture .ess-carte');
+  for (const s of ['.ess-pc', '.ess-poignee', '[draggable="true"]', '#ess-nouvelle', '#ess-suppr-campagne', '#ess-nouveau-projet', '#ess-archiver', '#ess-ajout', '.ess-boucles', '.ess-releve'])
+    assert.equal(await l.locator(s).count(), 0, 'lecture : ' + s);
+  assert.equal(await l.locator('.ess-meta input:not([readonly]), .ess-volet textarea:not([readonly]), .ess-visa-grille input:not([readonly]), .ess-volet input[type=radio]:not([disabled]), .ess-volet input[type=checkbox]:not([disabled])').count(), 0);
+  assert.equal(await l.locator('.ess-dossier').count(), 1);
+  await l.click('#ess-plus');
+  assert.deepEqual(await l.$$eval('#ess-plus-menu .btn', x => x.map(b => b.textContent)), ['↑ Exporter', '⚠ Punch list']);
+  await l.keyboard.press('Escape');
+  await l.click('.ess-puce:has-text("Validés")');
+  assert.equal(await l.locator('.ess-carte').count(), 1);
+  await l.click('.ess-carte');
+  await l.waitForSelector('.ess-point');
+  assert.equal(await l.evaluate(() => AP2.magasin.file().length), 0, 'rien n\'est écrit');
+  await l.close();
+}
+{
+  // Téléphone 390 px : rien ne déborde, réf. et méta masquées (v19 720 px), cibles de 44 px, toast au-dessus de la barre du bas
+  const m = await page('terrain', 390, 'essais');
+  await m.waitForSelector('#ess-projet');
+  await m.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await m.waitForSelector('.ess-carte');
+  assert.equal(await m.evaluate(() => document.documentElement.scrollWidth), 390, 'rien ne déborde à 390 px');
+  assert.equal(await m.isVisible('.ess-carte .ess-ref'), false);
+  assert.equal(await m.isVisible('.ess-carte .ess-meta-pt'), false);
+  assert.equal(await m.isVisible('.ess-sous'), false);
+  const ligne = await m.evaluate(() => [document.querySelector('.ess-titre'), ...document.querySelectorAll('#ess-actions > *:not(.ess-plus-menu)')].map(x => { const r = x.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; }));
+  assert.ok(ligne.every(([h, b]) => h < ligne[0][1] && b > ligne[0][0]), 'en-tête sur une ligne à 390 px : ' + JSON.stringify(ligne));
+  const petits = await m.evaluate(() => [...document.querySelectorAll('.ess-pc, .ess-puce, .ess-poignee, .ess-volet > summary, #ess-actions > .btn, .ess-barre-projet .btn, .ess-barre-campagne .btn, #ess-ajouter, #ess-ajout')]
+    .filter(x => x.getBoundingClientRect().height < 44 || x.getBoundingClientRect().width < 44).map(x => x.className + ' ' + x.textContent.trim().slice(0, 20)));
+  assert.deepEqual(petits, [], 'cibles de 44 px');
+  const zoneAide = await m.evaluate(() => {
+    const a = document.querySelector('.ess-titre .ess-aide'), r = a.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return [[x - 21, y], [x + 21, y], [x, y - 21], [x, y + 21]].map(([px, py]) => { const el = document.elementFromPoint(px, py); return !!(el && el.closest('.ess-aide')); });
+  });
+  assert.deepEqual(zoneAide, [true, true, true, true], '« ? » : cible de 44 px');
+  await m.click('.ess-carte >> nth=7 >> .ess-pc-reserve');
+  await m.waitForSelector('#ess-motif');
+  assert.equal(await m.evaluate(() => document.documentElement.scrollWidth), 390, 'formulaire du motif sans débordement');
+  await m.keyboard.press('Escape');
+  await m.waitForTimeout(650);
+  await m.click('.ess-carte >> nth=7 >> .ess-pc-ok');
+  await m.waitForSelector('.toast-action');
+  const bas = await m.evaluate(() => [document.querySelector('.toast-action').getBoundingClientRect(), document.querySelector('#barre-synchro').getBoundingClientRect()].map(r => [Math.round(r.left), Math.round(r.right), Math.round(r.top), Math.round(r.bottom)]));
+  assert.ok(bas[0][0] >= 0 && bas[0][1] <= 390 && bas[0][3] <= bas[1][2], 'toast dans l\'écran, au-dessus de la barre du bas : ' + JSON.stringify(bas));
+  await shot(m, '25-essais-e2-telephone');
+  await m.close();
 }
 
 await b.close();
