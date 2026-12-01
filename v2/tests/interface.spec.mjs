@@ -3601,7 +3601,7 @@ await im.close();
   await e.press('#ess-ajout', 'Enter');
   await e.waitForSelector('.ess-point');
   assert.match(e.url(), new RegExp('#essais/' + CLEP + '/' + CMP + '/pt-[^/]+$'));
-  assert.equal(await e.textContent('.ess-point-titre'), 'P009 Contrôle des borniers');
+  assert.deepEqual([await e.textContent('.ess-pt-tete .ess-ref'), await e.inputValue('#ess-p-titre')], ['P009', 'Contrôle des borniers']);
   assert.equal(await e.textContent('#ess-retour'), '← Retour au tableau de bord');
   await e.click('#ess-retour');
   await e.waitForSelector('.ess-liste');
@@ -3611,7 +3611,7 @@ await im.close();
   await e.press('#ess-ajout', 'Enter');
   assert.equal(await e.locator('.ess-carte').count(), 9, 'Entrée sans titre : rien');
   await e.click('#ess-ajouter');
-  await e.waitForSelector('.ess-point-titre:has-text("P010 Nouveau point")');
+  await e.waitForFunction(() => document.querySelector('.ess-pt-tete .ess-ref')?.textContent === 'P010' && document.querySelector('#ess-p-titre').value === 'Nouveau point');
   await e.click('#ess-retour');
   await e.waitForSelector('.ess-liste');
   assert.equal(await e.locator('.ess-carte').count(), 10);
@@ -3895,14 +3895,15 @@ await im.close();
   await s.close();
 }
 {
-  // adresse d'un point (E3 le complètera) : « ← Retour au tableau de bord » sans historique remplace l'adresse ; adresses périmées
+  // adresse d'un point (onglet compris) : « ← Retour au tableau de bord » sans historique remplace l'adresse ; adresses périmées
   const q = await page('bureau', 1280, 'essais');
   await q.waitForSelector('#ess-projet');
   await q.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
   await q.waitForSelector('.ess-carte');
   const base = q.url().split('#')[1] + '/' + await q.inputValue('#ess-campagne'), pt = await q.getAttribute('.ess-carte >> nth=1', 'data-id');
   await q.evaluate(h => { location.hash = h; }, base + '/' + pt + '/essais');
-  await q.waitForSelector('.ess-point-titre:has-text("P002 Sectionneur de porte")');
+  await q.waitForSelector('.ess-point[data-onglet="essais"]');
+  assert.deepEqual([await q.textContent('.ess-pt-tete .ess-ref'), await q.inputValue('#ess-p-titre')], ['P002', 'Sectionneur de porte']);
   await q.click('#ess-retour');
   await q.waitForSelector('.ess-liste');
   assert.ok(q.url().endsWith(base), 'tableau de bord');
@@ -3969,6 +3970,415 @@ await im.close();
   const bas = await m.evaluate(() => [document.querySelector('.toast-action').getBoundingClientRect(), document.querySelector('#barre-synchro').getBoundingClientRect()].map(r => [Math.round(r.left), Math.round(r.right), Math.round(r.top), Math.round(r.bottom)]));
   assert.ok(bas[0][0] >= 0 && bas[0][1] <= 390 && bas[0][3] <= bas[1][2], 'toast dans l\'écran, au-dessus de la barre du bas : ' + JSON.stringify(bas));
   await shot(m, '25-essais-e2-telephone');
+  await m.close();
+}
+
+// Essais E3 (v19 renderPointDetail, renderPreliminary, renderValidations, renderValidationCard, renderCriterionRow) :
+// détail du point, étude, essais, critères (tableau, cartes sous 560 px), avis, statut, ⎘, 🗑, ‹ › (X5), retour à la carte (X6)
+{
+  const e = await page('bureau', 1280, 'essais');
+  await e.waitForSelector('#ess-projet');
+  await e.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await e.waitForSelector('.ess-carte');
+  const [, CODE, PRJ] = /#essais\/([^/]+)\/([^/]+)$/.exec(e.url());
+  const serveur = () => e.evaluate(([c, p]) => Essais_.lire({ code: c, projet: p }), [CODE, PRJ]);
+  const appareil = () => e.evaluate(([c, p]) => AP2.magasin.document('essais', c, p), [CODE, PRJ]);
+  const surAppareil = (fn, arg) => e.waitForFunction(([c, p, f, arg]) => new Function('d', 'arg', 'return ' + f)(AP2.magasin.document('essais', c, p), arg), [CODE, PRJ, fn, arg]);
+  const fileEss = () => e.evaluate(() => AP2.magasin.file().filter(o => o.d === 'essais').map(o => ({ op: o.x.operation, id: o.x.id, champs: o.x.champs, avant: o.x.avant, retenu: !!o.retenu, etat: o.etat })));
+  const fileVide = () => e.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 15000 });
+  const sortir = async () => { await e.evaluate(() => document.activeElement && document.activeElement.blur()); await fileVide(); };
+  const [CMP, CMP2] = (await serveur()).campagnes.map(c => c.id);
+  const pt = async ref => (await serveur()).campagnes[0].points.find(p => p.ref === ref);
+  const collegue = (x, op) => e.evaluate(([c, p, x, op]) => {
+    Essais_.appliquer(Object.assign({ code: c, projet: p, rev: Essais_.lire({ code: c, projet: p }).rev, op }, x), { email: 'collegue@exemple.fr' });
+    AP2.magasin.forcer();
+  }, [CODE, PRJ, x, op]);
+  const ouvrir = async (ref, onglet) => {
+    const p = await pt(ref);
+    await e.evaluate(h => { location.hash = h; }, 'essais/' + CODE + '/' + PRJ + '/' + CMP + '/' + p.id + (onglet ? '/essais' : ''));
+    await e.waitForFunction(id => document.querySelector('.ess-point[data-point="' + id + '"]'), p.id);
+    return p;
+  };
+  const texte = s => e.textContent(s).then(t => t.trim());
+  const choisir = async (s, v) => { await e.focus(s); await e.selectOption(s, v); };   // comme au doigt : la liste a le focus
+  const question = async (attendu, choix) => {
+    await e.waitForSelector('.modale p');
+    assert.equal(await e.textContent('.modale p'), attendu);
+    await e.click('.modale button:text-is("' + choix + '")');
+    await e.waitForSelector('.modale', { state: 'detached' });
+  };
+
+  // ouvrir un point depuis sa carte (v19 openPoint : onglet 1, haut de page) ; l'adresse le dit, l'historique aussi
+  const P4 = await pt('P004');
+  await e.evaluate(() => window.scrollTo(0, 400));
+  await e.click('#ess-carte-' + P4.id);
+  await e.waitForSelector('.ess-point[data-onglet="etude"]');
+  assert.ok(e.url().endsWith('/' + CMP + '/' + P4.id), e.url());
+  assert.equal(await e.evaluate(() => window.scrollY), 0, 'haut de page');
+  // ordre exact des libellés, placeholders et titles (v19 E:5494-5640)
+  const lister = sel => e.$$eval(sel, l => l.map(x => x.matches('input, textarea') ? 'ph:' + x.placeholder : x.matches('select') ? 'sel:' + [...x.options].map(o => o.textContent).join('|') + (x.title ? ' — ' + x.title : '') : (x.matches('label, .ess-section-titre') && x.firstChild ? x.firstChild.textContent : x.textContent).trim() + (x.title ? ' — ' + x.title : '')));
+  const ELEMENTS = '.ess-point :is(a.ess-retour, .ess-ref, .ess-badge, button, .ess-voisin, .ess-pt-champ label, .ess-section-titre, .ess-aide-texte, .ess-depot, input:not([type=date]), textarea, select)';
+  assert.deepEqual(await lister(ELEMENTS), [
+    '← Retour au tableau de bord', 'P004', 'ph:Titre du point', 'En cours', '⎘ Dupliquer — Dupliquer ce point', '🗑 Supprimer',
+    '‹ P003 — Point précédent (Alt+←)', 'P005 › — Point suivant (Alt+→)',
+    'Catégorie', 'ph:ex. Mesure électrique', 'Statut', 'sel:Brouillon (manuel)|À tester (manuel)|Auto (selon essais)|✓ Validé (manuel)|✗ Rejeté (manuel)|Observation (manuel)|Sous réserve (manuel)',
+    'Contexte / description courte', 'ph:Pourquoi ce point est testé, contexte industriel, enjeu…',
+    '1. Étude préliminaire', '2. Essais de validation · 2',
+    'Objectif', 'ph:Objectif mesurable de l\'essai…', 'Hypothèses / comportement attendu', 'ph:Ce qu\'on s\'attend à observer si tout fonctionne correctement…',
+    'Protocole — une étape par ligne', 'sel:Protocole|Procédure — Changer le label de cette section', 'ph:1. Mettre la machine en mode manuel\n2. Désactiver la sécurité X\n3. Appliquer la consigne de 10 bar\n…',
+    'Chaque ligne sera numérotée automatiquement dans le rapport PDF.',
+    'Matériel / instrumentation', 'ph:Multimètre Fluke 87V (réf. XX), oscilloscope, capteur de pression 0-16 bar…',
+    '🔍 Conclusion des observations préliminaires', 'ph:Synthèse de l\'étude préliminaire :\n• comportement observé conforme/non conforme aux hypothèses\n• anomalie ou point d\'attention identifié\n• prêt pour les essais de validation / pré-requis manquant…',
+    'Images / captures d\'écran', 'Choisir une photo du téléphone ou un fichier, glisse-dépose ici, ou Ctrl+V pour coller une capture — Arrive avec la tranche E4', '📷 Prendre une photo — Arrive avec la tranche E4'
+  ]);
+  assert.equal(await e.inputValue('#ess-p-titre'), 'Séquence de démarrage des pompes');
+  assert.equal(await e.inputValue('#ess-p-statut'), 'auto');
+  assert.equal(await e.inputValue('#ess-p-protocole'), P4.etude.protocole);
+  // onglet 2 : dans l'adresse, sans entrée d'historique ni retour en haut (v19 setTab)
+  const hist = await e.evaluate(() => history.length);
+  await e.evaluate(() => window.scrollTo(0, 120));
+  await e.click('#ess-onglet-essais');
+  await e.waitForSelector('.ess-point[data-onglet="essais"] .ess-essai');
+  assert.ok(e.url().endsWith('/' + P4.id + '/essais'));
+  assert.equal(await e.evaluate(() => history.length), hist, 'l\'onglet ne crée pas d\'entrée d\'historique');
+  assert.equal(await e.evaluate(() => window.scrollY), 120, 'l\'onglet ne remonte pas la page');
+  assert.equal(await e.getAttribute('#ess-onglet-essais', 'aria-selected'), 'true');
+  const E2 = P4.essais[1], K1 = E2.criteres[0];
+  assert.deepEqual(await lister('#ess-essai-' + E2.id + ' :is(.ess-badge, button, .ess-section-titre, th, input:not([type=date]), textarea, select, .ess-muet, .ess-kstat, .ess-bornes, .ess-pied-champ, .ess-resume)'), [
+    'ph:', 'En attente', '🗑 — Supprimer l\'essai',
+    'Objectif de l\'essai', 'ph:Ce que cet essai cherche spécifiquement à valider…', 'Conditions d\'essai', 'ph:Vitesse, charge, température, configuration particulière…',
+    'Critères d\'acceptation', '#', 'Critère', 'Type', 'Attendu', 'Tol. ±', 'Unité', 'Mesuré', 'Statut', '',
+    'ph:Description du critère', 'sel:Mesurable|Binaire (OK/NOK)', 'sel:=|≥ min|≤ max|plage — Forme du critère : égal ± tolérance, minimum, maximum ou plage', 'ph:Valeur',
+    'ph:±', 'sel:abs.|% — Mode de tolérance', 'ph:ex. V', 'ph:Valeur mesurée', 'En attente', '≤ 2 — Plage acceptée', '✕ — Supprimer', '+ Ajouter un critère',
+    'Avis sur l\'essai', 'sel:Selon les critères (automatique)|Accepté sous réserve — Selon les critères, ou accepté sous réserve (avec le motif)',
+    'Résultats bruts / observations', 'ph:Valeurs mesurées détaillées, anomalies, remarques de l\'opérateur…',
+    'Images / captures d\'écran', '📷 Prendre une photo — Arrive avec la tranche E4',
+    'Opérateur :', 'ph:Nom', 'Date :', '0 OK · 0 NOK · 1 en attente'
+  ]);
+  assert.equal(await e.inputValue('#ess-v-' + E2.id + '-nom'), 'Essai 2');
+  assert.equal(await e.inputValue('#ess-v-' + E2.id + '-date'), E2.date);
+  assert.deepEqual(await e.$$eval('.ess-point > .ess-panneau > :is(.ess-ajout-tiret, .ess-section) :is(label, textarea)', l => l.map(x => x.placeholder || x.textContent)), ['🏁 Conclusion des essais',
+    'Verdict d\'ingénieur sur les essais de validation :\n• validé en l\'état\n• validé sous réserve de…\n• rejeté — cause identifiée : …\n• à reprendre après action corrective…']);
+  await shot(e, '26-essais-e3');
+
+  // un collègue mesure un critère du même essai pendant qu'on saisit l'autre : pas de fenêtre, peint à la sortie du champ
+  await e.click('#ess-v-' + E2.id + '-ajout-critere');
+  await e.waitForFunction(id => document.querySelectorAll('#ess-criteres-' + id + ' tr.ess-crit').length === 2, E2.id);
+  await fileVide();
+  const K2 = (await serveur()).campagnes[0].points.find(p => p.id === P4.id).essais[1].criteres[1];
+  const k = (c, s) => '#ess-k-' + c.id + '-' + s;
+  await e.click(k(K2, 'description'));
+  await e.keyboard.type('Courant P-302');
+  const mesure = await e.evaluate(() => window.AP2_DEMO.collegueMesure());
+  assert.equal(mesure, 'P004 · Essai 2 · « Temps de basculement P-301 → P-302 » : 1,6');
+  await e.evaluate(() => AP2.magasin.forcer());
+  await surAppareil('d.campagnes[0].points[3].essais[1].criteres[0].mesure === "1,6"');
+  await e.waitForTimeout(150);
+  assert.equal(await e.inputValue(k(K1, 'mesure')), '', 'pendant la saisie : rien ne bouge');
+  assert.equal(await e.evaluate(() => document.activeElement.id), 'ess-k-' + K2.id + '-description');
+  await sortir();
+  await e.waitForFunction(s => document.querySelector(s).value === '1,6', k(K1, 'mesure'));
+  assert.equal(await texte('#ess-kstat-' + K1.id), 'Validé');
+  assert.equal(await e.evaluate(() => AP2.magasin.etat().conflits.length), 0, 'aucune fenêtre « Synchronisation »');
+  const K2s = () => serveur().then(d => d.campagnes[0].points.find(p => p.id === P4.id).essais[1].criteres[1]);
+  assert.equal((await K2s()).description, 'Courant P-302');
+
+  // frappe dans l'attendu : ni repeinture ni curseur perdu, une seule op retenue, envoyée à la sortie du champ ;
+  // statut, rouge, plage acceptée, badge et résumé de l'essai, badge du point mis à jour EN PLACE (refreshCriterionStatus)
+  await e.click(k(K2, 'cible'));
+  await e.evaluate(s => { document.querySelector(s).dataset.marque = 'm'; }, k(K2, 'cible'));
+  await e.keyboard.type('env. 50');
+  assert.equal(await e.getAttribute(k(K2, 'cible'), 'data-marque'), 'm', 'le champ n\'a pas été repeint');
+  assert.equal(await e.evaluate(() => [document.activeElement.id, document.activeElement.selectionStart]).then(x => x.join()), 'ess-k-' + K2.id + '-cible,7');
+  assert.equal(await texte('#ess-kstat-' + K2.id), '⚠ attendu non numérique');
+  assert.match(await e.getAttribute(k(K2, 'cible'), 'class'), /num-invalide/);
+  for (let i = 0; i < 5; i++) await e.keyboard.press('Backspace');
+  assert.equal(await e.inputValue(k(K2, 'cible')), 'en');
+  await e.keyboard.press('Backspace'); await e.keyboard.press('Backspace');
+  await e.keyboard.type('50');
+  assert.doesNotMatch(await e.getAttribute(k(K2, 'cible'), 'class'), /num-invalide/);
+  assert.equal(await texte('#ess-kbornes-' + K2.id), '= 50');
+  assert.deepEqual(await fileEss(), [{ op: 'modifier', id: K2.id, champs: { cible: '50' }, avant: { cible: '' }, retenu: true, etat: 'attente' }], 'une seule op, retenue');
+  assert.equal((await K2s()).cible, '', 'rien n\'est parti pendant la frappe');
+  await sortir();
+  assert.equal((await K2s()).cible, '50');
+  // quatre formes (v19 apCritForme_) : seules la forme et le type repeignent la ligne (le focus reste sur la liste)
+  await choisir(k(K2, 'forme'), 'min');
+  assert.equal(await e.evaluate(() => document.activeElement.id), 'ess-k-' + K2.id + '-forme');
+  assert.equal(await e.getAttribute(k(K2, 'cible'), 'placeholder'), 'minimum');
+  assert.equal(await texte('#ess-crit-' + K2.id + ' .c-tol'), '—');
+  await e.click(k(K2, 'mesure'));
+  await e.keyboard.type('49');
+  assert.deepEqual([await texte('#ess-kstat-' + K2.id), await texte('#ess-kbornes-' + K2.id)], ['Rejeté', '≥ 50']);
+  assert.deepEqual([await texte('#ess-vbadge-' + E2.id), await texte('#ess-vsum-' + E2.id), await texte('#ess-pbadge')], ['Rejeté', '1 OK · 1 NOK', 'Rejeté'], 'badges et résumé en place');
+  assert.equal(await e.getAttribute(k(K2, 'mesure'), 'inputmode'), 'decimal');
+  await e.click(k(K2, 'unite'));
+  await e.keyboard.type('A');
+  assert.equal(await texte('#ess-kbornes-' + K2.id), '≥ 50 A');
+  await choisir(k(K2, 'forme'), 'max');
+  assert.deepEqual([await e.getAttribute(k(K2, 'cible'), 'placeholder'), await texte('#ess-kstat-' + K2.id), await texte('#ess-kbornes-' + K2.id)], ['maximum', 'Validé', '≤ 50 A']);
+  await choisir(k(K2, 'forme'), 'plage');
+  assert.deepEqual([await e.getAttribute(k(K2, 'cible'), 'placeholder'), await e.getAttribute(k(K2, 'cible2'), 'placeholder')], ['de', 'à']);
+  assert.deepEqual([await texte('#ess-kstat-' + K2.id), await texte('#ess-kbornes-' + K2.id)], ['En attente', ''], 'plage pas finie : en attente, pas illisible');
+  await e.click(k(K2, 'cible2'));
+  await e.keyboard.type('60');
+  assert.deepEqual([await texte('#ess-kstat-' + K2.id), await texte('#ess-kbornes-' + K2.id)], ['Rejeté', '[50 ; 60] A']);
+  await choisir(k(K2, 'forme'), 'egal');
+  assert.equal(await e.getAttribute(k(K2, 'cible'), 'placeholder'), 'Valeur');
+  assert.deepEqual([await texte('#ess-kstat-' + K2.id), await texte('#ess-kbornes-' + K2.id)], ['Rejeté', '= 50 A'], 'sans tolérance : égalité stricte');
+  await e.click(k(K2, 'tolerance'));
+  await e.keyboard.type('2');
+  assert.deepEqual([await texte('#ess-kstat-' + K2.id), await texte('#ess-kbornes-' + K2.id)], ['Validé', '[48 ; 52] A']);
+  await choisir(k(K2, 'modeTolerance'), 'rel');
+  assert.deepEqual([await texte('#ess-kstat-' + K2.id), await texte('#ess-kbornes-' + K2.id)], ['Validé', '[49 ; 51] A'], '± 2 %');
+  // mesure non numérique : rouge, « ⚠ mesure non numérique »
+  await e.fill(k(K2, 'mesure'), '49 à 50');
+  assert.equal(await texte('#ess-kstat-' + K2.id), '⚠ mesure non numérique');
+  assert.match(await e.getAttribute(k(K2, 'mesure'), 'class'), /num-invalide/);
+  await e.fill(k(K2, 'mesure'), '49,5');
+  await sortir();
+  assert.deepEqual(await K2s().then(c => [c.forme, c.cible, c.cible2, c.tolerance, c.modeTolerance, c.unite, c.mesure, c.statutManuel]), ['egal', '50', '60', '2', 'rel', 'A', '49,5', 'auto'], 'statut manuel jamais écrit (A3)');
+  // binaire : « OK attendu », pas de tolérance, unité vide (A8), bascule OK / NOK (re-toucher vide)
+  await choisir(k(K2, 'type'), 'binaire');
+  assert.deepEqual([await texte('#ess-crit-' + K2.id + ' .c-att'), await texte('#ess-crit-' + K2.id + ' .c-tol'), await e.innerHTML('#ess-crit-' + K2.id + ' .c-unite')], ['OK attendu', '—', '']);
+  assert.equal(await e.locator('#ess-kbornes-' + K2.id).count(), 0);
+  await e.click(k(K2, 'ok'));
+  await e.waitForFunction(s => document.querySelector(s).getAttribute('aria-pressed') === 'true', k(K2, 'ok'));
+  assert.equal(await e.evaluate(() => document.activeElement.id), 'ess-k-' + K2.id + '-ok', 'le focus reste sur la bascule');
+  assert.deepEqual([await texte('#ess-kstat-' + K2.id), await texte('#ess-vsum-' + E2.id)], ['Validé', '2 OK · 0 NOK']);
+  await e.click(k(K2, 'ok'));
+  await e.waitForFunction(s => document.querySelector(s).getAttribute('aria-pressed') === 'false', k(K2, 'ok'));
+  assert.equal(await texte('#ess-kstat-' + K2.id), 'En attente');
+  await e.click(k(K2, 'nok'));
+  await e.waitForFunction(s => document.querySelector(s).getAttribute('aria-pressed') === 'true', k(K2, 'nok'));
+  assert.deepEqual([await texte('#ess-kstat-' + K2.id), await texte('#ess-vbadge-' + E2.id), await texte('#ess-pbadge')], ['Rejeté', 'Rejeté', 'Rejeté']);
+  await fileVide();
+  assert.deepEqual(await K2s().then(c => [c.type, c.mesure]), ['binaire', 'nok']);
+  // trois touches rapides, serveur lent : la réponse de la première ne repeint pas l'écran en arrière (Validé puis En
+  // attente puis Rejeté, rien d'autre) ; les trois partent dans l'ordre
+  await e.evaluate(([cid, vid]) => {
+    const brut = window.__rpcBrut = AP2.rpcBrut;
+    AP2.rpcBrut = (d, a, x, ms) => brut(d, a, x, ms).then(r => new Promise(ok => setTimeout(() => ok(r), a === 'appliquer' ? 300 : 0)));
+    const vu = window.__vu = [];
+    window.__obs = new MutationObserver(() => {
+      const t = ['ess-kstat-' + cid, 'ess-vbadge-' + vid].map(i => (document.getElementById(i) || {}).textContent).join(' / ');
+      if (vu[vu.length - 1] !== t) vu.push(t);
+    });
+    window.__obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }, [K2.id, E2.id]);
+  await e.click(k(K2, 'ok'));
+  await e.click(k(K2, 'ok'));
+  await e.click(k(K2, 'nok'));
+  await fileVide();
+  await e.waitForTimeout(400);
+  assert.deepEqual(await e.evaluate(() => { window.__obs.disconnect(); AP2.rpcBrut = window.__rpcBrut; return window.__vu; }), ['Validé / Validé', 'En attente / En attente', 'Rejeté / Rejeté']);
+  assert.equal((await K2s()).mesure, 'nok');
+  // avis « Accepté sous réserve » (A8) : le motif paraît, l'essai et le point passent « Sous réserve »
+  await choisir('#ess-v-' + E2.id + '-avis', 'reserve');
+  await e.waitForSelector('#ess-v-' + E2.id + '-motif');
+  assert.equal(await e.getAttribute('#ess-v-' + E2.id + '-motif', 'placeholder'), 'La réserve : ce qui reste à lever, par qui, pour quand');
+  assert.deepEqual([await texte('#ess-vbadge-' + E2.id), await texte('#ess-pbadge')], ['Sous réserve', 'Sous réserve']);
+  await e.click('#ess-v-' + E2.id + '-motif');
+  await e.keyboard.type('Reprise du câblage de P-302');
+  await sortir();
+  const E2s = (await serveur()).campagnes[0].points.find(p => p.id === P4.id).essais[1];
+  assert.deepEqual([E2s.avis, E2s.motif], ['reserve', 'Reprise du câblage de P-302']);
+  // ✕ critère et 🗑 essai : confirmés (Annuler garde)
+  await e.click(k(K2, 'suppr'));
+  await question('Supprimer ce critère ?', 'Annuler');
+  assert.equal(await e.locator('#ess-crit-' + K2.id).count(), 1);
+  await e.click(k(K2, 'suppr'));
+  await question('Supprimer ce critère ?', 'OK');
+  await e.waitForSelector('#ess-crit-' + K2.id, { state: 'detached' });
+  await e.click('#ess-v-' + E2.id + '-suppr');
+  await question('Supprimer cet essai ?', 'OK');
+  await e.waitForSelector('#ess-essai-' + E2.id, { state: 'detached' });
+  assert.equal(await texte('#ess-onglet-essais'), '2. Essais de validation · 1');
+  await fileVide();
+  assert.equal((await pt('P004')).essais.length, 1);
+
+  // statut du point (7 choix, v19) : écrit tout de suite, badge en place
+  await choisir('#ess-p-statut', 'ok');
+  assert.equal(await texte('#ess-pbadge'), 'Validé');
+  await fileVide();
+  assert.equal((await pt('P004')).statut, 'ok');
+  await choisir('#ess-p-statut', 'auto');
+  await fileVide();
+  // titre : jamais repeint à la frappe, le curseur reste (v19 updatePoint, corrigé le 01/10)
+  await e.click('#ess-p-titre');
+  await e.keyboard.press('End');
+  await e.keyboard.type(' (P-301)');
+  assert.equal(await e.evaluate(() => document.activeElement.id), 'ess-p-titre');
+  await sortir();
+  assert.equal((await pt('P004')).titre, 'Séquence de démarrage des pompes (P-301)');
+
+  // + Ajouter un essai de validation : daté du jour de l'appareil (L1-AT-94)
+  await e.click('#ess-ajout-essai');
+  await e.waitForFunction(() => document.querySelectorAll('.ess-essai').length === 2);
+  const nv = (await appareil()).campagnes[0].points.find(p => p.id === P4.id).essais[1];
+  assert.deepEqual([nv.nom, nv.date], ['Essai 2', await e.evaluate(() => ESSAIS_.jourLocal())]);
+  await fileVide();
+
+  // « Protocole | Procédure » : réglage de la campagne, changé depuis n'importe quel point, suivi sur les autres
+  await e.click('#ess-onglet-etude');
+  await choisir('#ess-p-libelle-protocole', 'Procédure');
+  assert.equal(await texte('#ess-libelle-protocole'), 'Procédure — une étape par ligne');
+  await fileVide();
+  assert.equal((await serveur()).campagnes[0].libelleProtocole, 'Procédure');
+  await ouvrir('P001');
+  assert.equal(await texte('#ess-libelle-protocole'), 'Procédure — une étape par ligne');
+  assert.equal(await e.inputValue('#ess-p-libelle-protocole'), 'Procédure');
+  await choisir('#ess-p-libelle-protocole', 'Protocole');
+  await fileVide();
+
+  // Catégorie : les suggestions viennent de toutes les campagnes, triées comme la v19 (collectCategories : sort() simple)
+  await collegue({ operation: 'creerPoint', campagne: CMP2, titre: 'Pompe de relevage P-1' }, 'op-col-pt2');
+  await surAppareil('d.campagnes[1].points.length === 1');
+  await collegue({ operation: 'modifier', id: 'pt-col-pt2', champs: { categorie: 'Hydraulique' } }, 'op-col-cat');
+  await surAppareil('d.campagnes[1].points[0].categorie === "Hydraulique"');
+  await e.click('#ess-onglet-essais');
+  await e.click('#ess-onglet-etude');
+  assert.deepEqual(await e.$$eval('#ess-categories option', l => l.map(o => o.value)), ['Automatisme', 'Documentation', 'Hydraulique', 'Puissance', 'Supervision', 'Sécurité']);
+  assert.equal(await e.getAttribute('#ess-p-categorie', 'list'), 'ess-categories');
+
+  // même champ changé des deux côtés : CONFLIT (« Réappliquer » / « Abandonner »), rien de perdu ; la saisie reste dans son champ
+  await e.click('#ess-onglet-essais');
+  const P1 = await pt('P001'), T1 = P1.essais[0].criteres[1];
+  await e.click(k(T1, 'mesure'));
+  await collegue({ operation: 'modifier', id: T1.id, champs: { mesure: '0,4' } }, 'op-col-mes');
+  await surAppareil('d.campagnes[0].points[0].essais[0].criteres[1].mesure === "0,4"');
+  await e.waitForTimeout(150);
+  assert.equal(await e.inputValue(k(T1, 'mesure')), '0,3', 'repeinture différée pendant la saisie');
+  await e.keyboard.press('End');
+  await e.keyboard.type('5');
+  assert.deepEqual((await fileEss()).map(o => o.avant), [{ mesure: '0,3' }], '« avant » : la valeur montrée');
+  await e.evaluate(() => document.activeElement.blur());
+  await e.waitForFunction(() => AP2.magasin.file().some(o => o.etat === 'conflit'), null, { timeout: 10000 });
+  assert.equal((await serveur()).campagnes[0].points[0].essais[0].criteres[1].mesure, '0,4', 'la mesure du collègue n\'est pas écrasée');
+  await e.waitForFunction(s => document.querySelector(s).value === '0,35', k(T1, 'mesure'));
+  await e.waitForSelector('#statut:has-text("conflit")');
+  await e.evaluate(() => AP2.magasin.resoudre(AP2.magasin.file().find(o => o.etat === 'conflit').id, 'reappliquer'));
+  await fileVide();
+  assert.equal((await serveur()).campagnes[0].points[0].essais[0].criteres[1].mesure, '0,35', 'Réappliquer : la saisie gagne');
+
+  // ⎘ Dupliquer (A2) : sans question, on reste sur l'original ; la copie en fin de liste, brouillon, avis et motif gardés
+  const P2 = await ouvrir('P002');
+  const n0 = (await serveur()).campagnes[0].points.length;
+  await e.click('#ess-dupliquer');
+  await e.waitForSelector('.toast:has-text("Copie ajoutée en fin de liste : P009 Sectionneur de porte (copie)")');
+  assert.equal(await e.getAttribute('.ess-point', 'data-point'), P2.id, 'on reste sur l\'original');
+  await fileVide();
+  const copieP = (await serveur()).campagnes[0].points;
+  assert.equal(copieP.length, n0 + 1);
+  const cp = copieP[n0];
+  assert.deepEqual([cp.ref, cp.titre, cp.statut, cp.essais[0].avis, cp.essais[0].motif, cp.essais[0].date, cp.essais[0].operateur],
+    ['P009', 'Sectionneur de porte (copie)', 'draft', 'reserve', P2.essais[0].motif, '', '']);
+
+  // ‹ › (ajout X5) : le voisin dans la liste FILTRÉE ; Alt+← / Alt+→ hors d'un champ ; l'onglet est gardé
+  await e.click('#ess-retour');
+  await e.waitForSelector('.ess-liste');
+  await e.click('.ess-puce[data-filtre="todo"]');
+  const todo = await e.evaluate(([c, p]) => ESSAIS_.filtrer(AP2.magasin.document('essais', c, p).campagnes[0].points, 'todo').map(x => [x.id, x.ref]), [CODE, PRJ]);
+  assert.ok(todo.length >= 2, JSON.stringify(todo));
+  await e.click('#ess-carte-' + todo[0][0]);
+  await e.waitForSelector('.ess-point[data-point="' + todo[0][0] + '"]');
+  assert.deepEqual(await e.$$eval('.ess-voisin', l => l.map(a => a.textContent)), [todo[1][1] + ' ›'], 'premier du filtre : seulement le suivant');
+  await e.click('#ess-onglet-essais');
+  await e.click('.ess-voisin');
+  await e.waitForSelector('.ess-point[data-point="' + todo[1][0] + '"][data-onglet="essais"]');
+  assert.ok(e.url().endsWith('/' + todo[1][0] + '/essais'), 'onglet gardé : ' + e.url());
+  assert.equal(await e.evaluate(() => window.scrollY), 0);
+  await e.keyboard.press('Alt+ArrowLeft');
+  await e.waitForSelector('.ess-point[data-point="' + todo[0][0] + '"]');
+  await e.click('#ess-p-titre');
+  await e.keyboard.press('Alt+ArrowRight');
+  await e.waitForTimeout(200);
+  assert.equal(await e.getAttribute('.ess-point', 'data-point'), todo[0][0], 'dans un champ, Alt+→ reste au champ');
+  await e.evaluate(() => document.activeElement.blur());
+  await e.keyboard.press('Alt+ArrowRight');
+  await e.waitForSelector('.ess-point[data-point="' + todo[1][0] + '"]');
+  // « ← Retour au tableau de bord » : par l'historique (une seule entrée pour toute la visite), filtre gardé
+  await e.click('#ess-retour');
+  await e.waitForSelector('.ess-liste');
+  assert.equal(await e.getAttribute('.ess-puce[aria-pressed=true]', 'data-filtre'), 'todo');
+  // retour sur la carte quittée (ajout X6) : centrée et focalisée (v19 : en haut de page)
+  await e.waitForFunction(id => document.activeElement && document.activeElement.id === 'ess-carte-' + id, todo[1][0]);
+  await e.click('.ess-puce[data-filtre="all"]');
+  const der = copieP[n0].id;
+  await e.click('#ess-carte-' + der);
+  await e.waitForSelector('.ess-point[data-point="' + der + '"]');
+  await e.goBack();   // le Retour du téléphone
+  await e.waitForFunction(id => document.activeElement && document.activeElement.id === 'ess-carte-' + id, der);
+  const vue = await e.evaluate(id => { const r = document.getElementById('ess-carte-' + id).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && scrollY > 0; }, der);
+  assert.ok(vue, 'la carte quittée est à l\'écran');
+
+  // 🗑 Supprimer le point : « Supprimer ce point ? », puis le tableau de bord
+  await e.click('#ess-carte-' + der);
+  await e.waitForSelector('#ess-supprimer-point');
+  await e.click('#ess-supprimer-point');
+  await question('Supprimer ce point ?', 'OK');
+  await e.waitForSelector('.ess-liste');
+  await e.waitForSelector('#ess-carte-' + der, { state: 'detached' });
+  await fileVide();
+  assert.equal((await serveur()).campagnes[0].points.some(p => p.id === der), false);
+  // point sans essai : vide v19
+  await ouvrir('P008', true);
+  assert.equal(await texte('.ess-vide-essais'), 'Aucun essai de validation pour ce point.');
+  assert.equal(await texte('#ess-onglet-essais'), '2. Essais de validation');
+  await e.close();
+}
+{
+  // rôle lecture : le point se consulte (champs en lecture seule, onglets et ‹ › gardés), ni ⎘ ni 🗑 ni + ni ✕
+  const l = await page('terrain', 1280, 'essais');
+  await l.waitForSelector('#ess-projet');
+  await l.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await l.waitForSelector('.ess-carte');
+  await l.evaluate(() => { AP2.ctx.moi.role = 'lecture'; AP2.ctx.aller(location.hash.slice(1)); });
+  await l.waitForSelector('.vue-essais.lecture .ess-carte');
+  await l.click('.ess-carte');
+  await l.waitForSelector('.ess-point');
+  await l.click('#ess-onglet-essais');
+  await l.waitForSelector('.ess-essai');
+  for (const s of ['#ess-dupliquer', '#ess-supprimer-point', '#ess-ajout-essai', '[data-ajout-critere]', '[data-suppr-essai]', '[data-suppr-critere]', '.ess-depot', '[data-tranche="E4"]'])
+    assert.equal(await l.locator(s).count(), 0, 'lecture : ' + s);
+  assert.equal(await l.locator('.ess-point :is(input, textarea):not([readonly]), .ess-point select:not([disabled]), .ess-bascule button:not([disabled])').count(), 0, 'champs en lecture seule');
+  assert.equal(await l.locator('.ess-voisin').count(), 1);
+  await l.click('#ess-onglet-etude');
+  await l.waitForSelector('#ess-p-objectif');
+  assert.equal(await l.evaluate(() => AP2.magasin.file().length), 0, 'rien n\'est écrit');
+  await l.close();
+}
+{
+  // téléphone 390 px : rien ne déborde ; critères en cartes (ajout X2 : mêmes champs, mêmes libellés, même ordre) ; 44 px
+  const m = await page('terrain', 390, 'essais');
+  await m.waitForSelector('#ess-projet');
+  await m.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await m.waitForSelector('.ess-carte');
+  await m.click('.ess-carte >> nth=0');
+  await m.waitForSelector('.ess-point');
+  assert.equal(await m.evaluate(() => document.documentElement.scrollWidth), 390, 'étude : rien ne déborde');
+  const ecart = await m.evaluate(() => Math.round(document.querySelector('.ess-pt-gestes').getBoundingClientRect().top - document.querySelector('#ess-p-titre').getBoundingClientRect().bottom));
+  assert.ok(ecart < 80, 'en-tête du point resserré sous 720 px (titre, badge, puis ⎘ 🗑) : ' + ecart);
+  await m.click('#ess-onglet-essais');
+  await m.waitForSelector('.ess-crit');
+  assert.equal(await m.evaluate(() => document.documentElement.scrollWidth), 390, 'essais : rien ne déborde');
+  assert.equal(await m.isVisible('.ess-criteres thead'), false);
+  const cartes = await m.evaluate(() => [...document.querySelectorAll('.ess-crit')].map(tr => [getComputedStyle(tr).display,
+    [...tr.children].filter(td => getComputedStyle(td).display !== 'none').map(td => getComputedStyle(td, '::before').content.replace(/^"|"$/g, '').replace(/^none$/, ''))]));
+  assert.deepEqual(cartes, [
+    ['grid', ['', 'Critère', 'Type', 'Attendu', 'Tol. ±', 'Mesuré', 'Statut', '']],
+    ['grid', ['', 'Critère', 'Type', 'Attendu', 'Tol. ±', 'Unité', 'Mesuré', 'Statut', '']]
+  ], 'une carte par critère, libellés des colonnes v19 (unité vide d\'un critère binaire non montrée)');
+  const petits = await m.evaluate(() => [...document.querySelectorAll('.ess-point :is(button, select, input, .ess-voisin, .ess-retour, .ess-onglet)')]
+    .filter(x => x.getBoundingClientRect().height < 44 || (x.matches('button, .ess-voisin') && x.getBoundingClientRect().width < 44)).map(x => (x.id || x.className) + ' ' + Math.round(x.getBoundingClientRect().height)));
+  assert.deepEqual(petits, [], 'cibles de 44 px');
+  // la bascule OK / NOK se touche dans la carte
+  const B = await m.getAttribute('.ess-crit >> nth=0', 'data-cri');
+  await m.click('#ess-k-' + B + '-nok');
+  await m.waitForFunction(id => document.getElementById('ess-kstat-' + id).textContent === 'Rejeté', B);
+  await m.click('#ess-k-' + B + '-ok');
+  await m.waitForFunction(id => document.getElementById('ess-kstat-' + id).textContent === 'Validé', B);
+  await shot(m, '27-essais-e3-telephone');
   await m.close();
 }
 

@@ -1,6 +1,7 @@
-// Essais, tranche E2 : déclaration du domaine (menu, cibles, fichiers) et chapitre d'aide. Le comportement de l'écran
-// (navigation, en-tête, barres, tableau de bord, cartes, ⠿, verdict rapide, toast « Annuler ») est vérifié en l'exécutant,
-// dans le parcours navigateur interface.spec.mjs ; l'op imposée du verdict, sur le banc (essais-magasin.test.mjs).
+// Essais, tranches E2 et E3 : déclaration du domaine (menu, cibles, fichiers) et chapitre d'aide. Le comportement de
+// l'écran (navigation, en-tête, barres, tableau de bord, cartes, ⠿, verdict rapide, toast « Annuler » ; détail du point,
+// étude, essais, critères, ‹ ›, retour à la carte) est vérifié en l'exécutant, dans le parcours navigateur
+// interface.spec.mjs ; l'op imposée du verdict, sur le banc (essais-magasin.test.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -50,4 +51,36 @@ test('E2 : aide, chapitre Essais (le « ? » de l\'onglet y mène), sections « 
     'Règle prudente du statut d\'un point', 'il reste N essais préparés à faire', '← Retour au tableau de bord', 'lecture', '🗑 Archiver le projet'])
     assert.ok(t.includes(mot), 'aide Essais : ' + mot);
   assert.match(sections.demarrer, /Cockpit · Chantier · Essais · Interv\. · Affaires/, 'onglets du téléphone dans l\'ordre du menu');
+});
+
+test('E3 : aide, sections « Le point » (essais-point) et « Critères d\'acceptation » (essais-criteres, le « ? » des critères)', () => {
+  let vue = null;
+  const ctx = { window: {}, setTimeout: () => {} };
+  ctx.window.AP2 = { ui: { esc: t => String(t), entete: () => '', recherche: () => '' }, domaine: d => { vue = d.vues.aide; } };
+  vm.runInNewContext(lire('app/domaines/aide/aide.js'), ctx);
+  const brut = {};
+  const zone = {
+    set innerHTML(h) { for (const m of h.matchAll(/<section class="groupe aide-chapitre[^"]*" id="aide-([^"]+)">([\s\S]*?)<\/section>/g)) brut[m[1]] = m[2]; },
+    querySelector: () => ({ addEventListener() {} })
+  };
+  vue(zone, ['essais', 'essais-criteres'], { fil() {} });
+  const h = brut.essais;
+  assert.match(h, /<h3 id="aide-essais-point">Le point<\/h3>/, '#aide/essais/essais-point mène à la section');
+  assert.match(h, /<h3 id="aide-essais-criteres">Critères d'acceptation<\/h3>/, '#aide/essais/essais-criteres (le « ? » des critères)');
+  assert.ok(h.indexOf('aide-essais-campagne') < h.indexOf('aide-essais-point') && h.indexOf('aide-essais-point') < h.indexOf('aide-essais-criteres'), 'ordre des sections');
+  assert.ok(lire('app/domaines/essais/essais-point.js').includes('href="#aide/essais/essais-criteres"'), 'le « ? » des critères y mène');
+  const texte = x => x.replace(/<[^>]+>/g, '');
+  const point = texte(h.slice(h.indexOf('aide-essais-point'), h.indexOf('aide-essais-criteres')));
+  for (const mot of ['⎘ Dupliquer', '🗑 Supprimer', 'Supprimer ce point ?', 'Catégorie', 'toutes les campagnes', 'Statut', 'Contexte / description courte', '‹ P003 · P005 ›', 'filtrée', 'Alt+←', 'Alt+→', 'l\'onglet ouvert est gardé',
+    '1. Étude préliminaire', 'une étape par ligne', 'Procédure', 'pour toute la campagne', '🔍 conclusion des observations préliminaires', '2. Essais de validation · N', '+ Ajouter un essai de validation', 'jour de l\'appareil',
+    '2 OK · 0 NOK · 1 en attente', '🏁 Conclusion des essais', 'après confirmation', 'Tout s\'enregistre en tapant', '10 s', 'dans l\'adresse', 'un autre critère', 'quand vous quittez votre champ', '⚠ conflit — toucher', 'rien n\'est perdu',
+    'en Brouillon', 'sans les mesures', 'On reste sur l\'original', 'en fin de liste', 'grisée', 'lecture'])
+    assert.ok(point.includes(mot), 'aide « Le point » : ' + mot);
+  const crit = texte(h.slice(h.indexOf('aide-essais-criteres')));
+  // le tableau des formes de la v19 (A:728-735), mot pour mot
+  for (const mot of ['binaire', 'mesurable', 'forme', 'attendu ± tolérance (absolue ou en %) ; sans tolérance, l\'égalité doit être exacte', '« [47,5 ; 52,5] m³/h » pour 50 ± 5 %', '≥ min', '« ≥ 50 m³/h »', '≤ max', '« ≤ 2 s »', 'plage', '« [2 ; 4] bar »',
+    'Plage acceptée', '« ≤ 2 », « &lt; 2 », « ≥ 50 », « 2 à 4 » ou « [2 ; 4] »', 'Avis sur l\'essai', 'Accepté sous réserve', 'quels que soient ses critères', 'chaque critère devient une carte', 'Auto (selon essais)', 'par défaut',
+    'Pièges', 'virgule', '⚠ mesure non numérique', '⚠ attendu non numérique', 'le champ passe en rouge', 'sans attendre de quitter le champ'])
+    assert.ok(crit.includes(mot), 'aide « Critères d\'acceptation » : ' + mot);
+  assert.ok(!h.includes('les critères et les photos du point arrivent'), 'l\'étude, les essais et les critères sont là (E3)');
 });

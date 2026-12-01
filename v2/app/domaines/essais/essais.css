@@ -113,12 +113,112 @@
 .ess-ajout input:focus{border-color:var(--texte)}
 /* lecture seule : champs consultatifs */
 .lecture .ess-champ input,.lecture .ess-volet-corps textarea,.lecture .ess-visa-grille input{cursor:default}
-/* écran d'un point (E2 : retour et titre ; E3 le complète) */
-.ess-point{background:var(--carte);border:1px solid var(--bord);border-radius:var(--r-carte);padding:16px 20px;display:grid;gap:12px}
-.ess-retour{justify-self:start;min-height:max(44px,var(--cible))}
-.ess-point-titre{margin:0;font:700 19px/1.3 var(--police-titre);overflow-wrap:anywhere}
-.ess-point-titre .ess-ref{margin-right:6px}
-.ess-point-bientot{margin:0;color:var(--discret);font-size:var(--second)}
+/* écran d'un point (v19 .point-detail, renderPointDetail E:5494) */
+.ess-point{background:var(--carte);border:1px solid var(--bord);border-radius:var(--r-carte);padding:18px 22px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
+.ess-retour{justify-self:start;display:inline-flex;align-items:center;min-height:max(44px,var(--cible));font-size:var(--second);color:var(--discret);text-decoration:none}
+.ess-retour:hover{color:var(--texte)}
+/* en-tête (v19 .detail-header) : réf. · titre · badge, puis ⎘ et 🗑 */
+.ess-pt-tete{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding-bottom:14px;border-bottom:1px solid var(--bord);flex-wrap:wrap}
+.ess-pt-ligne{display:flex;align-items:center;gap:10px;flex:1 1 320px;min-width:0;flex-wrap:wrap}
+.ess-pt-titre{flex:1 1 220px;min-width:0;font:700 20px/1.3 var(--police-titre);border:1px solid transparent;border-radius:min(var(--r-btn),8px);background:transparent;color:var(--texte);padding:2px 6px;outline:none;min-height:var(--cible)}
+.ess-pt-titre:hover,.ess-pt-titre:focus{background:var(--panneau)}
+.ess-pt-titre:focus{border-color:var(--texte)}
+.ess-pt-gestes{display:flex;gap:6px;flex-shrink:0}
+/* ajout X5 : ‹ P003 · P005 › */
+.ess-voisins{display:flex;align-items:center;gap:4px;font:500 var(--second) var(--mono);color:var(--discret)}
+.ess-voisin{display:inline-flex;align-items:center;justify-content:center;min-height:max(44px,var(--cible));min-width:max(44px,var(--cible));padding:0 10px;border:1px solid var(--bord);border-radius:min(var(--r-btn),12px);color:var(--lien);text-decoration:none}
+.ess-voisin:hover{border-color:var(--texte)}
+.ess-voisin[data-sens=suiv]{margin-left:auto}
+.ess-voisin[data-sens=prec]+.ess-sep-voisins+.ess-voisin[data-sens=suiv]{margin-left:0}
+/* méta (v19 .detail-meta) */
+.ess-pt-meta{display:flex;gap:10px 18px;flex-wrap:wrap;align-items:center}
+.ess-pt-champ{display:flex;align-items:center;gap:6px;font-size:var(--second);min-width:0}
+.ess-pt-champ label{color:var(--discret);font-size:12px}
+.ess-pt-champ input,.ess-pt-champ select{min-height:var(--cible);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),8px);padding:4px 8px;background:var(--carte);color:var(--texte);font:inherit;outline:none;min-width:0}
+.ess-pt-champ input:focus,.ess-pt-champ select:focus{border-color:var(--texte)}
+/* sections (v19 .section, .section-title, .section-area) */
+.ess-section{display:grid;gap:8px;min-width:0}
+.ess-section-titre{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--texte);display:flex;align-items:center;gap:6px}
+.ess-section-ligne{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ess-sel-protocole{min-height:var(--cible);border:1px solid var(--bord);border-radius:min(var(--r-btn),8px);padding:2px 6px;background:transparent;color:var(--discret);font:inherit;font-size:12px;cursor:pointer}
+.ess-sel-protocole:hover,.ess-sel-protocole:focus{border-color:var(--texte);color:var(--texte);outline:none}
+.ess-zone-texte{width:100%;min-height:60px;border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-btn),12px);padding:10px 12px;font:inherit;line-height:1.5;background:var(--carte);color:var(--texte);outline:none;resize:vertical}
+.ess-zone-texte:focus{border-color:var(--texte)}
+.ess-zone-texte[readonly]{background:var(--panneau)}
+.ess-zone-contexte{min-height:50px;background:var(--panneau);font-size:var(--second)}
+.ess-zone-contexte:focus{background:var(--carte)}
+.ess-zone-protocole{min-height:120px}
+/* v19 .conclusion-block : un bloc à part, fond discret */
+.ess-bloc-conclusion{background:var(--panneau);border:1px solid var(--bord);border-radius:var(--r-carte);padding:12px 14px}
+/* onglets (v19 .tabs) */
+.ess-onglets{display:flex;gap:2px;border-bottom:1px solid var(--bord);overflow-x:auto}
+.ess-onglet{background:transparent;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 16px;min-height:max(44px,var(--cible));font:inherit;font-weight:500;color:var(--discret);cursor:pointer;white-space:nowrap}
+.ess-onglet[aria-selected=true]{color:var(--texte);border-bottom-color:var(--texte)}
+.ess-onglet:hover{color:var(--texte)}
+.ess-panneau{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;min-width:0}
+/* photos (tranche E4 : présentes, grisées) */
+.ess-depot{border:1px dashed var(--bord);border-radius:var(--r-carte);padding:16px;text-align:center;font-size:var(--second);color:var(--discret);min-height:max(44px,var(--cible))}
+.ess-photo-gestes{display:flex;gap:6px;flex-wrap:wrap}
+/* ajouts en pointillés (v19 .add-validation, .add-criterion) */
+.ess-ajout-tiret{width:100%;min-height:max(44px,var(--cible));padding:10px;border:1px dashed var(--bord);border-radius:var(--r-carte);background:transparent;font:inherit;font-size:var(--second);color:var(--discret);cursor:pointer}
+.ess-ajout-tiret:hover{border-color:var(--texte);color:var(--texte);background:var(--panneau)}
+.ess-ajout-tiret.petit{font-size:12px;padding:6px 12px}
+.ess-vide-essais{padding:20px}
+/* carte d'un essai (v19 .validation-card) */
+.ess-essai{border:1px solid var(--bord);border-radius:var(--r-carte);padding:14px 16px;background:var(--carte);display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+.ess-essai-tete{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ess-essai-tete [data-suppr-essai]{min-width:max(44px,var(--cible));flex:none}
+.ess-essai-nom{flex:1 1 200px;min-width:0;min-height:var(--cible);font:600 15px/1.3 var(--police);border:0;border-bottom:1px solid transparent;padding:3px 0;background:transparent;color:var(--texte);outline:none}
+.ess-essai-nom:hover,.ess-essai-nom:focus{border-bottom-color:var(--bord)}
+.ess-badge.b-pending{color:var(--discret);background:var(--panneau)}
+/* tableau des critères (v19 .criteria-table) */
+/* v19 : le tableau défile à l'horizontale s'il ne tient pas (sous 560 px : cartes, ajout X2) */
+.ess-criteres-zone{overflow-x:auto;min-width:0}
+.ess-criteres{width:100%;border-collapse:collapse;font-size:var(--second)}
+.ess-criteres .c-desc{min-width:140px}
+.ess-criteres th{text-align:left;font-weight:500;color:var(--discret);padding:6px 8px;border-bottom:1px solid var(--bord);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.ess-criteres td{padding:6px 4px;height:auto;border-bottom:1px solid var(--bord);vertical-align:middle}
+.ess-criteres tbody tr:last-child td{border-bottom:0}
+.ess-criteres .c-n{width:4%;color:var(--discret);font:12px var(--mono)}
+.ess-criteres .c-type{width:120px}.ess-criteres .c-tol{width:120px}.ess-criteres .c-unite{width:60px}
+.ess-criteres .c-st{width:90px;text-align:center}.ess-criteres .c-x{width:30px;text-align:center}
+.ess-criteres input,.ess-criteres select{width:100%;min-width:0;min-height:var(--cible);border:1px solid transparent;border-radius:min(var(--r-btn),6px);padding:4px 6px;background:transparent;color:var(--texte);font:inherit;outline:none}
+.ess-criteres input:hover,.ess-criteres select:hover{border-color:var(--bord)}
+.ess-criteres input:focus,.ess-criteres select:focus{border-color:var(--texte);background:var(--carte)}
+/* valeur illisible (v19 .num-invalide : bord et fond rouges) */
+.ess-criteres input.num-invalide{border-color:var(--nok);background:var(--nok-f)}
+.ess-att{display:flex;gap:4px;align-items:center}
+.ess-att select.ess-forme{width:auto;min-width:58px;flex:0 0 auto}
+.ess-att input{min-width:56px}
+.ess-tol{display:flex;align-items:center;gap:3px}
+.ess-tol input{flex:1;min-width:0}
+.ess-tol select{flex-shrink:0;width:auto;background:var(--panneau);color:var(--discret);font-size:12px;font-weight:500;cursor:pointer}
+.ess-muet{color:var(--discret);font-size:12px}
+/* bascule OK / NOK (v19 .status-toggle) */
+.ess-bascule{display:inline-flex;gap:2px;background:var(--panneau);padding:2px;border-radius:min(var(--r-btn),6px)}
+.ess-bascule button{min-height:var(--cible);min-width:var(--cible);padding:3px 8px;border:0;border-radius:min(var(--r-btn),4px);background:transparent;color:var(--discret);font:inherit;font-size:12px;font-weight:500;cursor:pointer}
+.ess-bascule .ess-b-ok[aria-pressed=true]{background:var(--ok);color:var(--prim-texte)}
+.ess-bascule .ess-b-nok[aria-pressed=true]{background:var(--nok);color:var(--prim-texte)}
+/* statut d'un critère (v19 .auto-status) et plage acceptée (.crit-bornes) */
+.ess-kstat{display:inline-flex;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:500;background:var(--panneau);color:var(--discret)}
+.ess-kstat.st-ok{background:var(--ok-f);color:var(--ok)}
+.ess-kstat.st-nok{background:var(--nok-f);color:var(--nok)}
+.ess-bornes{font:12px var(--mono);color:var(--discret);margin-top:3px;white-space:nowrap}
+.ess-kx{min-width:var(--cible);min-height:var(--cible);border:1px solid transparent;border-radius:min(var(--r-btn),6px);background:transparent;color:var(--discret);font:inherit;cursor:pointer}
+.ess-kx:hover{background:var(--panneau);color:var(--nok)}
+/* avis (v19 .avis-ligne) */
+.ess-avis{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ess-avis select,.ess-avis .ess-motif-avis{min-height:max(44px,var(--cible));border:1px solid var(--bord);border-radius:min(var(--r-btn),12px);padding:8px 10px;background:var(--carte);color:var(--texte);font:inherit;font-size:var(--second)}
+.ess-avis .ess-motif-avis{flex:1 1 260px;min-width:0}
+/* pied (v19 .validation-summary) : Opérateur · Date · résumé */
+.ess-pied{display:flex;gap:12px;padding-top:10px;border-top:1px solid var(--bord);font-size:12px;color:var(--discret);flex-wrap:wrap;align-items:center}
+.ess-pied-champ{display:inline-flex;align-items:center;gap:4px}
+.ess-pied-champ input{border:0;border-bottom:1px solid var(--bord);background:transparent;padding:2px 4px;font:inherit;font-size:12px;color:var(--texte);outline:none;min-height:var(--cible)}
+.ess-pied-champ input:not([type=date]){width:120px}
+.ess-pied-champ input:focus{border-bottom-color:var(--texte)}
+.ess-resume{margin-left:auto}
+.ess-vert{color:var(--ok)}
+.ess-resume strong{font-weight:600}
 /* au doigt, ⠿ a sa cible de 44 px (v19 : 24 px, la souris suffit) */
 @media(pointer:coarse) and (min-width:721px){.ess-carte{grid-template-columns:44px 60px minmax(0,1fr) auto auto}}
 /* v19 720 px : la carte perd la réf. et la méta ; ⠿ garde 44 px de large (cible tactile) */
@@ -126,7 +226,10 @@
   .ess-carte{grid-template-columns:44px minmax(0,1fr) auto;gap:8px}
   .lecture .ess-carte{grid-template-columns:minmax(0,1fr) auto}
   .ess-carte .ess-ref,.ess-meta-pt{display:none}
-  .ess-point-titre .ess-ref{display:inline}
+  .ess-pt-tete{flex-direction:column;align-items:stretch}
+  .ess-pt-ligne{flex:none}
+  .ess-criteres{font-size:12px}
+  .ess-criteres th,.ess-criteres td{padding:4px 2px}
 }
 /* téléphone (v19, 560 px) : sous-titre et libellés des actions masqués, menu ⋯ pleine largeur, cibles de 44 px */
 @media(max-width:560px){
@@ -140,10 +243,39 @@
   .ess-barre-projet .selecteur-chantier,.ess-sel-campagne,.ess-sel-campagne select{flex:1 1 100%;min-width:0;width:100%}
   .ess-meta{padding:12px;grid-template-columns:minmax(0,1fr)}
   .ess-point{padding:14px}
+  .ess-essai{padding:12px}
+  .ess-essai-tete{flex-wrap:nowrap}
+  .ess-essai-nom{flex:1 1 0}
+  .ess-onglet{flex:1 1 0;white-space:normal;padding:8px;text-align:center;line-height:1.25}
+  .ess-pt-champ{flex:1 1 100%}
+  .ess-pt-champ input,.ess-pt-champ select{flex:1 1 auto}
+  .ess-pied-champ{flex:1 1 100%}
+  .ess-pied-champ input,.ess-pied-champ input:not([type=date]){flex:1 1 auto;width:auto}
+  .ess-resume{margin-left:0}
+  /* ajout X2 : sous 560 px, chaque critère est une carte (mêmes champs, mêmes libellés, même ordre, mêmes gestes) ;
+     la v19 faisait défiler un tableau de 9 colonnes à l'horizontale */
+  .ess-criteres-zone{overflow-x:visible}
+  .ess-criteres,.ess-criteres tbody{display:block}
+  .ess-criteres .c-desc{min-width:0}
+  .ess-criteres thead{display:none}
+  .ess-criteres tr.ess-crit{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px 10px;align-items:start;border:1px solid var(--bord);border-radius:var(--r-carte);padding:10px 12px;margin-bottom:8px}
+  .ess-criteres tr.ess-crit td{display:block;width:auto;height:auto;padding:0;border:0;text-align:left}
+  .ess-criteres tr.ess-crit .c-n{grid-row:1;grid-column:1;align-self:end;line-height:max(44px,var(--cible))}
+  .ess-criteres tr.ess-crit .c-desc{grid-row:1;grid-column:2}
+  .ess-criteres tr.ess-crit .c-x{grid-row:1;grid-column:3;align-self:end}
+  .ess-criteres tr.ess-crit td:not(.c-n):not(.c-desc):not(.c-x){grid-column:1/-1}
+  .ess-criteres tr.ess-crit td.c-unite:empty{display:none}
+  .ess-criteres td.c-desc::before,.ess-criteres td.c-type::before,.ess-criteres td.c-att::before,.ess-criteres td.c-tol::before,.ess-criteres td.c-unite::before,.ess-criteres td.c-mes::before,.ess-criteres td.c-st::before{content:attr(data-libelle);display:block;font-size:12px;color:var(--discret);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
+  .ess-criteres input,.ess-criteres select{border-color:var(--bord)}
+  .ess-criteres .c-st{text-align:left}
+  .ess-tol input{flex:1 1 auto}
 }
 @media(pointer:coarse){
   .ess-champ input,.ess-volet-corps textarea,.ess-visa-grille input,.ess-ajout input,.ess-pc-form input,.ess-sel-campagne select,.ess-barre-projet select{font-size:16px}
   .ess-champ input,.ess-visa-grille input,.ess-ajout input,.ess-sel-campagne select{min-height:max(44px,var(--cible))}
   .ess-actions>.btn,.ess-barre-projet .btn,.ess-barre-campagne .btn,.ess-ajout .btn,.ess-point .btn{min-height:max(44px,var(--cible));min-width:44px}
+  .ess-point input:not([type=checkbox]):not([type=radio]),.ess-point select,.ess-point textarea{font-size:16px}
+  .ess-point input:not([type=checkbox]):not([type=radio]),.ess-point select,.ess-bascule button,.ess-kx{min-height:max(44px,var(--cible))}
+  .ess-bascule button,.ess-kx{min-width:44px}
 }
 @media print{.ess-zone,.ess-poignee{display:none!important}}

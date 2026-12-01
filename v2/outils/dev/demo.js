@@ -202,6 +202,29 @@
           { email: 'collegue@exemple.fr' });
         return p.ref;
       } finally { FAUX_GAS.email = avant; }
+    },
+    /**
+     * Un collègue mesure un critère (E3) : le 1er critère mesurable sans mesure de « FAT armoire TE-01 », mesuré dans sa
+     * plage acceptée. Un autre critère du même essai en cours de saisie ici n'est pas gêné (fusion par champ : pas de
+     * fenêtre). Rend « P004 · Essai 2 · « critère » : 1,6 », ou '' s'il n'y a rien à mesurer.
+     */
+    collegueMesure: function () {
+      var avant = FAUX_GAS.email; FAUX_GAS.email = 'collegue@exemple.fr';
+      try {
+        PropertiesService.getScriptProperties().setProperty('AP2_ROLES', JSON.stringify({ 'collegue@exemple.fr': 'ecriture' }));
+        var d = Essais_.lire({ code: '24-117', projet: p2 }), c = d.campagnes.filter(function (x) { return x.nom === 'FAT armoire TE-01'; })[0], t = null;
+        (c ? c.points : []).forEach(function (p) {
+          (p.essais || []).forEach(function (v) {
+            (v.criteres || []).forEach(function (k) { if (!t && k.type !== 'binaire' && !String(k.mesure || '').trim()) t = { p: p, v: v, k: k }; });
+          });
+        });
+        if (!t) return '';
+        var f = ESSAIS_.forme(t.k), x = f.k === 'max' ? f.b * 0.8 : f.k === 'min' ? f.a * 1.2 : (f.a + f.b) / 2;
+        var mesure = ESSAIS_.fmtNum(isFinite(x) ? Math.round(x * 100) / 100 : 1);
+        Essais_.appliquer({ code: '24-117', projet: p2, rev: d.rev, op: 'op-demo-mesure-' + Date.now().toString(36), operation: 'modifier', id: t.k.id, champs: { mesure: mesure } },
+          { email: 'collegue@exemple.fr' });
+        return t.p.ref + ' · ' + t.v.nom + ' · « ' + (t.k.description || 'critère') + ' » : ' + mesure;
+      } finally { FAUX_GAS.email = avant; }
     }
   };
 })();

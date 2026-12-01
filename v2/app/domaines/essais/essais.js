@@ -21,7 +21,9 @@
      « catégorie · contexte », méta, badge, ✓ ✗ ⚠ (verdict rapide : un essai daté du jour local, motif obligatoire pour ⚠,
      anti double appui 600 ms, toast « Essai ajouté · P002 ✓ » avec Annuler 7 s, note sur la carte A4) ; « · en attente de
      synchronisation » tant qu'une saisie du point n'est pas partie (ajout X11). Sous 720 px : réf. et méta masquées.
-   - Point (#…/<point>) : « ← Retour au tableau de bord » et le titre (essais-point.js ; E3 apporte le détail).
+   - Point (#…/<point>[/essais]) : essais-point.js (E3 : étude, essais, critères ; E4 : photos). Les saisies d'un point,
+     d'un essai ou d'un critère passent par la même saisie retenue que la méta de la campagne (data-el : l'élément). Ajouts
+     X5 (‹ P003 · P005 › du filtre) et X6 (retour au tableau de bord sur la carte quittée).
    - Rôle « lecture » : écran consultatif (aucune écriture ; ✓ ✗ ⚠, ⠿, + et 🗑 absents ; champs en lecture seule).
    Les fichiers du domaine communiquent par AP2.essais (aucune variable globale). */
 (function () {
@@ -33,12 +35,18 @@
   var RETENIR_MS = 10000;
   /** Anti double appui du verdict rapide (v19 pcDernier, L1-AT-94). */
   var DOUBLE_APPUI_MS = 600;
-  /** Champs courts de la campagne : rognés par les règles (la copie affichée les compare rognés). */
-  var COURTS = { nom: 1, client: 1, machine: 1, site: 1, auteur: 1, visaObjet: 1, visaClient: 1, visaIntegrateur: 1 };
   var lireLocal = function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
   var ecrireLocal = function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* facultatif */ } };
   var a = function (o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); };
   var copie = function (o) { return o === undefined || o === null ? null : JSON.parse(JSON.stringify(o)); };
+  /** Valeur d'un champ d'un élément, « etude.objectif » compris : { a (présent), v }. */
+  function lireChamp(el, k) {
+    var p = String(k).split('.'), o = el;
+    for (var i = 0; i < p.length - 1; i++) { if (!o || typeof o !== 'object') return { a: false }; o = o[p[i]]; }
+    return a(o, p[p.length - 1]) ? { a: true, v: o[p[p.length - 1]] } : { a: false };
+  }
+  /** Point quitté pour revenir au tableau de bord (ajout X6) : { cle: '<code>/<prj>/<campagne>', id }, gardé le temps du retour. */
+  E.quittee = null;
 
   /* Campagne retenue et filtre de statut d'un projet, sur l'appareil (v19 currentCampaignId, filters : état local jamais
      synchronisé). Aucune op n'en sort (R10). */
@@ -88,6 +96,7 @@
         actions: [{ libelle: 'Annuler', fn: function () { ok(false); } }, { libelle: 'OK', prim: true, fn: function () { ok(true); } }] });
     });
   }
+  E.question = question;
   /** Saisie v19 (prompt : un champ, OK / Annuler) → Promise<texte | null> ; Entrée vaut OK, Échap ou le voile Annuler. */
   function demander(titre, libelle) {
     return new Promise(function (ok) {
@@ -129,7 +138,7 @@
   /* ---------- Le projet : en-tête, barres, puis le tableau de bord ou un point ---------- */
   function vueProjet(zone, params, ctx) {
     var code = params[0], projet = params[1], cleP = code + '/' + projet;
-    var idCmp = params[2] || '', idPoint = params[3] || '', onglet = params[4] === 'essais' ? 'essais' : 'etude';
+    var idCmp = params[2] || '', idPoint = params[3] || '', onglet = params[4] === 'essais' ? 'essais' : 'etude';   // l'onglet change sans repeindre la vue
     var p = trouverProjet(cleP), ecr = ctx.peut('ecriture');
     if (!p) {
       if (lireLocal(DERNIER) === cleP) ecrireLocal(DERNIER, '');
@@ -163,6 +172,19 @@
     /* Ce qui est affiché : la copie du document peinte, tenue à jour par les saisies de l'appareil (une frappe ne repeint
        jamais : sa propre écriture revient du magasin identique à ce qui est montré). */
     var montre = null, affiche = '', attendue = false, vus = {};
+    /* Gestes de cet écran partis et pas encore revenus : tant qu'il en reste, la réponse du premier (qui ne contient pas
+       encore les suivants : OK puis re-toucher, deux choix de liste) ne repeint pas l'écran en arrière ; une seule
+       repeinture, s'il le faut, quand le dernier est revenu. */
+    var enVol = 0;
+    function suivi(p) {
+      enVol++;
+      var fin = function () {
+        if (--enVol || !vivante() || !doc || signer(doc) === affiche) return;
+        if (enSaisie()) attendue = true; else if (!doigt && !glisse) peindreTout();
+      };
+      p.then(fin, fin);
+      return p;
+    }
 
     function campagnes() { return (doc && doc.campagnes) || []; }
     /** La campagne affichée : celle de l'adresse, sinon celle retenue sur l'appareil, sinon la 1re par création (A15). */
@@ -353,17 +375,28 @@
       if (t && t.point) return t.point.id;
       return PARENTS[id] || '';
     }
-    /** Signature de ce qui est montré : le document (sans révision ni marques d'écriture) et les points en attente. */
+    /** Signature de ce qui est montré : le document (sans révision ni marques d'écriture) et, sur le tableau de bord, les points en attente (X11). */
     function signer(d) {
       if (!d) return '';
       return JSON.stringify(d, function (k, v) { return k === 'rev' || k === 'modifie' || k === 'cree' || k === '_local' ? undefined : v; }) +
-        '\n' + Object.keys(pointsEnAttente()).sort().join(',');
+        (idPoint ? '' : '\n' + Object.keys(pointsEnAttente()).sort().join(','));
     }
-    /** Une saisie de l'appareil : la copie montrée la porte déjà (rognée comme les règles la gardent) ; aucune repeinture. */
+    /**
+     * Une saisie de l'appareil : la copie montrée la porte déjà, telle que les règles la gardent (texte court rogné,
+     * « etude.objectif » dans l'étude) ; aucune repeinture.
+     */
     function montrer(id, k, v) {
       var t = montre && R.localiser(montre, id);
       if (!t) return;
-      t.el[k] = COURTS[k] && typeof v === 'string' ? v.trim() : v;
+      var x = { operation: 'modifier', id: id, champs: {}, avant: {} };
+      x.champs[k] = v;
+      try { R.appliquer(montre, x, { op: 'op-montre', par: '', le: '' }); }
+      catch (e) {
+        // refusée par les règles (le magasin le dira) : la frappe est montrée telle quelle
+        var p = String(k).split('.'), o = t.el;
+        for (var i = 0; i < p.length - 1; i++) o = o[p[i]] = o[p[i]] && typeof o[p[i]] === 'object' ? o[p[i]] : {};
+        o[p[p.length - 1]] = v;
+      }
       affiche = signer(montre);
     }
     function enSaisie() {
@@ -373,37 +406,47 @@
 
     /* ======================= Saisie continue de la campagne (méta, volets) ======================= */
     function envoyer() { return M.envoyer('essais', code, projet).catch(function () { /* la file réessaiera */ }); }
-    /** Écrit un champ de la campagne : retenu (frappe, envoyé à la sortie du champ ou au plus 10 s après), ou tout de suite (case, bouton radio). */
-    function saisir(k, valeur, immediat) {
-      var c = courante();
-      if (!c || !saisieOk()) return Promise.resolve(null);
-      var cle = c.id + ':' + k, avant = {}, champs = {};
+    /**
+     * Écrit un champ d'un élément (campagne, point, essai, critère) : retenu (frappe, envoyé à la sortie du champ ou au
+     * plus 10 s après), ou tout de suite (case, bouton radio, liste, bascule OK / NOK). Une seule op « modifier » par
+     * élément tant qu'elle attend (le magasin fond les frappes). L'écran d'un point met à jour en place ce qui en dépend
+     * (V.apresSaisie : statut d'un critère, badges, résumé), sans repeinture.
+     */
+    function saisir(id, k, valeur, immediat) {
+      if (!saisieOk()) return Promise.resolve(null);
+      var src = (montre && R.localiser(montre, id)) || (doc && R.localiser(doc, id));
+      if (!src) return Promise.resolve(null);
+      var cle = id + ':' + k, avant = {}, champs = {}, vu = lireChamp(src.el, k);
       /* « avant » : la valeur MONTRÉE (copie peinte), jamais celle du document à jour : une écriture d'un collègue reçue
          pendant la saisie (repeinture différée) n'est pas à l'écran, la fusion par champ (R1) doit la voir en conflit */
-      var m = montre && R.trouverCampagne(montre, c.id), vu = m || c;
-      avant[k] = a(vus, cle) ? vus[cle] : (a(vu, k) ? vu[k] : '');
+      avant[k] = a(vus, cle) ? vus[cle] : (vu.a ? vu.v : '');
       champs[k] = valeur;
       vus[cle] = valeur;
-      montrer(c.id, k, valeur);
+      montrer(id, k, valeur);
+      if (V.apresSaisie) V.apresSaisie(id, k);
       // révision de la copie montrée : une écriture reçue pendant la saisie (pas encore peinte) est contrôlée par le serveur
       var opts = { rev: montre ? montre.rev : undefined };
       if (!immediat) opts.retenir = RETENIR_MS;
-      return M.appliquer('essais', code, projet, { operation: 'modifier', id: c.id, champs: champs, avant: avant }, opts).then(null, function (err) {
+      return suivi(M.appliquer('essais', code, projet, { operation: 'modifier', id: id, champs: champs, avant: avant }, opts)).then(null, function (err) {
         if (vivante()) ui.toast(err.message, 'nok');
         throw err;
       });
     }
+    /** L'élément d'un champ saisi : data-el (point, essai, critère, campagne du libellé Protocole), sinon la campagne affichée. */
+    function elementDe(el) { var c = courante(); return (el.dataset && el.dataset.el) || (c ? c.id : ''); }
     ecran.addEventListener('input', function (e) {
       var el = e.target, k = el.dataset && el.dataset.champ;
-      if (k && ecr && el.type !== 'checkbox' && el.type !== 'radio') { saisir(k, el.value, false).catch(function () {}); return; }
+      // une liste s'écrit à son « change », tout de suite (comme la v19 onchange)
+      if (k && ecr && el.type !== 'checkbox' && el.type !== 'radio' && el.tagName !== 'SELECT') { saisir(elementDe(el), k, el.value, false).catch(function () {}); return; }
       // motif de la réserve : gardé pour les repeintures (v19 : pcReserve.motif)
       if (el.hasAttribute && el.hasAttribute('data-pc-motif') && PC.reserve) { PC.reserve.motif = el.value; PC.reserve.err = false; }
     });
     ecran.addEventListener('change', function (e) {
       var el = e.target, k = el.dataset && el.dataset.champ;
       if (!k || !ecr) return;
-      if (el.type === 'checkbox') { saisir(k, el.checked, true).catch(function () {}); return; }
-      if (el.type === 'radio') { if (el.checked) saisir(k, el.value, true).catch(function () {}); return; }
+      if (el.type === 'checkbox') { saisir(elementDe(el), k, el.checked, true).catch(function () {}); return; }
+      if (el.type === 'radio') { if (el.checked) saisir(elementDe(el), k, el.value, true).catch(function () {}); return; }
+      if (el.tagName === 'SELECT') { saisir(elementDe(el), k, el.value, true).catch(function () {}); return; }
       envoyer();   // sortie d'un champ modifié : l'envoi part
     });
     /* Relecture venue d'ailleurs pendant une saisie : repeinte à la sortie du champ (v19 repeindreSiLibre_ : au blur de
@@ -415,8 +458,15 @@
       if (attendue && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) setTimeout(function () { if (vivante() && attendue && !enSaisie()) peindreTout(); }, 0);
       if (t.dataset && t.dataset.champ && ecran.contains(t)) envoyer();
     });
-    /* Avant de quitter (autre page, Retour, onglet masqué ou fermé) : ce qui est retenu part */
-    ctx.avantDeQuitter(function () { envoyer(); return true; });
+    /* Avant de quitter (autre page, Retour, onglet masqué ou fermé) : ce qui est retenu part. Retour d'un point vers le
+       tableau de bord (bouton, Retour du navigateur ou d'Android) : la carte quittée est retenue (ajout X6). */
+    var sansCarte = false;
+    ctx.avantDeQuitter(function (vise) {
+      var c = lu ? courante() : null;
+      if (idPoint && c && !sansCarte && (vise === '#' + hashTableau(c) || vise === '#' + hashProjet) && R.trouverPoint(doc, idPoint)) E.quittee = { cle: cleP + '/' + c.id, id: idPoint };
+      envoyer();
+      return true;
+    });
     function masque(ev) {
       if (!vivante()) { document.removeEventListener('visibilitychange', masque); window.removeEventListener('pagehide', masque); return; }
       if (ev.type === 'pagehide' || document.visibilityState !== 'visible') envoyer();
@@ -541,9 +591,39 @@
       var c = courante();
       if (idPoint && c) {
         var pt = R.trouverPoint(doc, idPoint);
-        return E.htmlPoint ? E.htmlPoint(pt, { hashTableau: hashTableau(c), onglet: onglet }) : '';
+        return E.htmlPoint ? E.htmlPoint(pt, { hashTableau: hashTableau(c), onglet: onglet, campagne: c, categories: R.categories(doc), ecr: ecr, voisins: voisins() }) : '';
       }
       return htmlTableau(c);
+    }
+    /* ---- Ajout X5 : le point voisin dans la liste FILTRÉE du tableau de bord (ordre de la campagne) ---- */
+    var hashPoint = function (c, id) { return hashTableau(c) + '/' + id + (onglet === 'essais' ? '/essais' : ''); };
+    /** { prec, suiv, hash(id) } : les points du filtre juste avant et juste après le point affiché (qu'il soit dans le filtre ou non). */
+    function voisins() {
+      var c = lu ? courante() : null, ps = (c && c.points) || [], i = -1, r = { prec: null, suiv: null }, dans = {};
+      if (!c) return r;
+      r.hash = function (id) { return hashPoint(c, id); };
+      ps.forEach(function (p, n) { if (p.id === idPoint) i = n; });
+      if (i < 0) return r;
+      R.filtrer(ps, filtre()).forEach(function (p) { dans[p.id] = true; });   // la règle du tableau de bord
+      var garde = function (p) { return !!dans[p.id]; };
+      for (var j = i - 1; j >= 0 && !r.prec; j--) if (garde(ps[j])) r.prec = ps[j];
+      for (j = i + 1; j < ps.length && !r.suiv; j++) if (garde(ps[j])) r.suiv = ps[j];
+      return r;
+    }
+    /** Ouvre le point voisin à la place de celui-ci (même onglet) : Retour et « ← Retour au tableau de bord » mènent toujours au tableau. */
+    function allerVoisin(id) {
+      var c = courante(); if (!c || !R.trouverPoint(doc, id)) return;
+      var h = hashPoint(c, id);
+      try { history.replaceState(history.state, '', '#' + h); } catch (e) { /* historique refusé : simple changement d'adresse */ }
+      ctx.remplacer(h);
+    }
+    /** Onglet du point (v19 setTab : rien n'est écrit) : dans l'adresse, sans entrée d'historique ni nouvelle vue. */
+    function changerOnglet(o) {
+      var c = courante();
+      if (!c || !idPoint || (o !== 'etude' && o !== 'essais') || o === onglet) return;
+      onglet = o;
+      try { history.replaceState(history.state, '', '#' + hashPoint(c, idPoint)); } catch (e) { /* historique refusé */ }
+      peindreEcran();
     }
     /** Repeint l'écran ; le champ où l'on était garde le focus et son curseur ; les volets ouverts le restent (X1). */
     function peindreEcran() {
@@ -559,6 +639,17 @@
       Object.keys(garde).forEach(function (id) { var i = document.getElementById(id); if (i && ecran.contains(i)) i.value = garde[id]; });
       montre = copie(doc); affiche = signer(montre); attendue = false; vus = {};
       if (lu) { var c = courante(); if (c) noterMemo(cleP, { cmp: c.id }); }
+      // ajout X6 : de retour d'un point, la carte quittée est montrée (centrée) et reçoit le focus, après le « haut de page » de la vue
+      var q = E.quittee;
+      if (q && lu && !idPoint && c && q.cle === cleP + '/' + c.id) {
+        E.quittee = null;
+        setTimeout(function () {
+          var k = document.getElementById('ess-carte-' + q.id);
+          if (!k || !ecran.contains(k)) return;
+          if (k.scrollIntoView) k.scrollIntoView({ block: 'center' });
+          k.focus({ preventScroll: true });
+        }, 0);
+      }
       if (!actif) return;
       var el = document.getElementById(actif);
       if (!el || !ecran.contains(el)) return;
@@ -575,7 +666,7 @@
 
     /* ======================= Gestes du tableau de bord ======================= */
     function ecrire(x, opts) {
-      return M.appliquer('essais', code, projet, x, opts).then(function (d) {
+      return suivi(M.appliquer('essais', code, projet, x, opts)).then(function (d) {
         if (d && d.avertissement) ui.toast(d.avertissement, 'info');
         return d;
       });
@@ -588,8 +679,10 @@
       try { history.pushState({ ap2Essais: cleP + '/' + c.id }, '', '#' + h); } catch (e) { /* historique refusé : simple changement d'adresse */ }
       ctx.aller(h);
     }
-    function retourTableau() {
+    /** « ← Retour au tableau de bord » (v19 closePoint) ; sansCarte : le point vient d'être supprimé, aucune carte à retrouver (X6). */
+    function retourTableau(sans) {
       var c = courante(); if (!c) { ctx.remplacer(hashProjet); return; }
+      if (sans) sansCarte = true;
       if (history.state && history.state.ap2Essais === cleP + '/' + c.id) history.back(); else ctx.remplacer(hashTableau(c));
     }
     /** Ajout d'un point (v19 createPoint puis openPoint) : un à la fois (un double appui n'en crée pas deux), puis il s'ouvre. */
@@ -810,6 +903,7 @@
       doc = d; lu = true;
       if (signer(d) === affiche) return;   // rien de neuf à l'écran (sa propre saisie, une révision)
       if (doigt || glisse) return;          // un glisser en cours : repeint à sa fin
+      if (enVol) return;                    // d'autres gestes de l'appareil sont en route : repeint au retour du dernier
       if (enSaisie()) { attendue = true; peindreActions(); return; }   // une frappe ne repeint jamais l'écran (v19 repeindreSiLibre_)
       peindreTout();
     }
@@ -832,6 +926,11 @@
         peindreTout();
       });
     }
+    /* L'écran d'un point (essais-point.js) : ses gestes, et la mise à jour en place après une saisie (V.apresSaisie) */
+    var V = { ecran: ecran, ctx: ctx, code: code, projet: projet, ecr: ecr, idPoint: idPoint, apresSaisie: null,
+      vivante: vivante, doc: function () { return doc; }, montre: function () { return montre; }, campagne: courante, saisieOk: saisieOk,
+      saisir: saisir, ecrire: ecrire, question: question, retourTableau: retourTableau, changerOnglet: changerOnglet, allerVoisin: allerVoisin, voisins: voisins };
+    if (E.brancherPoint) E.brancherPoint(V);
     var arret = M.sur(suivre);
     peindreProjets();
     if (!doc) { if (projetNeuf()) { doc = R.vide(code, projet); lu = true; } else lire(); }
