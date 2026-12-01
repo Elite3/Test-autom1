@@ -300,3 +300,41 @@ test('alias du Suivi chantier : mêmes documents que l\'API générique', async 
   assert.match(o.M.file()[0].quoi, /^TRAITEMENT · Report d'une échéance$/);
   await assert.rejects(o.M.appliquer('inconnu', '24-117', srv.prj, { operation: 'x' }), /Domaine inconnu/);
 });
+
+test('C30 : document absent de l\'appareil et serveur injoignable → lecture stricte refusée (HORS_LIGNE), pas un document vide', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  // projet ajouté après le préchargement (comme une affaire hors préchargement) : son document n'est pas sur l'appareil
+  const aff = srv.appel('affaires', 'lire', { code: '24-117' }).r;
+  const p2 = srv.appel('affaires', 'ajouterProjet', { code: '24-117', rev: aff.rev, nom: 'Boues', op: 'op-projet-boues' }).r.projets.find(p => p.nom === 'BOUES').id;
+  srv.appel(D, 'appliquer', { code: '24-117', projet: p2, rev: 0, op: 'op-int-boues1', operation: 'creerFiche', date: '2026-11-30', numero: 'INT-2026-001', creeLe: '2026-11-30T08:00:00.000Z' });
+  assert.equal(o.M.document(D, '24-117', p2), null, 'pas sur l\'appareil');
+  couper(o);
+  await assert.rejects(o.M.lireDocument(D, '24-117', p2, true), e => e.code === 'HORS_LIGNE' && /pas chargé avant la coupure/.test(e.message));
+  assert.equal((await o.M.lireDocument(D, '24-117', p2)).fiches.length, 0, 'sans « strict » : document vide, comme avant (Suivi chantier)');
+  await retablir(o);
+  assert.equal((await o.M.lireDocument(D, '24-117', p2, true)).fiches.length, 1, 'en ligne : lu au serveur');
+  couper(o);
+  assert.equal((await o.M.lireDocument(D, '24-117', p2, true)).fiches.length, 1, 'gardé ensuite sur l\'appareil');
+});
+
+test('C18 : relectures — une saisie de l\'appareil acceptée telle quelle ne compte pas, une écriture d\'ailleurs compte', async () => {
+  const srv = serveur();
+  const o = await ouvert(srv);
+  const n = () => o.M.relectures(D, '24-117', srv.prj);
+  const n0 = n();
+  await creer(o, srv, { titre: 'En ligne' });
+  assert.equal(n(), n0, 'écriture directe acceptée (révision + 1) : pas une relecture');
+  // un collègue écrit, puis l'appareil écrit sur la révision qu'il avait : le serveur fusionne (révision dépassée acceptée)
+  ficheServeur(srv, 'op-int-coll01', { titre: 'Collègue' });
+  await creer(o, srv, { numero: 'INT-2026-003', creeLe: '2026-11-30T09:00:00.000Z', titre: 'Après le collègue' });
+  assert.equal(n(), n0 + 1, 'réponse qui porte l\'écriture d\'un collègue : relecture');
+  assert.ok(o.M.document(D, '24-117', srv.prj).fiches.some(f => f.titre === 'Collègue'));
+  couper(o);
+  await creer(o, srv, { numero: 'INT-2026-004', creeLe: '2026-11-30T10:00:00.000Z', titre: 'Hors ligne' });
+  assert.equal(n(), n0 + 1, 'projection locale : pas une relecture');
+  await retablir(o);
+  const n1 = n();
+  await o.M.forcer(); await vider();
+  assert.ok(n() > n1, 'relecture du serveur (↻) : relecture');
+});

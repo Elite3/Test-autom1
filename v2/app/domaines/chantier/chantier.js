@@ -65,7 +65,7 @@
     var d = lireLocal(DERNIER, ''), tous = projets(), aff = ctx.affaire();
     var premier = tous.filter(function (p) { return p.code === aff; })[0] || tous[0];   // sans dernier chantier : celui de l'affaire choisie
     var cible = d && tous.some(function (p) { return p.cle === d; }) ? d : (premier && premier.cle);
-    if (cible) { ctx.aller('chantier/' + cible + '/saisie'); return; }
+    if (cible) { ctx.remplacer('chantier/' + cible + '/saisie'); return; }   // Retour ne revient pas sur « chantiers »
     ctx.fil([['Suivi chantier']]); ctx.contexte(null);
     zone.innerHTML = ui.entete({ surtitre: 'Suivi chantier', titre: 'Aucun chantier en cours', sousTitre: 'Créez le premier : affaire et projet en un seul formulaire.' }) +
       (ctx.peut('ecriture') ? '<div><button class="btn prim" type="button" id="premier">' + AP2.icone('plus') + ' Nouveau chantier</button></div>' : '');

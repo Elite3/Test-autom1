@@ -151,6 +151,14 @@
       if (i >= 0) etat.liste[i] = r; else etat.liste.unshift(r);
     }
   }
+  /**
+   * Relectures (v19 apExterneInterv) : nombre de fois où un document a été remplacé par une copie du serveur qui peut
+   * porter des écritures venues d'ailleurs (relecture, fusion, conflit). Une saisie de l'appareil (projection locale,
+   * ou écriture acceptée telle quelle : révision + 1) ne compte pas. Les vues s'en servent pour n'annoncer que ce qui
+   * vient d'un autre appareil.
+   */
+  var relectures = {};
+  function relu(cle) { relectures[cle] = (relectures[cle] || 0) + 1; }
   /** Le document a des écritures pas encore acceptées (en attente, en conflit ou en cours d'envoi). */
   function enAttente(cle) { return etat.file.some(function (o) { return o.cle === cle && (o.etat === 'attente' || o.etat === 'conflit' || o.etat === 'envoi'); }); }
   function retirerDeFile(op) { etat.file = etat.file.filter(function (o) { return o !== op; }); }
@@ -239,6 +247,7 @@
       // rejoue pas la file, ce qui doublerait les saisies)
       Object.keys(anciens).forEach(function (k) { var code = k.replace(/^[a-z]+:/, '').split('/')[0]; if (!etat.docs[k] && connus[code]) etat.docs[k] = anciens[k]; });
       etat.le = t.le;
+      relus.forEach(relu);
       reprojeter(relus); sauver(); signaler();
       return etat.liste;
     });
@@ -291,6 +300,7 @@
     delete op.expire; delete op.message; delete op.essais;
     retirerDeFile(op);
     avancer(op.cle, revEnvoyee, doc.rev);
+    if (doc.rev !== revEnvoyee + 1) relu(op.cle);   // un collègue a écrit entre-temps (fusion acceptée par le serveur)
     poser(op.cle, doc); reprojeter([op.cle]);
     envoye(op, doc); sauver(); signaler();
     return avert;
@@ -327,7 +337,7 @@
    */
   function relirePourRejouer(op, via) {
     return via(op.d, 'lire', { code: op.x.code, projet: op.x.projet }).then(function (lu) {
-      poser(op.cle, lu);
+      poser(op.cle, lu); relu(op.cle);
       etat.file.forEach(function (o) { if (o.cle === op.cle && (o === op || o.etat === 'attente')) o.x.rev = lu.rev; });
       try { poser(op.cle, projeter(op, copie(etat.docs[op.cle]))); } catch (e) { /* ne s'applique plus : le serveur le dira */ }
       reprojeter([op.cle]); sauver(); signaler();
@@ -461,7 +471,7 @@
     retirerDeFile(op); sauver(); signaler();
     return via(op.d, 'lire', { code: op.x.code, projet: op.x.projet }).then(function (lu) {
       if (enAttente(op.cle)) return null;   // d'autres saisies attendent : la prochaine relecture les rejouera
-      poser(op.cle, lu); sauver(); signaler();
+      poser(op.cle, lu); relu(op.cle); sauver(); signaler();
       return null;
     }, function () { return null; });
   }
@@ -475,7 +485,7 @@
     op.etat = 'conflit'; delete op.direct;
     op.message = e.message.replace(/\. Rechargez.*$/, '.') + ' Réappliquer : votre saisie est rejouée sur la version actuelle, le reste de ses changements est conservé.';
     sauver(); signaler();
-    return via(op.d, 'lire', { code: op.x.code, projet: op.x.projet }).then(function (lu) { poser(op.cle, lu); }, rien).then(function () {
+    return via(op.d, 'lire', { code: op.x.code, projet: op.x.projet }).then(function (lu) { poser(op.cle, lu); relu(op.cle); }, rien).then(function () {
       reprojeter([op.cle]); sauver(); signaler();
       return copie(etat.docs[op.cle]);
     });
@@ -517,7 +527,7 @@
       if (op.a === 'envoyerPhoto' && c === 'conflit') {
         // ajouter une photo ne contredit pas ce qu'un collègue a écrit : on relit et on la range pour un nouvel envoi
         // la file est rejouée sur la copie relue : les gestes rangés derrière la photo restent visibles
-        return appel(op.d, 'lire', { code: op.x.code, projet: op.x.projet }).then(function (doc) { poser(cle, doc); op.x.rev = doc.rev; reprojeter([cle]); }, rien)
+        return appel(op.d, 'lire', { code: op.x.code, projet: op.x.projet }).then(function (doc) { poser(cle, doc); relu(cle); op.x.rev = doc.rev; reprojeter([cle]); }, rien)
           .then(function () { return enFile(op); });
       }
       if (registre[op.d] && c === 'conflit') return garderEnConflit(op, e, appel);
@@ -554,15 +564,17 @@
     return p;
   }
 
+  /** Absent de l'appareil et serveur injoignable : erreur HORS_LIGNE (un document illisible n'est pas un document vide). */
+  function horsLigne() { var e = new Error('Non disponible hors ligne (pas chargé avant la coupure).'); e.code = 'HORS_LIGNE'; return e; }
   function lireDoc(cle, d, a, x, absent) {
     if (!enLigne || enAttente(cle)) {
       var c = etat.docs[cle];
-      return c ? Promise.resolve(copie(c)) : (absent ? Promise.resolve(absent()) : Promise.reject(new Error('Non disponible hors ligne (pas chargé avant la coupure).')));
+      return c ? Promise.resolve(copie(c)) : (absent ? Promise.resolve(absent()) : Promise.reject(horsLigne()));
     }
-    return appel(d, a, x).then(function (doc) { poser(cle, doc); reprojeter([cle]); sauver(); signaler(); return copie(etat.docs[cle]); }, function (e) {
+    return appel(d, a, x).then(function (doc) { poser(cle, doc); relu(cle); reprojeter([cle]); sauver(); signaler(); return copie(etat.docs[cle]); }, function (e) {
       if (e.code === 'RESEAU' && etat.docs[cle]) return copie(etat.docs[cle]);
       if (e.code === 'RESEAU' && absent) return absent();
-      throw e;
+      throw e;   // RESEAU sans copie : comme hors ligne, illisible
     });
   }
 
@@ -683,10 +695,15 @@
       code = String(code || '').toUpperCase();
       return lireDoc(code, 'affaires', 'lire', { code: code });
     },
-    /** Lit le document d'un projet : le serveur en ligne, sinon la copie gardée (ou un document vide). */
-    lireDocument: function (d, code, projet) {
-      return lireDoc(cleDoc(d, code, projet), d, 'lire', { code: code, projet: projet }, function () { return regles(d).vide(code, projet); });
+    /**
+     * Lit le document d'un projet : le serveur en ligne, sinon la copie gardée (ou un document vide). strict : sans
+     * copie gardée ni serveur, rejette (code HORS_LIGNE, ou RESEAU si la coupure survient pendant la lecture) au lieu de rendre un document vide (Interventions, C30).
+     */
+    lireDocument: function (d, code, projet, strict) {
+      return lireDoc(cleDoc(d, code, projet), d, 'lire', { code: code, projet: projet }, strict ? null : function () { return regles(d).vide(code, projet); });
     },
+    /** Compteur des relectures d'un document (voir relectures) : change quand une copie du serveur a pu apporter des écritures d'ailleurs. */
+    relectures: function (d, code, projet) { return relectures[cleDoc(d, code, projet)] || 0; },
     lireChantier: function (code, projet) { return AP2.magasin.lireDocument('chantier', code, projet); },
 
     /** Écrit une action du domaine affaires. */
@@ -761,7 +778,7 @@
       }
       var relire = registre[op.d] ? appel(op.d, 'lire', { code: op.x.code, projet: op.x.projet }) : appel('affaires', 'lire', { code: op.x.code });
       return relire.then(function (d) {
-        etat.docs[op.cle] = d;
+        etat.docs[op.cle] = d; relu(op.cle);
         etat.file.filter(function (o) { return o.cle === op.cle && (o.etat === 'conflit' || o.id === id); }).forEach(function (o) { o.x.rev = d.rev; o.etat = 'attente'; delete o.message; });
         reprojeter([op.cle]); sauver(); signaler();
         return synchroniser();

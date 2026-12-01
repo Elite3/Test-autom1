@@ -752,7 +752,10 @@ await na.close();
 // E20 (v19 prjCreerProjet_(…, lier), AT_Aide « lié d'office ») : « ＋ Nouveau chantier… » avec une affaire choisie la propose.
 // N2 (v19 relireProjets_, ckAvantChangement_) : créé puis « Rester » → le sélecteur le montre, « créé, mais non ouvert » ;
 // une question posée est refermée (Rester) par un AUTRE geste ; une repeinture par le code (synchronisation) est gardée.
-const n = await page('bureau', 1280, 'chantiers');
+// (entrée par le menu depuis le Cockpit : Retour a une page de l'appli où revenir, l'adresse « chantiers » n'est pas gardée)
+const n = await page('bureau', 1280, 'cockpit');
+await n.waitForSelector('#bandeau');
+await n.click('nav#nav >> text=Suivi chantier');
 await n.waitForSelector('#choix-chantier');
 const cleB = await n.inputValue('#choix-chantier');
 assert.match(await n.$eval('#choix-chantier', s => s.selectedOptions[0].textContent), /BOUES/);
@@ -1222,6 +1225,17 @@ assert.deepEqual(await iv.$$eval('#nav a', l => l.map(a => a.textContent.trim())
 await iv.click('nav#nav >> text=Interventions');
 await iv.waitForSelector('#int-projet');
 assert.match(iv.url(), /#intervention\/24-117\/prj-/, 'sans projet retenu : le premier projet (pas de page intermédiaire)');
+// Retour (navigateur, Android) après l'entrée par le menu : on revient au Cockpit (l'adresse qui redirige n'est pas gardée)
+await iv.goBack();
+await iv.waitForSelector('#bandeau');
+assert.match(iv.url(), /#cockpit$/, 'Retour : Cockpit, pas de nouveau renvoi vers le projet');
+await iv.click('nav#nav >> text=Suivi chantier');
+await iv.waitForFunction(() => /^#chantier\/24-117\/prj-[^/]+\/saisie$/.test(location.hash));
+await iv.goBack();
+await iv.waitForSelector('#bandeau');
+assert.match(iv.url(), /#cockpit$/, 'Suivi chantier : Retour mène aussi au Cockpit');
+await iv.click('nav#nav >> text=Interventions');
+await iv.waitForSelector('#int-projet');
 assert.equal(await iv.locator('#int-projet option:text-is("＋ Nouveau chantier…")').count(), 0, 'pas de « Nouveau chantier » dans le sélecteur (bouton « + Projet »)');
 await iv.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
 await iv.waitForSelector('.int-carte');
@@ -1232,7 +1246,7 @@ assert.deepEqual(await iv.$$eval('.int-actions > .btn', l => l.map(x => x.textCo
 assert.equal(await iv.getAttribute('#int-deposer', 'aria-label'), 'Déposer le rapport complet dans le Drive du projet');
 assert.equal(await iv.getAttribute('#int-menu', 'title'), 'Export / sauvegarde');
 assert.equal(await iv.getAttribute('#int-plus', 'title'), 'Autres actions : temps passé');
-assert.deepEqual(await iv.$$eval('[data-tranche]', l => [...new Set(l.filter(x => x.closest('.tete-interv')).map(x => x.textContent.trim() + '=' + x.title))]),
+assert.deepEqual(await iv.$$eval('[data-tranche]', l => [...new Set(l.filter(x => !x.closest('.int-liste')).map(x => x.textContent.trim() + '=' + x.title))]),
   ['📤=Arrive avec la tranche T5', '+ Intervention=Arrive avec la tranche T3', '📊 Temps passé=Arrive avec la tranche T7', '🗑 Archiver le projet=Arrive avec la tranche T3',
    '🖼 Rapport complet (photos)=Arrive avec la tranche T5', '📄 Markdown (texte seul)=Arrive avec la tranche T7', '💡 Fiches REX seules=Arrive avec la tranche T7',
    '📊 CSV (temps passé)=Arrive avec la tranche T7', '⬇ Télécharger (.json)=Arrive avec la tranche T7', '⬆ Restaurer un .json=Arrive avec la tranche T7'], 'gestes des tranches à venir : présents, désactivés');
@@ -1279,9 +1293,15 @@ await iv.waitForFunction(() => document.querySelectorAll('.int-carte').length ==
 await iv.selectOption('#int-site', '');
 await iv.selectOption('#int-statut', '');
 // une fiche sans date sort de la liste dès qu'une période est choisie (v19 : (date||'') < limite)
+// créée hors ligne : « · en attente de synchronisation » sur la carte, jusqu'au retour du réseau
+await iv.evaluate(() => window.AP2_DEMO.reseau(true));
 await iv.evaluate(() => { const d = AP2.magasin.documents('interventions').find(x => x.doc.fiches.length === 5); return AP2.magasin.appliquer('interventions', d.code, d.projet, { operation: 'creerFiche', date: '', numero: 'INT-2026-090', creeLe: new Date().toISOString(), titre: 'Fiche sans date' }); });
 await iv.waitForFunction(() => document.querySelectorAll('.int-carte').length === 6);
-assert.match(await iv.textContent('.int-carte:has-text("Fiche sans date")'), /· en attente de synchronisation|Fiche sans date/);
+assert.equal(await iv.textContent('.int-carte:has-text("Fiche sans date") .int-carte-titre'), 'Fiche sans date · en attente de synchronisation');
+assert.equal(await iv.locator('.int-carte:has-text("en attente de synchronisation")').count(), 1, 'seule la fiche saisie sur l\'appareil');
+await iv.evaluate(() => window.AP2_DEMO.reseau(false));
+await iv.waitForFunction(() => !/en attente de synchronisation/.test(document.querySelector('#int-liste').textContent));
+assert.equal(await iv.textContent('.int-carte:has-text("Fiche sans date") .int-carte-titre'), 'Fiche sans date', 'libellé retiré une fois la fiche envoyée');
 await iv.selectOption('#int-periode', '30');
 await iv.waitForFunction(() => document.querySelectorAll('.int-carte').length === 5);
 assert.equal(await iv.locator('.int-carte:has-text("Fiche sans date")').count(), 0);
@@ -1320,6 +1340,11 @@ await iv.click('#int-plus');
 await iv.click('.int-chiffres');
 assert.ok(await iv.locator('#int-plus-menu').isHidden(), 'clic ailleurs : fermé');
 assert.equal(await iv.getAttribute('#int-plus', 'aria-expanded'), 'false');
+await iv.click('#int-plus');
+await iv.click('#int-stats', { force: true });
+await iv.waitForSelector('.toast:has-text("Arrive avec la tranche T7")');
+assert.ok(await iv.locator('#int-plus-menu').isHidden(), 'clic sur une action du menu : fermé (v19 : tout clic hors de ⋯)');
+assert.equal(await iv.getAttribute('#int-plus', 'aria-expanded'), 'false');
 // Panneau ☰ (Export / sauvegarde) : notes v19 mot pour mot, recliquer referme
 await iv.click('#int-menu');
 assert.ok(await iv.isVisible('#int-panneau-menu'));
@@ -1337,6 +1362,21 @@ await iv.waitForSelector('.int-carte:has-text("saisi par un collègue")');
 await iv.evaluate(() => AP2.magasin.forcer());
 await iv.waitForTimeout(300);
 assert.equal(await iv.locator('.toast:has-text("après la fusion")').count(), 1, 'annoncé une seule fois');
+// une saisie de l'appareil qui crée un n° en double n'annonce rien (v19 : seule une relecture annonce, pas save), en ligne
+// comme hors ligne puis synchronisée ; l'avis en tête de liste, lui, la compte
+await iv.evaluate(() => document.querySelectorAll('.toast').forEach(t => t.remove()));
+const localDbl = (titre) => iv.evaluate(([num, t]) => { const d = AP2.magasin.documents('interventions').find(x => x.doc.fiches.some(f => f.numero === num)); return AP2.magasin.appliquer('interventions', d.code, d.projet, { operation: 'creerFiche', date: '', numero: num, creeLe: new Date().toISOString(), titre: t }); }, [n003, titre]);
+await localDbl('Doublon saisi ici');
+await iv.waitForSelector('.int-carte:has-text("Doublon saisi ici")');
+await iv.waitForFunction(() => /^⚠ 3 n° d’intervention sont portés/.test(document.querySelector('.int-avis-dbl').textContent));
+await iv.evaluate(() => window.AP2_DEMO.reseau(true));
+await localDbl('Doublon saisi hors ligne');
+await iv.waitForSelector('.int-carte:has-text("Doublon saisi hors ligne")');
+await iv.evaluate(() => window.AP2_DEMO.reseau(false));
+await iv.waitForFunction(() => !/en attente de synchronisation/.test(document.querySelector('#int-liste').textContent));
+await iv.evaluate(() => AP2.magasin.forcer());
+await iv.waitForTimeout(300);
+assert.equal(await iv.locator('.toast:has-text("après la fusion")').count(), 0, 'saisie de l\'appareil : pas d\'annonce « fusion avec un autre appareil »');
 // + Projet : le formulaire commun, « Créer le projet » ; le projet créé s'ouvre
 await iv.click('#int-nouveau-projet');
 assert.equal(await iv.textContent('.modale header'), '＋ Projet');
@@ -1376,7 +1416,53 @@ await it.click('#int-plus');
 const menuL = await it.$eval('#int-plus-menu', m => { const r = m.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; });
 assert.ok(menuL[0] >= 12 && menuL[1] <= 378, 'menu ⋯ pleine largeur dans l\'écran : ' + menuL);
 await shot(it, '15-interventions-telephone');
+await it.click('#int-plus');
+// v19 .header sticky : en bas de la liste, l'en-tête (+ Intervention, ⋯) reste sous la barre haute et les onglets
+await it.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+await it.waitForFunction(() => window.scrollY > 200);
+const colle = await it.evaluate(() => ({ entete: Math.round(document.querySelector('.int-entete').getBoundingClientRect().top), onglets: Math.round(document.querySelector('#onglets').getBoundingClientRect().bottom), bouton: Math.round(document.querySelector('#int-nouvelle').getBoundingClientRect().top) }));
+assert.ok(Math.abs(colle.entete - colle.onglets) <= 1 && colle.bouton >= colle.onglets, 'en-tête collé sous les onglets : ' + JSON.stringify(colle));
 await it.close();
+// Ordinateur : collé sous la barre collée en haut (barre haute, ou menu en haut selon la disposition)
+const ic = await page('terrain', 1280, 'interventions');
+await ic.setViewportSize({ width: 1280, height: 500 });
+await ic.waitForSelector('#int-projet');
+await ic.selectOption('#int-projet', { label: '24-117 · TRAITEMENT EAUX' });
+await ic.waitForSelector('.int-carte');
+await ic.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+await ic.waitForFunction(() => window.scrollY > 200);
+const colleO = await ic.evaluate(() => [Math.round(document.querySelector('.int-entete').getBoundingClientRect().top),
+  Math.round(Math.max(...['.haut', '.lateral'].map(s => document.querySelector(s).getBoundingClientRect()).filter(r => r.width > r.height).map(r => r.bottom))),
+  Math.round(document.querySelector('#int-nouvelle').getBoundingClientRect().top)]);
+assert.ok(colleO[1] > 0 && Math.abs(colleO[0] - colleO[1]) <= 1 && colleO[2] > colleO[1], 'en-tête collé sous la barre du haut : ' + colleO);
+// disposition « menu sur le côté » : sous la barre haute (64 px)
+await ic.evaluate(() => AP2.appliquerApparence({ n: 'cote' }));
+await ic.waitForTimeout(100);
+const colleC = await ic.evaluate(() => [Math.round(document.querySelector('.int-entete').getBoundingClientRect().top), Math.round(document.querySelector('.haut').getBoundingClientRect().bottom)]);
+assert.ok(colleC[1] > 0 && Math.abs(colleC[0] - colleC[1]) <= 1, 'menu sur le côté : en-tête sous la barre haute : ' + colleC);
+await ic.close();
+// C30 : document Interventions absent de l'appareil (projet ajouté par un collègue après le chargement, comme une affaire
+// hors préchargement) et réseau coupé → « Interventions non lues », pas « Aucune intervention » ; lu au retour du réseau
+const ih = await page('terrain', 1280, 'cockpit');
+await ih.waitForSelector('#bandeau');
+const prjH = await ih.evaluate(() => {
+  const a = Affaires_.lire({ code: '24-117' });
+  Affaires_.ajouterProjet({ code: '24-117', rev: a.rev, nom: 'Télésurveillance', op: 'op-essai-c30' }, { email: FAUX_GAS.email });
+  Interventions_.appliquer({ code: '24-117', projet: 'prj-essai-c30', rev: 0, op: 'op-essai-c30-f1', operation: 'creerFiche', date: '2026-11-30', numero: 'INT-2026-301', creeLe: new Date().toISOString(), titre: 'Fiche lue au serveur' }, { email: FAUX_GAS.email });
+  return 'prj-essai-c30';
+});
+await ih.evaluate(() => AP2.magasin.lireAffaire('24-117'));
+assert.equal(await ih.evaluate(p => AP2.magasin.document('interventions', '24-117', p), prjH), null, 'projet connu, document Interventions pas sur l\'appareil');
+await ih.evaluate(() => window.AP2_DEMO.reseau(true));
+await ih.evaluate(p => { location.hash = 'intervention/24-117/' + p; }, prjH);
+await ih.waitForSelector('#int-liste .int-vide');
+assert.equal(await ih.textContent('#int-liste'), 'Interventions non lues (hors ligne : pas chargées avant la coupure).');
+assert.equal(await ih.locator('.int-tuile').count(), 0, 'pas de chiffres à 0');
+assert.equal(await ih.textContent('.int-titre'), 'Suivi d\'intervention?', 'pas de « · N »');
+await ih.evaluate(() => window.AP2_DEMO.reseau(false));
+await ih.waitForSelector('.int-carte:has-text("Fiche lue au serveur")');
+assert.equal(await ih.textContent('.int-titre'), 'Suivi d\'intervention· 1?', 'relu au retour du réseau, sans changer de vue');
+await ih.close();
 
 // C12 : l'impression attend les polices et le décodage des images de l'iframe (photos d'une fiche ou d'un CR), 3 s au plus
 const im = await page('bureau', 1280, 'affaires');

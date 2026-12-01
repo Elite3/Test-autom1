@@ -173,6 +173,14 @@
     rpc: function (d, a, x) { return AP2.rpc(d, a, x); }, ui: ui, moi: A.moi || { email: '', role: 'lecture' },
     peut: function (niveau) { return NIVEAUX.indexOf(ctx.moi.role) >= NIVEAUX.indexOf(niveau); },
     aller: function (hash) { if (location.hash === '#' + hash) afficher(); else location.hash = hash; },
+    /**
+     * Comme aller, mais remplace l'adresse au lieu d'en empiler une (redirection d'une entrée de menu vers le projet) :
+     * Retour ne ramène pas sur l'adresse qui redirige, donc on peut toujours quitter l'écran par Retour.
+     */
+    remplacer: function (hash) {
+      if (location.hash !== '#' + hash) history.replaceState(null, '', '#' + hash);
+      afficher();
+    },
     /** Fil d'Ariane : [[libellé, hash?], …] */
     fil: function (items) {
       $('fil').innerHTML = items.map(function (it, i) {
@@ -315,7 +323,27 @@
       v(zone, params, ctx);
       zone.focus({ preventScroll: true });
       window.scrollTo(0, 0);
+      majHautColle();
     }).catch(function (e) { ui.panne(zone, e, afficher); });
+  }
+
+  /**
+   * Bas des barres collées en haut de l'écran (barre haute, onglets du téléphone, menu en haut) : variable --haut-colle
+   * (posée sur body), sous laquelle se collent les en-têtes des modules (v19 Interventions : .header sticky). Exprimée
+   * dans l'échelle de la zone de page (réglage « Aa » : zoom), recalculée au redimensionnement et à chaque réglage.
+   */
+  var hautColle = '';
+  function majHautColle() {
+    var bas = 0;
+    ['.haut', '#onglets', '#lateral'].forEach(function (sel) {
+      var el = document.querySelector(sel);
+      if (!el) return;
+      var cs = getComputedStyle(el), r = el.getBoundingClientRect();
+      if (cs.position !== 'sticky' || cs.display === 'none' || r.width < r.height) return;   // menu latéral en colonne : pas une barre
+      bas = Math.max(bas, (parseFloat(cs.top) || 0) * (parseFloat(cs.zoom) || 1) + r.height);
+    });
+    var z = parseFloat(getComputedStyle($('zone')).zoom) || 1, v = Math.round(bas / z * 100) / 100 + 'px';
+    if (v !== hautColle) { hautColle = v; document.body.style.setProperty('--haut-colle', v); }
   }
 
   function bulleCompte() {
@@ -362,6 +390,9 @@
     $('btn-taille').addEventListener('click', function () { ui.toast(AP2.taille.suivante(), 'info'); });
     window.addEventListener('resize', AP2.taille.appliquer);
     AP2.taille.appliquer();
+    window.addEventListener('resize', majHautColle);
+    if (window.MutationObserver) new MutationObserver(majHautColle).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-c', 'data-s', 'data-p', 'data-d', 'data-n'] });
+    majHautColle();
     $('btn-soleil').addEventListener('click', function () { AP2.soleil.basculer(); });
     AP2.soleil.basculer(AP2.soleil.actif());
     $('btn-forcer').addEventListener('click', function () { forcer(); });

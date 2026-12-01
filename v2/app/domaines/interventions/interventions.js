@@ -22,15 +22,17 @@
   var refusSeul = '';
   document.addEventListener('ap2:affaire', function () { refusSeul = ''; });
   /*
-   * Dernière version de chaque document vue par ce module (clé 'code/prj') : une relecture qui y fait apparaître un
-   * nouveau groupe de n° en double l'annonce une fois, même si elle est arrivée pendant qu'un autre écran était affiché
-   * (v19 annoncerDoublons_ : un doublon réglé puis revenu est annoncé de nouveau).
+   * Dernière version de chaque document vue par ce module (clé 'code/prj'), et son compteur de relectures : une relecture
+   * (écriture venue d'un autre appareil, fusion) qui y fait apparaître un nouveau groupe de n° en double l'annonce une
+   * fois, même si elle est arrivée pendant qu'un autre écran était affiché (v19 annoncerDoublons_ : un doublon réglé puis
+   * revenu est annoncé de nouveau). Une saisie de l'appareil n'annonce rien (v19 : seul apExterneInterv annonce, pas
+   * save) : elle est seulement retenue comme vue.
    */
-  var VUS = {};
-  function annoncerDoublons(cle, doc) {
-    var avant = VUS[cle];
-    VUS[cle] = doc;
-    if (!avant) return;
+  var VUS = {}, RELUS = {};
+  function annoncerDoublons(code, projet, doc) {
+    var cle = code + '/' + projet, avant = VUS[cle], n = M.relectures('interventions', code, projet), dAilleurs = n !== RELUS[cle];
+    VUS[cle] = doc; RELUS[cle] = n;
+    if (!avant || !dAilleurs) return;
     var texte = R.texteNouveauxDoublons(R.nouveauxDoublons(avant, doc));
     if (texte) ui.toast(texte, 'info');
   }
@@ -52,7 +54,7 @@
     var d = lireLocal(DERNIER), tous = projets().sort(function (x, y) { return x.code.localeCompare(y.code) || x.nom.localeCompare(y.nom); }), aff = ctx.affaire();
     var premier = tous.filter(function (p) { return p.code === aff; })[0] || tous[0];
     var cible = d && tous.some(function (p) { return p.cle === d; }) ? d : (premier && premier.cle);
-    if (cible) { ctx.aller('intervention/' + cible); return; }
+    if (cible) { ctx.remplacer('intervention/' + cible); return; }   // Retour ne revient pas sur « interventions »
     ctx.fil([['Interventions']]); ctx.contexte(null);
     zone.innerHTML = ui.entete({ surtitre: 'Interventions', titre: 'Suivi d\'intervention', sousTitre: 'Aucun projet en cours.' }) +
       (ctx.peut('ecriture') ? '<div><button class="btn prim" type="button" id="int-premier-projet">+ Projet</button></div>' : '');
@@ -74,7 +76,7 @@
     ctx.fil([['Interventions', 'interventions'], [code + ' · ' + p.nom]]);
     ctx.contexte({ titre: 'Interventions', libelle: code + ' · ' + p.nom, hash: 'intervention/' + cleP });
 
-    zone.innerHTML = '<div class="vue-interv"><section class="tete-interv">' +
+    zone.innerHTML = '<div class="vue-interv">' +
       '<div class="int-entete"><h1 class="int-titre">Suivi d\'intervention<span class="int-compte" id="int-compte"></span>' +
       '<a class="int-aide" href="#aide/interventions" title="Aide" aria-label="Aide : Interventions">?</a></h1>' +
       '<div class="int-actions">' +
@@ -83,7 +85,7 @@
       (ecr ? '<button class="btn petit prim" type="button" id="int-nouvelle"' + plusTard('T3') + '>+ Intervention</button>' : '') +
       '<button class="btn petit" type="button" id="int-plus" aria-haspopup="true" aria-expanded="false" aria-controls="int-plus-menu" aria-label="Autres actions" title="Autres actions : temps passé">⋯</button>' +
       '<div class="int-plus-menu" id="int-plus-menu" hidden><button class="btn petit" type="button" id="int-stats" aria-label="Temps passé"' + plusTard('T7') + '>📊 Temps passé</button></div>' +
-      '</div></div>' +
+      '</div></div><section class="tete-interv">' +
       '<div class="int-barre-projet"><label class="selecteur-chantier"><span class="sr">Projet</span><select id="int-projet"></select></label>' +
       (ecr ? '<button class="btn petit" type="button" id="int-nouveau-projet">+ Projet</button>' +
         '<button class="btn petit danger" type="button" id="int-archiver"' + plusTard('T3') + '>🗑 Archiver le projet</button>' : '') + '</div>' +
@@ -154,7 +156,8 @@
     });
     function horsMenu(e) {
       if (!ecran.isConnected) { document.removeEventListener('keydown', echap); document.removeEventListener('click', horsMenu); document.removeEventListener('focusin', horsMenu); return; }
-      if (menuPlus.hidden || menuPlus.contains(e.target) || bPlus.contains(e.target)) return;
+      // v19 : tout clic hors de ⋯ ferme, y compris sur une action du menu ; le focus, lui, peut parcourir le menu
+      if (menuPlus.hidden || bPlus.contains(e.target) || (e.type === 'focusin' && menuPlus.contains(e.target))) return;
       fermerPlus(false);
     }
     function echap(e) {
@@ -233,6 +236,12 @@
     }
     /** Quatre chiffres (v19 renderStatsBar) et liste (v19 renderListe), sur la liste filtrée. */
     function peindreListe() {
+      if (!lu) {
+        // C30 : un document illisible n'est pas un document vide (ni « Aucune intervention », ni chiffres à 0)
+        $('#int-chiffres').innerHTML = '';
+        $('#int-liste').innerHTML = erreurLecture ? '<div class="int-vide" role="status">Interventions non lues ' + esc(erreurLecture) + '</div>' : '<div class="chargement" role="status">Chargement…</div>';
+        return;
+      }
       var l = R.filtrer(fiches(), { q: FILTRES.q, site: FILTRES.site, statut: FILTRES.statut, periode: FILTRES.periode }, M.aujourdhui());
       var c = R.chiffres(l), rouge = function (n) { return n ? ' class="int-rouge"' : ''; };
       $('#int-chiffres').innerHTML = '<div class="int-tuile"><b>' + c.n + '</b><span>Interventions</span></div>' +
@@ -240,7 +249,6 @@
         '<div class="int-tuile"><b' + rouge(c.aSuivre) + '>' + c.aSuivre + '</b><span>À suivre</span></div>' +
         '<div class="int-tuile"><b' + rouge(c.alertes) + '>' + c.alertes + '</b><span>Alertes</span></div>';
       var z = $('#int-liste');
-      if (!lu) { z.innerHTML = erreurLecture ? '<div class="int-vide">Interventions non lues : ' + esc(erreurLecture) + '</div>' : '<div class="chargement" role="status">Chargement…</div>'; return; }
       if (!l.length) {
         // v19 : « …, ou colle un JSON depuis ton Gem (📥 IA) » ; l'import IA est reporté (E-T2)
         z.innerHTML = fiches().length ? '<div class="int-vide">Aucune intervention ne correspond à ces filtres.</div>' : '<div class="int-vide"><b>Aucune intervention</b>Ajoute la première.</div>';
@@ -257,22 +265,39 @@
       var sp = JSON.stringify([ctx.affaire(), projets().map(function (x) { return [x.cle, x.nom, x.nomAffaire]; })]);
       if (sp !== sigProjets) { sigProjets = sp; peindreProjets(); }
       var d = M.document('interventions', code, projet);
-      if (!d) return;
+      if (!d) { if (!lu && !enLecture && M.etat().enLigne) lire(); return; }   // non lu avant la coupure : relu au retour du réseau
+      annoncerDoublons(code, projet, d);   // même inchangé : une relecture sans rien de neuf est retenue comme vue
       var s = JSON.stringify(d);
       if (s === signature) return;
       signature = s; doc = d; lu = true;
-      annoncerDoublons(cleP, d);
       peindreDoc();
     }
-    var arret = M.sur(suivre);
-    if (doc) { signature = JSON.stringify(doc); annoncerDoublons(cleP, doc); }
-    else {
-      // affaire hors préchargement : lu au serveur (ou vide hors ligne : un document jamais créé est vide)
-      M.lireDocument('interventions', code, projet).then(function (d) {
-        if (!ecran.isConnected) return;
-        doc = d; lu = true; signature = JSON.stringify(d); annoncerDoublons(cleP, d); peindreDoc();
-      }, function (err) { if (!ecran.isConnected) return; erreurLecture = err.message; peindreListe(); });
+    /** Projet créé sur cet appareil et pas encore envoyé : son document n'existe nulle part ailleurs, il est vraiment vide. */
+    function projetNeuf() {
+      return M.file().some(function (o) { return o.d === 'affaires' && o.a === 'ajouterProjet' && 'prj-' + String(o.id).replace(/^op-/, '') === projet; });
     }
+    /**
+     * Affaire hors préchargement : lu au serveur. Absent de l'appareil et serveur injoignable (hors ligne, ou affaire non
+     * préchargée) : « Interventions non lues », jamais une liste vide (C30) ; relu au retour du réseau.
+     */
+    var enLecture = false;
+    function lire() {
+      enLecture = true;
+      M.lireDocument('interventions', code, projet, true).then(function (d) {
+        enLecture = false;
+        if (!ecran.isConnected) return;
+        doc = d; lu = true; erreurLecture = ''; signature = JSON.stringify(d); annoncerDoublons(code, projet, d); peindreDoc();
+      }, function (err) {
+        enLecture = false;
+        if (!ecran.isConnected) return;
+        erreurLecture = err.code === 'HORS_LIGNE' || err.code === 'RESEAU' ? '(hors ligne : pas chargées avant la coupure).' : ': ' + err.message;
+        peindreListe();
+      });
+    }
+    var arret = M.sur(suivre);
+    if (doc) { signature = JSON.stringify(doc); annoncerDoublons(code, projet, doc); }
+    else if (projetNeuf()) { doc = R.vide(code, projet); lu = true; }
+    else lire();
     peindreDoc();
   }
 
