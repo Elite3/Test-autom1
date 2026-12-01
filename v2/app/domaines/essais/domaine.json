@@ -5,5 +5,5 @@
   "ordre": 7,
   "cibles": ["bureau", "terrain"],
   "routes": ["essais"],
-  "fichiers": { "js": ["essais.js", "essais-point.js", "essais-ia.js", "essais-boucles.js"], "css": ["essais.css"] }
+  "fichiers": { "js": ["essais.js", "essais-point.js", "essais-dossier.js", "essais-ia.js", "essais-boucles.js"], "css": ["essais.css"] }
 }

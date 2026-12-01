@@ -227,3 +227,59 @@ test('essais, préchargement : affaires.tout rend les essais de chaque projet (v
   assert.deepEqual(vus, ['essais:' + PRJ]);
   assert.equal(g.projets[0].essais, null);
 });
+
+test('essais, dépôt du dossier complet (E6) : Essais/Dossier complet, nom v19, même révision le même jour remplacée, autre jour ou autre campagne gardés, ancien d\'un collègue gardé, refus explicites', () => {
+  const env = installe();
+  avecCampagne(env);
+  const n = journal(env).length, rev = lire(env).rev;
+  const dep = x => ess(env, 'deposer', { genre: 'dossier', campagne: 'cmp-ess-c1', campagneNom: 'FAT armoire TE-01', revision: 'B', jour: '2026-12-01', html: '<h1>Dossier</h1><script>alert(1)</script>', ...x });
+  const r1 = dep({});
+  assert.equal(r1.ok, true, r1.message);
+  assert.equal(r1.r.nom, 'essais-FAT-armoire-TE-01-revB-2026-12-01.pdf');
+  const dossier = dossierAff(env, 'Essais', 'Dossier complet');
+  const f1 = dossier.fichiers.find(f => f.id === r1.r.fichier);
+  assert.equal(f1.description, 'autopilot2:essais:' + PRJ + ':cmp-ess-c1');
+  assert.doesNotMatch(String(f1.contenu.contenu || f1.contenu), /<script/, 'scripts retirés');
+  assert.equal(r1.r.avertissement, undefined);
+  assert.deepEqual([lire(env).rev, journal(env).length], [rev, n], 'rien d\'écrit dans le document des campagnes ni au journal');
+  // même révision le même jour (A11) : remplacée ; un autre jour : un autre fichier ; une autre campagne du même nom : non touchée
+  dep({});
+  assert.deepEqual(vivants(dossier).map(f => f.nom), [r1.r.nom], 'rejouable sans doublon');
+  assert.equal(dep({ jour: '2026-12-02' }).r.nom, 'essais-FAT-armoire-TE-01-revB-2026-12-02.pdf');
+  dep({ campagne: 'cmp-autre-c2' });
+  assert.equal(vivants(dossier).length, 3, 'autre jour et campagne homonyme : gardés');
+  // sans révision diffusée (📤 Archiver avant toute diffusion) : « revA » (A12) ; nom long, blancs et interdits
+  assert.equal(dep({ revision: '' }).r.nom, 'essais-FAT-armoire-TE-01-revA-2026-12-01.pdf');
+  assert.equal(dep({ campagneNom: '  Essais  de  la  porte : côté A/B  ' }).r.nom, 'essais-Essais-de-la-porte---côté-A-B-revB-2026-12-01.pdf');
+  assert.equal(dep({ campagneNom: 'x'.repeat(60) }).r.nom, 'essais-' + 'x'.repeat(40) + '-revB-2026-12-01.pdf', '40 caractères du nom');
+  // ancien dossier déposé par un collègue : il reste, le nouveau est créé, la réponse le dit
+  env.script.setProperty('AP2_ROLES', JSON.stringify({ 'tech@exemple.fr': 'ecriture', 'lecteur@exemple.fr': 'lecture' }));
+  env.etat.email = 'tech@exemple.fr';
+  const r3 = dep({});
+  assert.equal(r3.ok, true, r3.message);
+  assert.equal(r3.r.avertissement, 'Ancien PDF laissé dans Dossier complet : seul damien@exemple.fr peut le retirer.');
+  assert.equal(vivants(dossier).filter(f => f.nom === r1.r.nom && f.description.endsWith(':cmp-ess-c1')).length, 2);
+  env.etat.email = 'lecteur@exemple.fr';
+  assert.equal(dep({ jour: '2026-12-04' }).code, 'ACCES', 'rôle lecture : pas de dépôt (relecture seulement)');
+  env.etat.email = 'damien@exemple.fr';
+  // refus
+  assert.equal(dep({ jour: '01/12/2026' }).code, 'SAISIE');
+  assert.equal(dep({ genre: 'fiche' }).code, 'SAISIE');
+  assert.equal(dep({ revision: 'b2' }).code, 'SAISIE');
+  assert.equal(dep({ html: '' }).code, 'SAISIE');
+  assert.match(dep({ html: 'x'.repeat(25 * 1024 * 1024 + 1) }).message, /document trop lourd \(plus de 25 Mo\) : retirer des photos/);
+  env.etat.pdfRefuse = true;
+  const k = dep({ jour: '2026-12-05' });
+  env.etat.pdfRefuse = false;
+  assert.equal(k.code, 'CONVERSION');
+  assert.equal(vivants(dossier).filter(f => /2026-12-05/.test(f.nom)).length, 0, 'conversion refusée : rien de déposé');
+  assert.equal(appel(env, 'essais', 'deposer', { code: '24-117', projet: 'prj-inconnu-x', genre: 'dossier', jour: '2026-12-01', html: '<p>x</p>' }).code, 'ABSENT');
+  const aff = appel(env, 'affaires', 'lire', { code: '24-117' }).r;
+  appel(env, 'affaires', 'archiverProjet', { code: '24-117', rev: aff.rev, projet: PRJ, op: 'op-arch-traitement' });
+  const a = dep({ jour: '2026-12-06' });
+  assert.deepEqual([a.code, a.message], ['ARCHIVE', 'le projet « TRAITEMENT » est archivé : rien n’est déposé dans le Drive'], 'projet archivé : pas de dépôt (v19)');
+  // la même route existe dans Bureau
+  const b = installe('bureau');
+  avecCampagne(b);
+  assert.equal(ess(b, 'deposer', { genre: 'dossier', campagneNom: 'FAT', revision: 'A', jour: '2026-12-01', html: '<p>x</p>' }).ok, true);
+});

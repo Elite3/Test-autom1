@@ -3184,6 +3184,45 @@ const piege = await im.evaluate(async () => {
 });
 assert.equal(piege.pwn, undefined, 'aucun script exécuté : ' + JSON.stringify(piege));
 assert.deepEqual(piege.vus.map(v => v[0]), [0, 0, 0], 'aucun élément ajouté au document imprimé : ' + JSON.stringify(piege));
+// Essais E6, banc R7 (Q2) : dans le cadre caché 0 × 0 de imprimerPuis, la pagination du dossier (AP2.essaisDocs.paginer,
+// v19 essaisPaginer_) remplit la colonne Page du sommaire AVANT print() (o.avant), avec les mêmes n° qu'un cadre visible :
+// le dossier s'imprime donc par le cadre caché, pas par une fenêtre (repli v19 non nécessaire)
+const banc = await im.evaluate(async () => {
+  const lignes = (n) => Array.from({ length: n }, (_, i) => '<p>Ligne ' + i + ' de l\'étude préliminaire, assez longue pour occuper une ligne de la page imprimée.</p>').join('');
+  const html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>@page{size:A4;margin:18mm 15mm 20mm}body{font:11pt sans-serif;margin:0}.page-break{page-break-before:always}@media screen{body{width:180mm;margin:0 auto}}</style></head><body>' +
+    '<div class="pdf-cover"><h1>Couverture</h1></div>' +
+    '<section class="pdf-sommaire page-break"><table>' + ['pt-1', 'pt-2', 'pt-3'].map(id => '<tr><td class="som-page" id="som-page-' + id + '">—</td></tr>').join('') + '</table></section>' +
+    '<section class="pdf-point page-break" data-ref="pt-1">' + lignes(60) + '</section>' +
+    '<section class="pdf-point page-break" data-ref="pt-2">' + lignes(5) + '</section><section class="pdf-point page-break" data-ref="pt-3">' + lignes(5) + '</section></body></html>';
+  const vus = [], cases = d => ['pt-1', 'pt-2', 'pt-3'].map(id => d.getElementById('som-page-' + id).textContent);
+  new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(n => {
+    if (n.tagName === 'IFRAME') n.contentWindow.print = () => vus.push({ cases: cases(n.contentDocument), largeur: n.offsetWidth });
+  }))).observe(document.body, { childList: true });
+  let pages = null;
+  await AP2.chantierUI.imprimerPuis(html, { avant: d => { pages = AP2.essaisDocs.paginer(d, 20); } });
+  // le même document dans un cadre visible de 900 px : mêmes n° (la largeur vient de la feuille de style, 180 mm)
+  const f = document.createElement('iframe'); f.style.cssText = 'width:900px;height:900px'; document.body.appendChild(f);
+  f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+  await new Promise(ok => setTimeout(ok, 200));
+  const visibles = AP2.essaisDocs.paginer(f.contentDocument, 20); f.remove();
+  // sans o.avant : la colonne reste « — » (la v19 la remplissait 150 ms après les polices : trop tard pour le cadre caché)
+  await AP2.chantierUI.imprimerPuis(html);
+  // o.avant qui lève : rien n'est imprimé, la promesse est rejetée avec son erreur
+  let refus = '';
+  await AP2.chantierUI.imprimerPuis(html, { avant: () => { throw new Error('mise en page impossible'); } }).catch(e => { refus = e.message; });
+  // mettreEnPage (📤 Archiver) : même mise en page, sans print()
+  const archive = await AP2.chantierUI.mettreEnPage(html, d => AP2.essaisDocs.paginer(d, 18));
+  return { vus, pages, visibles, refus, archive, cadres: document.querySelectorAll('iframe').length };
+});
+assert.equal(banc.vus.length, 2, 'deux impressions (la 3e a levé avant print) : ' + JSON.stringify(banc));
+assert.equal(banc.vus[0].largeur, 0, 'cadre caché 0 × 0');
+assert.equal(banc.vus[0].cases[0], '3', 'P001 après la couverture et le sommaire : ' + JSON.stringify(banc));
+assert.ok(Number(banc.vus[0].cases[1]) > Number(banc.vus[0].cases[0]) + 1, 'le 2e point, après un 1er point long, est plus loin : ' + JSON.stringify(banc));
+assert.deepEqual(banc.vus[0].cases, Object.values(banc.pages).map(String), 'colonne Page remplie AVANT print()');
+assert.deepEqual(banc.pages, banc.visibles, 'mêmes n° que dans un cadre visible');
+assert.deepEqual(banc.vus[1].cases, ['—', '—', '—'], 'sans o.avant, rien n\'est calculé avant print()');
+assert.equal(banc.refus, 'mise en page impossible');
+assert.equal(banc.archive['pt-1'], 3, 'mise en page sans impression : ' + JSON.stringify(banc.archive));
 await im.close();
 
 // Interventions T7 (v19 renderStats, exportMarkdown, exportRex, exportCsv, exporterSauvegarde_, fusionnerPerProjet_) :
@@ -3511,22 +3550,11 @@ await im.close();
   assert.deepEqual(await e.$$eval('#ess-actions > *:not(.ess-plus-menu)', l => l.map(x => x.textContent.trim())), ['⚡ Essais de boucles', '✍ Relevé à la main', '📚 Dossier complet', '?', '⋯']);
   assert.deepEqual(await e.$$eval('#ess-actions > [data-tranche]', l => l.map(x => [x.getAttribute('aria-disabled'), x.title, x.getAttribute('aria-label')])), [
     ['true', 'Arrive avec la tranche E8', 'Importer le CSV d\'une campagne d\'essais de boucles : une fiche par écart, un récapitulatif nommé pour les conformes'],
-    ['true', 'Arrive avec la tranche E8', 'Relever les boucles à la main, repère par repère — même contrôle et mêmes fiches que l\'import'],
-    ['true', 'Arrive avec la tranche E6', 'Dossier complet avec toutes les preuves — pour diffusion (la révision monte) ou pour relecture (elle reste)'],
-    ['true', 'Arrive avec la tranche E6', 'Aide : dossier PDF']]);
-  // son « ? » : grisé comme 📚 tant que la section d'aide « essais-dossier » n'existe pas (E6) ; un appui le dit, sans partir
-  assert.deepEqual(await e.$eval('#ess-actions > .ess-aide', a => [a.getAttribute('aria-disabled'), a.dataset.tranche, a.title]), ['true', 'E6', 'Arrive avec la tranche E6']);
-  const avantAide = e.url();
-  await e.click('#ess-actions > .ess-aide', { force: true });
-  await e.waitForSelector('.toast:has-text("Arrive avec la tranche E6")');
-  assert.equal(e.url(), avantAide, '« ? » du dossier : on reste sur la page');
-  // ni adresse ni onglet : un clic milieu (auxclick) ou « ouvrir dans un nouvel onglet » n'ont rien à ouvrir avant E6
-  assert.equal(await e.$eval('#ess-actions > .ess-aide', a => a.tagName + ' ' + a.hasAttribute('href')), 'BUTTON false');
-  const nPages = e.context().pages().length;
-  await e.click('#ess-actions > .ess-aide', { button: 'middle', force: true });
-  await e.waitForTimeout(300);
-  assert.equal(e.context().pages().length, nPages, '« ? » du dossier : un clic milieu n\'ouvre aucun onglet');
-  assert.equal(e.url(), avantAide);
+    ['true', 'Arrive avec la tranche E8', 'Relever les boucles à la main, repère par repère — même contrôle et mêmes fiches que l\'import']]);
+  // 📚 actif depuis E6 (title v19) ; son « ? » mène à la section « essais-dossier » de l'aide
+  assert.deepEqual(await e.$eval('#ess-dossier', b => [b.tagName, b.getAttribute('aria-disabled'), b.dataset.tranche, b.title]),
+    ['BUTTON', null, undefined, 'Dossier complet avec toutes les preuves — pour diffusion (la révision monte) ou pour relecture (elle reste)']);
+  assert.deepEqual(await e.$eval('#ess-actions > .ess-aide', a => [a.tagName, a.getAttribute('href'), a.getAttribute('aria-label'), a.getAttribute('aria-disabled')]), ['A', '#aide/essais/essais-dossier', 'Aide : dossier PDF', null]);
   await e.click('#ess-actions .ess-boucles', { force: true });   // aria-disabled : Playwright le croit inactif, le doigt non
   await e.waitForSelector('.toast:has-text("Arrive avec la tranche E8")');
   assert.equal(await fileVide(), 0, 'un geste grisé n\'écrit rien');
@@ -3538,7 +3566,8 @@ await im.close();
     ['↓ Importer', 'E7', 'Importer une sauvegarde'], ['↑ Exporter', 'E7', 'Exporter une sauvegarde JSON'],
     ['🤖 IA', 'E7', 'Préparer une campagne avec une IA : copier le prompt, coller sa réponse, importer'],
     ['⚠ Punch list', undefined, null],
-    ['📤 Archiver', 'E6', 'Déposer ce dossier dans le Drive du projet']]);
+    ['📤 Archiver', undefined, null]]);
+  assert.equal(await e.getAttribute('#ess-archiver-dossier', 'title'), 'Déposer ce dossier dans le Drive du projet', '📤 actif depuis E6 (title v19)');
   assert.equal(await e.evaluate(() => document.activeElement.textContent), '↓ Importer', 'focus sur la 1re action');
   await e.keyboard.press('Escape');
   assert.equal(await e.isVisible('#ess-plus-menu'), false);
@@ -3971,6 +4000,18 @@ await im.close();
   await l.click('#ess-plus');
   assert.deepEqual(await l.$$eval('#ess-plus-menu .btn', x => x.map(b => b.textContent)), ['↑ Exporter', '⚠ Punch list']);
   await l.keyboard.press('Escape');
+  // 📚 (E6) : « 👁 Pour relecture » seul (ni diffusion ni 📤 Archiver) ; la case vaut pour l'impression, sans être écrite
+  await l.click('#ess-dossier');
+  await l.waitForSelector('.modale.ess-dr-boite');
+  assert.deepEqual(await l.$$eval('.ess-dr-choix b', x => x.map(b => b.textContent)), ['👁 Pour relecture']);
+  assert.equal(await l.evaluate(() => document.activeElement.dataset.dr), 'relecture', 'focus sur le seul choix');
+  await l.evaluate(() => { window.__imprimes = []; AP2.chantierUI.imprimerPuis = h => { window.__imprimes.push(h); return Promise.resolve(); }; });
+  await l.uncheck('#ess-dr-inter');
+  await l.click('.ess-dr-choix');
+  await l.waitForFunction(() => window.__imprimes.length === 1);
+  assert.match(await l.evaluate(() => window.__imprimes[0]), /<div class="pdf-relecture">/);
+  assert.doesNotMatch(await l.evaluate(() => window.__imprimes[0]), /<div class="pdf-intercalaire"/, 'case décochée : sans intercalaires');
+  await l.waitForSelector('.depot-bandeau.info');
   await l.click('.ess-puce:has-text("Validés")');
   assert.equal(await l.locator('.ess-carte').count(), 1);
   await l.click('.ess-carte');
@@ -5088,6 +5129,222 @@ await im.close();
   assert.equal(await v.evaluate(() => location.hash), '#essais/' + P.code + '/' + P.projet + '/' + P.cmp + '/' + P.pt);
   await v.waitForSelector('.ess-point[data-point="' + P.pt + '"]');
   await v.close();
+}
+// Essais E6 (v19 dossierChoisir E:6047, generatePDF E:6173, archiverDossier E:6011 ; plan § 4.2) : boîte 📚 (ordre, focus,
+// Annuler / Échap / voile sans rien écrire, case mémorisée au choix), préparation des photos (2e geste ignoré), photos
+// introuvables (Annuler : rien ; « (la révision monte) » seulement pour une diffusion : K5), diffusion → pages du sommaire
+// remplies AVANT print() dans le cadre caché, op `reviser` APRÈS l'impression (K2), dépôt du dossier paginé (X8, bandeau
+// vert) ; impression refusée → rien d'écrit ni déposé ; relecture → bandeau 8 s sans dépôt ; 📤 Archiver sans monter (A12 :
+// revA) ; hors ligne → file puis dépôt ; deux diffusions concurrentes → doublon dit dans la boîte (X9)
+{
+  const e = await page('bureau', 1280, 'essais');
+  await e.waitForSelector('#ess-projet');
+  await e.selectOption('#ess-projet', { label: '24-117 · TRAITEMENT EAUX' });
+  await e.waitForSelector('.ess-carte');
+  const [, CODE, PRJ] = /#essais\/([^/]+)\/([^/]+)$/.exec(e.url());
+  const camp = (nom = 'FAT armoire TE-01') => e.evaluate(([c, p, n]) => Essais_.lire({ code: c, projet: p }).campagnes.find(x => x.nom === n), [CODE, PRJ, nom]);
+  const dossiers = () => e.evaluate(() => {
+    const racine = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('AP2_RACINE_ID'));
+    try { return racine.getFoldersByName('Affaires').next().getFoldersByName('24-117').next().getFoldersByName('Essais').next().getFoldersByName('Dossier complet').next().f.filter(f => !f.corbeille).map(f => ({ nom: f.nom, c: String(f.c), desc: f.description })); } catch (x) { return []; }
+  });
+  const synchro = () => e.waitForFunction(() => !AP2.magasin.file().length, null, { timeout: 10000 });
+  const JOUR = await e.evaluate(() => ESSAIS_.jourLocal()), JP = await e.evaluate(() => ESSAIS_.jourParis());
+  const MOI = await e.evaluate(() => AP2_AMORCE.moi.email);
+  const fmt = j => j.slice(8) + '/' + j.slice(5, 7) + '/' + j.slice(0, 4);
+  const BOITE = '.modale.ess-dr-boite';
+  // une photo présente (sur Drive seulement : lue au serveur) dans l'étude de P001, une introuvable (fichier absent) dans P003
+  await e.evaluate(async ([c, p, png]) => {
+    const jpg = await AP2.photos.reduire('data:image/png;base64,' + png, 1400);
+    const d = Essais_.lire({ code: c, projet: p }), k = d.campagnes.find(x => x.nom === 'FAT armoire TE-01');
+    Essais_.envoyerPhoto({ code: c, projet: p, rev: d.rev, op: 'op-e6-photo01', id: k.points[0].id, legende: 'Coup de poing en façade', donnees: jpg }, { email: AP2_AMORCE.moi.email });
+    const dossier = Affaires_.dossierDe_(c), nom = 'essais-' + p + '.json', lu = Stockage_.lireJson(dossier, nom);
+    lu.doc.campagnes.find(x => x.nom === 'FAT armoire TE-01').points[2].etude.photos.push({ id: 'pho-e6-absente', legende: 'Bornier M-12', fichier: 'fichier-disparu', par: AP2_AMORCE.moi.email, le: new Date().toISOString() });
+    lu.doc.rev++;
+    Stockage_.ecrireJson(dossier, nom, lu.doc, lu.fichier);
+    await AP2.magasin.rafraichir();
+  }, [CODE, PRJ, IMG64]);
+  // impression : le vrai cadre caché ; print() intercepté (contenu, colonne Page, révision du serveur et file à cet instant)
+  await e.evaluate(([c, p]) => {
+    window.__imprimes = []; window.__refus = false;
+    new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(n => {
+      if (n.tagName !== 'IFRAME') return;
+      n.contentWindow.print = () => {
+        const d = n.contentDocument, k = Essais_.lire({ code: c, projet: p }).campagnes.find(x => x.nom === 'FAT armoire TE-01');
+        window.__imprimes.push({ html: '<!DOCTYPE html>' + d.documentElement.outerHTML, pages: [...d.querySelectorAll('.som-page')].map(x => x.textContent), largeur: n.offsetWidth,
+          revServeur: k.revision || '', reviserEnFile: AP2.magasin.file().filter(o => o.x && o.x.operation === 'reviser').length });
+        if (window.__refus) throw new Error('refusée');
+      };
+    }))).observe(document.body, { childList: true });
+  }, [CODE, PRJ]);
+  const imprimes = () => e.evaluate(() => window.__imprimes.length);
+
+  // la boîte (v19 #dr-boite) : titre, révision en vigueur, 📤 puis 👁, case cochée, Annuler ; focus sur « 📤 Pour diffusion »
+  await e.click('#ess-dossier');
+  await e.waitForSelector(BOITE);
+  assert.equal(await e.textContent(BOITE + ' > header'), '📚 Dossier complet — FAT armoire TE-01');
+  assert.equal(await e.textContent(BOITE + ' .ess-dr-etat'), 'Aucune révision diffusée pour l’instant.');
+  assert.deepEqual(await e.$$eval(BOITE + ' .ess-dr-choix', l => l.map(x => [x.querySelector('b').textContent, x.querySelector('span').textContent])), [
+    ['📤 Pour diffusion', 'Le dossier passe en révision A, datée d’aujourd’hui. C’est la version à fournir.'],
+    ['👁 Pour relecture', 'La révision ne bouge pas. Le document porte « Relecture — non diffusé » et sa date d’impression.']]);
+  assert.equal(await e.evaluate(() => document.activeElement.dataset.dr), 'diffusion', 'focus sur « 📤 Pour diffusion »');
+  assert.equal(await e.textContent(BOITE + ' .ess-dr-opt'), ' Pages intercalaires (avant la conclusion et le plan d’actions)');
+  assert.equal(await e.isChecked('#ess-dr-inter'), true);
+  assert.deepEqual(await e.$$eval(BOITE + ' footer .btn', l => l.map(x => x.textContent)), ['Annuler']);
+  assert.equal(await e.evaluate(() => document.querySelector('.ess-dr-boite').getBoundingClientRect().width), 520, '520 px');
+  await shot(e, '32-essais-e6-boite');
+  // Annuler, Échap, le voile : fermée, rien d'écrit (la case décochée n'est retenue qu'au choix d'une impression)
+  await e.uncheck('#ess-dr-inter');
+  await e.click(BOITE + ' footer .btn');
+  await e.waitForSelector(BOITE, { state: 'detached' });
+  await e.click('#ess-dossier');
+  await e.keyboard.press('Escape');
+  await e.waitForSelector(BOITE, { state: 'detached' });
+  await e.click('#ess-dossier');
+  await e.mouse.click(5, 5);
+  await e.waitForSelector(BOITE, { state: 'detached' });
+  assert.deepEqual([await e.evaluate(() => AP2.magasin.file().length), await imprimes()], [0, 0], 'Annuler, Échap, voile : rien d\'écrit ni imprimé');
+
+  // 👁 relecture, case décochée : retenue pour la campagne ; photos en préparation (dans la boîte, aria-busy), 2e geste ignoré
+  await e.evaluate(() => { const l = AP2.photos.lire; window.__photos = null; window.__lire = l; AP2.photos.lire = (...a) => new Promise(ok => { const f = () => l(...a).then(ok); if (window.__photos === true) f(); else (window.__enAttente = window.__enAttente || []).push(f); }); });
+  await e.click('#ess-dossier');
+  await e.uncheck('#ess-dr-inter');
+  await e.click(BOITE + ' [data-dr="relecture"]');
+  await e.waitForSelector(BOITE + ' .corps[aria-busy="true"] .ess-dr-prep');
+  assert.equal(await e.textContent(BOITE + ' .ess-dr-prep'), 'Préparation du dossier… récupération des photos.');
+  await e.evaluate(() => document.querySelector('#ess-dossier').click());   // sous le voile : un 2e geste (clavier, double appui)
+  await e.waitForTimeout(200);
+  assert.equal(await e.locator('.modale').count(), 1, 'un seul dossier à la fois : le 2e geste est ignoré');
+  await e.evaluate(() => { window.__photos = true; (window.__enAttente || []).forEach(f => f()); });
+  // P003 : photo introuvable → question v19, sans « (la révision monte) » (relecture : K5) ; Annuler → rien d'imprimé
+  await e.waitForSelector('.modale header:text-is("Photos introuvables")');
+  assert.equal(await e.textContent('.modale .corps'), '1 photo du dossier est introuvable (ni sur cet appareil ni sur Drive) : points P003.Le dossier sortira avec la mention « Photo non disponible » à leur place.OK : continuer.  Annuler : rien n’est modifié, tu peux réessayer plus tard.');
+  assert.equal(await e.$eval('.modale .corps', x => x.innerHTML), '<p>1 photo du dossier est introuvable (ni sur cet appareil ni sur Drive) : points P003.<br>Le dossier sortira avec la mention « Photo non disponible » à leur place.</p><p>OK : continuer.  Annuler : rien n’est modifié, tu peux réessayer plus tard.</p><div class="message-erreur" hidden=""></div>', 'lignes et paragraphes v19');
+  await e.click('.modale button:text-is("Annuler")');
+  await synchro();
+  assert.equal(await imprimes(), 0, 'Annuler : rien d\'imprimé');
+  const c0 = await camp();
+  assert.deepEqual([c0.intercalaires, c0.revision || '', (c0.revisions || []).length], [false, '', 0], 'la case est retenue (v19 saveState au choix) ; la révision ne bouge pas');
+
+  // 📤 diffusion : question avec « (la révision monte) » ; OK → pages remplies avant print(), sans intercalaires (case), photo
+  // présente lue au serveur, l'absente « Photo non disponible — Bornier M-12 » ; reviser écrit APRÈS ; dossier paginé déposé
+  await e.click('#ess-dossier');
+  assert.equal(await e.isChecked('#ess-dr-inter'), false, 'case retenue');
+  await e.click(BOITE + ' [data-dr="diffusion"]');
+  await e.waitForSelector('.modale header:text-is("Photos introuvables")');
+  assert.match(await e.textContent('.modale .corps'), /OK : continuer \(la révision monte\)\.  Annuler : rien n’est modifié/);
+  await e.click('.modale button:text-is("OK")');
+  await e.waitForFunction(() => window.__imprimes.length === 1);
+  let im = await e.evaluate(() => window.__imprimes[0]);
+  assert.equal(im.largeur, 0, 'cadre caché');
+  assert.equal(im.pages.length, 8);
+  assert.ok(im.pages.every(x => /^\d+$/.test(x)) && Number(im.pages[1]) > Number(im.pages[0]), 'colonne Page remplie avant print() : ' + im.pages);
+  assert.deepEqual([im.revServeur, im.reviserEnFile], ['', 0], 'à l\'impression, la révision n\'est pas encore écrite (K2)');
+  assert.match(im.html, /<span class="pdf-rev">Rév\. A — /);
+  assert.doesNotMatch(im.html, /<div class="pdf-intercalaire"/, 'case décochée : sans intercalaires');
+  assert.match(im.html, /Photo non disponible — Bornier M-12/);
+  assert.match(im.html, /<img src="data:image\/(jpeg|png);base64,[^"]+" alt="">\s*<div class="pdf-img-caption">Coup de poing en façade<\/div>/, 'photo lue au serveur (pas sur l\'appareil)');
+  await e.waitForSelector('.depot-bandeau.ok');
+  const NOM_A = 'essais-FAT-armoire-TE-01-revA-' + JOUR + '.pdf';
+  assert.equal(await e.textContent('.depot-bandeau.ok span'), '✓ PDF déposé dans Essais/Dossier complet (' + NOM_A + ')');
+  await synchro();
+  let c = await camp();
+  assert.deepEqual([c.revision, c.revisionDate, c.revisions.length, c.revisions[0].de, c.revisions[0].a, !!c.revisions[0].doublon], ['A', JP, 1, '', 'A', false], 'une seule écriture : reviser');
+  let dep = await dossiers();
+  assert.deepEqual(dep.map(f => [f.nom, f.desc]), [[NOM_A, 'autopilot2:essais:' + PRJ + ':' + c.id]]);
+  assert.doesNotMatch(dep[0].c, /<script/i, 'scripts retirés');
+  assert.doesNotMatch(dep[0].c, /id="som-page-[^"]+">—</, 'X8 : colonne Page remplie dans le PDF déposé');
+  assert.match(dep[0].c, new RegExp('id="som-page-' + c.points[0].id + '">' + im.pages[0] + '<'));
+  await e.waitForSelector('#ess-rev:has-text("Rév. A")');
+  await e.click('.depot-bandeau .depot-fermer');
+  // capture : le dossier tel qu'imprimé (colonne Page remplie)
+  const vue = await b.newPage({ viewport: { width: 900, height: 1200 } });
+  await vue.setContent(im.html);
+  await shot(vue, '33-essais-e6-dossier-imprime');
+  await vue.close();
+
+  // impression refusée : message v19, rien d'écrit ni déposé
+  await e.evaluate(() => { window.__refus = true; });
+  await e.click('#ess-dossier');
+  assert.equal(await e.textContent(BOITE + ' .ess-dr-etat'), 'Révision en vigueur : A du ' + fmt(JP));
+  await e.click(BOITE + ' [data-dr="diffusion"]');
+  await e.click('.modale button:text-is("OK")');
+  await e.waitForSelector('.modale .corps:has-text("Impression refusée par le navigateur.")');
+  assert.equal(await e.innerText('.modale .corps'), 'Impression refusée par le navigateur. Rien n’a été modifié (la révision du dossier n’a pas bougé).');
+  await e.click('.modale button:text-is("OK")');
+  await e.waitForTimeout(300);
+  assert.deepEqual([await e.evaluate(() => AP2.magasin.file().length), (await camp()).revision, (await dossiers()).length, await e.locator('.depot-bandeau').count()], [0, 'A', 1, 0], 'refus : rien d\'écrit ni déposé');
+  await e.evaluate(() => { window.__refus = false; });
+
+  // 👁 relecture : « Relecture — non diffusé », révision inchangée, rien de déposé, bandeau ℹ 8 s
+  await e.click('#ess-dossier');
+  await e.click(BOITE + ' [data-dr="relecture"]');
+  await e.click('.modale button:text-is("OK")');
+  await e.waitForFunction(() => window.__imprimes.length === 3);
+  im = await e.evaluate(() => window.__imprimes[2]);
+  assert.match(im.html, /<div class="pdf-relecture">/);
+  assert.match(im.html, new RegExp('<span class="pdf-rev">Rév\\. A · relecture du ' + fmt(JP).replace(/\//g, '\\/') + '</span>'));
+  await e.waitForSelector('.depot-bandeau.info');
+  assert.equal(await e.textContent('.depot-bandeau.info span'), 'ℹ Copie de relecture : non déposée dans le Drive (seul un dossier pour diffusion va dans Essais/Dossier complet).');
+  await e.waitForSelector('.depot-bandeau.info', { state: 'detached', timeout: 10000 });
+  assert.deepEqual([await e.evaluate(() => AP2.magasin.file().length), (await camp()).revision, (await dossiers()).length], [0, 'A', 1], 'relecture : ni révision ni dépôt');
+
+  // 📤 Archiver (⋯) : sans impression ni révision ; même nom le même jour → remplace le dépôt de la diffusion (A11)
+  await e.click('#ess-plus');
+  await e.click('#ess-archiver-dossier');
+  await e.waitForSelector('.modale header:text-is("Photos introuvables")');
+  assert.match(await e.textContent('.modale .corps'), /OK : continuer\.  Annuler/, 'archive : la révision ne monte pas (K5)');
+  await e.click('.modale button:text-is("OK")');
+  await e.waitForSelector('.depot-bandeau.ok');
+  assert.equal(await e.textContent('.depot-bandeau.ok span'), '✓ PDF déposé dans Essais/Dossier complet (' + NOM_A + ')');
+  assert.equal(await imprimes(), 3, 'archive : rien d\'imprimé');
+  dep = await dossiers();
+  assert.equal(dep.length, 1, 'même révision, même jour : remplacé');
+  assert.match(dep[0].c, /<span class="pdf-rev">Rév\. A — /);
+  assert.doesNotMatch(dep[0].c, /id="som-page-[^"]+">—</, 'archive paginée sans impression');
+  assert.equal((await camp()).revision, 'A');
+  await e.click('.depot-bandeau .depot-fermer');
+  // campagne jamais diffusée : « revA » et couverture « Rév.  — » (A12, comme la v19)
+  await e.selectOption('#ess-campagne', { label: 'SAT poste de relevage' });
+  await e.waitForSelector('.ess-vide');
+  await e.click('#ess-plus');
+  await e.click('#ess-archiver-dossier');
+  await e.waitForSelector('.depot-bandeau.ok:has-text("essais-SAT-poste-de-relevage-revA-' + JOUR + '.pdf")');
+  assert.match((await dossiers()).find(f => /SAT/.test(f.nom)).c, /<span class="pdf-rev">Rév\.  — <\/span>/);
+  assert.equal((await camp('SAT poste de relevage')).revision || '', '');
+  await e.click('.depot-bandeau .depot-fermer');
+  await e.selectOption('#ess-campagne', { label: 'FAT armoire TE-01 — Métropole de Lyon' });
+  await e.waitForSelector('.ess-carte');
+
+  // hors ligne : imprimé, reviser en file, dossier gardé (bandeau rouge) ; au retour du réseau : révision B et dépôt
+  await e.evaluate(() => window.AP2_DEMO.reseau(true));
+  await e.click('#ess-dossier');
+  await e.click(BOITE + ' [data-dr="diffusion"]');
+  await e.waitForSelector('.modale header:text-is("Photos introuvables")');
+  await e.click('.modale button:text-is("OK")');
+  await e.waitForSelector('.depot-bandeau.ko');
+  const NOM_B = 'essais-FAT-armoire-TE-01-revB-' + JOUR;
+  assert.equal(await e.textContent('.depot-bandeau.ko span'), '⚠ « ' + NOM_B + ' » pas encore déposé dans Essais/Dossier complet : hors ligne. Gardé sur cet appareil, renvoyé tout seul au retour du réseau.');
+  assert.deepEqual(await e.evaluate(() => AP2.magasin.file().map(o => [o.d, o.x.operation, o.x.de, o.x.a])), [['essais', 'reviser', 'A', 'B']]);
+  assert.equal((await camp()).revision, 'A', 'rien au serveur hors ligne');
+  await e.waitForSelector('#ess-rev:has-text("Rév. B")');
+  // un collègue diffuse lui aussi B → C au serveur pendant que cet appareil, hors ligne, diffuse B → C
+  await e.evaluate(([c, p]) => {
+    const d = Essais_.lire({ code: c, projet: p }), k = d.campagnes.find(x => x.nom === 'FAT armoire TE-01');
+    PropertiesService.getScriptProperties().setProperty('AP2_ROLES', JSON.stringify({ 'collegue@exemple.fr': 'ecriture' }));
+    Essais_.appliquer({ code: c, projet: p, rev: d.rev, op: 'op-e6-collegue-b', operation: 'reviser', campagne: k.id, de: 'A', a: 'B', date: ESSAIS_.jourParis() }, { email: 'collegue@exemple.fr' });
+  }, [CODE, PRJ]);
+  await e.evaluate(() => window.AP2_DEMO.reseau(false));
+  await e.waitForSelector('.depot-bandeau.ok:has-text("' + NOM_B + '.pdf")', { timeout: 8000 });
+  await synchro();
+  c = await camp();
+  assert.deepEqual([c.revision, c.revisions.map(r => [r.a, r.par, !!r.doublon])], ['B', [['A', MOI, false], ['B', 'collegue@exemple.fr', false], ['B', MOI, true]]], 'jamais renumérotée : la 2e diffusion de B est notée doublon');
+  assert.ok((await dossiers()).some(f => f.nom === NOM_B + '.pdf'));
+  // X9 : la boîte le dit
+  await e.click('#ess-dossier');
+  assert.equal(await e.textContent(BOITE + ' .ess-dr-doublon'), '⚠ La révision B a été diffusée deux fois (le ' + fmt(JP) + ' par collegue@exemple.fr, le ' + fmt(JP) + ' par ' + MOI + ').');
+  assert.match(await e.textContent(BOITE + ' .ess-dr-diff span'), /passe en révision C,/);
+  await e.keyboard.press('Escape');
+  await e.close();
 }
 {
   // téléphone 390 px : plan d'actions déplié sans débordement, cibles de 44 px

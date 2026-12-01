@@ -9,7 +9,7 @@
      📚 Dossier complet (+ ?) — ces deux derniers seulement si une campagne est ouverte (A1) —, ⋯ (↓ Importer, ↑ Exporter,
      🤖 IA, ⚠ Punch list, 📤 Archiver ; v19 plusBascule_ : focus sur la 1re action, Échap rend le focus à ⋯, clic ou focus
      ailleurs ferme). Les gestes des tranches à venir sont là, grisés (« Arrive avec la tranche En », l'infobulle v19 dans
-     aria-label).
+     aria-label). 📚 et 📤 Archiver (E6) : essais-dossier.js.
    - Barre projet (sélecteur commun avec le Suivi et les Interventions, + Nouveau projet, 🗑 Archiver projet : libellés v19 des Essais), barre campagne
      (select trié « Nom — Client », + Nouvelle campagne, badge de révision, 🗑 Supprimer campagne → la 1re restante par
      création, A15).
@@ -245,11 +245,9 @@
     function htmlActions(c) {
       return (ecr ? bientot('E8', '⚡<span class="ess-lib"> Essais de boucles</span>', 'Importer le CSV d\'une campagne d\'essais de boucles : une fiche par écart, un récapitulatif nommé pour les conformes', 'ess-boucles') : '') +
         (ecr && c ? bientot('E8', '✍<span class="ess-lib"> Relevé à la main</span>', 'Relever les boucles à la main, repère par repère — même contrôle et mêmes fiches que l\'import', 'ess-releve') : '') +
-        (c ? bientot('E6', '📚<span class="ess-lib"> Dossier complet</span>', 'Dossier complet avec toutes les preuves — pour diffusion (la révision monte) ou pour relecture (elle reste)', 'ess-dossier') +
-          // son « ? » aussi, tant que la section d'aide « essais-dossier » n'existe pas (elle arrive avec E6) : sinon il
-          // ouvrirait en silence le haut du chapitre Essais. Un <button> sans adresse (pas <a href>) : un clic milieu ou
-          // « ouvrir dans un nouvel onglet » n'ont rien à ouvrir. En E6 : <a class="ess-aide" href="#aide/essais/essais-dossier">
-          '<button class="ess-aide" type="button" aria-disabled="true" data-tranche="E6" title="Arrive avec la tranche E6" aria-label="Aide : dossier PDF">?</button>' : '') +
+        // 📚 (E6, essais-dossier.js) : aussi au rôle lecture, qui n'y trouve que « 👁 Pour relecture » ; son « ? » mène à la section de l'aide
+        (c ? '<button class="btn petit ess-dossier" type="button" id="ess-dossier" title="Dossier complet avec toutes les preuves — pour diffusion (la révision monte) ou pour relecture (elle reste)">📚<span class="ess-lib"> Dossier complet</span></button>' +
+          '<a class="ess-aide" href="#aide/essais/essais-dossier" title="Aide" aria-label="Aide : dossier PDF">?</a>' : '') +
         // title v19 sans « historique, pièces » tant qu'ils sont reportés (il dirait faux, plan § 7)
         '<button class="btn petit" type="button" id="ess-plus" aria-haspopup="true" aria-expanded="false" aria-controls="ess-plus-menu" aria-label="Autres actions" title="Autres actions : importer, exporter, IA, punch list, archiver">⋯</button>' +
         '<div class="ess-plus-menu" id="ess-plus-menu" hidden>' +
@@ -257,7 +255,7 @@
         bientot('E7', '↑ Exporter', 'Exporter une sauvegarde JSON') +
         (ecr ? bientot('E7', '🤖 IA', 'Préparer une campagne avec une IA : copier le prompt, coller sa réponse, importer') : '') +
         (c ? '<button class="btn petit" type="button" id="ess-punch" title="Ce qui reste à lever : points rejetés ou sous réserve, observations, actions ouvertes — sur une ou deux pages">⚠ Punch list</button>' : '') +
-        (ecr && c ? bientot('E6', '📤 Archiver', 'Déposer ce dossier dans le Drive du projet') : '') + '</div>';
+        (ecr && c ? '<button class="btn petit" type="button" id="ess-archiver-dossier" title="Déposer ce dossier dans le Drive du projet">📤 Archiver</button>' : '') + '</div>';
     }
     function peindreActions() {
       var c = lu ? courante() : null, sig = c ? 'c' : '-';
@@ -278,6 +276,8 @@
     $('#ess-entete').addEventListener('click', function (e) {
       var t = e.target.closest('button');
       if (t && t.id === 'ess-punch') { fermerPlus(false); imprimerPunch(); return; }
+      if (t && t.id === 'ess-dossier') { if (DOS) DOS.choisir(); return; }
+      if (t && t.id === 'ess-archiver-dossier') { fermerPlus(false); if (DOS) DOS.archiver(); return; }
       if (t && t.id === 'ess-plus') {
         var m = menuPlus();
         if (!m.hidden) { fermerPlus(false); return; }
@@ -1134,8 +1134,10 @@
     }
     var V = { ecran: ecran, racine: racine, ctx: ctx, code: code, projet: projet, ecr: ecr, idPoint: idPoint, apresSaisie: null, apresPeinture: null,
       vivante: vivante, doc: function () { return doc; }, montre: function () { return montre; }, montrerOp: montrerOp, campagne: courante, saisieOk: saisieOk,
-      saisir: saisir, ecrire: ecrire, question: question, retourTableau: retourTableau, changerOnglet: changerOnglet, allerVoisin: allerVoisin, voisins: voisins };
+      saisir: saisir, ecrire: ecrire, question: question, avertir: avertir, retourTableau: retourTableau, changerOnglet: changerOnglet, allerVoisin: allerVoisin, voisins: voisins };
     if (E.brancherPoint) E.brancherPoint(V);
+    /** 📚 Dossier complet et 📤 Archiver (E6) : essais-dossier.js. */
+    var DOS = E.brancherDossier ? E.brancherDossier(V) : null;
     var arret = M.sur(suivre);
     peindreProjets();
     if (!doc) { if (projetNeuf()) { doc = R.vide(code, projet); lu = true; } else lire(); }

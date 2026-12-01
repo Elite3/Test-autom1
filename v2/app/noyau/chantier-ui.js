@@ -808,18 +808,46 @@
     var plafond = new Promise(function (ok) { setTimeout(ok, 3000); });
     return Promise.all([Promise.race([Promise.all(attentes), plafond]), new Promise(function (ok) { setTimeout(ok, 150); })]);
   }
-  C.imprimerPuis = function (html) {
+  /** Cadre caché (0 × 0) où le document est écrit : il y est mis en page comme à l'écran (largeur fixée par sa feuille de style). */
+  function cadre(html) {
+    var f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    document.body.appendChild(f);
+    try { f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close(); }
+    catch (e) { f.remove(); throw e; }
+    return f;
+  }
+  /**
+   * o.avant(doc) (facultatif) : appelé une fois le document prêt (polices, images), juste AVANT print(), dans le même
+   * tour : ce qu'il calcule sur la mise en page (n° de page du sommaire du dossier des Essais, R7) est imprimé. S'il
+   * lève, rien n'est imprimé et la promesse est rejetée avec son erreur.
+   */
+  C.imprimerPuis = function (html, o) {
+    o = o || {};
     return new Promise(function (ok, ko) {
       var f;
-      try {
-        f = document.createElement('iframe');
-        f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-        document.body.appendChild(f);
-        f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
-      } catch (e) { if (f) f.remove(); ko(new Error('Impression indisponible ici.')); return; }
+      try { f = cadre(html); } catch (e) { ko(new Error('Impression indisponible ici.')); return; }
       pretAImprimer(f.contentDocument).then(function () {
+        try { if (o.avant) o.avant(f.contentDocument); }
+        catch (e) { f.remove(); ko(e); return; }
         try { f.contentWindow.focus(); f.contentWindow.print(); ok(); } catch (e) { ko(new Error('Impression refusée par le navigateur.')); }
         setTimeout(function () { f.remove(); }, 4000);
+      });
+    });
+  };
+  /**
+   * Met un document en page dans un cadre caché, SANS l'imprimer (📤 Archiver des Essais : sommaire paginé avant le dépôt)
+   * → Promise du résultat de fn(doc), appelée une fois le document prêt (polices, images) ; le cadre est ensuite retiré.
+   */
+  C.mettreEnPage = function (html, fn) {
+    return new Promise(function (ok, ko) {
+      var f;
+      try { f = cadre(html); } catch (e) { ko(new Error('Mise en page indisponible ici.')); return; }
+      pretAImprimer(f.contentDocument).then(function () {
+        var r, err = null;
+        try { r = fn(f.contentDocument); } catch (e) { err = e; }
+        f.remove();
+        if (err) ko(err); else ok(r);
       });
     });
   };

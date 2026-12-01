@@ -280,6 +280,20 @@ var ESSAIS_ = (function () {
     if (x.length !== y.length) return x.length - y.length;
     return x < y ? -1 : (x > y ? 1 : 0);
   }
+  /**
+   * Révisions diffusées plus d'une fois (deux diffusions concurrentes, hors ligne : l'op n'est jamais renumérotée, la
+   * seconde trace est marquée doublon) → [{ a, traces: [{ date, par }] }], dans l'ordre des révisions (ajout X9 : la boîte
+   * 📚 le dit).
+   */
+  function revisionsEnDouble(c) {
+    var par = {}, ordre = [];
+    ((c && c.revisions) || []).forEach(function (r) {
+      if (!r || !r.a) return;
+      if (!a(par, r.a)) { par[r.a] = []; ordre.push(r.a); }
+      par[r.a].push({ date: vide_(r.date), par: vide_(r.par) });
+    });
+    return ordre.filter(function (k) { return par[k].length > 1; }).sort(comparerRev).map(function (k) { return { a: k, traces: par[k] }; });
+  }
   function revision(v, nom, videPermis) {
     var s = vide_(v).trim().toUpperCase();
     if (!s && videPermis) return '';
@@ -1047,8 +1061,54 @@ var ESSAIS_ = (function () {
    * l'appareil (v19 ArchiveCR.jour) ; même révision et même jour → même nom, le dépôt remplace (A11). Le serveur remplace
    * les caractères interdits par Drive.
    */
-  function nomDossier(c, jour) {
-    return 'essais-' + String((c && c.nom) || 'campagne').trim().replace(/\s+/g, '-').slice(0, 40) + '-rev' + ((c && c.revision) || 'A') + '-' + (jour || jourLocal());
+  function nomDossier(c, jour) { return nomDepot(c && c.nom, c && c.revision, jour); }
+  /**
+   * Le même nom, à partir du nom de campagne et de la révision IMPRIMÉS (R3 : jamais ceux du document au moment de
+   * l'envoi) : le serveur le recalcule ainsi au dépôt. Sans révision diffusée : « revA » (A12, v19 tel quel).
+   */
+  function nomDepot(nomCampagne, revision, jour) {
+    return 'essais-' + String(nomCampagne || 'campagne').trim().replace(/\s+/g, '-').slice(0, 40) + '-rev' + (revision || 'A') + '-' + (jour || jourLocal());
+  }
+
+  /* ---------- Récapitulatif du matériel du dossier (v19 decouperMateriel_ / materielCampagne_ E:6081-6125) ---------- */
+
+  /**
+   * Le champ « Matériel / instrumentation » d'un point, découpé : aux retours à la ligne, aux « ; », aux « • » et aux
+   * virgules — pas celles d'un nombre (0,5 bar) ni celles entre parenthèses ou crochets (réf. 12, étalonné 2025) ; puces,
+   * numéros (« 1. », « 2) »), points finaux et « etc » retirés.
+   */
+  function decouperMateriel(texte) {
+    var s = vide_(texte), morceaux = [], cur = '', prof = 0;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s[i];
+      if (ch === '(' || ch === '[') prof++;
+      else if ((ch === ')' || ch === ']') && prof > 0) prof--;
+      var virgule = ch === ',' && prof === 0 && !(/\d/.test(s[i - 1] || '') && /\d/.test(s[i + 1] || ''));
+      if (ch === '\n' || ch === '\r' || ch === ';' || ch === '•' || virgule) { morceaux.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    morceaux.push(cur);
+    return morceaux
+      .map(function (m) { return m.replace(/^\s*(?:[-–—*·+]+\s*|\d+[.)]\s+)/, '').replace(/\s+/g, ' ').replace(/[\s.…]+$/, '').trim(); })
+      .filter(function (m) { return m && !/^(etc|et cetera)$/i.test(m); });
+  }
+  /**
+   * Le matériel d'une campagne → [{ nom, points: ['P001', …] }], par ordre alphabétique (français, sans casse ni accents) ;
+   * deux écritures du même matériel (accents, casse, ponctuation) ne font qu'une ligne, au nom de la première, 1re lettre
+   * en majuscule.
+   */
+  function materiel(c) {
+    var parCle = {}, ordre = [];
+    ((c && c.points) || []).forEach(function (p) {
+      decouperMateriel((p.etude || {}).materiel).forEach(function (nom) {
+        var cle = nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        if (!cle) return;
+        if (!a(parCle, cle)) { parCle[cle] = { nom: nom.charAt(0).toUpperCase() + nom.slice(1), points: [] }; ordre.push(cle); }
+        var e = parCle[cle], ref = p.ref || p.titre || '?';
+        if (e.points.indexOf(ref) < 0) e.points.push(ref);
+      });
+    });
+    return ordre.map(function (k) { return parCle[k]; }).sort(function (x, y) { return x.nom.localeCompare(y.nom, 'fr', { sensitivity: 'base' }); });
   }
   /** ⬇ Export JSON du plan d'actions (v19 E:2758) : « plan-actions-<nom, hors [a-zA-Z0-9] → -> -<jour de Paris>.json ». */
   function nomPlanActions(c, jour) {
@@ -1063,8 +1123,8 @@ var ESSAIS_ = (function () {
     typeDe: typeDe, localiser: localiser, trouverCampagne: trouverCampagne, trouverPoint: trouverPoint, trouverEssai: trouverEssai,
     trouverCritere: trouverCritere, trouverAction: trouverAction, trouverPhoto: trouverPhoto, elementPhotos: elementPhotos,
     photosDe: photosDe, photoPresente: photoPresente, photoCopiee: photoCopiee,
-    refSuivante: refSuivante, revSuivante: revSuivante, comparerRev: comparerRev, jourLocal: jourLocal, jourParis: jourParis,
-    nomDossier: nomDossier, nomPlanActions: nomPlanActions,
+    refSuivante: refSuivante, revSuivante: revSuivante, comparerRev: comparerRev, revisionsEnDouble: revisionsEnDouble, jourLocal: jourLocal, jourParis: jourParis,
+    nomDossier: nomDossier, nomDepot: nomDepot, nomPlanActions: nomPlanActions, decouperMateriel: decouperMateriel, materiel: materiel,
     num: num, nonNumerique: nonNumerique, forme: forme, verdict: verdict, fmtNum: fmtNum, bornes: bornes, attenduIllisible: attenduIllisible,
     statutCritere: statutCritere, statutEssai: statutEssai, libelle: libelle, libelleCritere: libelleCritere, resumeEssai: resumeEssai,
     attenduTexte: attenduTexte, dateEssai: dateEssai, statutPoint: statutPoint, statutEffectif: statutEffectif, noteVerdict: noteVerdict,

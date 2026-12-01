@@ -13,18 +13,18 @@ import { assemblerCible } from '../outils/construire.mjs';
 const v2 = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const lire = f => readFileSync(path.join(v2, f), 'utf8');
 
-test('E2 : domaine Essais dans Bureau et Terrain (Q1), menu à la place 7, route essais, ses cinq fichiers', () => {
+test('E2 : domaine Essais dans Bureau et Terrain (Q1), menu à la place 7, route essais, ses six fichiers (essais-dossier.js : E6)', () => {
   const d = JSON.parse(lire('app/domaines/essais/domaine.json'));
   assert.equal(d.ordre, 7, 'entre le Suivi chantier (5) et les Interventions (8)');
   assert.deepEqual(d.routes, ['essais']);
-  assert.deepEqual(d.fichiers, { js: ['essais.js', 'essais-point.js', 'essais-ia.js', 'essais-boucles.js'], css: ['essais.css'] });
+  assert.deepEqual(d.fichiers, { js: ['essais.js', 'essais-point.js', 'essais-dossier.js', 'essais-ia.js', 'essais-boucles.js'], css: ['essais.css'] });
   for (const cible of ['bureau', 'terrain']) {
     const m = assemblerCible(cible).manifeste;
     const dom = m.domaines.find(x => x.id === 'essais');
     assert.ok(dom, cible + ' : domaine présent');
     assert.equal(dom.icone, 'essais');
     assert.deepEqual(m.domaines.filter(x => x.menu).sort((a, b) => a.ordre - b.ordre).map(x => x.id), ['cockpit', 'chantier', 'essais', 'interventions', 'affaires'], cible + ' : ordre du menu');
-    assert.equal(dom.fichiers.js.length, 4);
+    assert.equal(dom.fichiers.js.length, 5);
     assert.equal(dom.fichiers.css.length, 1);
   }
 });
@@ -110,3 +110,29 @@ test('E4 : aide, section « Photos » du chapitre Essais (entre « Le point » e
   assert.ok(!/data-tranche="E4"|tranchePhotos/.test(pt), 'plus de geste grisé « E4 » dans le point');
 });
 
+
+test('E6 : aide, section « Dossier PDF » (essais-dossier, le « ? » de 📚 y mène), 📚 et 📤 Archiver plus grisés', () => {
+  let vue = null;
+  const ctx = { window: {}, setTimeout: () => {} };
+  ctx.window.AP2 = { ui: { esc: t => String(t), entete: () => '', recherche: () => '' }, domaine: d => { vue = d.vues.aide; } };
+  vm.runInNewContext(lire('app/domaines/aide/aide.js'), ctx);
+  const brut = {};
+  const zone = {
+    set innerHTML(h) { for (const m of h.matchAll(/<section class="groupe aide-chapitre[^"]*" id="aide-([^"]+)">([\s\S]*?)<\/section>/g)) brut[m[1]] = m[2]; },
+    querySelector: () => ({ addEventListener() {} })
+  };
+  vue(zone, ['essais', 'essais-dossier'], { fil() {} });
+  const h = brut.essais;
+  assert.match(h, /<h3 id="aide-essais-dossier">Dossier PDF<\/h3>/, '#aide/essais/essais-dossier mène à la section');
+  assert.ok(h.indexOf('aide-essais-criteres') < h.indexOf('aide-essais-dossier'), 'après les critères');
+  const t = h.slice(h.indexOf('aide-essais-dossier')).replace(/<[^>]+>/g, '');
+  for (const mot of ['📚 Dossier complet', '📤 Pour diffusion', '(A → B → … → Z → AA)', 'La boîte annonce la lettre qui viendra', '👁 Pour relecture', '« Relecture — non diffusé »', 'Pages intercalaires', 'gardé pour la campagne',
+    'boîte d\'impression', 'Enregistrer en PDF', 'récupère les photos', 'Préparation du dossier… récupération des photos.', '« Photo non disponible »', 'une fois l\'impression partie', 'Impression refusée par le navigateur.',
+    'a été diffusée deux fois', 'Un seul dossier à la fois', '« ⚠ illisible »', '680 px', 'colonne Page', 'aussi remplie dans le PDF déposé', 'Rapport d\'avancement', 'ne pas signer', 'reprend l\'auteur',
+    'Chrome ou Edge', 'Récapitulatif du matériel', '0,5 bar', 'charte', 'Affaires/&lt;code&gt;/Essais/Dossier complet/', 'essais-&lt;campagne&gt;-rev&lt;X&gt;-AAAA-MM-JJ.pdf', 'le même jour remplace', 'collègue',
+    'Copie de relecture : non déposée dans le Drive', '📤 Archiver', 'sans changer la révision', 'revA', 'Projet archivé', 'lecture'])
+    assert.ok(t.includes(mot), 'aide « Dossier PDF » : ' + mot);
+  const e = lire('app/domaines/essais/essais.js');
+  assert.ok(e.includes('href="#aide/essais/essais-dossier"'), 'le « ? » de 📚 y mène');
+  assert.ok(!/data-tranche="E6"|bientot\('E6'/.test(e), 'plus de geste grisé « E6 »');
+});

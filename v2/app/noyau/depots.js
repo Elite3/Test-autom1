@@ -1,5 +1,6 @@
 /* Dépôt Drive des impressions, avec leur file sur l'appareil (v19 apDeposerImpression_, Charpente « archivecr »).
-   Un document imprimé (fiche d'intervention 🖨) ou déposé (rapport complet 📤) part d'abord dans une file gardée sur
+   Un document imprimé (fiche d'intervention 🖨, dossier complet des Essais 📚 pour diffusion) ou déposé (rapport complet
+   des Interventions, dossier des Essais : 📤) part d'abord dans une file gardée sur
    l'appareil (IndexedDB : le document embarque ses photos), puis au serveur. Hors ligne, serveur occupé ou page
    rechargée pendant l'envoi, il y reste et repart tout seul : au démarrage (une fois le magasin chargé), au retour du
    réseau. Une réimpression remplace l'entrée en attente du même document (même clé : la série d'une fiche, le nom d'un
@@ -9,7 +10,9 @@
      ⚠ « nom » pas encore déposé dans <dossier> : <cause>. Gardé sur…     rouge, reste
      ⚠ « nom » pas déposé dans <dossier> : <cause>          [Réessayer]   rouge, reste
      ℹ Pas de dépôt de « nom » : le projet « … » est archivé : rien n’est déposé dans le Drive.   info
-   Une entrée = { cle, domaine, code, projet, genre, numero?, jour, html, nom (sans extension), ou (dossier affiché) }. */
+     ℹ Copie de relecture : non déposée dans le Drive (…)                info, 8 s (annoncer : rien n'est déposé)
+   Une entrée = { cle, domaine, code, projet, genre, numero?, params?, jour, html, nom (sans extension), ou (dossier
+   affiché) } ; params = champs propres au domaine, ajoutés à l'appel deposer (Essais : campagne, campagneNom, revision). */
 (function () {
   var AP2 = window.AP2 = window.AP2 || {};
   var A = window.AP2_AMORCE || {};
@@ -86,11 +89,11 @@
   });
   function enlever(id) { affiches = affiches.filter(function (a) { return a.id !== id; }); peindre(); }
   /** Un bandeau par document : le nouveau remplace celui du même document (le rouge « pas encore déposé » part au dépôt). */
-  function bandeau(cle, texte, genre, refaire) {
+  function bandeau(cle, texte, genre, refaire, ms) {
     var id = ++numero;
     affiches = affiches.filter(function (a) { return a.cle !== cle; }).concat([{ id: id, cle: cle, texte: texte, genre: genre, refaire: refaire || null }]);
     peindre();
-    if (genre === 'ok') setTimeout(function () { enlever(id); }, VERT_MS);
+    if (genre === 'ok' || ms) setTimeout(function () { enlever(id); }, ms || VERT_MS);
   }
 
   /* ---------- Envoi ---------- */
@@ -110,6 +113,7 @@
     enCours[d.cle] = d.jeton;
     var x = { code: d.code, projet: d.projet, genre: d.genre, jour: d.jour, html: d.html };
     if (d.genre === 'fiche') x.numero = d.numero;
+    if (d.params) Object.keys(d.params).forEach(function (k) { if (!(k in x)) x[k] = d.params[k]; });
     return M.appel(d.domaine, 'deposer', x, DELAI_MS).then(function (r) {
       if (enCours[d.cle] === d.jeton) delete enCours[d.cle];
       retirer(d);
@@ -154,6 +158,11 @@
     enAttente: function () {
       return tous().then(function (l) { return (l || []).map(function (d) { return { cle: d.cle, nom: d.nom, genre: d.genre, code: d.code, projet: d.projet }; }); });
     },
+    /**
+     * Bandeau sans dépôt (v19 apImprBandeau_ : la copie de relecture du dossier des Essais). Remplace celui du même
+     * document ; part seul après ms (sinon ✕). genre : 'ok' | 'ko' | 'info'.
+     */
+    annoncer: function (cle, texte, genre, ms) { bandeau(cle, texte, genre || 'info', null, ms); },
     /** Bandeaux affichés (texte et genre), du plus ancien au plus récent. */
     bandeaux: function () { return affiches.map(function (b) { return { texte: b.texte, genre: b.genre, reessayer: !!b.refaire }; }); }
   };

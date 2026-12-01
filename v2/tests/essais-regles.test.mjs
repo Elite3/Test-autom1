@@ -331,6 +331,18 @@ test('reviser : jamais renumérotée, révision la plus avancée gardée, trace 
   refus(() => appliquer(d, { operation: 'reviser', campagne: 'cmp-c1', de: '', a: 'B' }), /Date de la révision manquante/);
   refus(() => appliquer(d, { operation: 'reviser', campagne: 'cmp-x', de: '', a: 'B', date: '2026-12-01' }), /Campagne introuvable/);
   assert.match(E.decrire({ operation: 'reviser', campagne: 'cmp-c1', de: 'A', a: 'B' }, d), /^Dossier diffusé en révision B \(après A\) : « FAT armoire » — révision déjà diffusée$/);
+  // E6, ajout X9 : les révisions diffusées plus d'une fois, avec la date et l'auteur de chaque diffusion (la boîte 📚 le dit)
+  assert.deepEqual(J(E.revisionsEnDouble(c)), [{ a: 'B', traces: [{ date: '2026-12-02', par: 'tech@x.fr' }, { date: '2026-12-03', par: 'collegue@x.fr' }, { date: '2026-12-05', par: 'tech@x.fr' }] }]);
+  assert.deepEqual(J(E.revisionsEnDouble({ revisions: [{ a: 'A' }, { a: 'B' }] })), [], 'aucune révision en double');
+  assert.deepEqual(J(E.revisionsEnDouble({})), []);
+});
+
+test('nomDepot (E6, v19 nomDossierDepot_ E:6000) : nom et révision IMPRIMÉS (R3), blancs → -, 40 caractères, rev A sans révision (A12), jour donné', () => {
+  assert.equal(E.nomDepot('  FAT armoire  TE-01 ', 'B', '2026-12-01'), 'essais-FAT-armoire-TE-01-revB-2026-12-01');
+  assert.equal(E.nomDepot('FAT', '', '2026-12-01'), 'essais-FAT-revA-2026-12-01');
+  assert.equal(E.nomDepot('', 'C', '2026-12-01'), 'essais-campagne-revC-2026-12-01');
+  assert.equal(E.nomDepot('y'.repeat(45), 'C', '2026-12-01'), 'essais-' + 'y'.repeat(40) + '-revC-2026-12-01');
+  assert.equal(E.nomDossier({ nom: 'FAT', revision: 'D' }, '2026-12-02'), E.nomDepot('FAT', 'D', '2026-12-02'), 'nomDossier : le même nom');
 });
 
 test('apNum_ (R:5614) : tablette française, unité facultative, illisible plutôt que lu à moitié', () => {

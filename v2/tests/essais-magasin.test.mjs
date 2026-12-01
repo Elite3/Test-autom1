@@ -467,3 +467,32 @@ test('Q12 : la clé des Essais cède sa place quand les autres documents grossis
   assert.ok(ls.get(CLE).includes('Armoire TE-01'), 'la saisie du Suivi chantier est sur l\'appareil');
   assert.ok(ls.get(CLE + ':file').includes('Armoire TE-01'));
 });
+
+/* ---------- E6 : file des dépôts (noyau/depots.js) généralisée au dossier complet des Essais ---------- */
+function dossierComplet(srv) {
+  const racine = srv.env.ctx.DriveApp.getFolderById(srv.env.script.getProperty('AP2_RACINE_ID'));
+  try { return racine.getFoldersByName('Affaires').next().getFoldersByName('24-117').next().getFoldersByName('Essais').next().getFoldersByName('Dossier complet').next().fichiers.filter(f => !f.corbeille); } catch (e) { return []; }
+}
+const depot = (srv, x = {}) => ({ cle: 'essais|24-117/' + srv.prj + '|cmp-ess-mag01', domaine: 'essais', code: '24-117', projet: srv.prj, genre: 'dossier', jour: '2026-12-01',
+  html: '<h1>Dossier</h1>', nom: 'essais-FAT-armoire-TE-01-revB-2026-12-01', ou: 'Essais/Dossier complet',
+  params: { campagne: 'cmp-ess-mag01', campagneNom: 'FAT armoire TE-01', revision: 'B', genre: 'ignoré' }, ...x });
+
+test('dépôt du dossier (E6) : les champs propres au domaine (params) partent avec l\'appel, sans écraser les champs communs ; hors ligne, gardé puis déposé au retour du réseau', async () => {
+  const srv = serveur();
+  campagne(srv);
+  const o = await ouvert(srv, { noyau: ['noyau/depots.js'] });
+  couper(o);
+  assert.equal(j(await o.D.deposer(depot(srv))).etat, 'attente');
+  assert.deepEqual(j(o.D.bandeaux()), [{ texte: '⚠ « essais-FAT-armoire-TE-01-revB-2026-12-01 » pas encore déposé dans Essais/Dossier complet : hors ligne. Gardé sur cet appareil, renvoyé tout seul au retour du réseau.', genre: 'ko', reessayer: false }]);
+  await retablir(o); await vider(60);
+  const f = dossierComplet(srv);
+  assert.deepEqual(f.map(x => [x.getName(), x.description]), [['essais-FAT-armoire-TE-01-revB-2026-12-01.pdf', 'autopilot2:essais:' + srv.prj + ':cmp-ess-mag01']]);
+  assert.deepEqual(j(o.D.bandeaux()), [{ texte: '✓ PDF déposé dans Essais/Dossier complet (essais-FAT-armoire-TE-01-revB-2026-12-01.pdf)', genre: 'ok', reessayer: false }]);
+  assert.deepEqual(j(await o.D.enAttente()), []);
+  // annoncer : un bandeau sans dépôt (copie de relecture), remplacé par celui du même document
+  o.D.annoncer('essais|relecture', 'ℹ Copie de relecture : non déposée dans le Drive (seul un dossier pour diffusion va dans Essais/Dossier complet).', 'info', 8000);
+  assert.deepEqual(j(o.D.bandeaux()).map(b => b.genre), ['ok', 'info']);
+  o.D.annoncer('essais|relecture', 'ℹ autre', 'info', 8000);
+  assert.deepEqual(j(o.D.bandeaux()).map(b => b.texte), ['✓ PDF déposé dans Essais/Dossier complet (essais-FAT-armoire-TE-01-revB-2026-12-01.pdf)', 'ℹ autre']);
+  assert.equal(dossierComplet(srv).length, 1, 'rien de plus déposé');
+});
