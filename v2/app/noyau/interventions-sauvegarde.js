@@ -1,8 +1,8 @@
 /* Sauvegarde et restauration des Interventions (v19 AT_Interventions : exporterSauvegarde_, fusionnerPerProjet_,
    texteRestauration_ ; socle apBilanExport_).
    - Sauvegarde (☰ › ⬇ Télécharger (.json)) : TOUS les projets, sans filtre, photos comprises (en base64). Projets : ceux
-     des affaires en cours et tout document Interventions gardé sur l'appareil ; en ligne, ceux qui n'y sont pas (affaire
-     au-delà du préchargement) sont lus au serveur. Images : l'appareil, sinon Drive. Ce qui n'a pas pu être lu est dit
+     des affaires en cours et tout document Interventions gardé sur l'appareil ; en ligne, chacun est relu au serveur
+     (v19 apLireProjetExport_ : une fiche écrite par un autre appareil depuis le chargement n'est pas oubliée). Images : l'appareil, sinon Drive. Ce qui n'a pas pu être lu est dit
      dans la marque _export (sauvegarde « INCOMPLÈTE », v19).
    - Restauration (☰ › ⬆ Restaurer un .json) : les fiches absentes vont dans le projet OUVERT (jamais selon l'étiquette
      « Projet / ligne ») ; une fiche déjà présente, ici ou dans un autre projet (même identifiant), n'est pas recopiée ;
@@ -167,17 +167,35 @@
     });
   }
   /**
-   * Documents de ces projets : la copie de l'appareil (en ligne, elle est tenue à jour ; hors ligne : « non vérifiée »),
-   * sinon le serveur. → Promise<{ docs: [{ cle, code, projet, nom, doc }], manquants, nonVerifies }> (noms).
+   * Documents de ces projets (v19 apLireProjetExport_ : chaque projet relu au serveur). En ligne, chaque document est
+   * relu (la copie de l'appareil est mise à jour au passage, saisies non envoyées comprises) : « lu » si le serveur a
+   * répondu ; sinon la copie de l'appareil, « non vérifiée » (v19 « copie ») ; sans copie, « non lu » (v19 « manquant »).
+   * Un document qui a des saisies en cours d'envoi n'est pas relu : on attend la fin de l'envoi, puis un second essai
+   * (v19 : « échange en cours », second essai). Hors ligne, la copie de l'appareil est prise telle quelle, non vérifiée.
+   * → Promise<{ docs: [{ cle, code, projet, nom, doc }], manquants, nonVerifies }> (noms).
    */
   function documents(liste) {
-    var enLigne = M().etat().enLigne, docs = [], manquants = [], nonVerifies = [];
-    return Promise.all(liste.map(function (p) {
-      var d = M().document('interventions', p.code, p.projet);
-      if (d) { if (!enLigne) nonVerifies.push(p.nom); docs.push({ cle: p.cle, code: p.code, projet: p.projet, nom: p.nom, doc: d }); return null; }
+    var docs = [], manquants = [], nonVerifies = [];
+    var lire = function (p) {
+      var avant = M().relectures('interventions', p.code, p.projet);
       return M().lireDocument('interventions', p.code, p.projet, true).then(function (doc) {
-        docs.push({ cle: p.cle, code: p.code, projet: p.projet, nom: p.nom, doc: doc });
-      }, function () { manquants.push(p.nom); });
+        return { doc: doc, lu: M().relectures('interventions', p.code, p.projet) > avant };
+      }, function () { return { doc: M().document('interventions', p.code, p.projet), lu: false }; });
+    };
+    return Promise.all(liste.map(function (p) {
+      var range = function (r) {
+        if (!r.doc) { manquants.push(p.nom); return; }
+        if (!r.lu) nonVerifies.push(p.nom);
+        docs.push({ cle: p.cle, code: p.code, projet: p.projet, nom: p.nom, doc: r.doc });
+      };
+      if (!M().etat().enLigne) {
+        var copie = M().document('interventions', p.code, p.projet);
+        return copie ? range({ doc: copie, lu: false }) : lire(p).then(range);   // sans copie : lecture stricte (rejette hors ligne)
+      }
+      return lire(p).then(function (r) {
+        if (r.lu || !M().etat().enLigne) return r;
+        return M().synchroniser().then(null, function () {}).then(function () { return lire(p); });
+      }).then(range);
     })).then(function () {
       var ordre = function (x, y) { return x.cle < y.cle ? -1 : x.cle > y.cle ? 1 : 0; };
       docs.sort(ordre);

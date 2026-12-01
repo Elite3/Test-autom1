@@ -113,8 +113,12 @@
   var creee = function (doc, numero, cree) { return ((doc && doc.fiches) || []).filter(function (f) { return f.numero === numero && f.creeLe === cree; })[0] || null; };
   /** Paragraphes d'une question v19 (confirm : lignes séparées par \n). */
   var paragraphes = function (t) { return t.split('\n\n').map(function (p) { return '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>'; }).join(''); };
-  /** Message v19 (alert : un seul bouton OK, même texte). */
-  function alerte(titre, texte) { ui.modale({ titre: titre, corps: paragraphes(texte), actions: [{ libelle: 'OK', prim: true }] }); }
+  /** Message v19 (alert : un seul bouton OK, même texte) → Promise résolue à la fermeture (OK, Échap ou le voile), comme alert() rend la main. */
+  function alerte(titre, texte) {
+    return new Promise(function (ok) {
+      ui.modale({ titre: titre, corps: paragraphes(texte), surFermeture: ok, actions: [{ libelle: 'OK', prim: true, fn: function () { ok(); } }] });
+    });
+  }
   /** Question v19 (confirm : OK / Annuler, même texte) → Promise<booléen> ; Échap ou le voile valent Annuler. */
   function question(titre, texte) {
     return new Promise(function (ok) {
@@ -441,18 +445,29 @@
         if (l.refus === 'invalide') { ui.toast('Fichier invalide', 'nok'); return; }
         if (l.refus) { ui.toast('Import refusé', 'nok'); alerte('Import refusé', l.message); return; }
         if (!lu) { ui.toast('Restauration annulée : aucun projet valide ouvert', 'nok'); return; }
-        if (!l.fiches.length) { alerte('Rien à restaurer', 'Rien à restaurer dans « ' + nomCible + ' » : la sauvegarde ne contient aucune fiche.\n\nRien n\'a changé.'); return; }
+        if (!l.fiches.length) return rien('Rien à restaurer dans « ' + nomCible + ' » : la sauvegarde ne contient aucune fiche.\n\nRien n\'a changé.');
         ui.toast('Restauration : lecture des projets…', 'info');
         return S.autresProjets(cleP).then(function (a) {
           var an = S.analyser(l.fiches, { cle: cleP, nom: nomCible, doc: M.document('interventions', code, projet) || doc }, a.autres);
           var reprises = an.photos.filter(function (q) { return q.deja; }).length;
-          if (!an.nouvelles.length && !reprises) { alerte('Rien à restaurer', S.texteRien(nomCible, an.vus, an.dejaIci, an.dejaAilleurs, a.nonLus)); return; }
+          if (!an.nouvelles.length && !reprises) return rien(S.texteRien(nomCible, an.vus, an.dejaIci, an.dejaAilleurs, a.nonLus));
           return question('Restaurer une sauvegarde', S.texteRestauration(an.nouvelles.length, nomCible, an.dejaIci, an.dejaAilleurs, a.nonLus, an.photosDeja)).then(function (oui) {
             if (!oui) { ui.toast('Restauration annulée : rien n\'a changé', 'info'); return; }
             return ecrireRestauration(an, reprises, nomCible);
           });
         });
       }).catch(interrompue);
+    }
+    /**
+     * Rien à restaurer (v19 fusionnerPerProjet_ rend 0 après l'alerte) : une fois la fenêtre fermée, le gestionnaire v19
+     * continue comme après un import : toast « 0 intervention(s) importée(s) » et le menu ☰ se referme.
+     */
+    function rien(texte) {
+      return alerte('Rien à restaurer', texte).then(function () {
+        panneauMenu.hidden = true; bMenu.setAttribute('aria-expanded', 'false');
+        var d = M.document('interventions', code, projet);
+        ui.toast('0 intervention(s) importée(s)' + (d && Object.keys(R.numerosEnDouble(d.fiches)).length ? ' — ⚠ n° en double : voir les fiches marquées' : ''), 'info');
+      });
     }
     function ecrireRestauration(an, reprises, nomCible) {
       var gardees = [], ARRET = {};

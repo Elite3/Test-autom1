@@ -387,3 +387,15 @@ test('T7 : photo reprise d\'une sauvegarde — son identifiant d\'origine est ga
   assert.equal(I.photoPresente(d.fiches[0], 'pho-autre'), false);
   assert.equal(I.photoPresente(d.fiches[1], 'pho-ancienne-01'), false, 'une autre fiche ne la porte pas');
 });
+
+test('T7 : une photo reprise dont la fiche porte déjà l\'origine (ou l\'id d\'origine) n\'est pas ajoutée une seconde fois (deux appareils, même sauvegarde)', () => {
+  const d = avecFiches(), id = d.fiches[0].id;
+  appliquer(d, { operation: 'ajouterPhoto', id, legende: 'Vue', origine: 'pho-ancienne-01' }, 'op-reprise-a1');
+  const avant = J(d);
+  appliquer(d, { operation: 'ajouterPhoto', id, legende: 'Vue', origine: 'pho-ancienne-01' }, 'op-reprise-b1');
+  assert.deepEqual(J(d), avant, 'seconde reprise de la même origine : fiche inchangée');
+  appliquer(d, { operation: 'ajouterPhoto', id, legende: '', origine: 'pho-reprise-a1' }, 'op-reprise-b2');
+  assert.deepEqual(J(d), avant, 'origine = id d\'une photo de la fiche : déjà là');
+  appliquer(d, { operation: 'ajouterPhoto', id: d.fiches[1].id, legende: '', origine: 'pho-ancienne-01' }, 'op-reprise-b3');
+  assert.equal(d.fiches[1].photos.length, 1, 'une autre fiche la reçoit');
+});

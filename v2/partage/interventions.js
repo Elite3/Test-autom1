@@ -263,10 +263,13 @@ var INTERVENTIONS_ = (function () {
     /**
      * Seulement avec l'image (route envoyerPhoto) : le serveur seul note le fichier Drive. origine (restauration d'une
      * sauvegarde) : l'identifiant de la photo dans la sauvegarde, gardé sur la photo reprise ; une restauration suivante
-     * la reconnaît (photoPresente) et ne la double pas.
+     * la reconnaît (photoPresente) et ne la double pas. Une photo dont la fiche porte déjà cette origine (même
+     * sauvegarde restaurée par deux appareils avant qu'ils voient la reprise de l'autre) n'est pas ajoutée : la fiche
+     * reste telle quelle (le serveur répond « déjà là », sans second fichier Drive).
      */
     ajouterPhoto: function (doc, x, ctx) {
       var f = fiche(doc, x.id);
+      if (ID_PHOTO.test(String(x.origine || '')) && photoPresente(f, String(x.origine))) return;
       f.photos = f.photos || [];
       if (f.photos.length >= MAX.photos) throw Refus(MAX.photos + ' photos au plus par fiche.');
       var p = { id: ctx.id('pho'), legende: txt(x.legende, 'légende', MAX.legende), fichier: null, par: ctx.par, le: ctx.le };

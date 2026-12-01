@@ -2691,6 +2691,10 @@ await im.close();
   assert.equal((await modaleTexte()).replace(/\s+/g, ' ').trim(), ('Rien à restaurer dans « 24-117 · BOUES » : les 5 fiches de la sauvegarde sont déjà là (même identifiant), sans photo à reprendre.' +
     '• 1 fiche déjà présente dans « 24-117 · BOUES » (même identifiant) : non recopiée.• 4 fiches déjà rangées dans un autre projet (« 24-117 · TRAITEMENT EAUX » : 4) : laissées où elles sont.Rien n\'a changé.').replace(/\s+/g, ' '));
   await t7.click('.modale button:text-is("OK")');
+  // v19 : après l'alerte, « 0 intervention(s) importée(s) » et le menu ☰ se referme
+  await t7.waitForSelector('.toast:has-text("0 intervention(s) importée(s)")');
+  assert.equal(await t7.isVisible('#int-panneau-menu'), false, 'menu ☰ refermé après « Rien à restaurer »');
+  await t7.click('#int-menu');
   // sauvegarde v19 : « Import refusé », aucune migration ; fichier illisible ; autre chose
   await restaurer('v19.json', JSON.stringify({ interventions: [{ id: 'x', titre: 'v19' }] }));
   await t7.waitForSelector('.toast:has-text("Import refusé")');
@@ -2702,6 +2706,14 @@ await im.close();
   await t7.click('.modale button:text-is("OK")');
   await restaurer('autre.json', JSON.stringify({ quoi: 'autre chose' }));
   await t7.waitForSelector('.toast:has-text("Fichier invalide")');
+  // sauvegarde sans aucune fiche : « Rien à restaurer », puis le menu ☰ se referme (v19 : rend 0)
+  await restaurer('vide.json', JSON.stringify({ format: 'autopilot2-interventions', sauvegarde: 1, projets: [] }));
+  await t7.waitForSelector('.modale header:text-is("Rien à restaurer")');
+  assert.equal((await modaleTexte()).replace(/\s+/g, ' ').trim(), 'Rien à restaurer dans « 24-117 · BOUES » : la sauvegarde ne contient aucune fiche.Rien n\'a changé.');
+  assert.equal(await t7.isVisible('#int-panneau-menu'), true, 'menu ouvert tant que la fenêtre est là');
+  await t7.click('.modale button:text-is("OK")');
+  await t7.waitForFunction(() => document.getElementById('int-panneau-menu').hidden);
+  await t7.click('#int-menu');
   // hors ligne : une fiche neuve restaurée reste sur l'appareil (« envoi en attente » et l'alerte v19), puis part
   const neuve = JSON.parse(sauvegarde);
   neuve.projets = [{ code: '24-117', projet: PRJ7, nom: 'x', fiches: [{ ...traitement.fiches[0], id: 'int-sauvegarde-neuve', titre: 'Fiche d\'une autre sauvegarde', photos: [] }] }];

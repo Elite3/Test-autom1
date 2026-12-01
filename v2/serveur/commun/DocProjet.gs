@@ -178,17 +178,21 @@ var DocProjet_ = {
     var x2 = { operation: 'ajouterPhoto', id: x.id, legende: x.legende, origine: x.origine }, fusion = DocProjet_.fusion_(d, x2);
     // ctx.le est reposé sous le verrou (heure de l'écriture) ; celle-ci ne sert qu'aux contrôles de l'étape 1.
     var ctx = { par: u.email, le: new Date().toISOString(), op: op }, nomDoc = d.fichier(c.projet), quoi = '';
+    // La photo ajoutée, ou null si les règles n'en ajoutent pas (Interventions : photo reprise d'une sauvegarde dont la
+    // fiche porte déjà l'origine, reprise entre-temps par un autre appareil).
     var ajouter = function (doc) {
+      var avant = ((d.elementDe(doc, x.id) || {}).photos || []).length;
       try { d.regles.appliquer(doc, x2, ctx); }
       catch (e) { if (e.saisie) throw erreur_('SAISIE', e.message); throw e; }
       var el = d.elementDe(doc, x.id);
-      return el.photos[el.photos.length - 1];
+      return el.photos.length > avant ? el.photos[el.photos.length - 1] : null;
     };
     // 1. Contrôles avant tout envoi : renvoi d'une op déjà appliquée, révision, saisie (sur une copie du document).
     var lu = Stockage_.lireJson(c.dossier, nomDoc), doc0 = lu.existe ? lu.doc : d.regles.vide(c.code, c.projet);
     if (Stockage_.dejaFaite(c.dossier, op)) return doc0;
     if (doc0.rev !== x.rev && !(fusion && fusion(doc0))) throw Stockage_.conflit(doc0);
     var p0 = ajouter(JSON.parse(JSON.stringify(doc0)));
+    if (!p0) return doc0;   // déjà là : rien à déposer, l'op est servie (l'appareil marque son image envoyée)
     // 2. Fichier Drive, hors verrou : celui d'un envoi interrompu de la même op, sinon un nouveau.
     var dossier = Stockage_.dossier(Stockage_.dossier(c.dossier, d.dossierPhotos, true), 'Photos', true);
     var f = DocProjet_.photoExistante_(dossier, p0.id);
@@ -202,7 +206,8 @@ var DocProjet_ = {
       doc = Stockage_.modifier(c.dossier, nomDoc, x.rev, function (dd, maintenant) {
         ctx.le = maintenant;
         quoi = d.nom + ' ' + c.projet + ' · ' + d.regles.decrire(x2, dd);
-        ajouter(dd).fichier = f.getId();
+        var p = ajouter(dd);
+        if (p) p.fichier = f.getId();   // reprise par un autre appareil entre-temps : f n'est pas cité, il part à la corbeille
       }, function () { return quoi; }, u, op, d.regles.vide(c.code, c.projet), fusion);
     } catch (e) {
       var relu = null;
