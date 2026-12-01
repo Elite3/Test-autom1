@@ -447,7 +447,16 @@
       ({ saisie: peindreSaisie, suivi: peindreSuivi, cr: peindreCR })[onglet](contenu, j);
       rendreSaisies(g);
       if (onglet === 'suivi') rendreFocusNote(contenu);
+      remontrer();
       verifierInterventions();
+    }
+    // Carte « montrée » (Ouvrir du Cockpit) : une repeinture pendant les 2,5 s (relecture du serveur, fiches
+    // d'intervention) reconstruit la carte ; on lui remet l'entourage jusqu'à la fin du délai.
+    var montree = null;
+    function remontrer() {
+      if (!montree || Date.now() > montree.fin || onglet !== 'suivi') return;
+      var c = Array.prototype.filter.call(contenu.querySelectorAll('[data-carte-el]'), function (x) { return x.dataset.carteEl === montree.id; })[0];
+      if (c) c.classList.add('montree');
     }
 
     /* ---- Fiches d'intervention liées (v19 L1-AT-77 : intRelire_, intAppliquer_) ----
@@ -1178,7 +1187,12 @@
     if (onglet === 'suivi' && params[3]) (function montrer(essai) {
       if (!contenu.isConnected) return;
       var c = Array.prototype.filter.call(contenu.querySelectorAll('[data-carte-el]'), function (x) { return x.dataset.carteEl === params[3]; })[0];
-      if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('montree'); setTimeout(function () { c.classList.remove('montree'); }, 2500); return; }
+      if (c) {
+        c.scrollIntoView({ block: 'center' }); c.classList.add('montree');
+        montree = { id: params[3], fin: Date.now() + 2500 };
+        setTimeout(function () { montree = null; contenu.querySelectorAll('.montree').forEach(function (x) { x.classList.remove('montree'); }); }, 2500);
+        return;
+      }
       if (essai < 15) setTimeout(function () { montrer(essai + 1); }, 200);
     })(0);
     M.lireChantier(code, projet).then(function (d) {
