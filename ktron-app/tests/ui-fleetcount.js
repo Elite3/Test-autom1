@@ -1,4 +1,4 @@
-// tests/ui-fleetcount.js — nombre de machines exposées par l'UI (spec : 24, E01–E16 + E21–E28)
+// tests/ui-fleetcount.js - nombre de machines exposées par l'UI (spec : 24, E01-E16 + E21-E28)
 const path=require('path');const {chromium}=require('playwright');
 (async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1500,height:1000}});
 const errs=[];p.on('pageerror',e=>errs.push(e.message));

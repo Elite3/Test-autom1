@@ -3,10 +3,10 @@
 
     // Version de l'algorithme : toute modification des calculs DOIT l'incrémenter
     // (invalide les synthèses mises en cache dans la Google Sheet).
-    const ANALYSIS_VERSION = 4;
+    const ANALYSIS_VERSION = 5;
 
     // ------------------------------------------------------------------
-    // Seuils (spec §4) — centralisés pour réglage terrain
+    // Seuils (spec §4) - centralisés pour réglage terrain
     // ------------------------------------------------------------------
     const TH = {
         GAP_SEC: 25,              // au-delà : saut temporel (gap), pas d'intégration
@@ -39,12 +39,12 @@
     };
 
     // ------------------------------------------------------------------
-    // Parc : 28 machines — Zone 1 : 01–16, Zone 2 : 21–32 (17–20 n'existent pas)
+    // Parc : 28 machines - Zone 1 : 01-16, Zone 2 : 21-32 (17-20 n'existent pas)
     // ------------------------------------------------------------------
     const TUBE_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
     const MACHINE_IDS = TUBE_NUMBERS.map(n => 'E' + String(n).padStart(2, '0'));
     const isValidTubeNum = (n) => (n >= 1 && n <= 16) || (n >= 21 && n <= 32);
-    /** Zone d'implantation : 1 (E01–E16) ou 2 (E21–E32). */
+    /** Zone d'implantation : 1 (E01-E16) ou 2 (E21-E32). */
     const zoneOf = (id) => (parseInt(String(id).replace(/\D/g, ''), 10) <= 16 ? 1 : 2);
 
     /** Détecte une machine (E01..E16, E21..E32) dans un chemin : "E15/", "Tube_04", "T22", "21/". */
@@ -57,7 +57,7 @@
         // est traité comme un nom de dossier (ex. "E15", "21").
         const dirs = (parts.length > 1 ? parts.slice(0, -1) : parts).filter(x => !/^(traces?|histor(y|ies|ique|iques)|screens?|captures?)$/i.test(x)).reverse();
         const toId = (n) => (isValidTubeNum(n) ? 'E' + String(n).padStart(2, '0') : null);
-        // 1) Préfixe explicite (E05, T05, L05, Tube_05, Tube 05, Ligne 05) — prioritaire sur un nombre nu
+        // 1) Préfixe explicite (E05, T05, L05, Tube_05, Tube 05, Ligne 05) - prioritaire sur un nombre nu
         for (const d of dirs) {
             const m = d.match(/^(?:E|T|L|M|TUBE|LIGNE|MACHINE)[-_\s]?0*(\d{1,2})$/i);
             if (m && toId(+m[1])) return toId(+m[1]);
@@ -121,14 +121,14 @@
     const nb = (n, un, plusieurs, aucun) => (n === 0 ? (aucun || 'aucun ' + un) : n === 1 ? '1 ' + un : n + ' ' + (plusieurs || un + 's'));
     /** ms naïf -> "YYYY-MM-DD HH:MM:SS" */
     function fmtTs(ms, withDate) {
-        if (!Number.isFinite(ms)) return '—';
+        if (!Number.isFinite(ms)) return '-';
         const d = new Date(ms);
         const hms = pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ':' + pad2(d.getUTCSeconds());
         if (withDate === false) return hms;
         return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) + ' ' + hms;
     }
     function fmtDuration(sec) {
-        if (!Number.isFinite(sec)) return '—';
+        if (!Number.isFinite(sec)) return '-';
         sec = Math.round(sec);
         if (sec < 60) return sec + ' s';
         if (sec < 3600) return Math.floor(sec / 60) + ' min ' + pad2(sec % 60) + ' s';
@@ -177,11 +177,11 @@
     ];
 
     function parseTrace(text, filename) {
-        const out = { rows: [], meta: { sw: '—', sn: '—', dev: '—', ver: '—', filename: filename || 'Trace' }, stats: { lines: 0, bad: 0, unsorted: 0 }, error: null };
+        const out = { rows: [], meta: { sw: '-', sn: '-', dev: '-', ver: '-', filename: filename || 'Trace' }, stats: { lines: 0, bad: 0, unsorted: 0 }, error: null };
         if (!text || text.length < 20) { out.error = 'Fichier vide'; return out; }
         const lines = text.split(/\r?\n/);
 
-        // Recherche de la ligne d'en-tête (normalement la ligne 1) — tolère des lignes "#" legacy
+        // Recherche de la ligne d'en-tête (normalement la ligne 1) - tolère des lignes "#" legacy
         let hIdx = -1;
         for (let i = 0; i < Math.min(60, lines.length); i++) {
             const ln = lines[i];
@@ -204,7 +204,7 @@
         const idx = {};
         TRACE_COLS.forEach(([k]) => { idx[k] = -1; });
         hdr.forEach((h, c) => {
-            // Métadonnées en fin de ligne d'en-tête (colonnes 18–21)
+            // Métadonnées en fin de ligne d'en-tête (colonnes 18-21)
             const mm = h.match(/^(SW|SN|DEVICE_ID|TRACE_VER)\s*:\s*(.*)$/i);
             if (mm) {
                 const key = mm[1].toUpperCase();
@@ -300,7 +300,7 @@
     const TS_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/;
 
     function parseHistory(text, filename) {
-        const out = { meta: { hw: '—', sn: '—', sw: '—', filename: filename || 'History' }, entries: [], stats: { lines: 0, partial: 0, unknown: 0 } };
+        const out = { meta: { hw: '-', sn: '-', sw: '-', filename: filename || 'History' }, entries: [], stats: { lines: 0, partial: 0, unknown: 0 } };
         if (!text) return out;
         const lines = text.split(/\r?\n/);
         for (let i = 0; i < lines.length; i++) {
@@ -310,8 +310,8 @@
             if (/^\s*HW\s*:/i.test(raw)) {
                 const mHw = raw.match(/HW\s*:\s*([^\t]*)/i);
                 const mSn = raw.match(/SN\s*:\s*([^\t]*)/i);
-                if (mHw) out.meta.hw = mHw[1].trim() || '—';
-                if (mSn) out.meta.sn = mSn[1].trim() || '—';
+                if (mHw) out.meta.hw = mHw[1].trim() || '-';
+                if (mSn) out.meta.sn = mSn[1].trim() || '-';
                 continue;
             }
             out.stats.lines++;
@@ -431,7 +431,7 @@
             nwNegEpisodes: 0, nwMin: Infinity,
             segCount: 0, lostKg: 0, intKg: 0, r2Min: NaN, r2Bad: 0,
             stopWinCount: 0, noiseMaxG: NaN, noiseMedG: NaN, driftMaxGmin: NaN, driftWinCount: 0,
-            mduCodes: {}, sn: '—', sw: '—', dev: '—', ver: '—'
+            mduCodes: {}, sn: '-', sw: '-', dev: '-', ver: '-'
         };
     }
 
@@ -649,7 +649,7 @@
             if (Number.isFinite(s.noiseMedG)) noiseMeds.push(s.noiseMedG);
             Object.entries(s.mduCodes || {}).forEach(([k, c]) => { T.mduCodes[k] = (T.mduCodes[k] || 0) + c; });
             if (Number.isFinite(s.ffLast)) T.ffLast = s.ffLast;
-            if (s.sn && s.sn !== '—') { T.sn = s.sn; T.sw = s.sw; T.dev = s.dev; T.ver = s.ver; }
+            if (s.sn && s.sn !== '-') { T.sn = s.sn; T.sw = s.sw; T.dev = s.dev; T.ver = s.ver; }
         }
         T.noiseMedG = median(noiseMeds);
         return T;
@@ -777,7 +777,7 @@
         const D = derive(S);
         const hasTrace = !!(S && S.pts > 0);
         const hasHist = !!(H && H.n > 0);
-        const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d).replace('.', ',') : '—');
+        const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d).replace('.', ',') : '-');
 
         // ---- D1 : point dur / frottement
         if (hasTrace && S.segCount > 0 && D.r2Min < TH.R2_MIN) {
@@ -870,7 +870,7 @@
 
         // ---- Process : dimensionnement vis
         if (hasTrace && D.avgDrv != null) {
-            if (D.avgDrv < TH.DRV_MIN_AVG) add('warn', 'P1', `Vis surdimensionnée (DriveCommand moyen ${f(D.avgDrv, 1)} %)`, `Commande entre ${f(S.drvMin, 1)} et ${f(S.drvMax, 1)} %, sous la plage optimale 20–80 %.`, 'Revoir le dimensionnement vis/réducteur (cible 35–60 %).', null, false);
+            if (D.avgDrv < TH.DRV_MIN_AVG) add('warn', 'P1', `Vis surdimensionnée (DriveCommand moyen ${f(D.avgDrv, 1)} %)`, `Commande entre ${f(S.drvMin, 1)} et ${f(S.drvMax, 1)} %, sous la plage optimale 20-80 %.`, 'Revoir le dimensionnement vis/réducteur (cible 35-60 %).', null, false);
             else if (D.avgDrv > TH.DRV_MAX_AVG) add('warn', 'P1', `Vis sous-dimensionnée (DriveCommand moyen ${f(D.avgDrv, 1)} %)`, 'Réserve de vitesse insuffisante pour corriger les écarts de débit.', 'Augmenter le pas de vis ou le rapport de réduction.', null, false);
         }
         // ---- Process : taux gravimétrique
@@ -903,7 +903,7 @@
         if (!F.some(x => x.sev !== 'ok')) {
             add('ok', 'OK', hasTrace ? `Aucune anomalie détectée${D.depErrPct != null ? ` (bilan ${D.depErrPct >= 0 ? '+' : ''}${f(D.depErrPct, 2)} %, R² ${f(D.r2Min, 4)})` : ''}` : 'Aucune anomalie dans les journaux History',
                 hasTrace ? `${nb(S.segCount, 'segment gravimétrique pur', 'segments gravimétriques purs')}, ${nb(S.stopWinCount, 'fenêtre d\'arrêt analysée', 'fenêtres d\'arrêt analysées', 'aucune fenêtre d\'arrêt analysée')}.` : `${nb(H ? H.n : 0, 'événement analysé', 'événements analysés')}.`,
-                'RAS — poursuivre la surveillance périodique.', null, false);
+                'RAS - poursuivre la surveillance périodique.', null, false);
         }
         const order = { crit: 0, warn: 1, info: 2, ok: 3 };
         F.sort((a, b) => order[a.sev] - order[b.sev]);
@@ -965,7 +965,7 @@
         return {
             v: ANALYSIS_VERSION, tube: tubeId, health: (S || (H && H.n)) ? healthOf(findings) : 'none',
             score: pr.score, scoreBreakdown: pr.breakdown,
-            sn: S ? S.sn : '—', sw: S ? S.sw : (H && H.boots ? '' : '—'), dev: S ? S.dev : '—',
+            sn: S ? S.sn : '-', sw: S ? S.sw : (H && H.boots ? '' : '-'), dev: S ? S.dev : '-',
             traceFiles: S ? S.files : 0, pts: S ? S.pts : 0, dupTraces: dd.dropped, overlapSec: dd.overlapSec,
             tStart: S ? S.tStart : (H ? H.tStart : NaN), tEnd: S ? S.tEnd : (H ? H.tEnd : NaN),
             runH: S ? S.runSec / 3600 : 0,

@@ -1,4 +1,4 @@
-// tests/ui-gas.js — scénarios UI en mode GAS simulé (stub google.script.run injecté par addInitScript).
+// tests/ui-gas.js - scénarios UI en mode GAS simulé (stub google.script.run injecté par addInitScript).
 //   NODE_PATH=$(npm root -g) node tests/ui-gas.js
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
@@ -104,7 +104,7 @@ const state = (page) => page.evaluate(() => ({ active: app.activeMachineId, head
   log('E05 -> E07 (lecture échoue) : état', await state(page));
   log('E07 diag findings titres', await page.evaluate(() => app.findings.slice(0, 3).map(f => f.title)));
 
-  // Course 3 : arbre — clic trace lente (09a) puis rapide (09b) dans E09
+  // Course 3 : arbre - clic trace lente (09a) puis rapide (09b) dans E09
   await page.evaluate(() => selectMachine('E09')); await page.waitForTimeout(600);
   log('E09 initial', await page.evaluate(() => [app.meta.sn, curSlot().activeTraceIdx, curSlot().traces.map(t => t.name)]));
   await page.evaluate(() => { loadActiveTrace(1); loadActiveTrace(0); });

@@ -12,9 +12,9 @@ const TOTAL_MACHINES = MACHINE_IDS.length; // 28
 // =====================================================================
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const NB_FR = (v, d) => (Number.isFinite(v) ? v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
-const fx = (v, d, suf) => (Number.isFinite(v) ? NB_FR(v, d) + (suf || '') : '—');
-const sgn = (v, d, suf) => (Number.isFinite(v) ? (v > 0 ? '+' : v < 0 ? '−' : '') + NB_FR(Math.abs(v), d) + (suf || '') : '—');
+const NB_FR = (v, d) => (Number.isFinite(v) ? v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d }) : '-');
+const fx = (v, d, suf) => (Number.isFinite(v) ? NB_FR(v, d) + (suf || '') : '-');
+const sgn = (v, d, suf) => (Number.isFinite(v) ? (v > 0 ? '+' : v < 0 ? '−' : '') + NB_FR(Math.abs(v), d) + (suf || '') : '-');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 /** Accord : nb(0,'trace') « aucune trace » si féminin fourni, nb(3,'trace') « 3 traces ». */
 const nb = (n, un, plusieurs, aucun) => (n === 0 ? (aucun || 'aucun ' + un) : n === 1 ? '1 ' + un : NB_FR(n, 0) + ' ' + (plusieurs || un + 's'));
@@ -431,7 +431,7 @@ function refreshActiveDiagnostics() {
         mesure('kpi-pert-refil', `${NB_FR(S.pert200, 0)} / ${NB_FR(S.refils, 0)}`, 'kpi-pert-sub',
             S.pert200 ? 'res' : 'ok', S.pert200 ? 'Surcharges' : 'Conforme', `PertValue max ${fx(S.maxPert, 0)} %`);
     } else {
-        ['kpi-grav-pct', 'kpi-dep-err', 'kpi-r2-val', 'kpi-drv-avg', 'kpi-stops', 'kpi-pert-refil'].forEach(k => { $(k).textContent = '—'; });
+        ['kpi-grav-pct', 'kpi-dep-err', 'kpi-r2-val', 'kpi-drv-avg', 'kpi-stops', 'kpi-pert-refil'].forEach(k => { $(k).textContent = '-'; });
         ['kpi-grav-sub', 'kpi-dep-sub', 'kpi-r2-sub', 'kpi-drv-sub', 'kpi-stops-sub', 'kpi-pert-sub'].forEach(k => { $(k).textContent = 'pas de trace'; });
     }
 
@@ -440,7 +440,7 @@ function refreshActiveDiagnostics() {
     if (S && S.spCnt > 0) {
         $('calc-line-avg').textContent = `${NB_FR((S.spSum / S.spCnt) / (recipePct / 100), 0)} kg/h`;
         $('calc-line-minmax').textContent = `${NB_FR(S.spMin / (recipePct / 100), 0)} à ${NB_FR(S.spMax / (recipePct / 100), 0)} kg/h`;
-    } else { $('calc-line-avg').textContent = '—'; $('calc-line-minmax').textContent = '—'; }
+    } else { $('calc-line-avg').textContent = '-'; $('calc-line-minmax').textContent = '-'; }
 
     const aTraiter = app.findings.filter(f => f.sev !== 'ok').length;
     $('badge-anom-count').textContent = aTraiter;
@@ -500,10 +500,10 @@ function renderDetectors() {
             S ? nb(S.stopWinCount, 'fenêtre d\'arrêt analysée', 'fenêtres d\'arrêt analysées', 'aucune fenêtre d\'arrêt ≥ 10 s') : 'pas de trace'),
         ligne('D3', 'Justesse SPAN et FeedFactor', `AveFF ${fx(D.ffMean, 1, ' kg/h')}`, `écart à l'IFF ≤ ${TH.FF_DEV_PCT} %`,
             H ? `IFF ${H.iffLast ? fx(H.iffLast, 1, ' kg/h') : 'inconnu'} ; ${nb(KCM.alarmOcc(H, 52), 'alarme 52', 'alarmes 52', 'aucune alarme 52')} ; ${nb(H.calibs.filter(c => c.iffZero).length, 'IFF nul', 'IFF nuls')}` : 'pas de History'),
-        ligne('D4', 'Tare et sous-charge (§ 6.4.4)', `tare ${H && H.tareLast != null ? fx(H.tareLast, 3, ' kg') : '—'}`, `saut < ${NB_FR(TH.TARE_JUMP_KG, 1)} kg ; dérive < ${NB_FR(TH.TARE_DRIFT_KG_30D, 2)} kg/30 j`,
+        ligne('D4', 'Tare et sous-charge (§ 6.4.4)', `tare ${H && H.tareLast != null ? fx(H.tareLast, 3, ' kg') : '-'}`, `saut < ${NB_FR(TH.TARE_JUMP_KG, 1)} kg ; dérive < ${NB_FR(TH.TARE_DRIFT_KG_30D, 2)} kg/30 j`,
             `${H ? nb(KCM.alarmOcc(H, 54), 'alarme 54', 'alarmes 54', 'aucune alarme 54') : 'pas de History'} ; ${S ? nb(S.nwNegEpisodes, 'poids négatif', 'poids négatifs', 'aucun poids négatif') : ''}`),
-        ligne('D5', 'Fatigue, surcharges', `${S ? nb(S.pert200, 'pic', 'pics', 'aucun pic') : '—'} > ${TH.PERT_PEAK} %`, 'classement préventif',
-            `${H ? nb(KCM.alarmOcc(H, 53), 'alarme 53', 'alarmes 53', 'aucune alarme 53') : 'pas de History'} ; PertValue max ${S ? fx(S.maxPert, 0, ' %') : '—'}`)
+        ligne('D5', 'Fatigue, surcharges', `${S ? nb(S.pert200, 'pic', 'pics', 'aucun pic') : '-'} > ${TH.PERT_PEAK} %`, 'classement préventif',
+            `${H ? nb(KCM.alarmOcc(H, 53), 'alarme 53', 'alarmes 53', 'aucune alarme 53') : 'pas de History'} ; PertValue max ${S ? fx(S.maxPert, 0, ' %') : '-'}`)
     ].join('');
 }
 
@@ -569,11 +569,11 @@ function renderCalibAndTares() {
         tb.innerHTML = !list.length ? `<tr><td colspan="7"><p class="vide">Aucune calibration FF (CommandStatus 1024) dans les History de la machine.</p></td></tr>`
             : list.map(c => `<tr>
                 <td data-l="Date" class="mono">${KCM.fmtTs(c.ts)}</td>
-                <td data-l="Origine">${esc(c.origin || '—')}</td>
-                <td data-l="CalibCorr" class="num">${c.corr != null ? fx(c.corr, 1) + unite('%') : '—'}</td>
-                <td data-l="IFF" class="num">${c.iff != null ? fx(c.iff, 2) + unite('kg/h') : '—'}${c.manualIff ? `<br><span class="attenue">forcé à ${fx(c.manualIff, 1)}</span>` : ''}</td>
-                <td data-l="Matière" class="num">${c.matFed != null ? fx(c.matFed, 3) + unite('kg') : '—'}</td>
-                <td data-l="Alarmes">${[c.ffTol ? '52 FF TOLERANCE' : '', c.ignored ? '42 START IGNORED' : ''].filter(Boolean).join(', ') || '—'}</td>
+                <td data-l="Origine">${esc(c.origin || '-')}</td>
+                <td data-l="CalibCorr" class="num">${c.corr != null ? fx(c.corr, 1) + unite('%') : '-'}</td>
+                <td data-l="IFF" class="num">${c.iff != null ? fx(c.iff, 2) + unite('kg/h') : '-'}${c.manualIff ? `<br><span class="attenue">forcé à ${fx(c.manualIff, 1)}</span>` : ''}</td>
+                <td data-l="Matière" class="num">${c.matFed != null ? fx(c.matFed, 3) + unite('kg') : '-'}</td>
+                <td data-l="Alarmes">${[c.ffTol ? '52 FF TOLERANCE' : '', c.ignored ? '42 START IGNORED' : ''].filter(Boolean).join(', ') || '-'}</td>
                 <td data-l="Résultat">${c.ok ? etat('ok', 'Réussie') : etat('nok', 'Échec')}</td>
             </tr>`).join('');
     }
@@ -979,7 +979,7 @@ function clearActiveTrace(label) {
 }
 function majContexte() {
     const id = app.activeMachineId, slot = curSlot();
-    const sn = app.meta && app.meta.sn !== '—' ? app.meta.sn : (slot.histories.find(h => h.parsed && h.parsed.meta.sn !== '—')?.parsed.meta.sn || null);
+    const sn = app.meta && app.meta.sn !== '-' ? app.meta.sn : (slot.histories.find(h => h.parsed && h.parsed.meta.sn !== '-')?.parsed.meta.sn || null);
     $('ctx-machine').textContent = `${id} · zone ${KCM.zoneOf(id)}`;
     $('ctx-sn').textContent = sn ? `N° de série ${sn}` : 'N° de série inconnu';
 }
@@ -1084,7 +1084,7 @@ async function collectCandidates(fileList, sourceType) {
             c.sn = c.parsed.meta.sn;
             if (!c.parsed.entries.length) { c.error = 'aucun événement reconnu'; c.kind = 'other'; }
         }
-        const bySn = c.sn && c.sn !== '—' ? app.snMap[c.sn] : null;
+        const bySn = c.sn && c.sn !== '-' ? app.snMap[c.sn] : null;
         // Archive ZIP : le chemin de l'archive elle-même (ex. E09/export.zip) sert de repli
         const byPath = KCM.extractMachineIdFromPath(relPath, null) || (zipPath ? KCM.extractMachineIdFromPath(zipPath, null) : null);
         c.tubeFrom = forcedId ? 'choix' : (byPath ? 'dossier' : (bySn ? 'n° de série' : null));
@@ -1156,7 +1156,7 @@ function openUploadModal(files) {
             <td data-l="Drive"><input type="checkbox" aria-label="Envoyer ${esc(c.name)} vers Drive" ${c.upload ? 'checked' : ''} ${c.kind === 'other' ? 'disabled' : ''} onchange="app.pending[${i}].upload=this.checked"></td>
             <td data-l="Fichier" class="mono" title="${esc(c.relPath)}">${esc(c.name)}</td>
             <td data-l="Type">${TYPE_FICHIER[c.kind] || TYPE_FICHIER.other}</td>
-            <td data-l="N° de série" class="mono">${esc(c.sn || '—')}</td>
+            <td data-l="N° de série" class="mono">${esc(c.sn || '-')}</td>
             <td data-l="Contenu">${info}</td>
             <td data-l="Machine"><select aria-label="Machine pour ${esc(c.name)}" class="${c.tubeFrom ? '' : 'a-verifier'}" onchange="app.pending[${i}].tube=this.value">${opts(c.tube)}</select>
                 <span class="attenue">${c.tubeFrom ? 'd\'après le ' + c.tubeFrom : 'à vérifier'}</span></td>
@@ -1213,7 +1213,7 @@ async function commitCandidates(files, uploadToDrive) {
                 slot.screens.push(item); nS++;
             }
             touched.add(slot.id);
-            if (c.sn && c.sn !== '—' && c.kind !== 'screen') app.snMap[c.sn] = slot.id;
+            if (c.sn && c.sn !== '-' && c.kind !== 'screen') app.snMap[c.sn] = slot.id;
             if (item) { item.kind = c.kind; item.sn = c.sn; item.rawBytes = c.bytes; }
             if (uploadToDrive && c.upload && item) {
                 busy.set(`Envoi vers Drive ${i + 1} sur ${files.length} : ${c.name} dans ${slot.id}`, ((i + 1) / files.length) * 100);
@@ -1258,11 +1258,11 @@ async function uploadItemToDrive(slot, item, useSub) {
     const kind = item.kind || 'trace';
     const payload = (kind !== 'screen' && HAS_STREAMS) ? { enc: 'gzip-b64', data: bytesToB64(await gzipBytes(bytes)) } : { enc: 'b64', data: bytesToB64(bytes) };
     const sub = useSub ? (kind === 'trace' ? 'Traces' : kind === 'history' ? 'Histories' : 'Screens') : '';
-    const res = await GASBridge.call('uploadFileToTube', slot.id, item.name, payload, { sn: kind !== 'screen' && item.sn && item.sn !== '—' ? item.sn : '', kind, subFolder: sub });
+    const res = await GASBridge.call('uploadFileToTube', slot.id, item.name, payload, { sn: kind !== 'screen' && item.sn && item.sn !== '-' ? item.sn : '', kind, subFolder: sub });
     item.driveId = res.id;
     item.name = res.name;
     item.rawBytes = null; // libère la mémoire : relisible depuis Drive
-    if (item.sn && item.sn !== '—' && kind !== 'screen') app.snMap[item.sn] = slot.id;
+    if (item.sn && item.sn !== '-' && kind !== 'screen') app.snMap[item.sn] = slot.id;
     if (kind === 'trace' && item.summary) {
         const entry = { fileId: res.id, tube: slot.id, name: item.name, kind: 'trace', v: KCM.ANALYSIS_VERSION, summary: item.summary, derived: KCM.derive(item.summary) };
         GASBridge.call('saveFileSummaries', [entry]).then(() => { app.cache.files[res.id] = { v: entry.v, summary: entry.summary }; }).catch(() => { });
@@ -1348,8 +1348,8 @@ function renderFleetUI() {
                 <td data-l="État">${santeEtat(s.health)}</td>
                 <td data-l="Constats">${top.map(f => `<div><span class="mono">${esc(f.det)}</span> ${esc(f.title)}</div>`).join('') || '<span class="attenue">aucun</span>'}</td>
                 <td data-l="Pics PERT" class="num">${NB_FR(s.pert200, 0)}</td>
-                <td data-l="Alarmes 53 / 54" class="num">${h.a53 != null ? h.a53 : '—'} / ${h.a54 != null ? h.a54 : '—'}</td>
-                <td data-l="CalibCorr" class="num">${h.calibCorrLast != null ? fx(h.calibCorrLast, 1) + unite('%') : '—'}</td>
+                <td data-l="Alarmes 53 / 54" class="num">${h.a53 != null ? h.a53 : '-'} / ${h.a54 != null ? h.a54 : '-'}</td>
+                <td data-l="CalibCorr" class="num">${h.calibCorrLast != null ? fx(h.calibCorrLast, 1) + unite('%') : '-'}</td>
                 <td class="action"><button class="btn petit discret" type="button" onclick="selectMachine('${s.id}'); switchMainTab('diag');">Ouvrir</button></td>
             </tr>`;
         }).join('');
@@ -1371,17 +1371,17 @@ function renderFleetUI() {
             const ligne = id === app.activeMachineId ? ' class="choisie"' : '';
             return `<tr${ligne}>
                 <td data-l="Machine"><span class="mono">${id}</span>&nbsp;<span class="attenue">Z${KCM.zoneOf(id)}</span></td>
-                <td data-l="N° de série" class="mono">${s ? esc(s.sn) : '—'}</td>
-                <td data-l="Dernière donnée" class="mono">${s && Number.isFinite(s.tEnd) ? KCM.fmtTs(s.tEnd).slice(0, 10) : '—'}</td>
-                <td data-l="GRAV" class="num">${s ? fx(s.gravPct, 1) + unite('%') : '—'}</td>
-                <td data-l="Bilan masse" class="num">${s && s.depErrPct != null ? sgn(s.depErrPct, 2) + unite('%') : '—'}</td>
-                <td data-l="R² min" class="num">${s ? fx(s.r2Min, 4) : '—'}</td>
-                <td data-l="σ arrêt" class="num">${s && s.noiseMaxG != null ? fx(s.noiseMaxG, 1) + unite('g') : '—'}</td>
-                <td data-l="Dérive" class="num">${s && s.driftMaxGmin != null ? fx(s.driftMaxGmin, 1) + unite('g/min') : '—'}</td>
-                <td data-l="CalibCorr" class="num">${h.calibCorrLast != null ? fx(h.calibCorrLast, 1) + unite('%') : '—'}</td>
-                <td data-l="Vis" class="num">${s && s.avgDrv != null ? fx(s.avgDrv, 1) + unite('%') : '—'}</td>
-                <td data-l="PERT / A53 / A54" class="num">${s ? `${s.pert200} / ${h.a53 != null ? h.a53 : '—'} / ${h.a54 != null ? h.a54 : '—'}` : '—'}</td>
-                <td data-l="Arrêts" class="num">${s ? `${s.stops} (${s.microStops} micro)` : '—'}</td>
+                <td data-l="N° de série" class="mono">${s ? esc(s.sn) : '-'}</td>
+                <td data-l="Dernière donnée" class="mono">${s && Number.isFinite(s.tEnd) ? KCM.fmtTs(s.tEnd).slice(0, 10) : '-'}</td>
+                <td data-l="GRAV" class="num">${s ? fx(s.gravPct, 1) + unite('%') : '-'}</td>
+                <td data-l="Bilan masse" class="num">${s && s.depErrPct != null ? sgn(s.depErrPct, 2) + unite('%') : '-'}</td>
+                <td data-l="R² min" class="num">${s ? fx(s.r2Min, 4) : '-'}</td>
+                <td data-l="σ arrêt" class="num">${s && s.noiseMaxG != null ? fx(s.noiseMaxG, 1) + unite('g') : '-'}</td>
+                <td data-l="Dérive" class="num">${s && s.driftMaxGmin != null ? fx(s.driftMaxGmin, 1) + unite('g/min') : '-'}</td>
+                <td data-l="CalibCorr" class="num">${h.calibCorrLast != null ? fx(h.calibCorrLast, 1) + unite('%') : '-'}</td>
+                <td data-l="Vis" class="num">${s && s.avgDrv != null ? fx(s.avgDrv, 1) + unite('%') : '-'}</td>
+                <td data-l="PERT / A53 / A54" class="num">${s ? `${s.pert200} / ${h.a53 != null ? h.a53 : '-'} / ${h.a54 != null ? h.a54 : '-'}` : '-'}</td>
+                <td data-l="Arrêts" class="num">${s ? `${s.stops} (${s.microStops} micro)` : '-'}</td>
                 <td data-l="État">${santeEtat(s ? s.health : 'none')}</td>
             </tr>`;
         }).join('');
@@ -1462,11 +1462,11 @@ function closeSettings() { fermerTiroir('settings-modal'); }
 function renderSettings() {
     const c = app.config;
     if (!$('settings-modal')) return;
-    $('set-root-link').textContent = c ? c.rootName : '—';
+    $('set-root-link').textContent = c ? c.rootName : '-';
     $('set-root-link').href = c ? c.rootUrl : '#';
     $('set-sheet-link').hidden = !(c && c.sheetUrl);
     if (c && c.sheetUrl) $('set-sheet-link').href = c.sheetUrl;
-    $('set-user').textContent = c && c.user ? c.user : '—';
+    $('set-user').textContent = c && c.user ? c.user : '-';
     $('set-autoupload').checked = app.autoUpload;
     const entries = Object.entries(app.snMap || {});
     $('set-snmap').innerHTML = entries.length ? entries.sort((a, b) => a[1].localeCompare(b[1])).map(([sn, t]) => `<span class="mono">${esc(sn)} → ${esc(t)}</span>`).join(' ; ') : '<span class="attenue">Aucune association pour l\'instant.</span>';

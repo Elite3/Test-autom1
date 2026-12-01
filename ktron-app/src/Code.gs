@@ -1,6 +1,6 @@
 /**
  * =====================================================================
- *  K-TRON KCM-III — DIAGNOSTIC PARC 28 DOSEURS (Google Apps Script)
+ *  K-TRON KCM-III - DIAGNOSTIC PARC 28 DOSEURS (Google Apps Script)
  * =====================================================================
  *  Back-end de l'application web (HtmlService) connecté à Google Drive.
  *
@@ -13,7 +13,7 @@
  *
  *  Arborescence Drive gérée (créée automatiquement si absente) :
  *    <Racine> (par défaut « KTRON_KCM_III_Parc » dans Mon Drive)
- *      ├── E01 … E16 (zone 1), E21 … E32 (zone 2)  (17–20 n'existent pas)
+ *      ├── E01 … E16 (zone 1), E21 … E32 (zone 2)  (17-20 n'existent pas)
  *      │     ├── Trace_*_LWF.txt / History_*.txt / captures (à plat)
  *      │     └── Traces/ Histories/ Screens/ (sous-dossiers optionnels)
  *      ├── _Audits/               (rapports d'audit JSON)
@@ -29,7 +29,7 @@
  */
 
 var APP = {
-  TITLE: 'K-Tron KCM-III — Diagnostic Parc 28 Doseurs',
+  TITLE: 'K-Tron KCM-III - Diagnostic Parc 28 Doseurs',
   ROOT_NAME: 'KTRON_KCM_III_Parc',
   SHEET_NAME: 'KTRON_Synthese_Parc',
   AUDIT_FOLDER: '_Audits',
@@ -73,7 +73,7 @@ function normalizeTubeName_(name) {
 
 function assertTube_(tubeId) {
   var id = normalizeTubeName_(tubeId);
-  if (!id) throw new Error('Identifiant machine invalide : ' + tubeId + ' (attendu E01–E16 ou E21–E32)');
+  if (!id) throw new Error('Identifiant machine invalide : ' + tubeId + ' (attendu E01-E16 ou E21-E32)');
   return id;
 }
 
@@ -159,7 +159,7 @@ function getOrCreateTubeFolder_(tubeId) {
   return map[tubeId] || root.createFolder(tubeId);
 }
 
-/** Crée les 28 dossiers machines manquants (zone 1 : E01–E16, zone 2 : E21–E32). */
+/** Crée les 28 dossiers machines manquants (zone 1 : E01-E16, zone 2 : E21-E32). */
 function initFleetFolders() {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -461,7 +461,7 @@ function uploadFileToTube(tubeId, fileName, payload, meta) {
 // ---------------------------------------------------------------------
 function saveSn_(sn, tube) {
   sn = String(sn || '').trim();
-  if (!sn || sn === '—' || sn.length > 40) return;
+  if (!sn || sn === '-' || sn.length > 40) return;
   var map = getSnMap_();
   if (map[sn] === tube) return;
   map[sn] = tube;
@@ -548,7 +548,7 @@ function readCache_(known) {
   return cache;
 }
 
-/** Texte de cellule tronqué (colonnes lisibles uniquement — jamais pour du JSON). */
+/** Texte de cellule tronqué (colonnes lisibles uniquement - jamais pour du JSON). */
 function clip_(s) {
   s = String(s);
   return s.length > APP.MAX_CELL_CHARS ? s.slice(0, APP.MAX_CELL_CHARS - 1) + '…' : s;

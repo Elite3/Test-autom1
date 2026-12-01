@@ -1,7 +1,7 @@
-# K-Tron KCM-III — Diagnostic Parc 28 Doseurs
+# K-Tron KCM-III - Diagnostic Parc 28 Doseurs
 
 Application web de diagnostic métrologique et process pour **28 doseurs gravimétriques à perte de poids** (contrôleurs **K-Tron KCM-III**, balances **K-SFT**).
-Machines : **zone 1 = E01–E16**, **zone 2 = E21–E32** (les numéros 17 à 20 n'existent pas).
+Machines : **zone 1 = E01-E16**, **zone 2 = E21-E32** (les numéros 17 à 20 n'existent pas).
 
 - **Mode Google Apps Script** : web app connectée à Google Drive. Les exports KCM (`Trace_*_LWF.txt`, `History_*.txt`, captures) sont déposés **au fil de l'eau** et rangés automatiquement dans le dossier Drive de la machine, puis l'app analyse l'ensemble du parc.
 - **Mode local hors-ligne** : ouvrir `src/index.html` dans le navigateur, puis glisser-déposer des fichiers ou un dossier.
@@ -32,7 +32,7 @@ node ktron-app/build.mjs
 
 ## 1. Déploiement Google Apps Script
 
-### Option A — Copier-coller dans l'éditeur (5 min)
+### Option A - Copier-coller dans l'éditeur (5 min)
 
 L'éditeur Apps Script ne contient que des fichiers `.gs` et `.html`. Seuls **2 fichiers** sont à créer ; tout le reste du dossier (`app/`, `build.mjs`, `tests/`, `samples/`) sert à fabriquer et tester l'app et ne va pas dans Apps Script.
 
@@ -54,7 +54,7 @@ L'éditeur Apps Script ne contient que des fichiers `.gs` et `.html`. Seuls **2 
 
 > Après toute modification du code : **Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version**. L'URL `/dev` (bouton *Tester les déploiements*) reflète toujours le dernier code enregistré.
 
-### Option B — `clasp` (ligne de commande)
+### Option B - `clasp` (ligne de commande)
 
 ```bash
 npm install -g @google/clasp
@@ -172,8 +172,8 @@ Ce cache évite de recharger les gros fichiers Trace : seules les machines dont 
 | **D2** Bruit & dérive à l'arrêt | fenêtres `DENA=0 & REFIL=0` ≥ 10 s (2 s de stabilisation ignorées) : σ des résidus détendancés ; pente sur fenêtres ≥ 30 s | σ > 5 g ; \|pente\| > 20 g/min |
 | **D3** Justesse SPAN & FeedFactor | alarmes 52, `InitialFeedFact = 0`, AveFF moyen vs dernier IFF, comparaison inter-machines (z-score robuste), CatchTest | écart > 10 % ; \|z\| > 2,5 ; CatchTest > 0,5 % / 1 % |
 | **D4** Tare & sous-charge (§ 6.4.4) | historique `TareWeight` (sauts, dérive kg/30 j), alarmes 54, `NetWeight < 0` | saut ≥ 0,3 kg et ≥ 5 % ; dérive > 0,25 kg/30 j |
-| **D5** Fatigue / surcharges | épisodes `PertValue > 200 %` + alarmes 53 → score de classement préventif | — |
-| **P1–P4** Process | DriveCommand moyen (< 15 % ou > 85 %), micro-arrêts et chute FF/AdaptGain à la reprise, taux GRAV, bilan ∫Massflow vs −ΔNetWeight | GRAV < 94 % / 80 % ; bilan > 1,8 % / 3 % |
+| **D5** Fatigue / surcharges | épisodes `PertValue > 200 %` + alarmes 53 → score de classement préventif | - |
+| **P1-P4** Process | DriveCommand moyen (< 15 % ou > 85 %), micro-arrêts et chute FF/AdaptGain à la reprise, taux GRAV, bilan ∫Massflow vs −ΔNetWeight | GRAV < 94 % / 80 % ; bilan > 1,8 % / 3 % |
 
 Les seuils marqués « spec » viennent du document de spécification ; les autres (tare, chute FF, micro-arrêt < 5 min…) sont des heuristiques réglables dans l'objet `TH` du script `ktron-core` (`index.html`).
 **Toute modification d'un calcul doit incrémenter `ANALYSIS_VERSION`**, ce qui invalide le cache de la Google Sheet.

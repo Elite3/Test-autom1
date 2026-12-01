@@ -61,7 +61,7 @@ const gauss = () => (rnd() + rnd() + rnd() + rnd() - 2) * Math.sqrt(3); // σ≈
 // =====================================================================
 const TRACE_TXT = readSample('Trace_20250314T091500_LWF.txt');
 
-test('parseTrace : métadonnées SW/SN/DEVICE_ID/TRACE_VER en colonnes 18–21 de la ligne 1', () => {
+test('parseTrace : métadonnées SW/SN/DEVICE_ID/TRACE_VER en colonnes 18-21 de la ligne 1', () => {
     const p = K.parseTrace(TRACE_TXT, 'Trace_20250314T091500_LWF.txt');
     assert.equal(p.error, null);
     assert.deepEqual([p.meta.sw, p.meta.sn, p.meta.dev, p.meta.ver], ['V1.1 Sim01', '99887766554', '12', '1.1']);
@@ -411,7 +411,7 @@ test('analyzeHistory v2 : tares, StoppedBy 5/7/20, ALARM 49/53/54/61/16/52', () 
     assert.ok(!dets.some(d => d.startsWith('D1')), 'CalibCorrLimit 94.2 % OK');
 });
 
-test('analyzeHistory : tares — saut brutal et dérive lente', () => {
+test('analyzeHistory : tares - saut brutal et dérive lente', () => {
     const day = 86400000; const base = Date.UTC(2026, 0, 1);
     const mk = (ts, v) => ({ ts, kind: 'param', cat: 'TareWeight', value: v, origin: 'System' });
     let H = K.analyzeHistory([mk(base, 6.4), mk(base + day, 7.0)]);
@@ -424,7 +424,7 @@ test('analyzeHistory : tares — saut brutal et dérive lente', () => {
 // =====================================================================
 // 7. buildFindings / summarizeTube / mergeSummaries / priorityScore / flotte
 // =====================================================================
-test('buildFindings : trace + History v2 — constats attendus', () => {
+test('buildFindings : trace + History v2 - constats attendus', () => {
     const p = K.parseTrace(TRACE_TXT); const a = K.analyzeTrace(p.rows, p.meta);
     const H = K.analyzeHistory(K.mergeHistories([K.parseHistory(H2_TXT)]));
     const F = K.buildFindings(a.summary, H, a.refs);
@@ -520,7 +520,7 @@ test('extractMachineIdFromPath : variantes de nommage spec -> E01', () => {
     assert.equal(K.extractMachineIdFromPath('16/x.txt'), 'E16');
 });
 
-test('extractMachineIdFromPath : 17–20 et 0 rejetés ; nom de fichier seul non pris pour une machine', () => {
+test('extractMachineIdFromPath : 17-20 et 0 rejetés ; nom de fichier seul non pris pour une machine', () => {
     for (const d of ['17', '18', '19', '20', 'E17', 'Tube_20', '0', '00'])
         assert.equal(K.extractMachineIdFromPath(`${d}/a.txt`, null), null, d);
     assert.equal(K.extractMachineIdFromPath('Trace_20250314T091500_LWF.txt', null), null);
@@ -528,7 +528,7 @@ test('extractMachineIdFromPath : 17–20 et 0 rejetés ; nom de fichier seul non
     assert.equal(K.extractMachineIdFromPath('Racine/Trace_20250314T091500_LWF.txt', 'E05'), 'E05');
 });
 
-test('parc = 28 machines : zone 1 = 01–16, zone 2 = 21–32 ; 17–20 et 33 rejetés', () => {
+test('parc = 28 machines : zone 1 = 01-16, zone 2 = 21-32 ; 17-20 et 33 rejetés', () => {
     assert.deepEqual(K.TUBE_NUMBERS, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]);
     assert.equal(K.MACHINE_IDS.length, 28);
     for (const d of ['29', 'E30', 'Tube_32']) assert.notEqual(K.extractMachineIdFromPath(`${d}/a.txt`, null), null, d);

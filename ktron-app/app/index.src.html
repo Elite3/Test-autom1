@@ -130,12 +130,12 @@
           <div class="outils"><span class="attenue" id="meta-badge-source"></span></div>
         </div>
         <dl class="mesures" id="kpis">
-          <div><dt>Taux gravimétrique</dt><dd id="kpi-grav-pct">—</dd><small id="kpi-grav-sub">du temps en marche</small></div>
-          <div><dt>Bilan masse / peson</dt><dd id="kpi-dep-err">—</dd><small id="kpi-dep-sub">∫ Massflow contre −Δ poids</small></div>
-          <div><dt>Linéarité R² min</dt><dd id="kpi-r2-val">—</dd><small id="kpi-r2-sub">frottement si &lt; 0,990</small></div>
-          <div><dt>Vis (DriveCommand)</dt><dd id="kpi-drv-avg">—</dd><small id="kpi-drv-sub">optimum 20 à 80 %</small></div>
-          <div><dt>Arrêts DENA=0</dt><dd id="kpi-stops">—</dd><small id="kpi-stops-sub">micro-arrêts et chutes FF</small></div>
-          <div><dt>Pics PERT &gt; 200 % / recharges</dt><dd id="kpi-pert-refil">—</dd><small id="kpi-pert-sub">PertValue max</small></div>
+          <div><dt>Taux gravimétrique</dt><dd id="kpi-grav-pct">-</dd><small id="kpi-grav-sub">du temps en marche</small></div>
+          <div><dt>Bilan masse / peson</dt><dd id="kpi-dep-err">-</dd><small id="kpi-dep-sub">∫ Massflow contre −Δ poids</small></div>
+          <div><dt>Linéarité R² min</dt><dd id="kpi-r2-val">-</dd><small id="kpi-r2-sub">frottement si &lt; 0,990</small></div>
+          <div><dt>Vis (DriveCommand)</dt><dd id="kpi-drv-avg">-</dd><small id="kpi-drv-sub">optimum 20 à 80 %</small></div>
+          <div><dt>Arrêts DENA=0</dt><dd id="kpi-stops">-</dd><small id="kpi-stops-sub">micro-arrêts et chutes FF</small></div>
+          <div><dt>Pics PERT &gt; 200 % / recharges</dt><dd id="kpi-pert-refil">-</dd><small id="kpi-pert-sub">PertValue max</small></div>
         </dl>
         <div class="travail">
           <div class="colonne">
@@ -160,8 +160,8 @@
               <div class="corps">
                 <label class="champ">Taux de dosage de la recette (%)<input id="input-recipe-pct" type="number" step="0.1" min="0.1" value="5.0" inputmode="decimal" oninput="refreshActiveDiagnostics()"></label>
                 <dl class="valeurs">
-                  <dt>Débit ligne moyen</dt><dd id="calc-line-avg">—</dd>
-                  <dt>Plage déduite</dt><dd id="calc-line-minmax">—</dd>
+                  <dt>Débit ligne moyen</dt><dd id="calc-line-avg">-</dd>
+                  <dt>Plage déduite</dt><dd id="calc-line-minmax">-</dd>
                 </dl>
               </div>
             </section>
@@ -198,18 +198,18 @@
             </div>
           </section>
           <section class="carte pupitre" aria-labelledby="t-pupitre">
-            <header><h2 id="t-pupitre">Pupitre au curseur</h2><span class="mono" id="insp-time-badge">—</span></header>
+            <header><h2 id="t-pupitre">Pupitre au curseur</h2><span class="mono" id="insp-time-badge">-</span></header>
             <div class="corps">
               <div class="etats" id="pupitre-etats"></div>
               <dl class="valeurs">
-                <dt>Consigne</dt><dd id="cur-sp">—</dd>
-                <dt>Massflow KCM</dt><dd id="cur-mf">—</dd>
-                <dt>Dépesage 30 s</dt><dd id="cur-dep">—</dd>
-                <dt>Poids net</dt><dd id="cur-nw">—</dd>
-                <dt>DriveCommand / charge</dt><dd id="cur-drv">—</dd>
-                <dt>AveFeedFactor</dt><dd id="cur-ff">—</dd>
-                <dt>PertValue / AdaptGain</dt><dd id="cur-pert">—</dd>
-                <dt>MDU1Status</dt><dd id="cur-mdu">—</dd>
+                <dt>Consigne</dt><dd id="cur-sp">-</dd>
+                <dt>Massflow KCM</dt><dd id="cur-mf">-</dd>
+                <dt>Dépesage 30 s</dt><dd id="cur-dep">-</dd>
+                <dt>Poids net</dt><dd id="cur-nw">-</dd>
+                <dt>DriveCommand / charge</dt><dd id="cur-drv">-</dd>
+                <dt>AveFeedFactor</dt><dd id="cur-ff">-</dd>
+                <dt>PertValue / AdaptGain</dt><dd id="cur-pert">-</dd>
+                <dt>MDU1Status</dt><dd id="cur-mdu">-</dd>
               </dl>
             </div>
           </section>
@@ -267,7 +267,7 @@
           <section class="carte" aria-labelledby="t-tare">
             <header><h2 id="t-tare">D4 · Évolution de la tare</h2></header>
             <div class="corps">
-              <p id="tare-summary" class="attenue">—</p>
+              <p id="tare-summary" class="attenue">-</p>
               <div class="courbe basse"><canvas id="canvas-tare" aria-label="Évolution de la tare"></canvas></div>
               <p class="legende"><span class="s-cours"><i></i>TareWeight (kg)</span><span class="s-nok"><i></i>Saut ≥ 0,3 kg et ≥ 5 %</span></p>
             </div>
@@ -362,8 +362,8 @@
 <aside class="tiroir" id="settings-modal" aria-labelledby="t-drive" tabindex="-1" hidden>
   <header><h2 id="t-drive">Connexion Google Drive</h2><button class="btn discret" type="button" onclick="closeSettings()">Fermer</button></header>
   <dl class="valeurs">
-    <dt>Compte</dt><dd id="set-user">—</dd>
-    <dt>Dossier racine</dt><dd><a id="set-root-link" href="#" target="_blank" rel="noopener">—</a></dd>
+    <dt>Compte</dt><dd id="set-user">-</dd>
+    <dt>Dossier racine</dt><dd><a id="set-root-link" href="#" target="_blank" rel="noopener">-</a></dd>
     <dt>Synthèse</dt><dd><a id="set-sheet-link" href="#" target="_blank" rel="noopener" hidden>Google Sheet ↗</a></dd>
   </dl>
   <label class="champ">Autre dossier racine (URL ou ID d'un dossier contenant 01 à 16 et 21 à 32)<input id="set-root-input" type="text" placeholder="https://drive.google.com/drive/folders/…"></label>

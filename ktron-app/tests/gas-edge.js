@@ -1,5 +1,5 @@
 /**
- * tests/gas-edge.js — Edge cases of the Apps Script integration (front + Code.gs via gas-mock).
+ * tests/gas-edge.js - Edge cases of the Apps Script integration (front + Code.gs via gas-mock).
  *   NODE_PATH=$(npm root -g) node tests/gas-edge.js
  */
 'use strict';

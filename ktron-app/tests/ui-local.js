@@ -1,4 +1,4 @@
-// tests/ui-local.js — scénarios UI en mode local (file://). NODE_PATH=$(npm root -g) node tests/ui-local.js
+// tests/ui-local.js - scénarios UI en mode local (file://). NODE_PATH=$(npm root -g) node tests/ui-local.js
 'use strict';
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');

@@ -1,5 +1,5 @@
 /**
- * tests/gas-e2e.js — End-to-end test of the Apps Script integration WITHOUT Google.
+ * tests/gas-e2e.js - End-to-end test of the Apps Script integration WITHOUT Google.
  *
  *   NODE_PATH=$(npm root -g) node tests/gas-e2e.js
  *
@@ -160,7 +160,7 @@ if (require.main === module) (async () => {
   let S1, S2;
   try {
     // ------------------------------------------------------------------
-    console.log('\n[1] Démarrage — parc vide');
+    console.log('\n[1] Démarrage - parc vide');
     S1 = await openSession(browser, env, 'S1');
     const p1 = S1.page;
     const N = await p1.evaluate(() => MACHINE_IDS.length);
