@@ -372,3 +372,19 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 .paire{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:calc(var(--esp) * 1.5);align-items:start}
 .tableau td:first-child .attenue{white-space:nowrap}
 .tableau td.mono,.tableau td.num{white-space:nowrap}
+/* ---------- Aide contextuelle « ? » et visite guidée ---------- */
+.titre-aide{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.aide{appearance:none;position:relative;display:inline-grid;place-items:center;flex:none;width:calc(var(--second) + 5px);height:calc(var(--second) + 5px);padding:0;margin:0 2px;vertical-align:middle;border:max(var(--trait-min),1px) solid currentColor;border-radius:50%;background:none;color:var(--discret);font:700 min(var(--second),13px) var(--police);line-height:1;text-transform:none;cursor:help}
+.aide::after{content:"";position:absolute;inset:-5px} /* cible tactile ≥ 24 px autour du petit rond */
+@media (hover:hover){.aide:hover{color:var(--lien);background:var(--select)}}
+.aide[aria-expanded=true]{color:var(--prim-texte);background:var(--prim);border-color:var(--prim)}
+.bulle-aide,.visite-bulle{position:fixed;z-index:70;width:min(360px,calc(100vw - 20px));display:grid;gap:8px;padding:12px 14px;background:var(--carte);color:var(--texte);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-carte),12px);box-shadow:var(--ombre-flottant);font-size:var(--corps);line-height:1.45}
+.bulle-aide .tete,.visite-bulle .tete{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.bulle-aide h3{font-size:var(--corps)}
+.bulle-aide .btn.petit{min-height:calc(var(--cible) - 10px)}
+.visite-bulle{width:min(400px,calc(100vw - 20px));border-left:var(--bord-etat) solid var(--prim)}
+.visite-bulle h2{font-size:var(--titre)}
+.visite-bulle .compteur{font-size:var(--second);color:var(--discret)}
+.visite-bulle .rang{justify-content:flex-end}
+.visite-cadre{position:fixed;z-index:69;pointer-events:none;border:3px solid var(--focus);border-radius:min(var(--r-carte),12px)}
+@media print{.aide,.bulle-aide,.visite-bulle,.visite-cadre,#bandeau-visite{display:none!important}}

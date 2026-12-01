@@ -487,6 +487,22 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 .paire{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:calc(var(--esp) * 1.5);align-items:start}
 .tableau td:first-child .attenue{white-space:nowrap}
 .tableau td.mono,.tableau td.num{white-space:nowrap}
+/* ---------- Aide contextuelle « ? » et visite guidée ---------- */
+.titre-aide{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.aide{appearance:none;position:relative;display:inline-grid;place-items:center;flex:none;width:calc(var(--second) + 5px);height:calc(var(--second) + 5px);padding:0;margin:0 2px;vertical-align:middle;border:max(var(--trait-min),1px) solid currentColor;border-radius:50%;background:none;color:var(--discret);font:700 min(var(--second),13px) var(--police);line-height:1;text-transform:none;cursor:help}
+.aide::after{content:"";position:absolute;inset:-5px} /* cible tactile ≥ 24 px autour du petit rond */
+@media (hover:hover){.aide:hover{color:var(--lien);background:var(--select)}}
+.aide[aria-expanded=true]{color:var(--prim-texte);background:var(--prim);border-color:var(--prim)}
+.bulle-aide,.visite-bulle{position:fixed;z-index:70;width:min(360px,calc(100vw - 20px));display:grid;gap:8px;padding:12px 14px;background:var(--carte);color:var(--texte);border:max(var(--trait),var(--trait-min),1px) solid var(--bord);border-radius:min(var(--r-carte),12px);box-shadow:var(--ombre-flottant);font-size:var(--corps);line-height:1.45}
+.bulle-aide .tete,.visite-bulle .tete{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.bulle-aide h3{font-size:var(--corps)}
+.bulle-aide .btn.petit{min-height:calc(var(--cible) - 10px)}
+.visite-bulle{width:min(400px,calc(100vw - 20px));border-left:var(--bord-etat) solid var(--prim)}
+.visite-bulle h2{font-size:var(--titre)}
+.visite-bulle .compteur{font-size:var(--second);color:var(--discret)}
+.visite-bulle .rang{justify-content:flex-end}
+.visite-cadre{position:fixed;z-index:69;pointer-events:none;border:3px solid var(--focus);border-radius:min(var(--r-carte),12px)}
+@media print{.aide,.bulle-aide,.visite-bulle,.visite-cadre,#bandeau-visite{display:none!important}}
 </style>
 </head>
 <body>
@@ -545,6 +561,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         <button class="btn icone petit" type="button" data-gas-only hidden id="btn-gas-sync" onclick="GASBridge.syncFromDrive()" aria-label="Relire Google Drive" title="Relire Google Drive"><svg class="ico" aria-hidden="true"><use href="#i-relire"/></svg></button>
         <button class="btn icone petit" type="button" data-gas-only hidden onclick="openSettings()" aria-label="Connexion Google Drive" title="Connexion Google Drive"><svg class="ico" aria-hidden="true"><use href="#i-reglage"/></svg></button>
         <button class="btn icone petit" type="button" onclick="exportAuditReport()" aria-label="Rapport d'audit" title="Rapport d'audit"><svg class="ico" aria-hidden="true"><use href="#i-rapport"/></svg></button>
+        <button class="btn icone petit" type="button" id="btn-visite" onclick="Visite.lancer()" aria-label="Visite guidée" title="Visite guidée de l'app">?</button>
         <button class="btn icone petit" type="button" data-apparence="taille" aria-label="Taille d'affichage">Aa</button>
         <button class="btn icone petit" type="button" data-apparence="soleil" aria-label="Plein soleil" aria-pressed="false">☀</button>
         <button class="btn petit" type="button" data-apparence="panneau" aria-expanded="false" aria-label="Apparence"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg><span class="txt">Apparence</span></button>
@@ -552,24 +569,27 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
     </header>
 
     <main class="page" id="contenu" tabindex="-1">
+      <p class="bandeau cours" id="bandeau-visite" role="status" hidden>Première utilisation : une visite guidée de 2 minutes présente l'app.
+        <button class="btn petit prim" type="button" onclick="Visite.lancer()">Lancer la visite</button>
+        <button class="btn petit discret" type="button" onclick="Visite.plusTard()">Plus tard</button></p>
 
       <!-- ================= Parc ================= -->
       <div id="view-fleet" class="vue" hidden>
         <div class="entete-page">
           <div>
-            <h1>Parc</h1>
+            <span class="titre-aide"><h1>Parc</h1><button class="aide" type="button" data-aide="parc">?</button></span>
             <p class="resume" id="fleet-resume">Aucune machine n'a encore de fichiers.</p>
           </div>
           <div class="outils">
             <button class="btn" type="button" onclick="analyzeFleet(true)" title="Relit tous les fichiers de toutes les machines">Tout recalculer</button>
-            <button class="btn prim" type="button" id="btn-analyze-fleet" onclick="analyzeFleet(false)">Analyser le parc</button>
+            <button class="btn prim" type="button" id="btn-analyze-fleet" onclick="analyzeFleet(false)">Analyser le parc</button><button class="aide" type="button" data-aide="analyser">?</button>
           </div>
         </div>
         <p class="bandeau cours" id="fleet-bandeau" role="status" hidden></p>
 
         <section aria-labelledby="t-syno" class="voies">
           <div class="outils">
-            <h2 id="t-syno">Synoptique</h2>
+            <span class="titre-aide"><h2 id="t-syno">Synoptique</h2><button class="aide" type="button" data-aide="parc">?</button></span>
             <span class="attenue" id="fleet-loaded-badge">Aucune machine avec fichiers</span>
             <button class="btn petit" type="button" data-gas-only hidden onclick="initFolders()">Créer les 28 dossiers Drive</button>
             <button class="btn petit" type="button" onclick="document.getElementById('input-folder').click()">Importer un dossier</button>
@@ -579,7 +599,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         </section>
 
         <section class="carte" aria-labelledby="t-prio">
-          <header><h2 id="t-prio">Priorités métrologie</h2><span class="attenue">Classement préventif par score</span></header>
+          <header><span class="titre-aide"><h2 id="t-prio">Priorités métrologie</h2><button class="aide" type="button" data-aide="priorites">?</button></span><span class="attenue">Classement préventif par score</span></header>
           <table class="tableau empilable">
             <thead><tr><th class="num">Rang</th><th>Machine</th><th class="num">Score</th><th>État</th><th>Principaux constats</th><th class="num">Pics PERT &gt; 200 %</th><th class="num">Alarmes 53 / 54</th><th class="num">CalibCorr</th><th></th></tr></thead>
             <tbody id="priority-tbody"></tbody>
@@ -588,7 +608,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         </section>
 
         <section class="carte" aria-labelledby="t-comp">
-          <header><h2 id="t-comp">Comparatif des machines</h2><span class="attenue">Toutes les traces de chaque machine agrégées</span></header>
+          <header><span class="titre-aide"><h2 id="t-comp">Comparatif des machines</h2><button class="aide" type="button" data-aide="comparatif">?</button></span><span class="attenue">Toutes les traces de chaque machine agrégées</span></header>
           <div class="defile">
             <table class="tableau empilable">
               <thead><tr><th>Machine</th><th>N° de série</th><th>Dernière donnée</th><th class="num">GRAV</th><th class="num">Bilan masse</th><th class="num">R² min</th><th class="num">σ arrêt</th><th class="num">Dérive</th><th class="num">CalibCorr</th><th class="num">Vis</th><th class="num">PERT / A53 / A54</th><th class="num">Arrêts</th><th class="num">Après vidange</th><th class="num">CatchTest</th><th>État</th></tr></thead>
@@ -602,27 +622,27 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
       <div id="view-diag" class="vue">
         <div class="entete-page">
           <div>
-            <h1>Diagnostic <span id="diag-title-exx">E01</span></h1>
+            <span class="titre-aide"><h1>Diagnostic <span id="diag-title-exx">E01</span></h1><button class="aide" type="button" data-aide="mesures">?</button></span>
             <p class="resume" id="trace-period-label">Aucune trace chargée</p>
           </div>
           <div class="outils"><span class="attenue" id="meta-badge-source"></span></div>
         </div>
         <dl class="mesures" id="kpis">
-          <div><dt>Taux gravimétrique</dt><dd id="kpi-grav-pct">-</dd><small id="kpi-grav-sub">du temps en marche</small></div>
-          <div><dt>Bilan masse / peson</dt><dd id="kpi-dep-err">-</dd><small id="kpi-dep-sub">∫ Massflow contre −Δ poids</small></div>
-          <div><dt>Linéarité R² min</dt><dd id="kpi-r2-val">-</dd><small id="kpi-r2-sub">frottement si &lt; 0,990</small></div>
-          <div><dt>Vis (DriveCommand)</dt><dd id="kpi-drv-avg">-</dd><small id="kpi-drv-sub">optimum 20 à 80 %</small></div>
-          <div><dt>Arrêts DENA=0</dt><dd id="kpi-stops">-</dd><small id="kpi-stops-sub">micro-arrêts et chutes FF</small></div>
-          <div><dt>Pics PERT &gt; 200 % / recharges</dt><dd id="kpi-pert-refil">-</dd><small id="kpi-pert-sub">PertValue max</small></div>
+          <div><dt>Taux gravimétrique <button class="aide" type="button" data-aide="kpi-grav">?</button></dt><dd id="kpi-grav-pct">-</dd><small id="kpi-grav-sub">du temps en marche</small></div>
+          <div><dt>Bilan masse / peson <button class="aide" type="button" data-aide="kpi-bilan">?</button></dt><dd id="kpi-dep-err">-</dd><small id="kpi-dep-sub">∫ Massflow contre −Δ poids</small></div>
+          <div><dt>Linéarité R² min <button class="aide" type="button" data-aide="kpi-r2">?</button></dt><dd id="kpi-r2-val">-</dd><small id="kpi-r2-sub">frottement si &lt; 0,990</small></div>
+          <div><dt>Vis (DriveCommand) <button class="aide" type="button" data-aide="kpi-vis">?</button></dt><dd id="kpi-drv-avg">-</dd><small id="kpi-drv-sub">optimum 20 à 80 %</small></div>
+          <div><dt>Arrêts DENA=0 <button class="aide" type="button" data-aide="kpi-arrets">?</button></dt><dd id="kpi-stops">-</dd><small id="kpi-stops-sub">micro-arrêts et chutes FF</small></div>
+          <div><dt>Pics PERT &gt; 200 % / recharges <button class="aide" type="button" data-aide="kpi-pert">?</button></dt><dd id="kpi-pert-refil">-</dd><small id="kpi-pert-sub">PertValue max</small></div>
         </dl>
         <div class="travail">
           <div class="colonne">
             <section class="groupe" aria-labelledby="t-constats">
-              <header><h2 id="t-constats">Constats</h2><span class="compteur" id="findings-count"></span></header>
+              <header><span class="titre-aide"><h2 id="t-constats">Constats</h2><button class="aide" type="button" data-aide="constats">?</button></span><span class="compteur" id="findings-count"></span></header>
               <div id="expert-findings-grid"></div>
             </section>
             <section class="carte" aria-labelledby="t-apercu">
-              <header><h2 id="t-apercu">Vue d'ensemble de la trace</h2>
+              <header><span class="titre-aide"><h2 id="t-apercu">Vue d'ensemble de la trace</h2><button class="aide" type="button" data-aide="apercu">?</button></span>
                 <span class="legende"><span class="s-discret"><i class="tirets"></i>Consigne</span><span class="s-cours"><i></i>Massflow</span><span class="s-texte"><i></i>Poids net (axe droit)</span><span class="s-res"><i class="zone"></i>Volumétrique</span><span class="s-nok"><i class="zone"></i>Arrêt</span></span>
               </header>
               <div class="corps"><div class="courbe"><canvas id="canvas-overview" aria-label="Courbe de la trace active : cliquer pour placer le curseur"></canvas></div></div>
@@ -630,11 +650,11 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
           </div>
           <div class="colonne">
             <section class="groupe" aria-labelledby="t-fichiers">
-              <header><h2 id="t-fichiers">Fichiers <span class="mono" id="tree-machine-lbl">E01</span></h2><a class="btn petit discret" id="tube-drive-link" href="#" target="_blank" rel="noopener" hidden>Dossier Drive ↗</a></header>
+              <header><span class="titre-aide"><h2 id="t-fichiers">Fichiers <span class="mono" id="tree-machine-lbl">E01</span></h2><button class="aide" type="button" data-aide="fichiers">?</button></span><a class="btn petit discret" id="tube-drive-link" href="#" target="_blank" rel="noopener" hidden>Dossier Drive ↗</a></header>
               <div id="virtual-tree"></div>
             </section>
             <section class="carte" aria-labelledby="t-ratio">
-              <header><h2 id="t-ratio">Débit ligne déduit</h2></header>
+              <header><span class="titre-aide"><h2 id="t-ratio">Débit ligne déduit</h2><button class="aide" type="button" data-aide="ratio">?</button></span></header>
               <div class="corps">
                 <label class="champ">Taux de dosage de la recette (%)<input id="input-recipe-pct" type="number" step="0.1" min="0.1" value="5.0" inputmode="decimal" oninput="refreshActiveDiagnostics()"></label>
                 <dl class="valeurs">
@@ -651,7 +671,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
       <div id="view-oscillo" class="vue" hidden>
         <div class="entete-page">
           <div>
-            <h1>Oscilloscope <span id="osc-title-exx">E01</span></h1>
+            <span class="titre-aide"><h1>Oscilloscope <span id="osc-title-exx">E01</span></h1><button class="aide" type="button" data-aide="oscillo">?</button></span>
             <p class="resume">4 voies synchronisées ; cliquer ou glisser sur une courbe pour déplacer le curseur.</p>
           </div>
         </div>
@@ -676,7 +696,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             </div>
           </section>
           <section class="carte pupitre" aria-labelledby="t-pupitre">
-            <header><h2 id="t-pupitre">Pupitre au curseur</h2><span class="mono" id="insp-time-badge">-</span></header>
+            <header><span class="titre-aide"><h2 id="t-pupitre">Pupitre au curseur</h2><button class="aide" type="button" data-aide="pupitre">?</button></span><span class="mono" id="insp-time-badge">-</span></header>
             <div class="corps">
               <div class="etats" id="pupitre-etats"></div>
               <dl class="valeurs">
@@ -698,19 +718,19 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
       <div id="view-depesage" class="vue" hidden>
         <div class="entete-page">
           <div>
-            <h1>Métrologie balance <span id="dep-title-exx">E01</span></h1>
+            <span class="titre-aide"><h1>Métrologie balance <span id="dep-title-exx">E01</span></h1><button class="aide" type="button" data-aide="detecteurs">?</button></span>
             <p class="resume">Trace active et History fusionnés de la machine. Seuils de la spécification KCM-III.</p>
           </div>
         </div>
         <section class="carte" aria-labelledby="t-detect">
-          <header><h2 id="t-detect">Les 5 détecteurs de santé balance K-SFT</h2></header>
+          <header><span class="titre-aide"><h2 id="t-detect">Les 5 détecteurs de santé balance K-SFT</h2><button class="aide" type="button" data-aide="detecteurs">?</button></span></header>
           <table class="tableau empilable">
             <thead><tr><th>Détecteur</th><th>Mesure</th><th>Seuil</th><th>Complément</th><th>État</th></tr></thead>
             <tbody id="detectors-grid"></tbody>
           </table>
         </section>
         <section class="carte" aria-labelledby="t-seg">
-          <header><h2 id="t-seg">D1 · Segments gravimétriques purs</h2><span class="attenue">DENA=1, GRAV=1, REFIL=0, PERT=0, durée ≥ 45 s</span></header>
+          <header><span class="titre-aide"><h2 id="t-seg">D1 · Segments gravimétriques purs</h2><button class="aide" type="button" data-aide="segments">?</button></span><span class="attenue">DENA=1, GRAV=1, REFIL=0, PERT=0, durée ≥ 45 s</span></header>
           <div class="defile">
             <table class="tableau empilable">
               <thead><tr><th>N°</th><th>Plage</th><th class="num">Durée</th><th class="num">Poids début → fin</th><th class="num">−Δ poids</th><th class="num">Masse KCM</th><th class="num">Écart</th><th class="num">R²</th><th class="num">FF moyen</th><th>État</th><th></th></tr></thead>
@@ -720,14 +740,14 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         </section>
         <div class="paire">
           <section class="carte" aria-labelledby="t-arret">
-            <header><h2 id="t-arret">D2 · Fenêtres d'arrêt</h2><span class="attenue">DENA=0 et REFIL=0, ≥ 10 s</span></header>
+            <header><span class="titre-aide"><h2 id="t-arret">D2 · Fenêtres d'arrêt</h2><button class="aide" type="button" data-aide="arrets">?</button></span><span class="attenue">DENA=0 et REFIL=0, ≥ 10 s</span></header>
             <div class="defile"><table class="tableau empilable">
               <thead><tr><th>Début</th><th class="num">Durée</th><th class="num">Poids moyen</th><th class="num">σ</th><th class="num">Dérive</th><th>État</th><th></th></tr></thead>
               <tbody id="stopwin-tbody"></tbody>
             </table></div>
           </section>
           <section class="carte" aria-labelledby="t-repr">
-            <header><h2 id="t-repr">P2 · Redémarrages</h2><span class="attenue">chute FF dans les 60 s</span></header>
+            <header><span class="titre-aide"><h2 id="t-repr">P2 · Redémarrages</h2><button class="aide" type="button" data-aide="redemarrages">?</button></span><span class="attenue">chute FF dans les 60 s</span></header>
             <div class="defile"><table class="tableau empilable">
               <thead><tr><th>Reprise</th><th class="num">Arrêt</th><th class="num">FF avant → min</th><th class="num">Chute FF</th><th class="num">Gain min</th><th></th></tr></thead>
               <tbody id="restart-tbody"></tbody>
@@ -736,14 +756,14 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         </div>
         <div class="paire">
           <section class="carte" aria-labelledby="t-calib">
-            <header><h2 id="t-calib">D1 et D3 · Calibrations FF</h2><span class="attenue">CommandStatus 1024</span></header>
+            <header><span class="titre-aide"><h2 id="t-calib">D1 et D3 · Calibrations FF</h2><button class="aide" type="button" data-aide="calibrations">?</button></span><span class="attenue">CommandStatus 1024</span></header>
             <div class="defile"><table class="tableau empilable">
               <thead><tr><th>Date</th><th>Origine</th><th class="num">CalibCorr</th><th class="num">IFF</th><th class="num">Matière</th><th>Alarmes</th><th>Résultat</th></tr></thead>
               <tbody id="calib-tbody"></tbody>
             </table></div>
           </section>
           <section class="carte" aria-labelledby="t-tare">
-            <header><h2 id="t-tare">D4 · Évolution de la tare</h2></header>
+            <header><span class="titre-aide"><h2 id="t-tare">D4 · Évolution de la tare</h2><button class="aide" type="button" data-aide="tare">?</button></span></header>
             <div class="corps">
               <p id="tare-summary" class="attenue">-</p>
               <div class="courbe basse"><canvas id="canvas-tare" aria-label="Évolution de la tare"></canvas></div>
@@ -753,7 +773,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         </div>
         <div class="paire">
           <section class="carte" aria-labelledby="t-zero">
-            <header><h2 id="t-zero">D4 · Zéro après vidange</h2><span class="attenue">EMPTY FEEDER (History) puis poids trémie vide (Trace)</span></header>
+            <header><span class="titre-aide"><h2 id="t-zero">D4 · Zéro après vidange</h2><button class="aide" type="button" data-aide="zero">?</button></span><span class="attenue">EMPTY FEEDER (History) puis poids trémie vide (Trace)</span></header>
             <div class="corps">
               <p id="zero-summary" class="attenue">-</p>
               <div class="courbe basse"><canvas id="canvas-zero" aria-label="Poids trémie vide après chaque vidange"></canvas></div>
@@ -765,7 +785,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             </table></div>
           </section>
           <section class="carte" aria-labelledby="t-evol">
-            <header><h2 id="t-evol">D2 · Évolution à l'arrêt</h2><span class="attenue">toutes les traces de la machine</span></header>
+            <header><span class="titre-aide"><h2 id="t-evol">D2 · Évolution à l'arrêt</h2><button class="aide" type="button" data-aide="evolution">?</button></span><span class="attenue">toutes les traces de la machine</span></header>
             <div class="corps">
               <p id="evol-summary" class="attenue">-</p>
               <div class="courbe basse"><canvas id="canvas-evol" aria-label="Bruit et dérive des fenêtres d'arrêt dans le temps"></canvas></div>
@@ -778,7 +798,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
           </section>
         </div>
         <section class="carte" aria-labelledby="t-catch">
-          <header><h2 id="t-catch">D3 · CatchTest</h2><span class="attenue">masse pesée sur balance étalon contre totalisateur KCM, même durée</span></header>
+          <header><span class="titre-aide"><h2 id="t-catch">D3 · CatchTest</h2><button class="aide" type="button" data-aide="catchtest">?</button></span><span class="attenue">masse pesée sur balance étalon contre totalisateur KCM, même durée</span></header>
           <div class="corps">
             <div class="formulaire">
               <label class="champ">Masse pesée sur balance étalon (kg)<input id="catch-ref" type="number" step="0.001" min="0" inputmode="decimal" oninput="renderCatchTest()"></label>
@@ -801,7 +821,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
       <div id="view-events" class="vue" hidden>
         <div class="entete-page">
           <div>
-            <h1>Journal <span id="evt-title-exx">E01</span></h1>
+            <span class="titre-aide"><h1>Journal <span id="evt-title-exx">E01</span></h1><button class="aide" type="button" data-aide="journal">?</button></span>
             <p class="resume" id="hist-stats"></p>
           </div>
         </div>
@@ -842,7 +862,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
       <div id="view-screens" class="vue" hidden>
         <div class="entete-page">
           <div>
-            <h1>Captures <span id="scr-title-exx">E01</span></h1>
+            <span class="titre-aide"><h1>Captures <span id="scr-title-exx">E01</span></h1><button class="aide" type="button" data-aide="captures">?</button></span>
             <p class="resume">Captures d'écran du pupitre KCM rattachées à la machine.</p>
           </div>
           <button class="btn" type="button" onclick="promptImportForMachine(app.activeMachineId)">Ajouter des captures</button>
@@ -855,7 +875,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 
 <!-- Tiroir : affectation des fichiers aux machines et dépôt Drive -->
 <aside class="tiroir large" id="upload-modal" aria-labelledby="upload-modal-title" tabindex="-1" hidden>
-  <header><h2 id="upload-modal-title">Affecter les fichiers</h2><button class="btn discret" type="button" onclick="closeUploadModal()">Annuler</button></header>
+  <header><span class="titre-aide"><h2 id="upload-modal-title">Affecter les fichiers</h2><button class="aide" type="button" data-aide="import">?</button></span><button class="btn discret" type="button" onclick="closeUploadModal()">Annuler</button></header>
   <p class="attenue">Machine proposée d'après le nom du dossier (E07, 07, Tube 07, L07) ou le n° de série KCM déjà connu. Les machines encadrées en ambre sont à vérifier.</p>
   <div class="outils">
     <label class="champ">Tout affecter à
@@ -4272,6 +4292,249 @@ window.addEventListener('load', async () => {
         await selectMachine('E01');
     }
 });
+</script>
+<script id="aide">
+'use strict';
+/* =====================================================================
+   Aide contextuelle (boutons « ? ») et visite guidée.
+   Textes en langage simple : ce que l'on regarde, comment le lire, quoi faire.
+   Balisage : <button class="aide" type="button" data-aide="cle">?</button>
+   ===================================================================== */
+const AIDE = {
+    // ---------- Parc
+    'parc': { titre: 'Synoptique du parc', texte: 'Une tuile par doseur, regroupées par zone (zone 1 : E01 à E16, zone 2 : E21 à E32). La pastille donne l\'état de la machine : Conforme, À surveiller, Critique, ou À analyser si ses fichiers n\'ont pas encore été lus. Cliquer sur une tuile ouvre son diagnostic ; une tuile en pointillés n\'a encore aucun fichier.' },
+    'analyser': { titre: 'Analyser le parc', texte: '« Analyser le parc » lit seulement les machines dont les fichiers ont changé depuis la dernière fois : c\'est rapide. « Tout recalculer » relit tous les fichiers de toutes les machines : à utiliser après une mise à jour de l\'app ou en cas de doute.' },
+    'priorites': { titre: 'Priorités métrologie', texte: 'Le classement indique par quelles machines commencer les contrôles de balance. Plus le score est élevé, plus il y a de constats sérieux (frottement, dérive, surcharges, alarmes de balance). Survoler le score montre son détail.' },
+    'comparatif': { titre: 'Comparatif des machines', texte: 'Les mesures clés de chaque machine côte à côte, toutes traces confondues. Une colonne vide (-) veut dire que l\'information n\'est pas disponible : pas de trace, pas de History ou pas encore de vidange ni de CatchTest.' },
+    // ---------- Diagnostic
+    'mesures': { titre: 'Mesures clés', texte: 'Six chiffres résument la trace affichée. Sous chaque chiffre, une pastille dit s\'il est conforme et à quoi il se compare. Le détail de chacun est dans son propre « ? ».' },
+    'kpi-grav': { titre: 'Taux gravimétrique', texte: 'Part du temps de marche pendant laquelle le doseur régule au poids (mode gravimétrique). Le reste du temps il dose « à l\'aveugle » (volumétrique), par exemple pendant les recharges. Au-dessus de 94 % c\'est bien ; sous 80 % la précision du dosage en souffre.' },
+    'kpi-bilan': { titre: 'Bilan masse / peson', texte: 'Compare ce que le KCM dit avoir dosé avec ce que la balance a réellement perdu, sur les périodes de dosage stables. Un écart de plus de 1,8 % signale une incohérence. Attention : si la balance elle-même est fausse, ce bilan reste bon ; seul un CatchTest le vérifie.' },
+    'kpi-r2': { titre: 'Linéarité R²', texte: 'Pendant un dosage stable, le poids doit descendre régulièrement, en ligne droite. R² vaut 1 quand c\'est parfaitement régulier. Sous 0,990, le poids descend par à-coups : signe typique d\'un frottement ou d\'un point dur sur la balance.' },
+    'kpi-vis': { titre: 'Vitesse de la vis', texte: 'Vitesse moyenne demandée au moteur de la vis, en % de sa vitesse maximale. L\'idéal est entre 20 et 80 %. Toujours très bas (sous 15 %) : la vis est trop grosse pour le débit demandé. Toujours très haut : elle est trop petite et n\'a plus de réserve.' },
+    'kpi-arrets': { titre: 'Arrêts', texte: 'Nombre de fois où le doseur s\'est arrêté (signal DENA retiré). Les micro-arrêts durent moins de 5 minutes, souvent à cause de la ligne en aval. Une « chute FF » signifie que le doseur a perdu une partie de son réglage appris en redémarrant.' },
+    'kpi-pert': { titre: 'Pics de perturbation et recharges', texte: 'Un pic de perturbation au-delà de 200 % est un choc fort sur la balance, souvent au moment de la recharge de la trémie. À la longue, ces chocs fatiguent le capteur. Le second chiffre est le nombre de recharges.' },
+    'constats': { titre: 'Constats', texte: 'Ce que l\'app a repéré, du plus grave au moins grave, avec l\'action conseillée. Le code à gauche indique d\'où vient le constat : D1 à D5 pour la santé de la balance, P1 à P4 pour le fonctionnement du doseur, H pour une alarme du History. « Voir sur la courbe » montre le moment concerné.' },
+    'apercu': { titre: 'Vue d\'ensemble de la trace', texte: 'Toute la trace en une courbe : consigne (pointillés), débit mesuré et poids de la trémie. Les zones colorées marquent les arrêts et les passages en volumétrique ; un trait gris marque un trou dans l\'enregistrement. Cliquer place le curseur ; l\'onglet Oscilloscope permet de zoomer.' },
+    'fichiers': { titre: 'Fichiers de la machine', texte: 'Trace : enregistrement seconde par seconde du doseur (débit, poids, vitesse de vis…). History : journal des événements (démarrages, arrêts, alarmes, tarages, calibrations). Le plus récent est en tête ; cliquer sur une trace l\'affiche, cliquer sur un History ouvre le journal.' },
+    'ratio': { titre: 'Débit ligne déduit', texte: 'Si ce doseur ajoute un ingrédient à un pourcentage connu de la recette, on peut en déduire le débit total de la ligne : débit du doseur ÷ pourcentage. Saisir le pourcentage de la recette pour voir le résultat.' },
+    // ---------- Oscilloscope
+    'oscillo': { titre: 'Oscilloscope', texte: 'Quatre courbes alignées sur le même temps, comme sur un oscilloscope. Cliquer ou glisser sur une courbe déplace le curseur : le pupitre à droite affiche alors toutes les valeurs à cet instant. Les boutons du haut zooment sur la 1re perturbation, le 1er arrêt ou le débit maximal ; les curseurs Début et Fin règlent la fenêtre.' },
+    'pupitre': { titre: 'Pupitre au curseur', texte: 'Les valeurs exactes du doseur à l\'instant choisi sur les courbes, comme sur l\'écran du KCM : état (marche, mode, recharge, perturbation), consigne, débit, poids, vitesse de vis, réglage appris (FeedFactor) et code d\'état du variateur.' },
+    // ---------- Métrologie
+    'detecteurs': { titre: 'Les 5 détecteurs de santé balance', texte: 'D1 frottement (le poids descend-il régulièrement ?), D2 bruit et dérive à l\'arrêt (le poids reste-t-il stable vis arrêtée ?), D3 justesse (le doseur pèse-t-il juste ?), D4 zéro et tare (la balance revient-elle à zéro ?), D5 surcharges (subit-elle des chocs ?). Chaque ligne donne la mesure, le seuil et l\'état.' },
+    'segments': { titre: 'Segments de dosage stable', texte: 'Périodes d\'au moins 45 s où le doseur dose au poids sans recharge ni perturbation. Sur chacune, l\'app compare le poids perdu à la masse annoncée par le KCM et vérifie que le poids descend régulièrement (R²).' },
+    'arrets': { titre: 'Fenêtres d\'arrêt', texte: 'Moments où la vis est arrêtée sans recharge : le poids devrait rester fixe. σ mesure le tremblement (au-delà de 5 g : vibrations). La dérive mesure si le poids monte ou descend tout seul (au-delà de 20 g/min : fuite de produit ou capteur qui dérive).' },
+    'redemarrages': { titre: 'Redémarrages', texte: 'À chaque reprise après un arrêt, l\'app regarde si le doseur a perdu une partie de son réglage appris (FeedFactor) pendant la première minute. Une chute de plus de 3 % se répète souvent sur les lignes avec beaucoup de micro-arrêts.' },
+    'calibrations': { titre: 'Calibrations FF', texte: 'Chaque calibration du facteur d\'alimentation trouvée dans le History. Elle est réussie si la corrélation (CalibCorr) atteint 85 % et si le facteur trouvé n\'est pas nul. Une calibration ratée ou forcée à la main est à refaire après contrôle mécanique.' },
+    'tare': { titre: 'Évolution de la tare', texte: 'Chaque tarage (poids de la trémie vide mis à zéro) relevé dans le History. Une tare qui grimpe petit à petit indique un encrassement de la trémie ; un saut brutal, un tarage fait trémie pas vide ou une intervention mécanique.' },
+    'zero': { titre: 'Zéro après vidange', texte: 'Après chaque vidange (EMPTY FEEDER dans le History), la trémie est vide : la balance devrait lire presque 0. L\'app relève ce poids dans la trace. S\'il est négatif, le zéro est décalé ; s\'il change d\'une vidange à l\'autre, le zéro dérive ou la vidange est incomplète. Il faut que la trace couvre le moment de la vidange.' },
+    'evolution': { titre: 'Évolution à l\'arrêt', texte: 'Le tremblement (σ) et la dérive de chaque arrêt, sur toutes les traces de la machine, dans le temps. Si la fin de période est deux fois pire que le début, l\'app le signale : quelque chose a changé (vibration voisine, fixation, capteur). Il faut au moins 7 jours de traces.' },
+    'catchtest': { titre: 'CatchTest', texte: 'Le seul contrôle de la justesse : récupérer ce que le doseur sort pendant quelques minutes, le peser sur une balance de référence, et comparer au totalisateur du KCM sur la même durée. Jusqu\'à 0,5 % d\'écart : conforme ; de 0,5 à 1 % : à refaire ; au-delà : contrôle et recalibration. Chaque CatchTest enregistré est gardé pour suivre la justesse dans le temps.' },
+    // ---------- Journal et captures
+    'journal': { titre: 'Journal', texte: '« History KCM » : les événements enregistrés par le contrôleur (alarmes, commandes, arrêts, tarages), tous fichiers fusionnés sans doublon, le plus récent en haut. « Transitions de la trace » : les changements d\'état repérés dans la trace (arrêts, recharges, perturbations, trous d\'enregistrement). Les filtres et la recherche réduisent la liste.' },
+    'captures': { titre: 'Captures', texte: 'Photos ou captures de l\'écran du KCM rattachées à la machine, par exemple un réglage ou une alarme. Elles sont rangées dans le dossier Drive de la machine.' },
+    // ---------- Import
+    'import': { titre: 'Affectation des fichiers', texte: 'L\'app propose une machine pour chaque fichier : d\'après le nom du dossier (E07, Tube 07…), sinon d\'après le n° de série du KCM déjà rencontré. Une machine encadrée en ambre n\'a pas pu être devinée : la vérifier. La case « Drive » décide si le fichier est enregistré dans Google Drive.' }
+};
+
+// ---------------------------------------------------------------------
+// Bulle d'aide
+// ---------------------------------------------------------------------
+const Aide = (function () {
+    let bulle = null, source = null;
+    function fermer(rendreFocus) {
+        if (!bulle) return;
+        bulle.remove(); bulle = null;
+        if (source) { source.setAttribute('aria-expanded', 'false'); if (rendreFocus) source.focus(); }
+        source = null;
+    }
+    function placer() {
+        if (!bulle || !source) return;
+        const r = source.getBoundingClientRect(), b = bulle.getBoundingClientRect();
+        const marge = 8, W = document.documentElement.clientWidth, H = window.innerHeight;
+        let left = Math.min(Math.max(marge, r.left + r.width / 2 - b.width / 2), W - b.width - marge);
+        let top = r.bottom + 6;
+        if (top + b.height > H - marge && r.top - b.height - 6 > marge) top = r.top - b.height - 6;
+        bulle.style.left = Math.round(left) + 'px';
+        bulle.style.top = Math.round(Math.max(marge, top)) + 'px';
+    }
+    function ouvrir(btn) {
+        const cle = btn.getAttribute('data-aide'), a = AIDE[cle];
+        if (!a) return;
+        if (source === btn) { fermer(true); return; }
+        fermer(false);
+        source = btn;
+        bulle = document.createElement('div');
+        bulle.className = 'bulle-aide';
+        bulle.id = 'bulle-aide';
+        bulle.setAttribute('role', 'dialog');
+        bulle.setAttribute('aria-labelledby', 'bulle-aide-titre');
+        bulle.tabIndex = -1;
+        bulle.innerHTML = `<div class="tete"><h3 id="bulle-aide-titre"></h3><button class="btn petit discret" type="button" aria-label="Fermer l'aide">✕</button></div><p></p>`;
+        bulle.querySelector('h3').textContent = a.titre;
+        bulle.querySelector('p').textContent = a.texte;
+        bulle.querySelector('button').addEventListener('click', () => fermer(true));
+        document.body.appendChild(bulle);
+        btn.setAttribute('aria-expanded', 'true');
+        btn.setAttribute('aria-controls', 'bulle-aide');
+        placer();
+        bulle.focus({ preventScroll: true });
+    }
+    function demarrer() {
+        document.querySelectorAll('.aide[data-aide]').forEach(b => {
+            const a = AIDE[b.getAttribute('data-aide')];
+            if (!a) return;
+            b.setAttribute('aria-label', 'Aide : ' + a.titre);
+            b.setAttribute('aria-expanded', 'false');
+            b.title = 'Aide : ' + a.titre;
+        });
+        document.addEventListener('click', (e) => {
+            const b = e.target.closest && e.target.closest('.aide[data-aide]');
+            if (b) { e.preventDefault(); e.stopPropagation(); ouvrir(b); return; }
+            if (bulle && !bulle.contains(e.target)) fermer(false);
+        }, true);
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && bulle) { e.stopPropagation(); fermer(true); } }, true);
+        window.addEventListener('resize', () => fermer(false));
+        window.addEventListener('scroll', placer, { passive: true, capture: true });
+    }
+    return { demarrer, ouvrir, fermer, ouverte: () => !!bulle };
+})();
+
+// ---------------------------------------------------------------------
+// Visite guidée
+// ---------------------------------------------------------------------
+/** Étapes : cible (sélecteurs, le premier visible gagne), écran à afficher, texte. Sans cible : bulle centrée. */
+const ETAPES_VISITE = [
+    { titre: 'Bienvenue', texte: 'Cette app aide à surveiller les 28 doseurs K-Tron : elle lit les fichiers exportés des KCM (Trace et History), repère les problèmes de balance et de dosage, et indique par quelles machines commencer. La visite dure deux minutes ; on peut la quitter à tout moment avec Échap.' },
+    { cible: ['.lateral .nav', '.menu-mobile'], vue: 'diag', titre: 'Le menu', texte: 'En haut, le Synoptique montre tout le parc. En dessous, les écrans de la machine choisie : Diagnostic, Oscilloscope, Métrologie balance, Journal et Captures.' },
+    { cible: ['.choix-machine'], titre: 'Choisir la machine', texte: 'Ce menu change de machine. Chaque machine affiche son état (Conforme, À surveiller, Critique) pour repérer d\'un coup d\'œil celles qui posent problème.' },
+    { cible: ['#btn-importer'], titre: 'Importer des fichiers', texte: 'Pour ajouter les exports Trace_….txt et History_….txt récupérés sur un KCM. On peut aussi les glisser-déposer n\'importe où dans la page. Avec Google Drive, ils sont rangés automatiquement dans le dossier de la machine.' },
+    { cible: ['#fleet-24-grid'], vue: 'fleet', titre: 'Le synoptique', texte: 'Une tuile par doseur, par zone. La pastille donne l\'état ; une tuile en pointillés n\'a encore aucun fichier. Cliquer sur une tuile ouvre le diagnostic de la machine.' },
+    { cible: ['#btn-analyze-fleet'], vue: 'fleet', titre: 'Analyser le parc', texte: 'Après un import, ce bouton met à jour les machines dont les fichiers ont changé. Les résultats sont gardés : la prochaine ouverture est immédiate.' },
+    { cible: ['#t-prio'], vue: 'fleet', titre: 'Par où commencer', texte: 'Le classement des priorités métrologie liste les machines à contrôler en premier, avec leurs principaux constats.' },
+    { cible: ['#kpis'], vue: 'diag', titre: 'Le diagnostic d\'une machine', texte: 'Six mesures résument la trace : chacune est comparée à son seuil et porte une pastille d\'état.' },
+    { cible: ['#t-constats'], vue: 'diag', titre: 'Les constats', texte: 'Ce que l\'app a repéré, du plus grave au moins grave, avec l\'action conseillée. « Voir sur la courbe » montre le moment concerné.' },
+    { cible: ['#osc-1'], vue: 'oscillo', titre: 'L\'oscilloscope', texte: 'Les courbes détaillées, alignées sur le même temps. Cliquer sur une courbe place le curseur ; le pupitre affiche alors les valeurs exactes à cet instant.' },
+    { cible: ['#t-detect'], vue: 'depesage', titre: 'La santé de la balance', texte: 'Les 5 détecteurs de la balance (frottement, stabilité, justesse, zéro, surcharges), puis le suivi dans le temps : zéro après vidange, évolution à l\'arrêt et CatchTests.' },
+    { cible: ['.entete-page .aide', '.aide'], vue: 'diag', titre: 'Besoin d\'explications ?', texte: 'Partout, le petit bouton « ? » explique en quelques lignes ce que l\'on regarde et comment le lire.' },
+    { cible: ['#btn-visite'], titre: 'Revoir la visite', texte: 'Ce bouton relance la visite. Le bouton Apparence, juste à côté, règle les couleurs, la taille du texte et la disposition ; ☀ passe en contraste maximal pour un écran en plein soleil.' }
+];
+
+const Visite = (function () {
+    let i = 0, actif = false, bulle = null, cadre = null, ouvreur = null;
+    const CLE = 'ktron:visite-vue';
+    function visible(el) {
+        if (!el) return false;
+        const r = el.getBoundingClientRect(), st = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
+    }
+    function cible(etape) {
+        for (const sel of etape.cible || []) {
+            const el = Array.from(document.querySelectorAll(sel)).find(visible);
+            if (el) return el.closest('section, .carte, .groupe, dl, button, label, .nav, canvas, .synoptique, #fleet-24-grid') || el;
+        }
+        return null;
+    }
+    function terminer() {
+        actif = false;
+        if (bulle) bulle.remove(); if (cadre) cadre.remove();
+        bulle = cadre = null;
+        stock.ecrire(CLE, '1');
+        const b = $('bandeau-visite'); if (b) b.hidden = true;
+        if (ouvreur && ouvreur.focus) ouvreur.focus();
+    }
+    function placer(el) {
+        const marge = 10, W = document.documentElement.clientWidth, H = window.innerHeight;
+        const b = bulle.getBoundingClientRect();
+        if (!el) {
+            cadre.hidden = true;
+            bulle.style.left = Math.round((W - b.width) / 2) + 'px';
+            bulle.style.top = Math.round(Math.max(marge, (H - b.height) / 3)) + 'px';
+            return;
+        }
+        const r0 = el.getBoundingClientRect();
+        // Grande zone : on n'encadre que sa partie haute visible (sous la barre), la bulle se place dessous
+        const barre = document.querySelector('.haut');
+        const haut = barre && !barre.contains(el) && !el.closest('.lateral') ? Math.max(0, barre.getBoundingClientRect().bottom) : 0;
+        const r = { left: r0.left, right: r0.right, width: r0.width, top: Math.max(r0.top, haut + 6), bottom: r0.bottom };
+        if (r0.height > H * 0.45) r.bottom = Math.min(r0.bottom, r.top + H * 0.38);
+        r.height = r.bottom - r.top;
+        cadre.hidden = false;
+        cadre.style.left = Math.round(r.left - 4) + 'px'; cadre.style.top = Math.round(r.top - 4) + 'px';
+        cadre.style.width = Math.round(r.width + 8) + 'px'; cadre.style.height = Math.round(r.height + 8) + 'px';
+        let top = r.bottom + 12;
+        if (top + b.height > H - marge) top = r.top - b.height - 12;
+        if (top < marge) top = Math.min(H - b.height - marge, Math.max(marge, r.top + 12));
+        const left = Math.min(Math.max(marge, r.left), W - b.width - marge);
+        bulle.style.left = Math.round(left) + 'px';
+        bulle.style.top = Math.round(top) + 'px';
+    }
+    function afficher(n) {
+        i = Math.max(0, Math.min(ETAPES_VISITE.length - 1, n));
+        const e = ETAPES_VISITE[i];
+        if (e.vue && app.activeTab !== e.vue) switchMainTab(e.vue);
+        const el = cible(e);
+        if (el) {
+            const grand = el.getBoundingClientRect().height > window.innerHeight * 0.45;
+            el.scrollIntoView({ block: grand ? 'start' : 'center', behavior: 'auto' });
+            const barre = document.querySelector('.haut');
+            if (grand && barre) window.scrollBy(0, -(barre.getBoundingClientRect().height + 16));
+        }
+        bulle.querySelector('h2').textContent = e.titre;
+        bulle.querySelector('p').textContent = e.texte;
+        bulle.querySelector('.compteur').textContent = `Étape ${i + 1} sur ${ETAPES_VISITE.length}`;
+        bulle.querySelector('[data-v=prec]').disabled = i === 0;
+        const suiv = bulle.querySelector('[data-v=suiv]');
+        suiv.textContent = i === ETAPES_VISITE.length - 1 ? 'Terminer' : 'Suivant';
+        requestAnimationFrame(() => { placer(el); suiv.focus({ preventScroll: true }); });
+    }
+    function lancer() {
+        if (actif) return;
+        Aide.fermer(false);
+        ouvreur = document.activeElement;
+        actif = true;
+        cadre = document.createElement('div');
+        cadre.className = 'visite-cadre';
+        cadre.setAttribute('aria-hidden', 'true');
+        bulle = document.createElement('div');
+        bulle.className = 'visite-bulle';
+        bulle.setAttribute('role', 'dialog');
+        bulle.setAttribute('aria-labelledby', 'visite-titre');
+        bulle.setAttribute('aria-describedby', 'visite-texte');
+        bulle.innerHTML = `<div class="tete"><span class="compteur" aria-live="polite"></span><button class="btn petit discret" type="button" data-v="fin">Quitter la visite</button></div>
+            <h2 id="visite-titre"></h2><p id="visite-texte"></p>
+            <div class="rang"><button class="btn petit" type="button" data-v="prec">Précédent</button><button class="btn petit prim" type="button" data-v="suiv">Suivant</button></div>`;
+        bulle.addEventListener('click', (ev) => {
+            const v = ev.target.closest('[data-v]'); if (!v) return;
+            const a = v.getAttribute('data-v');
+            if (a === 'fin') terminer();
+            else if (a === 'prec') afficher(i - 1);
+            else if (i >= ETAPES_VISITE.length - 1) terminer(); else afficher(i + 1);
+        });
+        document.body.appendChild(cadre);
+        document.body.appendChild(bulle);
+        afficher(0);
+    }
+    function demarrer() {
+        document.addEventListener('keydown', (e) => {
+            if (!actif) return;
+            if (e.key === 'Escape') { e.stopPropagation(); terminer(); }
+            else if (e.key === 'ArrowRight' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) afficher(i + 1);
+            else if (e.key === 'ArrowLeft' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) afficher(i - 1);
+        }, true);
+        const replacer = () => { if (actif) placer(cible(ETAPES_VISITE[i])); };
+        window.addEventListener('resize', replacer);
+        window.addEventListener('scroll', replacer, { passive: true, capture: true });
+        // Première utilisation : proposer la visite (sans l'imposer)
+        const b = $('bandeau-visite');
+        if (b && stock.lire(CLE) !== '1') b.hidden = false;
+    }
+    function plusTard() { stock.ecrire(CLE, '1'); const b = $('bandeau-visite'); if (b) b.hidden = true; }
+    return { demarrer, lancer, terminer, plusTard, active: () => actif, etape: () => i };
+})();
+
+window.addEventListener('load', () => { Aide.demarrer(); Visite.demarrer(); });
 </script>
 </body>
 </html>

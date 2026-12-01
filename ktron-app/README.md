@@ -109,6 +109,12 @@ Préréglages : Bureau, Poste de nuit, Au pied du doseur, Terrain plein soleil, 
 - **Enregistrement** : sur l'appareil (localStorage) et, sous Apps Script, dans les propriétés utilisateur du compte (`lireApparence` / `enregistrerApparence`, liste blanche identique à `apparence.js`). Avec « Exécuter en tant que : Moi », ces propriétés sont celles du compte qui déploie : le choix est alors commun à tous les utilisateurs de l'app, et seul le cache de chaque appareil est individuel.
 - **Contrôles** (scripts du skill, depuis `ktron-app/`) : `verifier-couleurs-en-dur.mjs app/` (0 signalement), `verifier-contrastes.mjs app/ui/couleurs.css` (AA sur les 7 palettes), `verifier-axes.mjs app/ui --js=app/js/apparence.js --html=app/index.src.html --serveur=src/Code.gs`, `detecter-look-ia.mjs app/`.
 
+### Aide et visite guidée
+
+- **« ? »** : petit bouton rond à côté de chaque titre et de chaque mesure clé (31 au total). Il ouvre une bulle qui explique en langage simple ce que l'on regarde, comment le lire et quoi faire. Fermeture : Échap, clic ailleurs ou ✕.
+- **Visite guidée** : 13 étapes qui présentent l'app écran par écran, en encadrant chaque zone (Précédent / Suivant, flèches du clavier, Échap pour quitter). Proposée par un bandeau à la première ouverture, relançable à tout moment par le bouton « ? » de la barre haute.
+- Les textes sont dans `app/js/aide.js` (objets `AIDE` et `ETAPES_VISITE`) : les modifier puis lancer `node build.mjs`.
+
 ## 3. Arborescence Drive
 
 Au premier lancement, l'app crée (ou réutilise) le dossier **`KTRON_KCM_III_Parc`** dans *Mon Drive*. Pour utiliser un dossier existant : bouton **Connexion Google Drive** de la barre haute, champ **Autre dossier racine** (coller l'URL du dossier).
