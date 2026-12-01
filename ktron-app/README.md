@@ -1,7 +1,7 @@
-# K-Tron KCM-III — Diagnostic Parc 24 Doseurs
+# K-Tron KCM-III — Diagnostic Parc 28 Doseurs
 
-Application web de diagnostic métrologique et process pour **24 doseurs gravimétriques à perte de poids** (contrôleurs **K-Tron KCM-III**, balances **K-SFT**).
-Machines : **E01–E16** et **E21–E28** (les numéros 17 à 20 n'existent pas).
+Application web de diagnostic métrologique et process pour **28 doseurs gravimétriques à perte de poids** (contrôleurs **K-Tron KCM-III**, balances **K-SFT**).
+Machines : **zone 1 = E01–E16**, **zone 2 = E21–E32** (les numéros 17 à 20 n'existent pas).
 
 - **Mode Google Apps Script** : web app connectée à Google Drive. Les exports KCM (`Trace_*_LWF.txt`, `History_*.txt`, captures) sont déposés **au fil de l'eau** et rangés automatiquement dans le dossier Drive de la machine, puis l'app analyse l'ensemble du parc.
 - **Mode local hors-ligne** : ouvrir `src/index.html` dans le navigateur, puis glisser-déposer des fichiers ou un dossier.
@@ -69,7 +69,8 @@ Au premier lancement, l'app crée (ou réutilise) le dossier **`KTRON_KCM_III_Pa
 
 ```
 KTRON_KCM_III_Parc/
-├── E01/ … E16/, E21/ … E28/       ← créés par « 📁 Créer les 24 dossiers »
+├── E01/ … E16/  (zone 1)         ← créés par « 📁 Créer les 28 dossiers »
+├── E21/ … E32/  (zone 2)
 │   ├── Trace_20260314T091500_LWF.txt
 │   ├── History_20260314T091500.txt
 │   └── Traces/ Histories/ Screens/  (sous-dossiers optionnels, supportés)
@@ -107,7 +108,7 @@ Fonctions clés par onglet :
 
 | Onglet | Contenu |
 |---|---|
-| 🏭 Parc | synoptique 24 machines, classement préventif (score), FeedFactor inter-machines, comparatif métrologique |
+| 🏭 Parc | synoptique 28 machines groupé par zone, classement préventif (score), FeedFactor inter-machines, comparatif métrologique |
 | 🩺 Diag | constats experts (Trace active + History fusionnés), KPI, vue d'ensemble |
 | 📈 Oscilloscope | 4 voies synchronisées (sous-échantillonnage min/max par pixel : aucun pic perdu), zoom, curseur |
 | ⚖️ Métrologie | 5 détecteurs, segments purs (R², bilan masse), fenêtres d'arrêt (σ, dérive), redémarrages, calibrations FF, courbe de tare, calculateur CatchTest |

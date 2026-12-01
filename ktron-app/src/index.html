@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>K-Tron KCM-III — Diagnostic Parc 24 Doseurs (01–16 & 21–28)</title>
+    <title>K-Tron KCM-III — Diagnostic Parc 28 Doseurs (Zone 1 : 01–16 · Zone 2 : 21–32)</title>
     <!-- Dépendances CDN compatibles Google Apps Script (HtmlService) -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -61,14 +61,14 @@
                 <div class="w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 p-1.5 flex items-center justify-center shrink-0 shadow-inner ktron-icon-slot" id="header-screw-icon"></div>
                 <div>
                     <div class="flex flex-wrap items-center gap-2">
-                        <span class="text-sm sm:text-base font-extrabold tracking-tight text-white">K-TRON KCM-III <span class="text-sky-400">DIAG PARC 24 DOSEURS</span></span>
-                        <!-- Sélecteur rapide Tubes 01–16 & 21–28 -->
+                        <span class="text-sm sm:text-base font-extrabold tracking-tight text-white">K-TRON KCM-III <span class="text-sky-400">DIAG PARC 28 DOSEURS</span></span>
+                        <!-- Sélecteur rapide machines 01–16 & 21–32 -->
                         <div class="flex items-center bg-sky-500/15 border border-sky-500/40 rounded-lg px-2 py-0.5 gap-1.5">
                             <span class="text-[10px] font-bold uppercase text-sky-300">Machine :</span>
                             <select id="header-machine-select" onchange="selectMachine(this.value)" class="bg-transparent text-xs font-extrabold text-white mono focus:outline-none cursor-pointer"></select>
                         </div>
                         <span id="fleet-loaded-badge" class="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 mono">
-                            0 / 24
+                            0 / 28
                         </span>
                         <span id="env-mode-badge" class="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-slate-800 text-slate-300 border border-slate-700">
                             Mode Local
@@ -123,21 +123,21 @@
     <div id="drop-zone-global" class="flex-1 max-w-[1600px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 transition-colors">
 
         <!-- ================================================================= -->
-        <!-- COLONNE GAUCHE (3 col) : GRILLE 24 TUBES, DOSSIER & PUPITRE KCM   -->
+        <!-- COLONNE GAUCHE (3 col) : GRILLE 28 MACHINES, DOSSIER & PUPITRE KCM   -->
         <!-- ================================================================= -->
         <aside class="lg:col-span-3 space-y-4 flex flex-col">
 
-            <!-- Carte 0 : Grille Rapide 24 Tubes (01–16 & 21–28) -->
+            <!-- Carte 0 : Grille rapide 28 machines (01–16 & 21–32) -->
             <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
                 <div class="flex items-center justify-between">
                     <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300">
-                        🏭 Parc (01–16 / 21–28)
+                        🏭 Parc (Z1 : 01–16 / Z2 : 21–32)
                     </h2>
                     <button onclick="switchMainTab('fleet')" class="text-[11px] text-sky-400 hover:text-sky-300 font-semibold">
                         Vue Comparée →
                     </button>
                 </div>
-                <div id="sidebar-fleet-pills" class="grid grid-cols-6 gap-1"></div>
+                <div id="sidebar-fleet-pills" class="grid grid-cols-8 gap-1"></div>
                 <div class="flex items-center justify-between text-[10px] text-slate-500 pt-0.5">
                     <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>OK</span>
                     <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>À opti.</span>
@@ -154,7 +154,7 @@
                         <span>Dossier <span id="tree-machine-lbl" class="text-sky-400 mono">E01</span></span>
                     </h2>
                     <a id="tube-drive-link" href="#" target="_blank" rel="noopener" class="hidden text-[11px] text-emerald-400 hover:text-emerald-300 font-semibold" title="Ouvrir le dossier de la machine dans Google Drive">☁️ Drive ↗</a>
-                    <button onclick="downloadFolderTemplateZip()" class="text-[11px] text-sky-400 hover:text-sky-300 font-semibold underline" title="Télécharger un modèle d'arborescence ZIP (01–16 & 21–28)">
+                    <button onclick="downloadFolderTemplateZip()" class="text-[11px] text-sky-400 hover:text-sky-300 font-semibold underline" title="Télécharger un modèle d'arborescence ZIP (01–16 & 21–32)">
                         Modèle ZIP
                     </button>
                 </div>
@@ -261,7 +261,7 @@
         </aside>
 
         <!-- ================================================================= -->
-        <!-- ZONE PRINCIPALE (9 col) : ONGLETS, KPI, PARC 24 & OSCILLOSCOPE    -->
+        <!-- ZONE PRINCIPALE (9 col) : ONGLETS, KPI, PARC 28 & OSCILLOSCOPE    -->
         <!-- ================================================================= -->
         <main class="lg:col-span-9 space-y-4 flex flex-col">
 
@@ -269,8 +269,8 @@
             <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-slate-800 p-1.5 rounded-2xl">
                 <nav class="flex flex-wrap items-center gap-1">
                     <button onclick="switchMainTab('fleet')" id="mtab-fleet" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition flex items-center gap-1.5">
-                        <span>🏭 Parc 24 machines</span>
-                        <span id="badge-fleet-count" class="px-1.5 py-0.5 text-[10px] rounded-full bg-indigo-500/30 text-indigo-200 font-bold mono">0/24</span>
+                        <span>🏭 Parc 28 machines</span>
+                        <span id="badge-fleet-count" class="px-1.5 py-0.5 text-[10px] rounded-full bg-indigo-500/30 text-indigo-200 font-bold mono">0/28</span>
                     </button>
                     <button onclick="switchMainTab('diag')" id="mtab-diag" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-600 text-white shadow transition flex items-center gap-1.5">
                         <span>🩺 Diag <span id="tab-exx-lbl" class="mono">E01</span></span>
@@ -332,14 +332,14 @@
             </section>
 
             <!-- ============================================================= -->
-            <!-- VUE 0 : SUPERVISION DU PARC 24 TUBES (01–16 & 21–28)          -->
+            <!-- VUE 0 : SUPERVISION DU PARC 28 MACHINES (01–16 & 21–32)          -->
             <!-- ============================================================= -->
             <div id="view-fleet" class="hidden space-y-4">
                 <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <h2 class="text-sm font-bold text-white">
-                                🏭 Synoptique des 24 machines (<code class="mono text-sky-400">E01–E16</code> &amp; <code class="mono text-sky-400">E21–E28</code>)
+                                🏭 Synoptique des 28 machines — Zone 1 (<code class="mono text-sky-400">E01–E16</code>) &amp; Zone 2 (<code class="mono text-sky-400">E21–E32</code>)
                             </h2>
                             <p class="text-xs text-slate-400 mt-0.5">
                                 Chaque dossier contient des fichiers <strong class="text-sky-300">Traces</strong> (séries temporelles KCM), <strong class="text-indigo-300">Histories</strong> (journaux d'événements/alarmes) et/ou <strong class="text-emerald-300">Screens</strong>.
@@ -353,8 +353,8 @@
                             <button onclick="analyzeFleet(true)" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition" title="Recalcule toutes les machines en relisant tous les fichiers">
                                 ↻ Tout recalculer
                             </button>
-                            <button data-gas-only onclick="initFolders()" class="hidden px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition" title="Crée les dossiers E01–E16 et E21–E28 manquants dans le dossier racine Drive">
-                                📁 Créer les 24 dossiers
+                            <button data-gas-only onclick="initFolders()" class="hidden px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition" title="Crée les dossiers E01–E16 et E21–E32 manquants dans le dossier racine Drive">
+                                📁 Créer les 28 dossiers
                             </button>
                             <button onclick="document.getElementById('input-folder').click()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white transition">
                                 📂 Importer un dossier
@@ -362,7 +362,7 @@
                         </div>
                     </div>
 
-                    <div id="fleet-24-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5"></div>
+                    <div id="fleet-24-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2.5"></div>
                 </div>
 
                 <!-- Classement préventif (Détecteur 5) -->
@@ -722,7 +722,7 @@
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <h2 class="text-sm font-bold text-white">🗜️ Bibliothèque d'Icônes KCM (20 Vectorielles + Override ZIP)</h2>
-                            <p class="text-xs text-slate-400">Partagées sur les 24 machines (affichage local uniquement, non envoyées sur Drive).</p>
+                            <p class="text-xs text-slate-400">Partagées sur les 28 machines (affichage local uniquement, non envoyées sur Drive).</p>
                         </div>
                         <button onclick="document.getElementById('input-zip-icons').click()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white">
                             🗜️ Charger .ZIP d'icônes
@@ -766,6 +766,7 @@
                         <option>E01</option><option>E02</option><option>E03</option><option>E04</option><option>E05</option><option>E06</option><option>E07</option><option>E08</option>
                         <option>E09</option><option>E10</option><option>E11</option><option>E12</option><option>E13</option><option>E14</option><option>E15</option><option>E16</option>
                         <option>E21</option><option>E22</option><option>E23</option><option>E24</option><option>E25</option><option>E26</option><option>E27</option><option>E28</option>
+                        <option>E29</option><option>E30</option><option>E31</option><option>E32</option>
                     </select></span>
             </div>
             <div class="overflow-auto flex-1">
@@ -799,14 +800,14 @@
                     <span class="text-slate-400">Synthèse</span><a id="set-sheet-link" href="#" target="_blank" rel="noopener" class="hidden text-emerald-400 hover:underline">📊 Ouvrir la Google Sheet de synthèse ↗</a>
                 </div>
                 <div class="space-y-1.5">
-                    <div class="text-slate-400">Changer de dossier racine (URL ou ID d'un dossier Drive contenant 01…16 / 21…28) :</div>
+                    <div class="text-slate-400">Changer de dossier racine (URL ou ID d'un dossier Drive contenant 01…16 / 21…32) :</div>
                     <div class="flex gap-2">
                         <input id="set-root-input" type="text" placeholder="https://drive.google.com/drive/folders/…" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 mono text-slate-200 focus:outline-none focus:border-sky-500">
                         <button onclick="saveRootFolder()" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">Appliquer</button>
                     </div>
                 </div>
                 <div class="flex flex-wrap gap-2">
-                    <button onclick="initFolders()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">📁 Créer les dossiers E01–E16 / E21–E28 manquants</button>
+                    <button onclick="initFolders()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold">📁 Créer les dossiers E01–E16 / E21–E32 manquants</button>
                     <button onclick="GASBridge.syncFromDrive()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold">☁️ Relire Drive</button>
                 </div>
                 <label class="flex items-center gap-2">
@@ -876,13 +877,15 @@
         };
 
         // ------------------------------------------------------------------
-        // Parc : 24 tubes (01–16 et 21–28)
+        // Parc : 28 machines — Zone 1 : 01–16, Zone 2 : 21–32 (17–20 n'existent pas)
         // ------------------------------------------------------------------
-        const TUBE_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28];
+        const TUBE_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
         const MACHINE_IDS = TUBE_NUMBERS.map(n => 'E' + String(n).padStart(2, '0'));
-        const isValidTubeNum = (n) => (n >= 1 && n <= 16) || (n >= 21 && n <= 28);
+        const isValidTubeNum = (n) => (n >= 1 && n <= 16) || (n >= 21 && n <= 32);
+        /** Zone d'implantation : 1 (E01–E16) ou 2 (E21–E32). */
+        const zoneOf = (id) => (parseInt(String(id).replace(/\D/g, ''), 10) <= 16 ? 1 : 2);
 
-        /** Détecte un tube (E01..E16, E21..E28) dans un chemin : "E15/", "Tube_04", "T22", "21/". */
+        /** Détecte une machine (E01..E16, E21..E32) dans un chemin : "E15/", "Tube_04", "T22", "21/". */
         function extractMachineIdFromPath(relPath, fallbackId) {
             if (fallbackId === undefined) fallbackId = null;
             if (!relPath) return fallbackId;
@@ -1814,7 +1817,7 @@
 
         const KCM = {
             ANALYSIS_VERSION, TH, TUBE_NUMBERS, MACHINE_IDS, MDU_STATUS, ALARM_NAMES,
-            isValidTubeNum, extractMachineIdFromPath, decodeBytes, parseTs, fmtTs, fmtDuration, normMdu,
+            isValidTubeNum, zoneOf, extractMachineIdFromPath, decodeBytes, parseTs, fmtTs, fmtDuration, normMdu,
             classifyText, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
             analyzeHistory, alarmOcc, buildFindings, priorityScore, healthOf, summarizeTube,
             fleetFeedFactorOutliers, catchTest, linReg, median, fileDateKey, sortFilesNewestFirst
@@ -1829,7 +1832,7 @@
     <script id="ktron-ui">
         'use strict';
         const { MACHINE_IDS, TH } = KCM;
-        const TOTAL_MACHINES = MACHINE_IDS.length; // 24
+        const TOTAL_MACHINES = MACHINE_IDS.length; // 28
 
         // =====================================================================
         // 0. UTILITAIRES
@@ -3048,7 +3051,7 @@
         }
 
         // =====================================================================
-        // 11. VUE PARC (24 MACHINES), CLASSEMENT PRÉVENTIF, ARBORESCENCE
+        // 11. VUE PARC (28 MACHINES), CLASSEMENT PRÉVENTIF, ARBORESCENCE
         // =====================================================================
         const HEALTH = {
             crit: { card: 'border-red-500/60 bg-red-950/15', dot: 'bg-red-500', pill: 'bg-red-500/20 text-red-300 border-red-500/50', badge: '<span class="px-2 py-0.5 rounded bg-red-500/20 text-red-300 text-[10px] font-bold">CRITIQUE</span>' },
@@ -3065,22 +3068,23 @@
             if ($('fleet-stale-lbl')) $('fleet-stale-lbl').textContent = stale ? `${stale} machine(s) à (ré)analyser` : (loaded.length ? 'Synthèses à jour' : '');
 
             const headerSel = $('header-machine-select');
-            if (headerSel) headerSel.innerHTML = MACHINE_IDS.map(id => {
+            if (headerSel) headerSel.innerHTML = [1, 2].map(z => `<optgroup label="Zone ${z}" class="bg-slate-900">` + MACHINE_IDS.filter(id => KCM.zoneOf(id) === z).map(id => {
                 const m = app.fleet[id], s = m.tubeSummary;
                 const tag = s ? ` • ${s.health === 'crit' ? '🔴' : s.health === 'warn' ? '🟠' : '🟢'} ${Number.isFinite(s.gravPct) ? s.gravPct.toFixed(0) + '% G' : ''}` : (slotHasFiles(m) ? ` • ${m.traces.length}Tr/${m.histories.length}Hi` : ' (vide)');
                 return `<option value="${id}" class="bg-slate-900 text-slate-100" ${id === app.activeMachineId ? 'selected' : ''}>${id}${tag}</option>`;
-            }).join('');
+            }).join('') + '</optgroup>').join('');
 
             const pills = $('sidebar-fleet-pills');
             if (pills) pills.innerHTML = MACHINE_IDS.map(id => {
                 const m = app.fleet[id], s = m.tubeSummary;
                 const cls = s ? (HEALTH[s.health] || HEALTH.none).pill : (slotHasFiles(m) ? HEALTH.none.pill : 'bg-slate-950 text-slate-500 border-slate-800 hover:border-slate-600');
                 const ring = id === app.activeMachineId ? 'ring-2 ring-sky-400 font-extrabold' : 'font-semibold';
-                return `<button onclick="selectMachine('${id}')" title="Machine ${id}${s ? ' — score ' + s.score : ''}" class="py-1 rounded-md text-[10px] mono border transition ${cls} ${ring}">${id}</button>`;
+                return (id === 'E01' ? '<div class="col-span-full text-[9px] font-bold uppercase text-slate-500">Zone 1</div>' : id === 'E21' ? '<div class="col-span-full text-[9px] font-bold uppercase text-slate-500 pt-1">Zone 2</div>' : '') + `<button onclick="selectMachine('${id}')" title="Machine ${id}${s ? ' — score ' + s.score : ''}" class="py-1 rounded-md text-[10px] mono border transition ${cls} ${ring}">${id}</button>`;
             }).join('');
 
             const grid = $('fleet-24-grid');
-            if (grid) grid.innerHTML = MACHINE_IDS.map(id => {
+            const zoneHeader = (z) => `<div class="col-span-full flex items-center gap-2 ${z === 2 ? 'mt-1 border-t border-slate-800 pt-3' : 'pt-1'}"><span class="text-[11px] font-extrabold uppercase tracking-wider text-sky-300">Zone ${z}</span><span class="text-[10px] text-slate-500 mono">${z === 1 ? 'E01–E16' : 'E21–E32'}</span></div>`;
+            if (grid) grid.innerHTML = MACHINE_IDS.map(id => (id === 'E01' ? zoneHeader(1) : id === 'E21' ? zoneHeader(2) : '') + (() => {
                 const m = app.fleet[id], s = m.tubeSummary;
                 if (!slotHasFiles(m)) return `
                     <div onclick="promptImportForMachine('${id}')" class="cursor-pointer rounded-xl border border-dashed border-slate-800 hover:border-sky-500/60 bg-slate-950/50 p-2.5 flex flex-col justify-between min-h-[96px] transition group">
@@ -3098,7 +3102,7 @@
                         </div>` : `<div class="text-[10px] text-sky-300 my-1">À analyser</div>`}
                         <div class="text-[9px] text-slate-400 mono">📈${m.traces.length} • 📜${m.histories.length} • 🖼️${m.screens.length}</div>
                     </div>`;
-            }).join('');
+            })()).join('');
 
             // Classement préventif (Top priorités métrologie — Détecteur 5)
             const pr = $('priority-tbody');
@@ -3109,7 +3113,7 @@
                     const h = s.hist || {};
                     return `<tr class="hover:bg-slate-800/60 ${k < 3 && s.score > 0 ? 'bg-red-950/10' : ''}">
                         <td class="py-2 px-2.5 font-extrabold ${k < 3 ? 'text-red-300' : 'text-slate-400'}">${k + 1}</td>
-                        <td class="py-2 px-2.5 font-extrabold text-sky-400">${s.id}</td>
+                        <td class="py-2 px-2.5 font-extrabold text-sky-400">${s.id} <span class="text-[9px] text-slate-500">Z${KCM.zoneOf(s.id)}</span></td>
                         <td class="py-2 px-2.5 font-bold text-amber-300" title="${esc(Object.entries(s.scoreBreakdown || {}).map(([a, b]) => a + ' ' + b).join(' • '))}">${s.score}</td>
                         <td class="py-2 px-2.5 font-sans">${(HEALTH[s.health] || HEALTH.none).badge}</td>
                         <td class="py-2 px-2.5 font-sans text-[11px] text-slate-300">${top.map(f => `<div><span class="mono text-slate-500">[${esc(f.det)}]</span> ${esc(f.title)}</div>`).join('') || '<span class="text-slate-500">—</span>'}</td>
@@ -3135,7 +3139,7 @@
                 : loaded.map(id => {
                     const m = app.fleet[id], s = m.tubeSummary, h = s && s.hist || {};
                     return `<tr class="hover:bg-slate-800/60 transition ${id === app.activeMachineId ? 'bg-sky-500/10' : ''}">
-                        <td class="py-2 px-2.5 font-extrabold text-sky-400">${id}</td>
+                        <td class="py-2 px-2.5 font-extrabold text-sky-400">${id} <span class="text-[9px] text-slate-500">Z${KCM.zoneOf(id)}</span></td>
                         <td class="py-2 px-2.5 text-slate-200">${s ? esc(s.sn) : '—'}</td>
                         <td class="py-2 px-2.5 text-slate-300">${m.traces.length} / ${m.histories.length} / ${m.screens.length}</td>
                         <td class="py-2 px-2.5 text-slate-400 text-[10px]">${s && Number.isFinite(s.tEnd) ? KCM.fmtTs(s.tEnd).slice(0, 10) : '—'}</td>
@@ -3315,7 +3319,7 @@
         }
         async function initFolders() {
             busy.start('Création des dossiers machines…');
-            try { const r = await GASBridge.call('initFleetFolders'); showToast(r.created.length ? `Dossiers créés : ${r.created.join(', ')}` : 'Les 24 dossiers existent déjà.'); await GASBridge.syncFromDrive(true); }
+            try { const r = await GASBridge.call('initFleetFolders'); showToast(r.created.length ? `Dossiers créés : ${r.created.join(', ')}` : 'Les 28 dossiers existent déjà.'); await GASBridge.syncFromDrive(true); }
             catch (e) { showToast(e.message, true); } finally { busy.end(); }
         }
 
@@ -3325,11 +3329,11 @@
         async function downloadFolderTemplateZip() {
             if (typeof JSZip === 'undefined') return;
             const zip = new JSZip();
-            const root = zip.folder('Parc_KTron_01-16_21-28');
+            const root = zip.folder('Parc_KTron_Z1-01-16_Z2-21-32');
             for (const id of MACHINE_IDS) root.folder(id).file('LISEZMOI.txt', `Machine ${id} : déposez ici Trace_*_LWF.txt, History_*.txt et captures (à plat ou dans Traces/, Histories/, Screens/).`);
             const blob = await zip.generateAsync({ type: 'blob' });
-            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Modele_Parc_KTron_01-16_21-28.zip'; a.click();
-            showToast('Modèle ZIP (24 dossiers) téléchargé.');
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Modele_Parc_KTron_28_machines.zip'; a.click();
+            showToast('Modèle ZIP (28 dossiers) téléchargé.');
         }
 
         async function exportAuditReport() {
@@ -3339,7 +3343,7 @@
             const ranked = Object.values(fleet).sort((a, b) => b.score - a.score).map(s => ({ tube: s.tube, score: s.score, health: s.health }));
             const report = {
                 generatedAt: new Date().toISOString(), analysisVersion: KCM.ANALYSIS_VERSION, thresholds: TH,
-                activeTube: app.activeMachineId, loadedTubesCount: Object.keys(fleet).length,
+                activeTube: app.activeMachineId, activeZone: KCM.zoneOf(app.activeMachineId), loadedTubesCount: Object.keys(fleet).length,
                 priorityRanking: ranked, fleetFeedFactor: KCM.fleetFeedFactorOutliers(Object.values(fleet)),
                 fleetComparison: fleet,
                 activeTubeDetail: {

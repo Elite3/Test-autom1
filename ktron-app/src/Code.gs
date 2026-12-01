@@ -1,12 +1,12 @@
 /**
  * =====================================================================
- *  K-TRON KCM-III — DIAGNOSTIC PARC 24 DOSEURS (Google Apps Script)
+ *  K-TRON KCM-III — DIAGNOSTIC PARC 28 DOSEURS (Google Apps Script)
  * =====================================================================
  *  Back-end de l'application web (HtmlService) connecté à Google Drive.
  *
  *  Arborescence Drive gérée (créée automatiquement si absente) :
  *    <Racine> (par défaut « KTRON_KCM_III_Parc » dans Mon Drive)
- *      ├── E01 … E16, E21 … E28   (dossiers machines ; 17–20 n'existent pas)
+ *      ├── E01 … E16 (zone 1), E21 … E32 (zone 2)  (17–20 n'existent pas)
  *      │     ├── Trace_*_LWF.txt / History_*.txt / captures (à plat)
  *      │     └── Traces/ Histories/ Screens/ (sous-dossiers optionnels)
  *      ├── _Audits/               (rapports d'audit JSON)
@@ -21,11 +21,11 @@
  */
 
 var APP = {
-  TITLE: 'K-Tron KCM-III — Diagnostic Parc 24 Doseurs',
+  TITLE: 'K-Tron KCM-III — Diagnostic Parc 28 Doseurs',
   ROOT_NAME: 'KTRON_KCM_III_Parc',
   SHEET_NAME: 'KTRON_Synthese_Parc',
   AUDIT_FOLDER: '_Audits',
-  TUBES: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28],
+  TUBES: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32],
   MAX_SCAN_DEPTH: 2,                 // dossier machine + 2 niveaux de sous-dossiers
   MAX_UPLOAD_B64_CHARS: 45 * 1024 * 1024,
   MAX_IMAGE_BYTES: 8 * 1024 * 1024,
@@ -52,7 +52,7 @@ function doGet() {
 // Utilitaires tubes
 // ---------------------------------------------------------------------
 function tubeId_(n) { return 'E' + ('0' + n).slice(-2); }
-function isValidTubeNum_(n) { return (n >= 1 && n <= 16) || (n >= 21 && n <= 28); }
+function isValidTubeNum_(n) { return (n >= 1 && n <= 16) || (n >= 21 && n <= 32); }
 function allTubeIds_() { return APP.TUBES.map(tubeId_); }
 
 /** Normalise un nom de dossier (01, 1, E01, T01, L01, Tube_01, Tube 01, Ligne 01) -> "E01" ou null. */
@@ -65,7 +65,7 @@ function normalizeTubeName_(name) {
 
 function assertTube_(tubeId) {
   var id = normalizeTubeName_(tubeId);
-  if (!id) throw new Error('Identifiant machine invalide : ' + tubeId + ' (attendu E01–E16 ou E21–E28)');
+  if (!id) throw new Error('Identifiant machine invalide : ' + tubeId + ' (attendu E01–E16 ou E21–E32)');
   return id;
 }
 
@@ -143,7 +143,7 @@ function getOrCreateTubeFolder_(tubeId) {
   return map[tubeId] || root.createFolder(tubeId);
 }
 
-/** Crée les 24 dossiers machines manquants (E01–E16, E21–E28). */
+/** Crée les 28 dossiers machines manquants (zone 1 : E01–E16, zone 2 : E21–E32). */
 function initFleetFolders() {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -287,7 +287,7 @@ function findSameNameInTube_(tubeFolder, name) {
 
 /**
  * Dépose un fichier dans le dossier machine.
- * @param {string} tubeId   E01..E28
+ * @param {string} tubeId   E01..E16 / E21..E32
  * @param {string} fileName nom d'origine (Trace_2026…_LWF.txt, History_2026….txt, capture…)
  * @param {{enc:string, data:string}} payload  'gzip-b64' (texte compressé) ou 'b64' (brut)
  * @param {{mimeType?:string, sn?:string, kind?:string, subFolder?:string}} meta
