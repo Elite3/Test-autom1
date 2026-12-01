@@ -134,6 +134,24 @@ test('fusion par champ entre appareils : deux mesures de deux critères (dont un
   assert.equal(o.M.document(D, '24-117', srv.prj).campagnes[0].points[0].essais[0].criteres[1].mesure, '3', 'la saisie reste projetée sur la version relue');
 });
 
+test('op sans effet servie juste après l\'écriture d\'un collègue : la révision rendue n\'est pas la nôtre, la saisie suivante sur le même champ → « Réappliquer » (rien d\'écrasé)', async () => {
+  const srv = serveur();
+  campagne(srv);
+  surServeur(srv, 'op-ess-mag06', { operation: 'creerPoint', campagne: 'cmp-ess-mag01', titre: 'Klaxon' });
+  const o = await ouvert(srv);
+  couper(o);
+  // ⠿ posé sur la carte qui le suit : ne change rien (servi sans écrire)
+  await ap(o, srv, { operation: 'deplacerPoint', id: 'pt-ess-mag02', avant: 'pt-ess-mag06' });
+  await ap(o, srv, { operation: 'modifier', id: 'cri-ess-mag04', champs: { mesure: '7' }, avant: { mesure: '' } });
+  const rev = lu(srv).rev;
+  surServeur(srv, 'op-collegue-03', { operation: 'modifier', id: 'cri-ess-mag04', champs: { mesure: '5' }, avant: { mesure: '' } });
+  await retablir(o);
+  assert.deepEqual(etatsFile(o), [['modifier', 'conflit']], 'la mesure changée des deux côtés attend un choix');
+  assert.equal(lu(srv).campagnes[0].points[0].essais[0].criteres[0].mesure, '5', 'la mesure du collègue est gardée');
+  assert.equal(o.M.document(D, '24-117', srv.prj).campagnes[0].points[0].essais[0].criteres[0].mesure, '7', 'la saisie reste sur l\'appareil');
+  assert.equal(lu(srv).rev, rev + 1, 'seul le collègue a écrit (déplacement servi sans écrire, mesure en conflit)');
+});
+
 test('photos : étude d\'un point et essai hors ligne → Essais/Photos ; point supprimé hors ligne → ses images quittent l\'appareil une fois la suppression acceptée', async () => {
   const srv = serveur();
   campagne(srv);

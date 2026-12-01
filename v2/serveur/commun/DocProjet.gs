@@ -58,18 +58,19 @@ var DocProjet_ = {
   /**
    * x = { code, projet, rev, op, operation, …champs de l'opération }
    * Réponse : le document enregistré. Il peut porter `avertissement` (texte à afficher, jamais enregistré), par exemple
-   * quand le fichier Drive d'une photo retirée ne peut pas partir à la corbeille.
+   * quand le fichier Drive d'une photo retirée ne peut pas partir à la corbeille, et `inchange` (vrai, jamais
+   * enregistré) quand l'op valide était sans effet et n'a rien écrit (sansEffet).
    */
   appliquer: function (d, x, u) {
     var c = DocProjet_.cible_(x);
     // Une photo n'est ajoutée qu'avec son image (envoyerPhoto) : le serveur seul écrit `fichier`.
     if (x.operation === 'ajouterPhoto') throw erreur_('REQUETE', 'Une photo s\'envoie avec son image.');
     var op = Stockage_.op(x.op) || 'op-' + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
-    var moi = String(u.email).toLowerCase(), le = '', quoi = '', aJeter = [], aRenommer = [], gardes = [], proprios = [];
+    var moi = String(u.email).toLowerCase(), le = '', quoi = '', aJeter = [], aRenommer = [], gardes = [], proprios = [], inchange = false;
     var doc = Stockage_.modifier(c.dossier, d.fichier(c.projet), x.rev, function (doc, maintenant) {
       le = maintenant;   // heure prise sous le verrou (= doc.modifie.le)
       // op sans effet (restauration de fiches toutes déjà là) : ni révision, ni ligne au journal de l'affaire
-      if (d.regles.sansEffet && d.regles.sansEffet(doc, x)) return Stockage_.INCHANGE;
+      if (d.regles.sansEffet && d.regles.sansEffet(doc, x)) { inchange = true; return Stockage_.INCHANGE; }
       quoi = d.nom + ' ' + c.projet + ' · ' + d.regles.decrire(x, doc);
       var avant = DocProjet_.photos_(d, doc);
       var ctx = { par: u.email, le: le, op: op }, sup = d.contexte ? d.contexte(c, x) : null;
@@ -114,6 +115,10 @@ var DocProjet_ = {
       catch (e) { /* fichier déjà déplacé ou supprimé à la main : le document fait foi */ }
     });
     if (avert.length) doc.avertissement = avert.join(' ');
+    // Servie sans écrire : la révision rendue n'est pas produite par cette op (peut-être celle d'un collègue, rendue
+    // après une fusion acceptée). Le magasin n'y cale donc pas les saisies en attente (sinon elles sauteraient le
+    // contrôle de fusion et pourraient écraser en silence un champ changé par ce collègue).
+    if (inchange) doc.inchange = true;
     return doc;
   },
 

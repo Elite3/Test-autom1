@@ -350,14 +350,17 @@
   /**
    * Écriture acceptée par le serveur. L'avertissement éventuel du serveur (texte à afficher, jamais enregistré) est
    * retiré du document gardé et rendu, pour que seul l'appelant de cette écriture l'affiche.
+   * doc.inchange (jamais gardé) : op sans effet, servie sans écrire. La révision rendue n'est pas la sienne (celle
+   * d'un collègue si elle a bougé, même s + 1) : les ops en attente n'y sont pas calées, le serveur les contrôle.
    */
   function reussi(op, revEnvoyee, doc) {
-    var avert = doc.avertissement;
-    delete doc.avertissement;
+    var avert = doc.avertissement, inchange = !!doc.inchange;
+    delete doc.avertissement; delete doc.inchange;
     delete op.expire; delete op.message; delete op.essais;
     retirerDeFile(op);
-    avancer(op.cle, revEnvoyee, doc.rev);
-    if (doc.rev !== revEnvoyee + 1) relu(op.cle);   // un collègue a écrit entre-temps (fusion acceptée par le serveur)
+    if (!inchange) avancer(op.cle, revEnvoyee, doc.rev);
+    // un collègue a écrit entre-temps (fusion acceptée par le serveur)
+    if (doc.rev !== revEnvoyee + (inchange ? 0 : 1)) relu(op.cle);
     poser(op.cle, doc); reprojeter([op.cle]);
     envoye(op, doc); sauver(); signaler();
     return avert;
