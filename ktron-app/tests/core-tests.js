@@ -681,6 +681,74 @@ test('ffTendance, fleetCrossDisturbances, actionPlan', () => {
     assert.equal(plan.length, 2); assert.equal(plan[0].sev, 'crit'); assert.deepEqual(plan[0].dets, ['A', 'B']);
 });
 
+// ---- Régressions de la revue (remplissages)
+/** Doseur à remplissages : la trémie descend de 30 à 8 kg puis se remplit en refilSec secondes. */
+function traceRempl(o) {
+    o = Object.assign({ n: 3600, sp: 360, refilSec: 8, gapAt: -1, gapSec: 3600, debutRempli: false, grav: 1, spPas: 0, pertApres: false }, o);
+    const L = [HDR]; let nw = o.debutRempli ? 12 : 30, enRefil = o.debutRempli, t = T0, mf = o.sp, apres = -1;
+    for (let k = 0; k < o.n; k++) {
+        if (k === o.gapAt) t += o.gapSec * 1000;
+        const sp = o.spPas ? (Math.floor(k / o.spPas) % 2 ? o.sp * 1.3 : o.sp) : o.sp;
+        mf += (sp - mf) * 0.1;
+        if (!enRefil && nw <= 8) enRefil = true;
+        let PERT = 0, nwAff = nw;
+        if (enRefil) { nw += 22 / o.refilSec; if (nw >= 30) { nw = 30; enRefil = false; apres = k; } }
+        else nw -= mf / 3600;
+        if (o.debutRempli && k === 2) PERT = 1;
+        if (o.pertApres && apres >= 0 && k - apres >= 5 && k - apres <= 6) { PERT = 1; nwAff = nw + 0.4; }
+        L.push(row(t, { sp, mf: enRefil ? sp : mf, nw: nwAff, REFIL: enRefil ? 1 : 0, GRAV: enRefil ? 0 : o.grav, PERT }));
+        t += 1000;
+    }
+    return L;
+}
+
+test('Revue : remplissage coupé par la fin du fichier ou par un saut, fichier qui commence en remplissage', () => {
+    // 1 h, un remplissage toutes les ~220 s : on coupe en plein remplissage
+    const base = analyze(traceRempl({})).p.rows;
+    const debuts = base.map((r, k) => (k && r.REFIL === 1 && base[k - 1].REFIL === 0 ? k : -1)).filter(k => k > 0);
+    let { a } = analyze(traceRempl({ n: debuts[5] + 3 })); // le fichier s'arrête 3 s après le début du 6e remplissage
+    assert.equal(a.refills[a.refills.length - 1].enCours, 1);
+    assert.equal(a.summary.refills.length, a.refills.length - 1);
+    assert.equal(K.refillStats(a.summary).incomplets, 0, 'aucun cycle terminé n\'est incomplet');
+    ({ a } = analyze(traceRempl({ gapAt: debuts[3] + 3 }))); // saut d'1 h au milieu du 4e remplissage
+    assert.ok(Math.max(...a.summary.refills.map(r => r[1])) <= 10, 'durée sans le saut');
+    ({ a } = analyze(traceRempl({ debutRempli: true })));
+    assert.equal(a.summary.pertList[0][1], 1, 'perturbation pendant le remplissage initial = arrivée du produit');
+});
+
+test('Revue : volumétrique permanent sans R2, consigne qui change sans fausse précision, choc sans R3', () => {
+    let { a } = analyze(traceRempl({ grav: 0 }));
+    assert.equal(K.refillStats(a.summary).retourMesures, 0);
+    assert.ok(!K.buildFindings(a.summary, null, a.refs, {}).some(f => f.det === 'R2'));
+    ({ a } = analyze(traceRempl({ n: 7200, spPas: 600 })));
+    const P = K.precisionStats(a.summary);
+    assert.ok(P.n >= 30 && P.deuxSigmaPct < 0.5, 'précision ' + P.deuxSigmaPct);
+    ({ a } = analyze(traceRempl({ pertApres: true })));
+    assert.equal(K.refillStats(a.summary).montees, 0);
+    assert.ok(!K.buildFindings(a.summary, null, a.refs, {}).some(f => f.det === 'R3'));
+});
+
+test('Revue : fusion sans doublon, P9 comparé au hasard, perturbations croisées sur les seules périodes couvertes', () => {
+    const { a } = analyze(traceRempl({}));
+    const M = K.mergeSummaries([a.summary, JSON.parse(JSON.stringify(a.summary))]);
+    assert.equal(M.refills.length, a.summary.refills.length);
+    const Q = K.pertStats({ runSec: 3600, refilSec: 0, apresCouvSec: 2400, pertList: [1, 2, 3, 4, 5, 6].map(k => [k * 1e5, 2]).concat([7, 8, 9, 10].map(k => [k * 1e5, 0])) });
+    assert.equal(Q.apresSignificatif, false, 'fenêtres « après » qui couvrent 2/3 du temps : 60 % n\'est pas anormal');
+    // A : remplissages toutes les 150 s pendant ~16 h, puis un fichier 30 jours plus tard ; B : perturbations au hasard le 1er jour
+    const J = 86400000, rA = [];
+    for (let k = 0; k < 400; k++) rA.push(T0 + k * 150000);
+    rA.push(T0 + 30 * J);
+    let faux = 0;
+    for (let n = 0; n < 50; n++) {
+        const pB = []; for (let k = 0; k < 20; k++) pB.push(T0 + Math.floor(rnd() * 400 * 150000));
+        const X = K.fleetCrossDisturbances([
+            { tube: 'E01', refillTs: rA, pertTs: [], refillSpans: [[T0, T0 + 400 * 150000], [T0 + 30 * J, T0 + 30 * J + 3600000]], tStart: T0, tEnd: T0 + 30 * J + 3600000 },
+            { tube: 'E02', refillTs: [], pertTs: pB.sort((x, y) => x - y), pertSpans: [[T0, T0 + 400 * 150000]], tStart: T0, tEnd: T0 + 400 * 150000 }]);
+        if (X.length) faux++;
+    }
+    assert.equal(faux, 0, faux + ' fausses perturbations croisées sur 50 tirages');
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {

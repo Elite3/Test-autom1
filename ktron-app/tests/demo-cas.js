@@ -24,7 +24,7 @@ for (const id of Object.keys(parTube)) {
   const H = t.hist.length ? KCM.analyzeHistory(KCM.mergeHistories(t.hist).entries || KCM.mergeHistories(t.hist)) : null;
   resumes[id] = KCM.summarizeTube(id, t.traces, H, catches[id] || []);
 }
-const croises = KCM.fleetCrossDisturbances(Object.values(resumes).map(r => ({ tube: r.tube, refillTs: r.refillTs, pertTs: r.pertTs, tStart: r.tStart, tEnd: r.tEnd })));
+const croises = KCM.fleetCrossDisturbances(Object.values(resumes).map(r => ({ tube: r.tube, refillTs: r.refillTs, pertTs: r.pertTs, refillSpans: r.refillSpans, pertSpans: r.pertSpans, tStart: r.tStart, tEnd: r.tEnd })));
 
 // Constat attendu par cas (code détecteur) ; machines saines : aucun constat crit/warn
 const ATTENDU = { E01: [], E02: [], E05: [], E09: [], E21: [], E24: [], E03: ['D1'], E07: ['D2'], E10: ['D2'], E12: ['D4'], E15: ['D5'], E22: ['D3'],
