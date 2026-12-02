@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const ici = dirname(fileURLToPath(import.meta.url));
 const app = (f) => readFileSync(join(ici, 'app', f), 'utf8');
 const CSS = ['jetons', 'couleurs', 'skins', 'polices', 'composants'];
-const JS = [['apparence', 'apparence.js'], ['menu', 'menu.js'], ['ktron-core', 'ktron-core.js'], ['ktron-ui', 'ktron-ui.js'], ['aide', 'aide.js']];
+const JS = [['apparence', 'apparence.js'], ['menu', 'menu.js'], ['ktron-core', 'ktron-core.js'], ['ktron-ui', 'ktron-ui.js'], ['demo', 'demo.js'], ['aide', 'aide.js']];
 
 const refuser = (texte, motif, f) => { if (texte.toLowerCase().includes(motif)) throw new Error(`${f} contient « ${motif} » : interdit dans un bloc inliné`); };
 const css = CSS.map((n) => {

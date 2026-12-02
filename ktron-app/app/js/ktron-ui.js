@@ -1219,7 +1219,7 @@ async function loadActiveTrace(idx, skipDiag, tok) {
     item.summary = app.analysis.summary; item.derived = KCM.derive(item.summary);
     app.zoomStartPct = 0; app.zoomEndPct = 100;
     $('zoom-start').value = 0; $('zoom-end').value = 100; $('zoom-range-lbl').textContent = '0 % à 100 %';
-    $('meta-badge-source').textContent = item.demo ? 'Données de démonstration' : (item.driveId ? 'Fichier lu sur Google Drive' : 'Fichier local, non enregistré');
+    $('meta-badge-source').textContent = item.demo ? `Démonstration${app.demoCas && app.demoCas[app.activeMachineId] ? ' : ' + app.demoCas[app.activeMachineId] : ''}` : (item.driveId ? 'Fichier lu sur Google Drive' : 'Fichier local, non enregistré');
     const r0 = app.rows[0], r1 = app.rows[app.rows.length - 1];
     const m = app.meta;
     $('trace-period-label').textContent = `${item.name} : du ${r0.dateStr.slice(0, 19)} au ${r1.dateStr.slice(0, 19)} (${KCM.fmtDuration((r1.ts - r0.ts) / 1000)}, ${nb(app.rows.length, 'point')}) ; SN ${m.sn}, logiciel ${m.sw}, appareil ${m.dev}`;
@@ -1504,6 +1504,7 @@ function renderFleetUI() {
             return `<button class="poste" type="button"${cur} onclick="selectMachine('${id}'); switchMainTab('diag');">
                 <span class="tete"><span class="code">${id}</span>${s ? santeEtat(s.health) : etat('cours', 'À analyser')}</span>
                 ${s ? `<dl><dt>GRAV</dt><dd>${fx(s.gravPct, 1, ' %')}</dd><dt>R² min</dt><dd>${fx(s.r2Min, 3)}</dd><dt>Score</dt><dd>${NB_FR(s.score, 1)}</dd></dl>` : ''}
+                ${app.demoCas && app.demoCas[id] && m.traces.concat(m.histories).some(f => f.demo) ? `<span class="fichiers">Démo : ${esc(app.demoCas[id])}</span>` : ''}
                 <span class="fichiers">${nb(m.traces.length, 'trace')}, ${nb(m.histories.length, 'History', 'History')}${m.screens.length ? ', ' + nb(m.screens.length, 'capture') : ''}${m.summaryStale && s ? ' ; synthèse partielle' : ''}</span>
             </button>`;
         }).join('')}</div>`;
@@ -1665,14 +1666,37 @@ async function initFolders() {
 // =====================================================================
 // 12. EXPORTS
 // =====================================================================
+/**
+ * Enregistre un fichier pour l'utilisateur : capacité « downloads » quand la page est un artefact Claude
+ * (confirmation de l'utilisateur), sinon lien de téléchargement classique (navigateur, Apps Script).
+ */
+let capaTelechargement;
+async function capaciteTelechargement() {
+    if (capaTelechargement !== undefined) return capaTelechargement;
+    capaTelechargement = (window.claude && typeof window.claude.use === 'function') ? await window.claude.use('downloads').catch(() => null) : null;
+    return capaTelechargement;
+}
+async function enregistrerFichier(nom, blob) {
+    const d = await capaciteTelechargement();
+    if (d) {
+        try { await d.save({ filename: nom, data: blob }); return true; }
+        catch (e) {
+            if (e && e.code === 'declined') return false;
+            showToast('Téléchargement impossible ici : ' + ((e && e.message) || e), true);
+            return false;
+        }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nom; a.click();
+    return true;
+}
+
 async function downloadFolderTemplateZip() {
     if (typeof JSZip === 'undefined') return;
     const zip = new JSZip();
     const root = zip.folder('Parc_KTron_Z1-01-16_Z2-21-32');
     for (const id of MACHINE_IDS) root.folder(id).file('LISEZMOI.txt', `Machine ${id} (zone ${KCM.zoneOf(id)}) : déposez ici Trace_*_LWF.txt, History_*.txt et captures (à plat ou dans Traces/, Histories/, Screens/).`);
     const blob = await zip.generateAsync({ type: 'blob' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Modele_Parc_KTron_28_machines.zip'; a.click();
-    showToast('Modèle d\'arborescence téléchargé (28 dossiers).');
+    if (await enregistrerFichier('Modele_Parc_KTron_28_machines.zip', blob)) showToast('Modèle d\'arborescence téléchargé (28 dossiers).');
 }
 
 async function exportAuditReport() {
@@ -1701,11 +1725,7 @@ async function exportAuditReport() {
         catch (e) { showToast('Rapport non enregistré dans Drive, téléchargement local : ' + e.message, true); }
         finally { busy.end(); }
     }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    a.download = `Audit_KTron_${app.activeMachineId}_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    showToast('Rapport d\'audit téléchargé.');
+    if (await enregistrerFichier(`Audit_KTron_${app.activeMachineId}_${new Date().toISOString().slice(0, 10)}.json`, new Blob([json], { type: 'application/json' }))) showToast('Rapport d\'audit téléchargé.');
 }
 
 async function readDroppedEntries(dataTransfer) {
@@ -1771,6 +1791,7 @@ window.addEventListener('load', async () => {
     if (!GASBridge.isGasEnv()) app.catchTests = lireJson('ktron:catchtests', {});
     app.autoUpload = stock.lire('ktron:autoUpload') !== '0';
     demarrerApparence();
+    capaciteTelechargement(); // résolue en arrière-plan (artefact Claude), prête au premier clic
     GASBridge.initEnvBadge();
     setupGlobalDragAndDrop();
     window.addEventListener('resize', drawAllCharts);
@@ -1797,6 +1818,11 @@ window.addEventListener('load', async () => {
         } else if (MACHINE_IDS.some(id => app.fleet[id].summaryStale)) {
             switchMainTab('fleet');
         }
+    } else if (typeof chargerDemoParc === 'function') {
+        await chargerDemoParc();
+        renderFleetUI();
+        await selectMachine('E01');
+        switchMainTab('fleet');
     } else {
         loadDemo();
         await selectMachine('E01');
