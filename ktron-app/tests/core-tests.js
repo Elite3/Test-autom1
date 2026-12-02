@@ -816,6 +816,44 @@ test('Revue 2 : perturbations croisées sur le seul temps de marche (fichier de 
     assert.equal(T.refillSpans.length, 2);
 });
 
+test('Revue 3 : compteurs exacts, médianes pondérées, chevauchement échantillonné, listes croisées complètes', () => {
+    // 600 cycles : E01 remplit 20 s toutes les 200 s, E02 a une perturbation 30 s après chaque début de remplissage de E01
+    const A = [HDR], B = [HDR]; let t = T0, nw = 30;
+    for (let k = 0; k < 600 * 200; k++) {
+        const ph = k % 200, enR = ph >= 180;
+        nw = enR ? 8 + 22 * (ph - 179) / 20 : 30 - 22 * ph / 180;
+        A.push(row(t, { nw, REFIL: enR ? 1 : 0, GRAV: enR ? 0 : 1 }));
+        B.push(row(t, { nw: 20, PERT: ph === 10 && k > 200 ? 1 : 0 }));
+        t += 1000;
+    }
+    const sA = analyze(A).a.summary, sB = analyze(B).a.summary;
+    const tA = K.summarizeTube('E01', [sA], null, []), tB = K.summarizeTube('E02', [sB], null, []);
+    const X = K.fleetCrossDisturbances([tA, tB].map(x => ({ tube: x.tube, refillTs: x.refillTs, pertTs: x.pertTs, refillSpans: x.refillSpans, pertSpans: x.pertSpans, tStart: x.tStart, tEnd: x.tEnd })));
+    assert.ok(X.length === 1 && X[0].partPct >= 90, JSON.stringify(X));
+    // Un remplissage sur deux incomplet (240 cycles) : la synthèse machine le voit
+    const C = [HDR]; t = T0; nw = 30; let enR = false, nR = 0;
+    for (let k = 0; k < 240 * 120; k++) {
+        if (!enR && nw <= 8) { enR = true; nR++; }
+        if (enR) { nw += 2; if (nw >= (nR % 2 ? 30 : 18)) enR = false; } else nw -= 0.2;
+        C.push(row(t, { nw, REFIL: enR ? 1 : 0, GRAV: enR ? 0 : 1 })); t += 1000;
+    }
+    const rC = K.summarizeTube('E03', [analyze(C).a.summary], null, []).refill;
+    assert.ok(rC.incompletPart > 40 && rC.incompletPart < 60, 'incomplets ' + rC.incompletPart);
+    // Médiane pondérée après fusion de synthèses de poids différents (anciennes synthèses sans compteurs exacts)
+    const base = { pts: 10, runSec: 36000, refils: 700, refilSec: 0, files: 1 };
+    const s1 = Object.assign({}, base, { tStart: 0, tEnd: 1000, refills: Array.from({ length: 120 }, (_, k) => [k, 20, 8, 30, 1, 10, 0, 0, 0, 5]) });
+    const s2 = Object.assign({}, base, { tStart: 2000, tEnd: 3000, refills: Array.from({ length: 100 }, (_, k) => [2000 + k, 60, 8, 30, 1, 10, 0, 0, 0]) });
+    assert.equal(K.refillStats(K.mergeSummaries([s1, s2])).durMed, 20);
+    // Exports qui se chevauchent : les événements du second dans la période du premier sont écartés
+    const s3 = Object.assign({}, base, { tStart: 500, tEnd: 1500, refills: Array.from({ length: 50 }, (_, k) => [500 + k * 20, 20, 8, 30, 1, 10, 0, 0, 0, 2]) });
+    assert.equal(K.mergeSummaries([s1, s3]).refills.length, 120 + 24); // 500 à 1000 ms inclus : 26 écartés
+    // Trace sans aucune marche : n'ajoute aucune période de marche connue
+    const D = [HDR]; t = T0 + 5 * 3600000;
+    for (let k = 0; k < 3600; k++) { D.push(row(t, STOP)); t += 10000; }
+    const T2 = K.summarizeTube('E01', [sA, analyze(D).a.summary], null, []);
+    assert.ok(T2.refillSpans.every(x => x[1] <= sA.tEnd + 1000), JSON.stringify(T2.refillSpans.slice(-2)));
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {

@@ -1448,7 +1448,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 
     // Version de l'algorithme : toute modification des calculs DOIT l'incrémenter
     // (invalide les synthèses mises en cache dans la Google Sheet).
-    const ANALYSIS_VERSION = 9;
+    const ANALYSIS_VERSION = 10;
 
     // ------------------------------------------------------------------
     // Seuils (spec §4) - centralisés pour réglage terrain
@@ -1518,7 +1518,8 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         PERT_AVANT_SEC: 5,        // perturbation qui précède de 5 s au plus le remplissage : arrivée du produit (normale)
         PERT_PERIODE_CV: 0.3,     // perturbations périodiques : coefficient de variation des intervalles
         PERT_LISTE_MAX: 400,      // horodatages gardés par machine (perturbations croisées)
-        PERT_FICHIER_MAX: 150,    // perturbations classées gardées par trace
+        PERT_FICHIER_MAX: 150,    // perturbations classées gardées par trace (échantillon pour les médianes)
+        CROISE_FICHIER_MAX: 200,  // horodatages consécutifs gardés par trace pour les perturbations croisées
         FF_TENDANCE_PCT: 5,       // évolution du feed factor entre début et fin de période
         CROISE_FENETRE_SEC: 60,   // perturbations croisées : dans les 60 s après le début d'un remplissage voisin
         CROISE_MIN: 3,
@@ -2230,14 +2231,27 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             if (!enCours) res.refillsRec.push(rec);
         }
         // Synthèse : échantillon réparti sur toute la trace ; chaque élément gardé porte son poids (dernier champ)
+        // Les compteurs sont exacts (liste complète) ; l'échantillon ne sert qu'aux médianes et centiles.
+        // Tirage stratifié déterministe : un élément au hasard dans chaque tranche (pas de repliement sur un motif périodique).
         const ech = (L, max) => {
             if (L.length <= max) return L.slice();
             const pas = L.length / max, out = [];
-            for (let k = 0; k < max; k++) out.push(L[Math.floor(k * pas)].concat([Math.round(pas * 100) / 100]));
+            let g = (Math.abs(Math.round(L[0][0] / 1000)) % 2147483646) + 1;
+            const alea = () => ((g = (g * 16807) % 2147483647) / 2147483647);
+            for (let k = 0; k < max; k++) {
+                const a = Math.floor(k * pas), b = Math.max(a + 1, Math.floor((k + 1) * pas));
+                out.push(L[Math.min(L.length - 1, a + Math.floor(alea() * (b - a)))].concat([Math.round(pas * 100) / 100]));
+            }
             return out;
         };
+        const Rc = refillStats(Object.assign({}, S, { refills: res.refillsRec, refillCounts: null }));
+        S.refillCounts = { n: Rc.n, nMarche: Rc.nMarche || 0, incomplets: Rc.incomplets, retourMesures: Rc.retourMesures, retourLents: Rc.retourLents, monteeMesures: Rc.monteeMesures, montees: Rc.montees };
         S.refills = ech(res.refillsRec, TH.REFILLS_MAX);
         S.refillsTrunc = res.refillsRec.length > TH.REFILLS_MAX;
+        // Perturbations croisées : derniers remplissages en marche, consécutifs, et date à partir de laquelle la liste est complète
+        const rTs = res.refillsRec.filter(r => r[4] === 1).map(r => r[0]);
+        S.crRefillTs = rTs.slice(-TH.CROISE_FICHIER_MAX);
+        S.crRefillT0 = rTs.length > TH.CROISE_FICHIER_MAX ? S.crRefillTs[0] : null;
         if (S.marcheSpans.length > 200) {
             // Trop de périodes : on comble les plus petits arrêts (aucune période de marche n'est perdue)
             const M = S.marcheSpans, aFusionner = new Set(M.slice(1).map((x, k) => [x[0] - M[k][1], k + 1]).sort((a, b) => a[0] - b[0]).slice(0, M.length - 200).map(e => e[1]));
@@ -2269,8 +2283,13 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             if (cat === 2 && refs.pertApresIdx == null) refs.pertApresIdx = i;
             res.pertListAll.push([t, cat]);
         }
+        S.pertCounts = { remplissage: 0, apres: 0, isolees: 0, arret: 0 };
+        res.pertListAll.forEach(q => { S.pertCounts[q[1] === 1 ? 'remplissage' : q[1] === 2 ? 'apres' : q[1] === 3 ? 'arret' : 'isolees']++; });
         S.pertList = ech(res.pertListAll, TH.PERT_FICHIER_MAX);
         S.pertListTrunc = res.pertListAll.length > TH.PERT_FICHIER_MAX;
+        const pTs = res.pertListAll.filter(q => q[1] === 0 || q[1] === 2).map(q => q[0]);
+        S.crPertTs = pTs.slice(-TH.CROISE_FICHIER_MAX);
+        S.crPertT0 = pTs.length > TH.CROISE_FICHIER_MAX ? S.crPertTs[0] : null;
 
         res.segments.forEach(sg => {
             S.segCount++; S.lostKg += sg.lostRealKg; S.intKg += sg.intMfKg;
@@ -2308,31 +2327,28 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         for (const s of valid) { if (Array.isArray(s.stopWins)) T.stopWins.push(...s.stopWins); if (s.stopWinsTrunc) T.stopWinsTrunc = true; }
         T.stopWins.sort((a, b) => a[0] - b[0]);
         T.refills = []; T.pertList = [];
-        const avecSource = { refills: [], pertList: [] };
-        valid.forEach((s, si) => {
-            if (Array.isArray(s.refills)) s.refills.forEach(e => avecSource.refills.push([e, si]));
-            if (Array.isArray(s.pertList)) s.pertList.forEach(e => avecSource.pertList.push([e, si]));
-            if (Array.isArray(s.marcheSpans)) T.marcheSpans.push(...s.marcheSpans);
-        });
+        // Exports qui se chevauchent : les événements d'une synthèse situés dans la période d'une synthèse déjà prise sont écartés
+        // (fonctionne aussi sur des échantillons) ; les compteurs exacts s'additionnent comme les autres compteurs (constat DATA).
+        const couverts = [];
+        const dans = (t) => couverts.some(([a, b]) => t >= a && t <= b);
+        const cR = { n: 0, nMarche: 0, incomplets: 0, retourMesures: 0, retourLents: 0, monteeMesures: 0, montees: 0 };
+        const cP = { remplissage: 0, apres: 0, isolees: 0, arret: 0 };
+        let tousR = true, tousP = true;
         for (const s of valid) {
+            if (Array.isArray(s.refills)) s.refills.forEach(e => { if (!dans(e[0])) T.refills.push(e); });
+            if (Array.isArray(s.pertList)) s.pertList.forEach(e => { if (!dans(e[0])) T.pertList.push(e); });
+            if (Number.isFinite(s.tStart) && Number.isFinite(s.tEnd)) couverts.push([s.tStart, s.tEnd]);
+            if (Array.isArray(s.marcheSpans)) T.marcheSpans.push(...s.marcheSpans);
+            if (s.refillCounts) Object.keys(cR).forEach(k => { cR[k] += s.refillCounts[k] || 0; }); else tousR = false;
+            if (s.pertCounts) Object.keys(cP).forEach(k => { cP[k] += s.pertCounts[k] || 0; }); else tousP = false;
             if (s.refillsTrunc) T.refillsTrunc = true;
             if (s.pertListTrunc) T.pertListTrunc = true;
             if (Array.isArray(s.drvHist)) s.drvHist.forEach((c, k) => { if (k <= 100) T.drvHist[k] += c || 0; });
         }
-        // Un même événement (horodatage identique) vu dans deux exports qui se chevauchent n'est compté qu'une fois ;
-        // deux événements proches d'une même trace restent distincts
-        const unique = (L) => {
-            L.sort((a, b) => a[0][0] - b[0][0] || a[1] - b[1]);
-            const out = []; let t = null, src = new Set();
-            for (const [e, si] of L) {
-                if (e[0] !== t) { t = e[0]; src = new Set(); }
-                else if (!src.has(si)) continue;
-                src.add(si); out.push(e);
-            }
-            return out;
-        };
-        T.refills = unique(avecSource.refills);
-        T.pertList = unique(avecSource.pertList);
+        T.refills.sort((a, b) => a[0] - b[0]);
+        T.pertList.sort((a, b) => a[0] - b[0]);
+        T.refillCounts = tousR ? cR : null;
+        T.pertCounts = tousP ? cP : null;
         T.marcheSpans = unionIntervalles(T.marcheSpans);
         return T;
     }
@@ -2346,6 +2362,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         // Poids : une synthèse échantillonnée porte en 10e champ le nombre de cycles que représente chaque élément
         const w = (r) => (r.length > 9 && r[9] > 0 ? r[9] : 1);
         const somme = (A) => Math.round(A.reduce((a, r) => a + w(r), 0));
+        const wq = (A, f, q) => { const v = centilePondere(A.map(r => [f(r), w(r)]), q); return v == null ? null : v; };
         const out = { n: somme(L), perH: null, volPct: null, durMed: null, durMax: null, pleinKg: null, departMedPct: null, departMedKg: null,
             incomplets: 0, incompletPart: null, retourMed: null, retourLents: 0, retourMesures: 0, ecartMed: null, sautMed: null,
             montees: 0, monteeMax: null, monteeMesures: 0 };
@@ -2355,11 +2372,10 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         // Durée : remplissages faits en marche (à l'arrêt, la temporisation n'a pas le même sens)
         const LM = L.filter(r => r[4] === 1);
         out.nMarche = somme(LM);
-        if (LM.length) { out.durMed = median(LM.map(r => r[1])); out.durMax = Math.max(...LM.map(r => r[1])); }
-        const fins = L.map(r => r[3]).filter(Number.isFinite).sort((a, b) => a - b);
+        if (LM.length) { out.durMed = wq(LM, r => r[1], 0.5); out.durMax = Math.max(...LM.map(r => r[1])); }
         // « Plein observé » : 90e centile des poids en fin de remplissage (la capacité réelle de la trémie n'est pas dans la trace)
-        out.pleinKg = fins.length ? fins[Math.min(fins.length - 1, Math.floor(fins.length * 0.9))] : null;
-        out.departMedKg = median(L.map(r => r[2]).filter(Number.isFinite));
+        out.pleinKg = wq(L, r => r[3], 0.9);
+        out.departMedKg = wq(L, r => r[2], 0.5);
         if (out.pleinKg > 0) {
             out.departMedPct = out.departMedKg / out.pleinKg * 100;
             out.incomplets = somme(L.filter(r => Number.isFinite(r[3]) && r[3] < out.pleinKg * TH.REFILL_INCOMPLET_PCT / 100));
@@ -2368,20 +2384,43 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         const ret = L.filter(r => r[5] != null);
         out.retourMesures = somme(ret);
         if (ret.length) {
-            out.retourMed = median(ret.map(r => (r[5] < 0 ? TH.RETOUR_MAX_SEC + 1 : r[5])));
+            out.retourMed = wq(ret, r => (r[5] < 0 ? TH.RETOUR_MAX_SEC + 1 : r[5]), 0.5);
             out.retourLents = somme(ret.filter(r => r[5] < 0 || r[5] > TH.RETOUR_WARN_SEC));
         }
         const ec = L.map(r => r[6]).filter(Number.isFinite);
-        if (ec.length) out.ecartMed = median(ec);
+        if (ec.length) out.ecartMed = wq(L, r => r[6], 0.5);
         const sa = L.map(r => r[7]).filter(Number.isFinite);
-        if (sa.length) out.sautMed = median(sa);
+        if (sa.length) out.sautMed = wq(L, r => r[7], 0.5);
         const mo = L.filter(r => Number.isFinite(r[8]));
         out.monteeMesures = somme(mo);
         if (mo.length) {
             out.montees = somme(mo.filter(r => r[8] > Math.max(TH.FUITE_KG, TH.FUITE_PART_AJOUT * Math.max(0, r[3] - r[2]))));
             out.monteeMax = Math.max(...mo.map(r => r[8]));
         }
+        // Compteurs exacts calculés sur la trace complète (synthèses récentes)
+        const C = S && S.refillCounts;
+        if (C) {
+            Object.assign(out, { n: C.n, nMarche: C.nMarche, incomplets: C.incomplets, retourMesures: C.retourMesures, retourLents: C.retourLents, monteeMesures: C.monteeMesures, montees: C.montees });
+            out.incompletPart = out.pleinKg > 0 && C.n ? C.incomplets / C.n * 100 : null;
+        }
         return out;
+    }
+
+    /** Centile pondéré : vals = [[valeur, poids], ...] ; même convention que median() quand tous les poids valent 1. */
+    function centilePondere(vals, q) {
+        const V = vals.filter(v => Number.isFinite(v[0]) && v[1] > 0).sort((a, b) => a[0] - b[0]);
+        if (!V.length) return null;
+        if (q !== 0.5 && V.every(v => v[1] === 1)) return V[Math.min(V.length - 1, Math.floor(V.length * q))][0];
+        const tot = V.reduce((a, v) => a + v[1], 0);
+        let c = 0;
+        for (let k = 0; k < V.length; k++) {
+            c += V[k][1];
+            if (c >= tot * q - 1e-9) {
+                if (q === 0.5 && Math.abs(c - tot / 2) < 1e-9 && k + 1 < V.length) return (V[k][0] + V[k + 1][0]) / 2;
+                return V[k][0];
+            }
+        }
+        return V[V.length - 1][0];
     }
 
     /** Précision de régulation (2σ des écarts débit / consigne sur fenêtres de 30 s). */
@@ -2410,6 +2449,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         const w = (p) => (p.length > 2 && p[2] > 0 ? p[2] : 1); // poids d'un élément de synthèse échantillonnée
         L.forEach(p => { const k = w(p); out.n += k; if (p[1] === 1) out.remplissage += k; else if (p[1] === 2) out.apres += k; else if (p[1] === 3) out.arret += k; else out.isolees += k; });
         ['n', 'remplissage', 'apres', 'isolees', 'arret'].forEach(k => { out[k] = Math.round(out[k]); });
+        if (S && S.pertCounts) { Object.assign(out, S.pertCounts); out.n = out.remplissage + out.apres + out.isolees + out.arret; } // exacts
         const hors = out.apres + out.isolees;
         if (hors > 0) out.apresPart = out.apres / hors * 100;
         // Part attendue au hasard : temps de marche couvert par les fenêtres « après » / temps de marche hors remplissage
@@ -2475,7 +2515,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
     function fleetCrossDisturbances(list) {
         const W = TH.CROISE_FENETRE_SEC * 1000;
         const L = (list || []).filter(x => x && Array.isArray(x.refillTs) && Array.isArray(x.pertTs));
-        const spans = (x, k) => unionIntervalles(Array.isArray(x[k]) && x[k].length ? x[k] : [[x.tStart, x.tEnd]]);
+        const spans = (x, k) => unionIntervalles(Array.isArray(x[k]) ? x[k] : [[x.tStart, x.tEnd]]); // [] = aucune période connue
         const out = [];
         for (const A of L) {
             if (A.refillTs.length < 3) continue;
@@ -3034,12 +3074,26 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
     function listesCroisees(kept, S) {
         if (!S) return { refillTs: [], pertTs: [], refillSpans: [], pertSpans: [] };
         const ok = (kept || []).filter(s => Number.isFinite(s.tStart) && Number.isFinite(s.tEnd));
-        // Périodes de marche connues (anciennes synthèses : toute la durée du fichier)
-        const marche = unionIntervalles(ok.flatMap(s => (Array.isArray(s.marcheSpans) && s.marcheSpans.length ? s.marcheSpans : [[s.tStart, s.tEnd]])));
-        let refillTs = S.refills.filter(r => r[4] === 1).map(r => r[0]);
-        let pertTs = S.pertList.filter(q => q[1] === 0 || q[1] === 2).map(q => q[0]); // perturbations en marche, hors arrivée du produit
-        let refillSpans = marche, pertSpans = marche;
         const couper = (I, t0) => I.map(x => [Math.max(x[0], t0), x[1]]).filter(x => x[1] > x[0]);
+        const R = new Set(), P = new Set(), sR = [], sP = [];
+        for (const s of ok) {
+            // Temps de marche de la trace (anciennes synthèses sans le champ : toute la durée du fichier)
+            const marche = Array.isArray(s.marcheSpans) ? s.marcheSpans : [[s.tStart, s.tEnd]];
+            if (Array.isArray(s.crRefillTs)) {
+                s.crRefillTs.forEach(t => R.add(t));
+                sR.push(...(s.crRefillT0 != null ? couper(marche, s.crRefillT0) : marche));
+            } else if (Array.isArray(s.refills) && !s.refills.some(r => r.length > 9)) { // ancienne liste complète
+                s.refills.filter(r => r[4] === 1).forEach(r => R.add(r[0])); sR.push(...marche);
+            }
+            if (Array.isArray(s.crPertTs)) {
+                s.crPertTs.forEach(t => P.add(t));
+                sP.push(...(s.crPertT0 != null ? couper(marche, s.crPertT0) : marche));
+            } else if (Array.isArray(s.pertList) && !s.pertList.some(q => q.length > 2)) {
+                s.pertList.filter(q => q[1] === 0 || q[1] === 2).forEach(q => P.add(q[0])); sP.push(...marche);
+            }
+        }
+        let refillTs = [...R].sort((a, b) => a - b), pertTs = [...P].sort((a, b) => a - b);
+        let refillSpans = unionIntervalles(sR), pertSpans = unionIntervalles(sP);
         if (refillTs.length > TH.PERT_LISTE_MAX) { refillTs = refillTs.slice(-TH.PERT_LISTE_MAX); refillSpans = couper(refillSpans, refillTs[0]); }
         if (pertTs.length > TH.PERT_LISTE_MAX) { pertTs = pertTs.slice(-TH.PERT_LISTE_MAX); pertSpans = couper(pertSpans, pertTs[0]); }
         const rd = (I) => I.slice(-300).map(x => [Math.round(x[0]), Math.round(x[1])]);
