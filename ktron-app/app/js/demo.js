@@ -1,6 +1,6 @@
 'use strict';
 /* =====================================================================
-   Parc de démonstration (mode local uniquement) : 16 machines fictives,
+   Parc de démonstration (mode local uniquement) : 23 machines fictives,
    chacune illustrant un cas. Les fichiers Trace et History sont générés
    au format KCM-III exact puis lus par les mêmes parseurs que les vrais
    exports. Toutes les valeurs sont inventées.
@@ -19,17 +19,23 @@ const DEMO_PARC = (function () {
     /**
      * Génère une Trace au format KCM-III et la liste des événements utiles au History.
      * o : sp, ffReel, ffDepart, haut, bas, stops [[t, durée]], bruitArretG, deriveArretGmin, frottement {de, amp, periode},
-     *     picRecharge, chocsParHeure, stabilisation, resetFF, vidange {t, residuKg}, decalageZeroKg, graine
+     *     picRecharge, chocsParHeure, stabilisation, resetFF, vidange {t, residuKg}, decalageZeroKg, graine,
+     *     refilKgS (vitesse de remplissage), refilIncomplet (probabilité d'un remplissage arrêté à mi-hauteur),
+     *     fuite {kgS, dureeS} (produit qui continue d'entrer après le remplissage), blocages [[t, durée]] (voûte),
+     *     periodiqueS (choc toutes les N s : machine voisine), chocPv, chocsA [s] (chocs à des instants donnés),
+     *     oscPct, oscPeriode (débit réel qui oscille)
      */
     function trace(m, jour, heure, dureeS, o) {
         o = Object.assign({ sp: 80, ffReel: 300, ffDepart: 298, haut: 28, bas: 8, stops: [], bruitArretG: 1.5, deriveArretGmin: 0, picRecharge: 140,
-            chocsParHeure: 0, stabilisation: 8, resetFF: false, decalageZeroKg: 0, graine: 1 }, o);
+            chocsParHeure: 0, stabilisation: 8, resetFF: false, decalageZeroKg: 0, graine: 1, refilKgS: 1.6, refilIncomplet: 0, fuite: null, blocages: [],
+            periodiqueS: 0, chocPv: 0, chocsA: [], oscPct: 0, oscPeriode: 90 }, o);
         let graine = o.graine * 7919 + jour * 104729 + heure;
         const rnd = () => { graine = (graine * 16807) % 2147483647; return graine / 2147483647 - 0.5; };
         const t0 = debut(jour, heure);
         const lignes = [ENTETE.concat([`SW: V1.1 Rev3`, `SN: ${m.sn}`, `DEVICE_ID: ${m.dev}`, 'TRACE_VER: 1.1']).join('\t')];
-        const ev = { arrets: [], reprises: [], fin: t0 + dureeS * 1000, vidangeFin: null };
+        const ev = { arrets: [], reprises: [], fin: t0 + dureeS * 1000, vidangeFin: null, remplissages: [] };
         let nw = o.haut - 2 + rnd() * 2, ff = o.ffDepart, gain = 100, phase = 'grav', tPhase = 0, enArret = false, chocJusqua = -1, vide = false;
+        let cible = o.haut, fuiteJusqua = -1;
         for (let s = 0; s < dureeS; s++) {
             const t = t0 + s * 1000;
             const arret = o.stops.find(([a, d]) => s >= a && s < a + d);
@@ -44,26 +50,38 @@ const DEMO_PARC = (function () {
             const marche = !enArret && !vide;
             // Recharge : choc PERT 2 s, REFIL jusqu'au niveau haut, stabilisation volumétrique
             if (!enVidange && marche && phase === 'grav' && nw < o.bas) { phase = 'pert'; tPhase = s; }
-            if (phase === 'pert' && s - tPhase >= 2) { phase = 'refil'; tPhase = s; }
-            if (phase === 'refil' && nw >= o.haut) { phase = 'stab'; tPhase = s; gain = 15; }
+            if (phase === 'pert' && s - tPhase >= 2) {
+                phase = 'refil'; tPhase = s; ev.remplissages.push(s);
+                cible = o.refilIncomplet && rnd() + 0.5 < o.refilIncomplet ? o.bas + (o.haut - o.bas) * 0.45 : o.haut;
+            }
+            if (phase === 'refil' && nw >= cible) { phase = 'stab'; tPhase = s; gain = 15; if (o.fuite) fuiteJusqua = s + o.fuite.dureeS; }
             if (phase === 'stab' && s - tPhase >= o.stabilisation) phase = 'grav';
-            // Chocs mécaniques aléatoires pendant le dosage
+            // Chocs mécaniques : aléatoires, périodiques (machine voisine) ou à des instants donnés
             if (marche && phase === 'grav' && o.chocsParHeure && rnd() + 0.5 < o.chocsParHeure / 3600) chocJusqua = s + 2;
+            if (marche && phase === 'grav' && o.periodiqueS && s > 0 && s % o.periodiqueS === 0) chocJusqua = s + 2;
+            if (marche && o.chocsA.includes(s)) chocJusqua = s + 2;
             const choc = s < chocJusqua;
+            const bloque = marche && phase === 'grav' && o.blocages.some(([a, d]) => s >= a && s < a + d);
+            const fuit = marche && s < fuiteJusqua;
             const PERT = phase === 'pert' || choc ? 1 : 0, REFIL = phase === 'refil' ? 1 : 0;
             const DENA = marche ? 1 : 0;
             const GRAV = DENA && phase === 'grav' && !choc ? 1 : 0;
             if (DENA && GRAV) { ff += (o.ffReel - ff) * 0.004; gain = Math.min(100, gain + 3); }
-            const drv = DENA ? Math.min(100, (o.sp / (GRAV ? o.ffReel : ff)) * 100 * (1 + rnd() * 0.01)) : 0;
-            const reel = DENA ? (drv / 100) * o.ffReel : 0;
-            if (REFIL) nw += 1.6;
+            const osc = GRAV && o.oscPct ? 1 + o.oscPct / 100 * Math.sin(2 * Math.PI * s / o.oscPeriode) : 1;
+            // Fuite : le KCM voit moins de perte de poids, il accélère (surdosage réel)
+            const accel = fuit && GRAV ? 1 + Math.min(0.5, o.fuite.kgS * 3600 / o.sp * 0.5) : 1;
+            const drv = DENA ? (bloque ? 100 : Math.min(100, (o.sp / (GRAV ? o.ffReel : ff)) * 100 * (1 + rnd() * 0.01) * accel)) : 0;
+            const reel = DENA && !bloque ? (drv / 100) * o.ffReel * osc : 0;
+            if (REFIL) nw += o.refilKgS;
             else if (DENA) nw -= reel / 3600;
             else nw += o.deriveArretGmin / 60000; // fuite ou apport à l'arrêt (poids réel qui bouge)
             let lu = nw + o.decalageZeroKg + rnd() * 0.0016;
+            if (fuit) nw += o.fuite.kgS;
             if (!DENA) lu += rnd() * o.bruitArretG / 1000 * 3.46;
             if (o.frottement && DENA && GRAV && s >= o.frottement.de) lu += o.frottement.amp * ((s % o.frottement.periode) / o.frottement.periode - 0.5);
-            const pv = PERT ? (choc ? 250 + (rnd() + 0.5) * 70 : o.picRecharge + rnd() * 20) : REFIL ? 120 : phase === 'stab' ? 50 : 11 + rnd() * 4;
-            const mf = DENA ? (GRAV ? reel * (1 + rnd() * 0.004) : o.sp) : 0;
+            const pv = PERT ? (choc ? (o.chocPv || 250 + (rnd() + 0.5) * 70) + rnd() * 10 : o.picRecharge + rnd() * 20) : REFIL ? 120 : phase === 'stab' ? 50 : 11 + rnd() * 4;
+            const vu = fuit ? Math.max(0, reel - o.fuite.kgS * 3600) : reel; // débit déduit de la perte de poids
+            const mf = DENA ? (GRAV ? vu * (1 + rnd() * 0.004) : o.sp) : 0;
             const mdu = DENA ? (REFIL ? '0247' : '0207') : (REFIL ? '0047' : '0007');
             lignes.push([tsTxt(t, true), (DENA ? o.sp : o.sp).toFixed(6), mf.toFixed(6), drv.toFixed(2), (DENA ? 16 + drv * 0.3 : 0).toFixed(6), mdu,
                 lu.toFixed(6), ff.toFixed(6), gain.toFixed(6), pv.toFixed(6), '0.000000', '0.000000', PERT, REFIL, GRAV, DENA, 0].join('\t'));
@@ -116,7 +134,7 @@ const DEMO_PARC = (function () {
             : [[t, `PENDING ALARM\t${code}\t${nom}`], [t + 8000, `RESET PENDING ALARM\t${code}\t${nom}`]];
     };
 
-    /** Les 16 machines : [id, cas, construction]. */
+    /** Les 23 machines : [id, cas, construction]. */
     const SCENARIOS = [
         ['E01', 'Machine saine (référence)', (m) => {
             const T = [trace(m, 24, 6, 3600, { sp: 85, stops: [[1700, 40]] }), trace(m, 26, 6, 3600, { sp: 82, stops: [[2100, 35]], graine: 2 })];
@@ -165,7 +183,41 @@ const DEMO_PARC = (function () {
             return { T, H: history(m, T, [...tare(13, 6, 6.210), ...calib(13, 6, 92.5, 299)]) };
         }],
         ['E27', 'Vis surdimensionnée pour le débit demandé (P1)', (m) => { const T = [trace(m, 26, 7, 3600, { sp: 55, ffReel: 880, ffDepart: 875, haut: 30, bas: 10 })]; return { T, H: history(m, T, [...tare(14, 6, 9.120), ...calib(14, 6, 93.0, 878)]) }; }],
-        ['E28', 'Taux gravimétrique faible : recharges trop fréquentes (P3)', (m) => { const T = [trace(m, 27, 7, 3600, { sp: 110, haut: 12, bas: 8, stabilisation: 50 })]; return { T, H: history(m, T, [...tare(15, 6, 6.330), ...calib(15, 6, 91.7, 299)]) }; }],
+        ['E28', 'Taux gravimétrique faible : recharges trop fréquentes (P3, R1)', (m) => { const T = [trace(m, 27, 7, 3600, { sp: 110, haut: 12, bas: 8, stabilisation: 50 })]; return { T, H: history(m, T, [...tare(15, 6, 6.330), ...calib(15, 6, 91.7, 299)]) }; }],
+        ['E04', 'Remplissages lents et incomplets (R1)', (m) => {
+            const o = { sp: 90, refilKgS: 0.35, refilIncomplet: 0.45, graine: 6 };
+            const T = [trace(m, 25, 6, 3600, o), trace(m, 27, 6, 3600, Object.assign({}, o, { graine: 7 }))];
+            return { T, H: history(m, T, [...tare(17, 6, 6.280), ...calib(17, 6, 92.6, 299), [debut(27, 6) + 1800000, 'NEW ALARM\t57\tREFILL EXPIRED']]) };
+        }],
+        ['E06', 'Produit qui continue d\'entrer après le remplissage (R2, R3)', (m) => {
+            const o = { sp: 80, fuite: { kgS: 0.06, dureeS: 25 }, graine: 8 };
+            const T = [trace(m, 26, 6, 3600, o), trace(m, 27, 8, 3600, Object.assign({}, o, { graine: 9 }))];
+            return { T, H: history(m, T, [...tare(18, 6, 6.150), ...calib(18, 6, 93.1, 299)]) };
+        }],
+        ['E08', 'Voûte : la vis tourne sans débiter (P6)', (m) => {
+            const T = [trace(m, 26, 7, 3600, { sp: 75, blocages: [[600, 45], [1500, 70], [2700, 95]], graine: 10 })];
+            return { T, H: history(m, T, [...tare(19, 6, 6.090), ...calib(19, 6, 92.0, 299), ...alarme(26, 7, 26, 44, 'MASSFLOW LOW'), ...alarme(26, 7, 46, 44, 'MASSFLOW LOW')]) };
+        }],
+        ['E11', 'Vis qui s\'encrasse : feed factor en baisse, moteur près du maximum (P5, P7)', (m) => {
+            const T = [[2, 300], [9, 288], [16, 274], [23, 255]].map(([j, ff], k) => trace(m, j, 6, 3600, { sp: 235, ffReel: ff, ffDepart: ff, graine: 11 + k }));
+            return { T, H: history(m, T, [...tare(1, 5, 6.360), ...calib(1, 5, 93.8, 300)]) };
+        }],
+        ['E13', 'Ses remplissages perturbent la machine voisine E14', (m) => {
+            const T = [trace(m, 26, 8, 5400, { sp: 120, graine: 13 })];
+            return { T, H: history(m, T, [...tare(20, 6, 6.420), ...calib(20, 6, 92.4, 299)]) };
+        }],
+        ['E14', 'Perturbée par les remplissages de E13 (perturbations croisées)', (m) => {
+            // Mêmes réglages et même graine que E13 : on retrouve les instants de ses remplissages
+            const ref = trace({ sn: 'x', dev: '13' }, 26, 8, 5400, { sp: 120, graine: 13 });
+            const chocsA = ref.ev.remplissages.map(t => t + 3);
+            const T = [trace(m, 26, 8, 5400, { sp: 70, ffReel: 250, ffDepart: 249, chocsA, chocPv: 180, graine: 14 })];
+            return { T, H: history(m, T, [...tare(20, 7, 6.010), ...calib(20, 7, 91.9, 249)]) };
+        }],
+        ['E16', 'Vibrations périodiques d\'une machine voisine, précision dégradée (P4, P8)', (m) => {
+            const o = { sp: 85, periodiqueS: 240, chocPv: 170, oscPct: 6, oscPeriode: 90, graine: 16 };
+            const T = [trace(m, 25, 9, 3600, o), trace(m, 27, 9, 3600, Object.assign({}, o, { graine: 17 }))];
+            return { T, H: history(m, T, [...tare(21, 7, 6.560), ...calib(21, 7, 92.2, 299)]) };
+        }],
         ['E30', 'History seul : défaut codeur moteur et coupures secteur', (m) => {
             const ex = [[debut(20, 5), '*-*-* KCM-III START UP (SW: V1.1 Rev3) *-*-*'], [debut(20, 5) + 4000, 'NEW ALARM\t49\tRESETWHILERUNNING'],
                 [debut(24, 5), '*-*-* KCM-III START UP (SW: V1.1 Rev3) *-*-*'], [debut(24, 5) + 4000, 'NEW ALARM\t49\tRESETWHILERUNNING'],

@@ -3,7 +3,7 @@
 
     // Version de l'algorithme : toute modification des calculs DOIT l'incrémenter
     // (invalide les synthèses mises en cache dans la Google Sheet).
-    const ANALYSIS_VERSION = 6;
+    const ANALYSIS_VERSION = 7;
 
     // ------------------------------------------------------------------
     // Seuils (spec §4) - centralisés pour réglage terrain
@@ -42,7 +42,41 @@
         ZERO_NEGATIF_KG: -0.05,   // poids négatif après vidange : zéro décalé
         ZERO_SAUT_KG: 0.2,        // variation du résidu entre deux vidanges successives
         TENDANCE_JOURS: 7,        // durée mini couverte pour juger une évolution
-        TENDANCE_RATIO: 2         // évolution signalée si la fin de période vaut 2× le début
+        TENDANCE_RATIO: 2,        // évolution signalée si la fin de période vaut 2× le début
+        // ---- Remplissages et process (recommandations Coperion / K-Tron ; seuils indicatifs, à ajuster au site)
+        REFILLS_MAX: 300,         // remplissages détaillés gardés par trace
+        REFILL_DUR_WARN: 20,      // durée médiane d'un remplissage (s) : Coperion vise environ 6 à 10 s
+        REFILL_DUR_CRIT: 40,
+        REFILL_PER_H_MAX: 15,     // remplissages par heure de marche (règle de dimensionnement Brabender)
+        REFILL_START_MIN_PCT: 15, // niveau médian au départ du remplissage (% du plein observé) : environ 20 % recommandés
+        REFILL_INCOMPLET_PCT: 85, // un remplissage qui s'arrête sous 85 % du plein observé est incomplet
+        REFILL_INCOMPLET_PART: 20,// part de remplissages incomplets (%) au-delà de laquelle on alerte
+        RETOUR_ECART_PCT: 5,      // retour à la consigne : |débit - consigne| ≤ 5 % pendant 5 s
+        RETOUR_MAX_SEC: 120,      // fenêtre d'observation après la fin du remplissage
+        RETOUR_WARN_SEC: 30,      // retour médian au-delà duquel on alerte
+        APRES_ECART_PCT: 5,       // écart moyen débit / consigne entre 5 et 60 s après le remplissage
+        FUITE_KG: 0.05,           // montée du poids après la fin du remplissage (plancher, kg)
+        FUITE_PART_AJOUT: 0.01,   // ... ou 1 % de la masse ajoutée si plus grand
+        FUITE_PART: 30,           // part des remplissages avec montée (%) au-delà de laquelle on alerte
+        PREC_FENETRE_SEC: 30,     // précision : fenêtres de 30 s hors remplissage (méthode Coperion 15-60 s)
+        PREC_ATTENTE_SEC: 20,     // fenêtres ignorées dans les 20 s après un remplissage ou un redémarrage
+        PREC_MIN_FENETRES: 30,    // au moins 30 fenêtres
+        PREC_2S_WARN: 2,          // 2σ des écarts débit / consigne (%) : indicatif, la fiche du doseur fait foi
+        PREC_2S_CRIT: 5,
+        DRV_P95_WARN: 90,         // marge moteur : 95e centile de la commande (%)
+        DRV_P95_CRIT: 97,
+        BLOC_DRV: 80,             // voûte / blocage : commande ≥ 80 %, débit < 20 % de la consigne, poids immobile
+        BLOC_DEBIT_PART: 0.2,
+        BLOC_MIN_SEC: 20,
+        PERT_APRES_SEC: 60,       // perturbation « après remplissage » : commence dans les 60 s après la fin
+        PERT_AVANT_SEC: 5,        // perturbation qui précède de 5 s au plus le remplissage : arrivée du produit (normale)
+        PERT_PERIODE_CV: 0.3,     // perturbations périodiques : coefficient de variation des intervalles
+        PERT_LISTE_MAX: 400,
+        FF_TENDANCE_PCT: 5,       // évolution du feed factor entre début et fin de période
+        CROISE_FENETRE_SEC: 60,   // perturbations croisées : dans les 60 s après le début d'un remplissage voisin
+        CROISE_MIN: 3,
+        CROISE_RATIO: 3,          // au moins 3× ce que le hasard donnerait
+        CROISE_PART: 30           // et au moins 30 % des perturbations de la machine touchée
     };
 
     // ------------------------------------------------------------------
@@ -439,6 +473,13 @@
             segCount: 0, lostKg: 0, intKg: 0, r2Min: NaN, r2Bad: 0,
             stopWinCount: 0, noiseMaxG: NaN, noiseMedG: NaN, driftMaxGmin: NaN, driftWinCount: 0,
             stopWins: [], stopWinsTrunc: false, // [début (ms), durée (s), poids moyen (kg), σ (g), pente (g/min) | null]
+            // Remplissages : [début (ms), durée (s), poids départ (kg), poids arrivée (kg), en marche 0/1,
+            //   retour à la consigne (s | -1 si > fenêtre | null), écart moyen après (% | null), saut de commande (% | null), montée du poids après (kg | null)]
+            refills: [], refillsTrunc: false, refilSec: 0,
+            drvHist: new Array(101).fill(0),          // répartition de la commande en marche (1 case par %)
+            precN: 0, precSum: 0, precSq: 0,          // fenêtres de précision : nombre, Σ écart, Σ écart² (%)
+            blocEpisodes: 0, blocSec: 0,
+            pertList: [], pertListTrunc: false,       // [début (ms), catégorie : 0 isolée, 1 arrivée produit au remplissage, 2 après remplissage]
             mduCodes: {}, sn: '-', sw: '-', dev: '-', ver: '-'
         };
     }
@@ -460,6 +501,22 @@
         let swStart = -1; // fenêtre d'arrêt (DENA=0 && REFIL=0)
         let refilStartNw = NaN;
         const noiseList = [];
+        const refillBornes = [];      // {i0 : 1er point REFIL=1, iE : 1er point REFIL=0 après}
+        let refilI0 = -1;
+        const pertDebuts = [];        // index des débuts de PERT
+        let derniereFinRefill = -Infinity, dernierRedemarrage = -Infinity;
+        let precT0 = -1, precMf = 0, precSp = 0, precN = 0;
+        let blocI0 = -1;
+        const closeBloc = (i1) => {
+            if (blocI0 < 0) return;
+            const dur = (rows[i1].ts - rows[blocI0].ts) / 1000;
+            if (dur >= TH.BLOC_MIN_SEC && Math.abs(rows[i1].nw - rows[blocI0].nw) < Math.max(0.05, 0.1 * rows[blocI0].sp * dur / 3600)) {
+                S.blocEpisodes++; S.blocSec += dur;
+                if (refs.blocIdx == null) refs.blocIdx = blocI0;
+                ev.push({ idx: blocI0, type: 'alarm', time: rows[blocI0].timeShort, badge: 'BLOCAGE', desc: `Débit quasi nul malgré une commande de ${rows[blocI0].drv.toFixed(0)} % pendant ${fmtDuration(dur)} : voûte ou blocage`, nw: rows[blocI0].nw, pert: rows[blocI0].pertVal, mdu: rows[blocI0].mduHex });
+            }
+            blocI0 = -1;
+        };
 
         const closeSegment = (i0, i1) => {
             if (i0 < 0 || i1 - i0 < 4) return;
@@ -554,8 +611,11 @@
                     }
                 } else S.stopSec += dt;
             }
+            if (p && !gap && p.DENA === 1 && p.REFIL === 1) S.refilSec += dt;
+            // Voûte / blocage : la vis tourne fort, rien ne sort (exclu des segments, de la précision et de la marge moteur)
+            const bloque = r.DENA === 1 && r.REFIL === 0 && r.sp > 0.05 && r.drv >= TH.BLOC_DRV && r.mf < TH.BLOC_DEBIT_PART * r.sp && !gap;
             if (r.DENA === 1) {
-                if (r.drv > 0.1) { S.drvSum += r.drv; S.drvCnt++; if (r.drv < S.drvMin) S.drvMin = r.drv; if (r.drv > S.drvMax) S.drvMax = r.drv; }
+                if (r.drv > 0.1) { S.drvSum += r.drv; S.drvCnt++; if (r.drv < S.drvMin) S.drvMin = r.drv; if (r.drv > S.drvMax) S.drvMax = r.drv; if (!bloque) S.drvHist[Math.min(100, Math.max(0, Math.round(r.drv)))]++; }
                 if (r.sp > 0.05) { S.spSum += r.sp; S.spCnt++; if (r.sp < S.spMin) S.spMin = r.sp; if (r.sp > S.spMax) S.spMax = r.sp; }
                 if (r.ff > 0.5) { S.ffSum += r.ff; S.ffCnt++; if (r.ff < S.ffMin) S.ffMin = r.ff; if (r.ff > S.ffMax) S.ffMax = r.ff; S.ffLast = r.ff; }
             }
@@ -572,11 +632,11 @@
 
             if (p) {
                 if (r.PERT === 1 && p.PERT === 0) {
-                    S.pertEdges++; if (refs.firstPertIdx == null) refs.firstPertIdx = i;
+                    S.pertEdges++; if (refs.firstPertIdx == null) refs.firstPertIdx = i; pertDebuts.push(i);
                     ev.push({ idx: i, type: 'pert', time: r.timeShort, badge: 'PERT=1', desc: `Perturbation balance (PertValue = ${r.pertVal.toFixed(1).replace('.', ',')} %)`, nw: r.nw, pert: r.pertVal, mdu: r.mduHex });
                 }
                 if (r.REFIL === 1 && p.REFIL === 0) {
-                    S.refils++; refilStartNw = p.nw;
+                    S.refils++; refilStartNw = p.nw; refilI0 = i;
                     ev.push({ idx: i, type: 'refil', time: r.timeShort, badge: 'REFIL=1', desc: `Rechargement trémie (poids départ ${p.nw.toFixed(2).replace('.', ',')} kg)`, nw: r.nw, pert: r.pertVal, mdu: r.mduHex });
                 }
                 if (r.REFIL === 0 && p.REFIL === 1 && Number.isFinite(refilStartNw)) {
@@ -584,6 +644,7 @@
                     if (added > 0) S.refilKgSum += added;
                     refilStartNw = NaN;
                 }
+                if (r.REFIL === 0 && p.REFIL === 1 && refilI0 > 0) { refillBornes.push({ i0: refilI0, iE: i }); refilI0 = -1; derniereFinRefill = r.ts; }
                 if (r.SALR === 1 && p.SALR === 0) {
                     S.salrEdges++;
                     ev.push({ idx: i, type: 'alarm', time: r.timeShort, badge: 'SALR=1', desc: 'Alarme système active', nw: r.nw, pert: r.pertVal, mdu: r.mduHex });
@@ -618,12 +679,29 @@
                     res.restarts.push({ idx: i, time: r.timeShort, stopDurSec: stopDur, ffBefore, ffMinAfter: Number.isFinite(ffMinAfter) ? ffMinAfter : null, ffDropPct: drop, gainMin: Number.isFinite(gMin) ? gMin : null });
                     stopStartIdx = -1;
                 }
+                if (r.DENA === 1 && p.DENA === 0) dernierRedemarrage = r.ts;
             }
 
             // Segments gravimétriques purs (D1 + bilan masse)
-            const pure = r.DENA === 1 && r.GRAV === 1 && r.REFIL === 0 && r.PERT === 0;
+            const pure = r.DENA === 1 && r.GRAV === 1 && r.REFIL === 0 && r.PERT === 0 && !bloque;
             if (pure && !gap) { if (segStart < 0) segStart = i; }
             else { if (segStart >= 0) closeSegment(segStart, i - 1); segStart = pure ? i : -1; }
+
+            // Précision (méthode Coperion) : fenêtres de 30 s en gravimétrique pur, hors remplissage et sa stabilisation
+            const pose = pure && !gap && r.sp > 0.05 && (r.ts - derniereFinRefill) / 1000 >= TH.PREC_ATTENTE_SEC && (r.ts - dernierRedemarrage) / 1000 >= TH.PREC_ATTENTE_SEC;
+            if (pose) {
+                if (precT0 < 0) { precT0 = r.ts; precMf = 0; precSp = 0; precN = 0; }
+                precMf += r.mf; precSp += r.sp; precN++;
+                if ((r.ts - precT0) / 1000 >= TH.PREC_FENETRE_SEC - 0.5 && precN >= 10) {
+                    const e = (precMf / precN - precSp / precN) / (precSp / precN) * 100;
+                    S.precN++; S.precSum += e; S.precSq += e * e;
+                    precT0 = -1;
+                }
+            } else precT0 = -1;
+
+            // Voûte / blocage : épisode retenu s'il dure et que le poids ne bouge pas
+            if (bloque) { if (blocI0 < 0) blocI0 = i; }
+            else if (blocI0 >= 0) closeBloc(i - 1);
 
             // Fenêtres d'arrêt (D2)
             const still = r.DENA === 0 && r.REFIL === 0 && r.PERT === 0;
@@ -632,6 +710,68 @@
         }
         if (segStart >= 0) closeSegment(segStart, rows.length - 1);
         if (swStart >= 0) closeStopWindow(swStart, rows.length - 1);
+        if (blocI0 >= 0) closeBloc(rows.length - 1);
+        if (refilI0 > 0) refillBornes.push({ i0: refilI0, iE: -1 }); // remplissage en cours en fin de fichier
+
+        // ---- Remplissages : détail de chaque cycle (durée, niveaux, retour à la consigne, fuite)
+        res.refills = [];
+        const moy = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
+        for (const b of refillBornes) {
+            const i0 = b.i0, iE = b.iE;
+            const fin = iE > 0 ? iE : rows.length - 1;
+            const dur = (rows[fin].ts - rows[i0].ts) / 1000;
+            let nwEnd = -Infinity;
+            for (let k = i0; k <= fin; k++) if (rows[k].nw > nwEnd) nwEnd = rows[k].nw;
+            const nwStart = rows[i0 - 1].nw;
+            const enMarche = rows[i0].DENA === 1 ? 1 : 0;
+            let retour = null, ecart = null, saut = null, montee = null;
+            if (iE > 0 && enMarche && rows[iE].DENA === 1) {
+                const tE = rows[iE].ts;
+                // Retour à la consigne : 5 points consécutifs à ±5 % en gravimétrique
+                let ok = 0, fini = false, coupe = false;
+                const ecarts = [], drvApres = [];
+                let maxNw = -Infinity;
+                for (let k = iE; k < rows.length; k++) {
+                    const q = rows[k], t = (q.ts - tE) / 1000;
+                    if (t > TH.RETOUR_MAX_SEC) { fini = true; break; }
+                    if (q.DENA !== 1 || q.REFIL === 1 || (k > iE && q.ts - rows[k - 1].ts > gapMs)) { coupe = true; break; }
+                    if (t > 0 && t <= 30 && q.nw > maxNw) maxNw = q.nw;
+                    if (retour == null) {
+                        if (q.GRAV === 1 && q.sp > 0.05 && Math.abs(q.mf - q.sp) / q.sp * 100 <= TH.RETOUR_ECART_PCT) { ok++; if (ok >= 5) retour = Math.round((rows[k - 4].ts - tE) / 1000); }
+                        else ok = 0;
+                    }
+                    if (t >= 5 && t <= 60 && q.GRAV === 1 && q.sp > 0.05) ecarts.push((q.mf - q.sp) / q.sp * 100);
+                    if (t >= 10 && t <= 40 && q.GRAV === 1) drvApres.push(q.drv);
+                }
+                if (retour == null && fini && !coupe) retour = -1;
+                if (ecarts.length >= 10) ecart = moy(ecarts);
+                const drvAvant = [];
+                for (let k = i0 - 1; k >= 0 && (rows[i0].ts - rows[k].ts) / 1000 <= 40; k--) {
+                    const q = rows[k];
+                    if (q.DENA !== 1 || q.REFIL === 1) break;
+                    if ((rows[i0].ts - q.ts) / 1000 >= 5 && q.GRAV === 1) drvAvant.push(q.drv);
+                }
+                if (drvAvant.length >= 5 && drvApres.length >= 5 && moy(drvAvant) > 0.5) saut = (moy(drvApres) / moy(drvAvant) - 1) * 100;
+                if (Number.isFinite(maxNw)) montee = maxNw - nwEnd;
+            }
+            const rd = (v, d) => (v == null || !Number.isFinite(v) ? v : Math.round(v * Math.pow(10, d)) / Math.pow(10, d));
+            const rec = [rows[i0].ts, Math.round(dur), rd(nwStart, 3), rd(nwEnd, 3), enMarche, retour, rd(ecart, 2), rd(saut, 1), rd(montee, 3)];
+            res.refills.push(Object.assign({ idx: i0, time: rows[i0].timeShort }, { tStart: rec[0], durSec: rec[1], nwStart: rec[2], nwEnd: rec[3], enMarche, retourSec: retour, ecartPct: rec[6], sautPct: rec[7], monteeKg: rec[8] }));
+            if (S.refills.length < TH.REFILLS_MAX) S.refills.push(rec); else S.refillsTrunc = true;
+        }
+
+        // ---- Perturbations : arrivée du produit au remplissage (normale), après remplissage, ou isolées
+        for (const i of pertDebuts) {
+            const t = rows[i].ts;
+            let cat = 0;
+            for (const b of refillBornes) {
+                const tS = rows[b.i0].ts, tF = b.iE > 0 ? rows[b.iE].ts : rows[rows.length - 1].ts;
+                if (t >= tS - TH.PERT_AVANT_SEC * 1000 && t <= tF) { cat = 1; break; }
+                if (t > tF && t <= tF + TH.PERT_APRES_SEC * 1000) { cat = 2; break; }
+            }
+            if (cat === 2 && refs.pertApresIdx == null) refs.pertApresIdx = i;
+            if (S.pertList.length < TH.PERT_LISTE_MAX) S.pertList.push([t, cat]); else S.pertListTrunc = true;
+        }
 
         res.segments.forEach(sg => {
             S.segCount++; S.lostKg += sg.lostRealKg; S.intKg += sg.intMfKg;
@@ -649,7 +789,8 @@
         if (!valid.length) return null;
         valid.sort((a, b) => (a.tStart || 0) - (b.tStart || 0));
         const sumKeys = ['files', 'pts', 'runSec', 'gravSec', 'stopSec', 'gapCount', 'gapSec', 'drvSum', 'drvCnt', 'drvLowSec', 'drvHighSec', 'spSum', 'spCnt', 'ffSum', 'ffCnt',
-            'stops', 'microStops', 'restarts', 'ffDropCount', 'pertEdges', 'pert200', 'refils', 'refilKgSum', 'salrEdges', 'nwNegEpisodes', 'segCount', 'lostKg', 'intKg', 'r2Bad', 'stopWinCount', 'driftWinCount'];
+            'stops', 'microStops', 'restarts', 'ffDropCount', 'pertEdges', 'pert200', 'refils', 'refilKgSum', 'salrEdges', 'nwNegEpisodes', 'segCount', 'lostKg', 'intKg', 'r2Bad', 'stopWinCount', 'driftWinCount',
+            'refilSec', 'precN', 'precSum', 'precSq', 'blocEpisodes', 'blocSec'];
         const minKeys = ['tStart', 'drvMin', 'spMin', 'ffMin', 'gainMinAfterRestart', 'nwMin', 'r2Min'];
         const maxKeys = ['tEnd', 'drvMax', 'spMax', 'ffMax', 'loadMax', 'ffDropMaxPct', 'maxPert', 'noiseMaxG'];
         const noiseMeds = [];
@@ -667,7 +808,157 @@
         T.stopWins = [];
         for (const s of valid) { if (Array.isArray(s.stopWins)) T.stopWins.push(...s.stopWins); if (s.stopWinsTrunc) T.stopWinsTrunc = true; }
         T.stopWins.sort((a, b) => a[0] - b[0]);
+        T.refills = []; T.pertList = [];
+        for (const s of valid) {
+            if (Array.isArray(s.refills)) T.refills.push(...s.refills);
+            if (Array.isArray(s.pertList)) T.pertList.push(...s.pertList);
+            if (s.refillsTrunc) T.refillsTrunc = true;
+            if (s.pertListTrunc) T.pertListTrunc = true;
+            if (Array.isArray(s.drvHist)) s.drvHist.forEach((c, k) => { if (k <= 100) T.drvHist[k] += c || 0; });
+        }
+        T.refills.sort((a, b) => a[0] - b[0]);
+        T.pertList.sort((a, b) => a[0] - b[0]);
         return T;
+    }
+
+    // ------------------------------------------------------------------
+    // REMPLISSAGES, PRÉCISION, MARGE MOTEUR, PERTURBATIONS (recommandations Coperion)
+    // ------------------------------------------------------------------
+    /** Statistiques des remplissages d'une synthèse (simple ou agrégée). */
+    function refillStats(S) {
+        const L = (S && Array.isArray(S.refills)) ? S.refills : [];
+        const out = { n: L.length, perH: null, volPct: null, durMed: null, durMax: null, pleinKg: null, departMedPct: null, departMedKg: null,
+            incomplets: 0, incompletPart: null, retourMed: null, retourLents: 0, retourMesures: 0, ecartMed: null, sautMed: null,
+            montees: 0, monteeMax: null, monteeMesures: 0 };
+        if (S && S.runSec >= 1800) out.perH = S.refils / (S.runSec / 3600);
+        if (S && S.runSec > 0) out.volPct = S.refilSec / S.runSec * 100;
+        if (!L.length) return out;
+        out.durMed = median(L.map(r => r[1]));
+        out.durMax = Math.max(...L.map(r => r[1]));
+        const fins = L.map(r => r[3]).filter(Number.isFinite).sort((a, b) => a - b);
+        // « Plein observé » : 90e centile des poids en fin de remplissage (la capacité réelle de la trémie n'est pas dans la trace)
+        out.pleinKg = fins.length ? fins[Math.min(fins.length - 1, Math.floor(fins.length * 0.9))] : null;
+        out.departMedKg = median(L.map(r => r[2]).filter(Number.isFinite));
+        if (out.pleinKg > 0) {
+            out.departMedPct = out.departMedKg / out.pleinKg * 100;
+            out.incomplets = L.filter(r => Number.isFinite(r[3]) && r[3] < out.pleinKg * TH.REFILL_INCOMPLET_PCT / 100).length;
+            out.incompletPart = out.incomplets / L.length * 100;
+        }
+        const ret = L.filter(r => r[5] != null);
+        out.retourMesures = ret.length;
+        if (ret.length) {
+            out.retourMed = median(ret.map(r => (r[5] < 0 ? TH.RETOUR_MAX_SEC + 1 : r[5])));
+            out.retourLents = ret.filter(r => r[5] < 0 || r[5] > TH.RETOUR_WARN_SEC).length;
+        }
+        const ec = L.map(r => r[6]).filter(Number.isFinite);
+        if (ec.length) out.ecartMed = median(ec);
+        const sa = L.map(r => r[7]).filter(Number.isFinite);
+        if (sa.length) out.sautMed = median(sa);
+        const mo = L.filter(r => Number.isFinite(r[8]));
+        out.monteeMesures = mo.length;
+        if (mo.length) {
+            out.montees = mo.filter(r => r[8] > Math.max(TH.FUITE_KG, TH.FUITE_PART_AJOUT * Math.max(0, r[3] - r[2]))).length;
+            out.monteeMax = Math.max(...mo.map(r => r[8]));
+        }
+        return out;
+    }
+
+    /** Précision de régulation (2σ des écarts débit / consigne sur fenêtres de 30 s). */
+    function precisionStats(S) {
+        if (!S || !(S.precN > 0)) return { n: 0, moyPct: null, deuxSigmaPct: null };
+        const m = S.precSum / S.precN;
+        const v = Math.max(0, S.precSq / S.precN - m * m) * (S.precN > 1 ? S.precN / (S.precN - 1) : 1);
+        return { n: S.precN, moyPct: m, deuxSigmaPct: 2 * Math.sqrt(v) };
+    }
+
+    /** Centile de la commande moteur en marche (histogramme 0-100 %). */
+    function drvCentile(S, q) {
+        const h = S && Array.isArray(S.drvHist) ? S.drvHist : null;
+        if (!h) return null;
+        const tot = h.reduce((a, b) => a + (b || 0), 0);
+        if (tot < 60) return null;
+        let c = 0;
+        for (let k = 0; k <= 100; k++) { c += h[k] || 0; if (c >= tot * q) return k; }
+        return 100;
+    }
+
+    /** Perturbations classées selon la grille Coperion (hors arrivée normale du produit au remplissage). */
+    function pertStats(S) {
+        const L = (S && Array.isArray(S.pertList)) ? S.pertList : [];
+        const out = { n: L.length, remplissage: 0, apres: 0, isolees: 0, periodique: false, periodeSec: null, apresPart: null };
+        L.forEach(p => { if (p[1] === 1) out.remplissage++; else if (p[1] === 2) out.apres++; else out.isolees++; });
+        const hors = out.apres + out.isolees;
+        if (hors > 0) out.apresPart = out.apres / hors * 100;
+        // Périodicité : intervalles réguliers entre perturbations isolées (même fichier : < 1 h d'écart)
+        const iso = L.filter(p => p[1] === 0).map(p => p[0]);
+        const iv = [];
+        for (let k = 1; k < iso.length; k++) { const d = (iso[k] - iso[k - 1]) / 1000; if (d > 5 && d < 3600) iv.push(d); }
+        if (iv.length >= 5) {
+            const m = iv.reduce((a, b) => a + b, 0) / iv.length;
+            const sd = Math.sqrt(iv.reduce((a, b) => a + (b - m) * (b - m), 0) / iv.length);
+            if (m > 0 && sd / m < TH.PERT_PERIODE_CV) { out.periodique = true; out.periodeSec = m; }
+        }
+        return out;
+    }
+
+    /** Évolution du feed factor et de la commande d'un fichier à l'autre (encrassement ou densité). */
+    function ffTendance(files) {
+        const L = (files || []).filter(f => f.ffMean > 0 && f.avgDrv > 0).sort((a, b) => a.t - b.t);
+        if (L.length < 3) return null;
+        const span = (L[L.length - 1].t - L[0].t) / 86400000;
+        if (span < TH.TENDANCE_JOURS) return null;
+        const t0 = L[0].t, t1 = L[L.length - 1].t;
+        const deb = L.filter(f => f.t <= t0 + (t1 - t0) / 3), fin = L.filter(f => f.t >= t1 - (t1 - t0) / 3);
+        if (!deb.length || !fin.length) return null;
+        const ff0 = median(deb.map(f => f.ffMean)), ff1 = median(fin.map(f => f.ffMean));
+        const d0 = median(deb.map(f => f.avgDrv)), d1 = median(fin.map(f => f.avgDrv));
+        return { spanDays: span, files: L.length, ffDebut: ff0, ffFin: ff1, ffPct: (ff1 / ff0 - 1) * 100, drvDebut: d0, drvFin: d1, drvPct: (d1 / d0 - 1) * 100 };
+    }
+
+    /**
+     * Perturbations croisées entre doseurs : le remplissage de A précède-t-il des perturbations sur B
+     * (dépoussiérage, azote, structure communs) plus souvent que le hasard ?
+     * Entrée : [{ tube, refillTs: [ms], pertTs: [ms], tStart, tEnd }].
+     */
+    function fleetCrossDisturbances(list) {
+        const W = TH.CROISE_FENETRE_SEC * 1000;
+        const L = (list || []).filter(x => x && Array.isArray(x.refillTs) && Array.isArray(x.pertTs));
+        const out = [];
+        for (const A of L) {
+            if (A.refillTs.length < 3) continue;
+            for (const B of L) {
+                if (A === B || B.pertTs.length < TH.CROISE_MIN) continue;
+                const deb = Math.max(A.tStart, B.tStart), fin = Math.min(A.tEnd, B.tEnd);
+                if (!(fin - deb > 3600000)) continue; // au moins 1 h de marche commune
+                const rA = A.refillTs.filter(t => t >= deb && t <= fin).sort((a, b) => a - b);
+                const pB = B.pertTs.filter(t => t >= deb && t <= fin);
+                if (rA.length < 3 || pB.length < TH.CROISE_MIN) continue;
+                let obs = 0, j = 0;
+                for (const t of pB) {
+                    while (j < rA.length && rA[j] < t - W) j++;
+                    if (j < rA.length && rA[j] <= t) obs++;
+                }
+                const attendu = pB.length * Math.min(1, rA.length * W / (fin - deb));
+                const part = obs / pB.length * 100;
+                if (obs >= TH.CROISE_MIN && obs >= TH.CROISE_RATIO * Math.max(attendu, 0.5) && part >= TH.CROISE_PART) {
+                    out.push({ source: A.tube, cible: B.tube, coincidences: obs, pertCible: pB.length, remplissagesSource: rA.length, attendu, ratio: attendu > 0 ? obs / attendu : Infinity, partPct: part });
+                }
+            }
+        }
+        return out.sort((a, b) => b.coincidences - a.coincidences);
+    }
+
+    /** Plan d'intervention : actions des constats, sans doublon, du plus grave au moins grave. */
+    function actionPlan(findings) {
+        const vus = new Map();
+        (findings || []).filter(f => f.sev === 'crit' || f.sev === 'warn').forEach(f => {
+            const a = String(f.action || '').trim();
+            if (!a) return;
+            const cle = a.toLowerCase();
+            if (!vus.has(cle)) vus.set(cle, { action: a, sev: f.sev, dets: [f.det], metro: !!f.metro });
+            else { const v = vus.get(cle); if (f.sev === 'crit') v.sev = 'crit'; if (!v.dets.includes(f.det)) v.dets.push(f.det); }
+        });
+        return [...vus.values()].sort((a, b) => (a.sev === b.sev ? 0 : a.sev === 'crit' ? -1 : 1));
     }
 
     /** KPIs dérivés d'une synthèse (simple ou agrégée). */
@@ -830,8 +1121,8 @@
         const wins = [];
         sums.forEach(s => (s.stopWins || []).forEach(w => { if (Array.isArray(w)) wins.push(w); }));
         wins.sort((a, b) => a[0] - b[0]);
-        const files = sums.map(s => { const d = derive(s); return { t: s.tStart, tEnd: s.tEnd, noiseMedG: d.noiseMedG, noiseMaxG: d.noiseMaxG, driftMaxGmin: d.driftMaxGmin, ffMean: d.ffMean, gravPct: d.gravPct }; });
-        const out = { files, wins, spanDays: 0, sigma: null, derive: null };
+        const files = sums.map(s => { const d = derive(s); return { t: s.tStart, tEnd: s.tEnd, noiseMedG: d.noiseMedG, noiseMaxG: d.noiseMaxG, driftMaxGmin: d.driftMaxGmin, ffMean: d.ffMean, avgDrv: d.avgDrv, gravPct: d.gravPct }; });
+        const out = { files, wins, spanDays: 0, sigma: null, derive: null, ff: ffTendance(files) };
         if (wins.length < 2) return out;
         const t0 = wins[0][0], t1 = wins[wins.length - 1][0];
         out.spanDays = (t1 - t0) / 86400000;
@@ -865,7 +1156,7 @@
     }
 
     // ------------------------------------------------------------------
-    // CONSTATS EXPERTS (5 détecteurs balance + diagnostics process)
+    // CONSTATS EXPERTS (5 détecteurs balance + diagnostics process et remplissages)
     // ------------------------------------------------------------------
     function buildFindings(S, H, refs, extra) {
         extra = extra || {};
@@ -981,6 +1272,93 @@
             add('warn', 'P2', `Micro-arrêts : ${nb(S.stops, 'arrêt')} dont ${S.microStops} de moins de ${TH.MICROSTOP_SEC / 60} min ; chute FF max ${f(S.ffDropMaxPct, 1)} %`,
                 `${nb(S.ffDropCount, 'redémarrage', 'redémarrages')} avec chute d'AveFeedFactor > ${TH.FF_RESTART_DROP_PCT} % ; AdaptGain min après redémarrage ${f(S.gainMinAfterRestart, 0)} %.`,
                 'Limiter les coupures DENA par l\'automate amont ; vérifier la gestion du FeedFactor à la reprise.', refs.ffDropIdx != null ? refs.ffDropIdx : refs.firstStopIdx, false);
+        }
+        // ---- R1 : remplissages (Coperion : refill court, trémie pas trop vide, refill complet, pas trop fréquent)
+        if (hasTrace) {
+            const R = refillStats(S);
+            if (R.n >= 3 && R.durMed > TH.REFILL_DUR_WARN) {
+                add(R.durMed > TH.REFILL_DUR_CRIT ? 'crit' : 'warn', 'R1', `Remplissages lents : ${f(R.durMed, 0)} s en médiane (max ${f(R.durMax, 0)} s)`,
+                    `Pendant le remplissage le doseur travaille en volumétrique, moins précis. Coperion vise environ 6 à 10 s ; seuil d'alerte ${TH.REFILL_DUR_WARN} s (${nb(R.n, 'remplissage')}).`,
+                    'Vérifier le débit de la vanne ou de l\'écluse de remplissage, le niveau du silo amont et l\'absence de voûte au-dessus du doseur.', null, false);
+            }
+            if (R.perH != null && R.perH > TH.REFILL_PER_H_MAX) {
+                add('warn', 'R1', `Remplissages trop fréquents : ${f(R.perH, 1)} par heure de marche`,
+                    `Au-delà d'environ ${TH.REFILL_PER_H_MAX} par heure, le temps passé en volumétrique devient important (${f(R.volPct, 1)} % de la marche en remplissage).`,
+                    'Élargir l\'écart entre les niveaux bas et haut de remplissage, ou augmenter la trémie de pesée.', null, false);
+            }
+            if (R.n >= 3 && R.departMedPct != null && R.departMedPct < TH.REFILL_START_MIN_PCT) {
+                add('warn', 'R1', `Trémie presque vide au départ du remplissage : ${f(R.departMedPct, 0)} % du plein observé`,
+                    `Départ médian à ${f(R.departMedKg, 2)} kg pour un plein observé de ${f(R.pleinKg, 2)} kg. Coperion recommande de garder environ 20 % de produit : écoulement plus régulier, moins de risque de vider la vis.`,
+                    'Remonter le niveau bas de remplissage (environ 20 % de la trémie).', null, false);
+            }
+            if (R.n >= 5 && R.incompletPart != null && R.incompletPart >= TH.REFILL_INCOMPLET_PART) {
+                add('warn', 'R1', `Remplissages incomplets : ${R.incomplets} sur ${R.n} (${f(R.incompletPart, 0)} %)`,
+                    `Ces remplissages s'arrêtent sous ${TH.REFILL_INCOMPLET_PCT} % du plein observé (${f(R.pleinKg, 2)} kg) : Coperion juge ce défaut sérieux, il multiplie les remplissages et le temps en volumétrique.`,
+                    'Contrôler l\'alimentation amont (silo, vanne, écluse), la temporisation de remplissage et l\'alarme 57 REFILL EXPIRED.', null, false);
+            }
+            // ---- R2 : retour à la consigne après remplissage
+            if (R.retourMesures >= 3 && (R.retourMed > TH.RETOUR_WARN_SEC || R.retourLents / R.retourMesures >= 0.3)) {
+                add('warn', 'R2', `Retour lent à la consigne après remplissage : ${R.retourMed > TH.RETOUR_MAX_SEC ? 'plus de ' + TH.RETOUR_MAX_SEC : f(R.retourMed, 0)} s en médiane`,
+                    `${R.retourLents} remplissages sur ${R.retourMesures} mettent plus de ${TH.RETOUR_WARN_SEC} s à revenir à ±${TH.RETOUR_ECART_PCT} % de la consigne${R.sautMed != null ? ` ; commande moteur ${R.sautMed >= 0 ? '+' : ''}${f(R.sautMed, 1)} % à la reprise` : ''}.`,
+                    'Vérifier le délai après remplissage et la correction de remplissage (Smart Refill), le filtre d\'évent et la mise en pression de la trémie.', null, false);
+            }
+            if (R.ecartMed != null && Math.abs(R.ecartMed) > TH.APRES_ECART_PCT && R.n >= 3) {
+                add('warn', 'R2', `Débit décalé après les remplissages : ${R.ecartMed >= 0 ? '+' : ''}${f(R.ecartMed, 1)} % en médiane (5 à 60 s après)`,
+                    R.ecartMed < 0 ? 'Le KCM voit moins de perte de poids que prévu après le remplissage : produit qui continue d\'entrer ou trémie en pression, le doseur accélère et surdose réellement.'
+                        : 'Le KCM voit plus de perte de poids que prévu après le remplissage : dépression de la trémie (aspiration) ou tassement, le doseur ralentit et sous-dose réellement.',
+                    'Contrôler l\'étanchéité de la vanne de remplissage, l\'évent et le filtre de la trémie, et le raccordement au dépoussiérage.', null, false);
+            }
+            // ---- R3 : fuite au remplissage (le poids continue de monter alors que la vis débite)
+            if (R.monteeMesures >= 3 && R.montees / R.monteeMesures * 100 >= TH.FUITE_PART) {
+                add('crit', 'R3', `Produit qui continue d'entrer après le remplissage : ${R.montees} remplissages sur ${R.monteeMesures} (jusqu'à +${f(R.monteeMax, 2)} kg)`,
+                    'Dans les 30 s après la fin du remplissage, le poids monte encore alors que la vis débite : la vanne ne ferme pas bien ou du produit reste en chute. Le contrôleur accélère et surdose.',
+                    'Contrôler la fermeture et l\'étanchéité de la vanne ou de l\'écluse de remplissage ; allonger le délai après remplissage si le produit met du temps à tomber.', null, false);
+            }
+            // ---- P5 : précision de régulation (2σ, méthode Coperion)
+            const P = precisionStats(S);
+            if (P.n >= TH.PREC_MIN_FENETRES && P.deuxSigmaPct > TH.PREC_2S_WARN) {
+                add(P.deuxSigmaPct > TH.PREC_2S_CRIT ? 'crit' : 'warn', 'P5', `Précision de régulation : ±${f(P.deuxSigmaPct, 1)} % (2σ)`,
+                    `Écart débit mesuré / consigne sur ${P.n} fenêtres de ${TH.PREC_FENETRE_SEC} s hors remplissage (seuil indicatif ±${TH.PREC_2S_WARN} % ; la fiche du doseur fait foi). Débit mesuré par le KCM, pas par pesée externe.`,
+                    'Rechercher la cause dans les autres constats (perturbations, vibrations, écoulement) ; confirmer par une série de pesées (au moins 30 prélèvements de 15 à 60 s, sans remplissage).', null, false);
+            }
+            // ---- P6 : marge moteur
+            const p95 = drvCentile(S, 0.95);
+            if (p95 != null && p95 > TH.DRV_P95_WARN) {
+                add(p95 > TH.DRV_P95_CRIT ? 'crit' : 'warn', 'P6', `Marge moteur faible : commande à ${p95} % ou plus 5 % du temps`,
+                    'Le doseur fonctionne près de sa vitesse maximale : il ne peut plus compenser un encrassement ou une baisse de densité, le débit finit par décrocher (alarme débit bas).',
+                    'Nettoyer la vis et contrôler son usure ; si la consigne est proche du débit maximal, revoir le dimensionnement (pas de vis, réducteur).', null, false);
+            }
+            // ---- P7 : voûte / blocage
+            if (S.blocEpisodes > 0) {
+                add(S.blocEpisodes >= 3 || S.blocSec > 300 ? 'crit' : 'warn', 'P7', `Voûte ou blocage : ${nb(S.blocEpisodes, 'épisode')}, ${fmtDuration(S.blocSec)} au total`,
+                    `La commande dépasse ${TH.BLOC_DRV} % mais le débit reste sous ${TH.BLOC_DEBIT_PART * 100} % de la consigne et le poids ne baisse pas : le produit ne descend plus vers la vis.`,
+                    'Contrôler la voûte dans la trémie (agitateur, vibreur, forme de trémie), un corps étranger dans la vis et l\'humidité du produit.', refs.blocIdx, false);
+            }
+            // ---- P9 : type de perturbations (grille Coperion)
+            const Q = pertStats(S);
+            if (Q.apres >= 3 && Q.apresPart >= 50) {
+                add('warn', 'P9', `Perturbations après les remplissages : ${Q.apres} sur ${Q.apres + Q.isolees} (${f(Q.apresPart, 0)} %)`,
+                    `Elles commencent dans les ${TH.PERT_APRES_SEC} s après la fin d'un remplissage : selon Coperion, fuite au remplissage, filtre d'évent ou aspiration.`,
+                    'Contrôler le filtre d\'évent, la vanne de remplissage et le raccordement au dépoussiérage.', refs.pertApresIdx, false);
+            }
+            if (Q.periodique) {
+                add('warn', 'P9', `Perturbations périodiques : environ toutes les ${fmtDuration(Math.round(Q.periodeSec))}`,
+                    `${nb(Q.isolees, 'perturbation')} à intervalles réguliers : selon Coperion, vibrations d'un équipement voisin (agitateur, crible, compresseur, convoyeur).`,
+                    'Identifier l\'équipement qui fonctionne à ce rythme, désolidariser le châssis du doseur et contrôler les silent-blocs.', refs.firstPertIdx, false);
+            }
+        }
+        // ---- P8 : évolution du feed factor d'un fichier à l'autre
+        const FT = extra.evol && extra.evol.ff;
+        if (FT && Math.abs(FT.ffPct) >= TH.FF_TENDANCE_PCT) {
+            if (FT.ffPct < 0 && FT.drvPct >= TH.FF_TENDANCE_PCT) {
+                add('warn', 'P8', `Encrassement probable : feed factor ${f(FT.ffPct, 1)} %, commande +${f(FT.drvPct, 1)} %`,
+                    `Sur ${f(FT.spanDays, 0)} jours (${nb(FT.files, 'trace')}), le feed factor baisse de ${f(FT.ffDebut, 1)} à ${f(FT.ffFin, 1)} kg/h pendant que la commande moteur monte de ${f(FT.drvDebut, 1)} à ${f(FT.drvFin, 1)} % : la vis débite moins par tour.`,
+                    'Nettoyer la vis et le tube de vis ; contrôler l\'usure de la vis.', null, false);
+            } else {
+                add('info', 'P8', `Feed factor qui change : ${FT.ffPct >= 0 ? '+' : ''}${f(FT.ffPct, 1)} % en ${f(FT.spanDays, 0)} jours`,
+                    `De ${f(FT.ffDebut, 1)} à ${f(FT.ffFin, 1)} kg/h, commande ${FT.drvPct >= 0 ? '+' : ''}${f(FT.drvPct, 1)} % : changement de densité probable (nouveau lot, humidité, fournisseur).`,
+                    'Rapprocher la date du changement des lots de matière ; refaire une calibration FF si le produit a changé.', null, false);
+            }
         }
         if (hasHist) {
             const stopIn = Object.entries(H.stoppedBy).filter(([k]) => /^5\b|stop input/i.test(k)).reduce((a, [, v]) => a + v, 0);
@@ -1130,6 +1508,13 @@
                 sigmaDebut: X.evol.sigma ? X.evol.sigma.debut : null, sigmaFin: X.evol.sigma ? X.evol.sigma.fin : null,
                 deriveDebut: X.evol.derive ? X.evol.derive.debut : null, deriveFin: X.evol.derive ? X.evol.derive.fin : null },
             catchTest: X.catches ? { n: X.catches.n, errPct: X.catches.last.errPct, date: X.catches.last.date || '', verdict: X.catches.verdict } : null,
+            refill: S ? (() => { const R = refillStats(S); return { n: R.n, perH: R.perH, volPct: R.volPct, durMed: R.durMed, departMedPct: R.departMedPct, incompletPart: R.incompletPart, retourMed: R.retourMed, montees: R.montees }; })() : null,
+            prec2s: S ? precisionStats(S).deuxSigmaPct : null, drvP95: S ? drvCentile(S, 0.95) : null, blocEpisodes: S ? S.blocEpisodes : 0,
+            ffTendance: X.evol.ff ? { pct: X.evol.ff.ffPct, drvPct: X.evol.ff.drvPct, jours: X.evol.ff.spanDays } : null,
+            // Pour les perturbations croisées entre doseurs (débuts de remplissage, perturbations hors arrivée du produit)
+            refillTs: S ? S.refills.filter(r => r[4] === 1).map(r => r[0]).slice(-TH.PERT_LISTE_MAX) : [],
+            pertTs: S ? S.pertList.filter(q => q[1] !== 1).map(q => q[0]).slice(-TH.PERT_LISTE_MAX) : [],
+            plan: actionPlan(findings).map(a => ({ action: a.action, sev: a.sev, dets: a.dets })),
             findings: findings.map(x => ({ sev: x.sev, det: x.det, title: x.title, metro: x.metro }))
         };
     }
@@ -1174,7 +1559,8 @@
         isValidTubeNum, zoneOf, extractMachineIdFromPath, decodeBytes, parseTs, fmtTs, fmtDuration, normMdu,
         classifyText, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
         analyzeHistory, alarmOcc, buildFindings, priorityScore, healthOf, summarizeTube,
-        fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, zeroChecks, evolution, catchSummary, tubeExtras, fileDateKey, sortFilesNewestFirst
+        fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, zeroChecks, evolution, catchSummary, tubeExtras, fileDateKey, sortFilesNewestFirst,
+        refillStats, precisionStats, drvCentile, pertStats, ffTendance, fleetCrossDisturbances, actionPlan
     };
     root.KCM = KCM;
     if (typeof module !== 'undefined' && module.exports) module.exports = KCM;
