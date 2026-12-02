@@ -925,12 +925,13 @@ test('Horloge du KCM remise à l\'heure en cours de trace : partie d\'avant reca
     assert.equal(p.error, null);
     assert.ok(p.meta.horloge && p.meta.horloge.sauts === 1 && p.meta.horloge.jours > 500, JSON.stringify(p.meta.horloge));
     assert.equal(p.meta.horloge.debutBrut.slice(0, 19), '2025-03-18 07:19:14');
-    assert.equal(p.rows[119].ts, neuf - 1000, 'dernière ligne d\'avant : 1 s avant la remise à l\'heure');
+    assert.equal(p.rows[119].ts, neuf - (K.TH.GAP_SEC + 1) * 1000, 'dernière ligne d\'avant : juste avant la remise à l\'heure, jonction comptée comme un trou');
+    assert.ok(p.meta.horloge.decalageJours > 500);
     assert.equal(p.rows[0].dateStr.slice(0, 10), '2026-10-08', 'dates affichées recalées');
     assert.equal(p.rows[0].timeShort, p.rows[0].dateStr.substr(11, 8));
     assert.ok(p.rows.every((r, i) => !i || r.ts > p.rows[i - 1].ts), 'ordre conservé');
     const S = a.summary;
-    assert.equal(S.tStart, neuf - 120000);
+    assert.equal(S.tStart, neuf - (K.TH.GAP_SEC + 1) * 1000 - 119000);
     assert.equal(S.horlogeSauts, 1);
     assert.ok(K.buildFindings(S, null, {}, {}).some(f => f.det === 'T1' && f.sev === 'warn'));
     // Fusion : les sauts s'additionnent, le plus grand est gardé ; une trace normale n'a pas de T1
@@ -945,6 +946,59 @@ test('Horloge du KCM remise à l\'heure en cours de trace : partie d\'avant reca
     for (let k = 0; k < 30; k++) L2.push(row(T0 + k * 1000, {}));
     for (let k = 0; k < 30; k++) L2.push(row(T0 + 4 * 86400000 + k * 1000, {}));
     assert.equal(analyze(L2).p.meta.horloge, undefined);
+});
+
+test('Horloge : arrêt de 31 jours ou fichier concaténé non recalés ; History recalé ; trace isolée écartée des tendances', () => {
+    // Arrêt de 31 jours (sous le seuil) : pas de recalage
+    const L = [HDR];
+    for (let k = 0; k < 30; k++) L.push(row(T0 + k * 1000, {}));
+    for (let k = 0; k < 30; k++) L.push(row(T0 + 31 * 86400000 + k * 1000, {}));
+    assert.equal(analyze(L).p.meta.horloge, undefined);
+    // Fichier non chronologique (concaténation d'exports) : pas de recalage, tri seul
+    const vieux = Date.UTC(2025, 2, 18, 7, 19, 14), neuf = Date.UTC(2026, 9, 8, 10, 50, 24);
+    const L2 = [HDR];
+    for (let k = 0; k < 30; k++) L2.push(row(neuf + k * 1000, {}));
+    for (let k = 0; k < 30; k++) L2.push(row(vieux + k * 1000, {}));
+    for (let k = 30; k < 60; k++) L2.push(row(neuf + k * 1000, {}));
+    const p2 = analyze(L2).p;
+    assert.ok(p2.stats.unsorted > 0);
+    assert.equal(p2.meta.horloge, undefined);
+    assert.equal(p2.rows[0].ts, vieux);
+    // History : même recalage
+    const fh = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' ');
+    const H = K.parseHistory(['HW: X\tSN: 1', fh(vieux) + '\tStartedBy\t1\tDIO\tby DIO', fh(vieux + 60000) + '\tStoppedBy\t5\tStop Input\tby DIO',
+        fh(neuf) + '\tStartedBy\t1\tDIO\tby DIO'].join('\n'), 'h');
+    assert.ok(H.meta.horloge && H.meta.horloge.sauts === 1, JSON.stringify(H.meta.horloge));
+    assert.equal(H.entries[0].time.slice(0, 10), '2026-10-08');
+    assert.ok(H.entries[1].ts < neuf && H.entries[1].ts > neuf - 3600000);
+    // Machine : trace isolée (fermée avant la remise à l'heure) écartée des tendances, constat info T1
+    const tr = (t) => analyze([HDR].concat(Array.from({ length: 60 }, (_, k) => row(t + k * 1000, {})))).a.summary;
+    const sums = [tr(vieux), tr(neuf), tr(neuf + 86400000), tr(neuf + 2 * 86400000)];
+    const E = K.evolution(sums);
+    assert.equal(E.isoles, 1);
+    assert.equal(E.files.length, 3);
+    const T = K.summarizeTube('E05', sums, null, []);
+    assert.ok(T.findings.some(f => f.det === 'T1' && f.sev === 'info' && /douteuse/.test(f.title)), T.findings.map(f => f.det + ' ' + f.title).join(' | '));
+    assert.equal(K.evolution(sums.slice(1)).isoles, 0);
+});
+
+test('Demandes de remplissage sans prise de poids : exclues des remplissages, constat R4', () => {
+    const L = [HDR];
+    let t = T0, nw = 10;
+    const run = (n) => { for (let k = 0; k < n; k++) { L.push(row(t, { nw })); t += 1000; nw -= 0.01; } };
+    run(60);
+    for (let b = 0; b < 8; b++) { L.push(row(t, { nw, REFIL: 1, GRAV: 0, mdu: '0247' })); t += 1000; run(30); }
+    // Un vrai remplissage : +5 kg
+    for (let k = 0; k < 20; k++) { L.push(row(t, { nw, REFIL: 1, GRAV: 0, mdu: '0247' })); t += 1000; nw += 0.25; }
+    run(60);
+    const { a } = analyze(L);
+    const S = a.summary;
+    assert.equal(S.refilsSansPrise, 8, JSON.stringify({ r: S.refils, sp: S.refilsSansPrise }));
+    assert.equal(S.refils, 1);
+    assert.equal(a.refills.filter(r => r.sansPrise).length, 8);
+    assert.ok(K.buildFindings(S, null, {}, {}).some(f => f.det === 'R4'));
+    assert.equal(K.refillStats(S).n, 1);    // Départ médian négatif (zéro décalé) : pas de « % du plein » négatif
+    assert.equal(K.refillStats({ runSec: 0, refills: [[0, 10, -5.9, 20, 1], [0, 10, -5.9, 21, 1], [0, 10, -5.8, 22, 1]] }).departMedPct, null);
 });
 
 // ---------------------------------------------------------------- rapport

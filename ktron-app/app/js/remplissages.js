@@ -14,6 +14,7 @@ const REMPL_LIGNES_MAX = 200;
 /** Classe d'état d'un remplissage (durée, incomplet, retour, montée de poids). */
 function etatRemplissage(r, R) {
     if (r.enCours) return ['cours', 'En cours en fin de fichier'];
+    if (r.sansPrise) return ['nok', 'Sans prise de poids'];
     const lent = r.durSec > TH.REFILL_DUR_CRIT || r.retourSec === -1;
     const incomplet = R.pleinKg > 0 && Number.isFinite(r.nwEnd) && r.nwEnd < R.pleinKg * TH.REFILL_INCOMPLET_PCT / 100;
     const fuite = Number.isFinite(r.monteeKg) && r.monteeKg > Math.max(TH.FUITE_KG, TH.FUITE_PART_AJOUT * Math.max(0, r.nwEnd - r.nwStart));

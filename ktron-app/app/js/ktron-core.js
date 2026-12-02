@@ -10,7 +10,7 @@
     // ------------------------------------------------------------------
     const TH = {
         GAP_SEC: 25,              // au-delà : saut temporel (gap), pas d'intégration
-        HORLOGE_SAUT_JOURS: 30,   // saut en avant plus grand dans un même fichier : horloge du KCM remise à l'heure
+        HORLOGE_SAUT_JOURS: 180,  // saut en avant plus grand dans un même fichier : horloge du KCM remise à l'heure
         SEG_MIN_SEC: 45,          // D1 : durée mini segment gravimétrique pur
         SEG_MIN_KG: 0.03,         // D1 : perte de poids mini pour calculer R²
         R2_MIN: 0.990,            // D1 : linéarité NetWeight vs ∫DriveCommand
@@ -46,6 +46,7 @@
         TENDANCE_RATIO: 2,        // évolution signalée si la fin de période vaut 2× le début
         // ---- Remplissages et process (recommandations Coperion / K-Tron ; seuils indicatifs, à ajuster au site)
         REFILLS_MAX: 120,         // remplissages détaillés gardés par trace (synthèses envoyées au navigateur au démarrage)
+        REFILL_PRISE_MIN_KG: 0.02, // remplissage terminé sans prise de poids supérieure : demande sans effet
         REFILL_DUR_WARN: 20,      // durée médiane d'un remplissage (s) : Coperion vise environ 6 à 10 s
         REFILL_DUR_CRIT: 40,
         REFILL_PER_H_MAX: 15,     // remplissages par heure de marche (règle de dimensionnement Brabender)
@@ -309,7 +310,8 @@
         }
         // Horloge du KCM remise à l'heure pendant l'enregistrement (ex. démarrage au 18/03/2025 puis mise à l'heure
         // au 08/10/2026) : la partie d'avant le saut est recalée juste avant la partie à l'heure.
-        recalerHorloge(rows, out.meta);
+        // Seulement sur un fichier chronologique : une concaténation d'exports (non triée) a des écarts légitimes.
+        if (!out.stats.unsorted) recalerHorloge(rows, out.meta, r => { const ds = fmtTsUtc(r.ts); if (ds.slice(0, 19) !== r.dateStr.slice(0, 19)) { r.dateStr = ds; r.timeShort = ds.substr(11, 8); } });
         // Fichier non trié (concaténation d'exports) : tri stable par horodatage
         if (out.stats.unsorted > 0) {
             rows.sort((a, b) => a.ts - b.ts);
@@ -329,8 +331,8 @@
      * sont décalées pour finir 1 s avant la première ligne d'après. Un doseur ne garde pas un fichier ouvert un mois
      * sans écrire : un tel saut est une remise à l'heure (horloge repartie d'une date ancienne au démarrage).
      */
-    function recalerHorloge(rows, meta) {
-        const seuil = TH.HORLOGE_SAUT_JOURS * 86400000, pas = 1000;
+    function recalerHorloge(rows, meta, refaire) {
+        const seuil = TH.HORLOGE_SAUT_JOURS * 86400000, pas = (TH.GAP_SEC + 1) * 1000; // jonction comptée comme un trou
         let C = 0, sauts = 0, joursMax = 0, decalees = 0;
         for (let i = rows.length - 1; i >= 1; i--) {
             const dt = rows[i].ts - rows[i - 1].ts;
@@ -338,12 +340,10 @@
             if (dt > seuil) { C += dt - pas; sauts++; joursMax = Math.max(joursMax, dt / 86400000); }
         }
         if (!sauts) return;
-        if (rows.length) { rows[0].ts += C; decalees++; }
-        meta.horloge = { sauts, jours: Math.round(joursMax * 10) / 10, lignes: decalees, debutBrut: rows[0].dateStr };
-        for (const r of rows) {
-            const ds = fmtTsUtc(r.ts);
-            if (ds.slice(0, 19) !== r.dateStr.slice(0, 19)) { r.dateStr = ds; r.timeShort = ds.substr(11, 8); }
-        }
+        const debutBrut = rows[0].dateStr || rows[0].time || '';
+        rows[0].ts += C; decalees++;
+        meta.horloge = { sauts, jours: Math.round(joursMax * 10) / 10, decalageJours: Math.round(C / 864e5 * 10) / 10, lignes: decalees, debutBrut };
+        if (refaire) rows.forEach(refaire);
     }
 
     /** Dépesage glissant 30 s : −ΔNetWeight/Δt (kg/h), hors REFIL et hors gap */
@@ -435,6 +435,8 @@
             }
             out.entries.push(e);
         }
+        const dat = out.entries.filter(e => Number.isFinite(e.ts));
+        if (dat.every((e, k) => !k || e.ts >= dat[k - 1].ts)) recalerHorloge(dat, out.meta, e => { const ds = fmtTsUtc(e.ts).slice(0, 19); if (ds !== e.time.slice(0, 19)) e.time = ds; });
         return out;
     }
 
@@ -503,13 +505,13 @@
             ffSum: 0, ffCnt: 0, ffMin: Infinity, ffMax: -Infinity, ffLast: NaN,
             stops: 0, microStops: 0, restarts: 0, ffDropMaxPct: 0, ffDropCount: 0, gainMinAfterRestart: Infinity,
             pertEdges: 0, pert200: 0, maxPert: 0, refils: 0, refilKgSum: 0, salrEdges: 0,
-            nwNegEpisodes: 0, nwMin: Infinity, horlogeSauts: 0, horlogeJours: 0,
+            nwNegEpisodes: 0, nwMin: Infinity, horlogeSauts: 0, horlogeJours: 0, horlogeDecalage: 0,
             segCount: 0, lostKg: 0, intKg: 0, r2Min: NaN, r2Bad: 0,
             stopWinCount: 0, noiseMaxG: NaN, noiseMedG: NaN, driftMaxGmin: NaN, driftWinCount: 0,
             stopWins: [], stopWinsTrunc: false, // [début (ms), durée (s), poids moyen (kg), σ (g), pente (g/min) | null]
             // Remplissages : [début (ms), durée (s), poids départ (kg), poids arrivée (kg), en marche 0/1,
             //   retour à la consigne (s | -1 si > fenêtre | null), écart moyen après (% | null), saut de commande (% | null), montée du poids après (kg | null)]
-            refills: [], refillsTrunc: false, refilSec: 0, refilsMarche: 0, // refills : cycles terminés, les plus récents
+            refills: [], refillsTrunc: false, refilSec: 0, refilsMarche: 0, refilsSansPrise: 0, refilsSansPriseMarche: 0, // refills : cycles terminés, les plus récents
             apresCouvSec: 0,                          // temps de marche couvert par les fenêtres « après remplissage » (base du hasard pour P9)
             marcheSpans: [],                          // périodes de marche [début, fin] (ms), au plus 200 (perturbations croisées)
             drvHist: new Array(101).fill(0),          // répartition de la commande en marche (1 case par %)
@@ -527,7 +529,7 @@
         S.files = 1; S.pts = rows.length;
         S.tStart = rows[0].ts; S.tEnd = rows[rows.length - 1].ts;
         if (meta) { S.sn = meta.sn; S.sw = meta.sw; S.dev = meta.dev; S.ver = meta.ver; }
-        if (meta && meta.horloge) { S.horlogeSauts = meta.horloge.sauts; S.horlogeJours = meta.horloge.jours; }
+        if (meta && meta.horloge) { S.horlogeSauts = meta.horloge.sauts; S.horlogeJours = meta.horloge.jours; S.horlogeDecalage = meta.horloge.decalageJours; }
 
         const refs = res.refs;
         const ev = res.events;
@@ -814,9 +816,16 @@
             }
             const rd = (v, d) => (v == null || !Number.isFinite(v) ? v : Math.round(v * Math.pow(10, d)) / Math.pow(10, d));
             const rec = [rows[i0].ts, Math.round(dur), rd(nwStart, 3), rd(nwEnd, 3), enMarche, retour, rd(ecart, 2), rd(saut, 1), rd(montee, 3)];
-            res.refills.push(Object.assign({ idx: i0, time: rows[i0].timeShort }, { tStart: rec[0], durSec: rec[1], nwStart: rec[2], nwEnd: rec[3], enMarche, enCours, retourSec: retour, ecartPct: rec[6], sautPct: rec[7], monteeKg: rec[8] }));
-            if (!enCours) res.refillsRec.push(rec);
+            // Demande de remplissage terminée sans que le poids monte : silo vide, vanne fermée ou balance faussée.
+            // Ce n'est pas un remplissage : compté à part, hors statistiques des remplissages.
+            const sansPrise = !enCours && !(nwEnd - nwStart > TH.REFILL_PRISE_MIN_KG);
+            res.refills.push(Object.assign({ idx: i0, time: rows[i0].timeShort }, { tStart: rec[0], durSec: rec[1], nwStart: rec[2], nwEnd: rec[3], enMarche, enCours, sansPrise: sansPrise ? 1 : 0, retourSec: retour, ecartPct: rec[6], sautPct: rec[7], monteeKg: rec[8] }));
+            if (sansPrise) { S.refilsSansPrise++; if (enMarche) S.refilsSansPriseMarche++; }
+            else if (!enCours) res.refillsRec.push(rec);
         }
+        // Les demandes sans prise de poids ne comptent pas comme remplissages (fréquence par heure de marche)
+        S.refils = Math.max(0, S.refils - S.refilsSansPrise);
+        S.refilsMarche = Math.max(0, S.refilsMarche - S.refilsSansPriseMarche);
         // Synthèse : échantillon réparti sur toute la trace ; chaque élément gardé porte son poids (dernier champ)
         // Les compteurs sont exacts (liste complète) ; l'échantillon ne sert qu'aux médianes et centiles.
         // Tirage stratifié déterministe : un élément au hasard dans chaque tranche (pas de repliement sur un motif périodique).
@@ -906,9 +915,9 @@
         valid.sort((a, b) => (a.tStart || 0) - (b.tStart || 0));
         const sumKeys = ['files', 'pts', 'runSec', 'gravSec', 'stopSec', 'gapCount', 'gapSec', 'drvSum', 'drvCnt', 'drvLowSec', 'drvHighSec', 'spSum', 'spCnt', 'ffSum', 'ffCnt',
             'stops', 'microStops', 'restarts', 'ffDropCount', 'pertEdges', 'pert200', 'refils', 'refilKgSum', 'salrEdges', 'nwNegEpisodes', 'segCount', 'lostKg', 'intKg', 'r2Bad', 'stopWinCount', 'driftWinCount',
-            'refilSec', 'precN', 'precSum', 'precSq', 'blocEpisodes', 'blocSec', 'refilsMarche', 'apresCouvSec', 'horlogeSauts'];
+            'refilSec', 'precN', 'precSum', 'precSq', 'blocEpisodes', 'blocSec', 'refilsMarche', 'apresCouvSec', 'horlogeSauts', 'refilsSansPrise', 'refilsSansPriseMarche'];
         const minKeys = ['tStart', 'drvMin', 'spMin', 'ffMin', 'gainMinAfterRestart', 'nwMin', 'r2Min'];
-        const maxKeys = ['tEnd', 'drvMax', 'spMax', 'ffMax', 'loadMax', 'ffDropMaxPct', 'maxPert', 'noiseMaxG', 'horlogeJours'];
+        const maxKeys = ['tEnd', 'drvMax', 'spMax', 'ffMax', 'loadMax', 'ffDropMaxPct', 'maxPert', 'noiseMaxG', 'horlogeJours', 'horlogeDecalage'];
         const noiseMeds = [];
         for (const s of valid) {
             sumKeys.forEach(k => { T[k] += (s[k] || 0); });
@@ -981,7 +990,8 @@
         out.pleinKg = wq(L, r => r[3], 0.9);
         out.departMedKg = wq(L, r => r[2], 0.5);
         if (out.pleinKg > 0) {
-            out.departMedPct = out.departMedKg / out.pleinKg * 100;
+            // Départ médian négatif : zéro de la balance décalé (constat D4), pas une trémie vide : pas de pourcentage
+            out.departMedPct = out.departMedKg >= 0 ? out.departMedKg / out.pleinKg * 100 : null;
             out.incomplets = somme(L.filter(r => Number.isFinite(r[3]) && r[3] < out.pleinKg * TH.REFILL_INCOMPLET_PCT / 100));
             out.incompletPart = out.n ? out.incomplets / out.n * 100 : null;
         }
@@ -1014,7 +1024,7 @@
                 const seuil = out.pleinKg * FIN_RATIO * TH.REFILL_INCOMPLET_PCT / 100;
                 out.incomplets = C.finsKg.filter(x => x[0] < seuil).reduce((a, x) => a + x[1], 0);
             }
-            if (out.departMedKg != null && out.pleinKg > 0) out.departMedPct = out.departMedKg / out.pleinKg * 100;
+            if (out.departMedKg != null && out.pleinKg > 0) out.departMedPct = out.departMedKg < 0 ? null : out.departMedKg / out.pleinKg * 100;
             out.incompletPart = out.pleinKg > 0 && C.n ? out.incomplets / C.n * 100 : null;
         }
         return out;
@@ -1356,13 +1366,20 @@
      * Évolution à l'arrêt : bruit σ et |pente| des fenêtres d'arrêt, premier tiers contre dernier tiers
      * de la période couverte par les traces (≥ 7 jours et ≥ 6 fenêtres par tiers pour conclure).
      */
+    function fin0(L) { return Math.max.apply(null, L.map(s => Number.isFinite(s.tEnd) ? s.tEnd : s.tStart)); }
     function evolution(traceSummaries) {
-        const sums = (traceSummaries || []).filter(s => s && s.pts > 0 && Number.isFinite(s.tStart)).sort((a, b) => a.tStart - b.tStart);
+        let sums = (traceSummaries || []).filter(s => s && s.pts > 0 && Number.isFinite(s.tStart)).sort((a, b) => a.tStart - b.tStart);
+        // Traces séparées des suivantes par plus de HORLOGE_SAUT_JOURS : date douteuse (KCM démarré à une date ancienne
+        // puis fichier fermé avant la remise à l'heure). Écartées des tendances, signalées.
+        let cut = 0, finMax = -Infinity;
+        sums.forEach((s, k) => { if (k && s.tStart - finMax > TH.HORLOGE_SAUT_JOURS * 864e5) cut = k; finMax = Math.max(finMax, Number.isFinite(s.tEnd) ? s.tEnd : s.tStart); });
+        const isoles = sums.slice(0, cut);
+        sums = sums.slice(cut);
         const wins = [];
         sums.forEach(s => (s.stopWins || []).forEach(w => { if (Array.isArray(w)) wins.push(w); }));
         wins.sort((a, b) => a[0] - b[0]);
         const files = sums.map(s => { const d = derive(s); return { t: s.tStart, tEnd: s.tEnd, noiseMedG: d.noiseMedG, noiseMaxG: d.noiseMaxG, driftMaxGmin: d.driftMaxGmin, ffMean: d.ffMean, avgDrv: d.avgDrv, gravPct: d.gravPct }; });
-        const out = { files, wins, spanDays: 0, sigma: null, derive: null, ff: ffTendance(files) };
+        const out = { files, wins, spanDays: 0, sigma: null, derive: null, ff: ffTendance(files), isoles: isoles.length, isolesFin: isoles.length ? fin0(isoles) : NaN };
         if (wins.length < 2) return out;
         const t0 = wins[0][0], t1 = wins[wins.length - 1][0];
         out.spanDays = (t1 - t0) / 86400000;
@@ -1536,6 +1553,13 @@
                     `Ces remplissages s'arrêtent sous ${TH.REFILL_INCOMPLET_PCT} % du plein observé (${f(R.pleinKg, 2)} kg) : Coperion juge ce défaut sérieux, il multiplie les remplissages et le temps en volumétrique.`,
                     'Contrôler l\'alimentation amont (silo, vanne, écluse), la temporisation de remplissage et l\'alarme 57 REFILL EXPIRED.', null, false);
             }
+            // ---- R4 : demandes de remplissage sans prise de poids
+            const nSP = S.refilsSansPrise || 0;
+            if (nSP >= 5 && nSP >= 0.1 * (nSP + R.n)) {
+                add('warn', 'R4', `Demandes de remplissage sans prise de poids : ${nSP} (${R.n} remplissages réels)`,
+                    `Le KCM lance un remplissage (REFIL) mais le poids ne monte pas de plus de ${f(TH.REFILL_PRISE_MIN_KG * 1000, 0)} g${S.refilsSansPriseMarche ? ` (${S.refilsSansPriseMarche} en marche)` : ''}. Ces demandes sont exclues des statistiques de remplissage.`,
+                    'Vérifier le silo amont (vide, voûte), la commande et l\'ouverture de la vanne ou de l\'écluse ; si la balance lit un poids négatif ou faux, le KCM redemande sans cesse : contrôler la tare et le capteur (voir D4).', null, false);
+            }
             // ---- R2 : retour à la consigne après remplissage
             if (R.retourMesures >= 3 && (R.retourMed > TH.RETOUR_WARN_SEC || R.retourLents / R.retourMesures >= 0.3)) {
                 add('warn', 'R2', `Retour lent à la consigne après remplissage : ${R.retourMed > TH.RETOUR_MAX_SEC ? 'plus de ' + TH.RETOUR_MAX_SEC : f(R.retourMed, 0)} s en médiane`,
@@ -1604,8 +1628,13 @@
         // ---- T1 : horloge du KCM remise à l'heure en cours de trace
         if (hasTrace && S.horlogeSauts > 0) {
             add('warn', 'T1', `Horloge du KCM remise à l'heure en cours d'enregistrement (saut de ${f(S.horlogeJours, 0)} jours)`,
-                `${nb(S.horlogeSauts, 'saut', 'sauts')} d'horloge dans les traces : le KCM a démarré avec une date ancienne puis a été remis à l'heure. Les lignes d'avant le saut ont été recalées juste avant la remise à l'heure (heure approchée). Les noms de fichiers créés avant la remise à l'heure portent une date fausse.`,
+                `${nb(S.horlogeSauts, 'saut', 'sauts')} d'horloge dans les traces (décalage corrigé : ${f(S.horlogeDecalage || S.horlogeJours, 0)} jours) : le KCM a démarré avec une date ancienne puis a été remis à l'heure. Les lignes d'avant le saut ont été recalées juste avant la remise à l'heure (heure approchée). Les noms de fichiers créés avant la remise à l'heure portent une date fausse.`,
                 'Vérifier la date et l\'heure du KCM après chaque coupure de courant, et la synchronisation de l\'heure par l\'automate ; si l\'horloge repart d\'une date ancienne à chaque démarrage, faire contrôler la pile de sauvegarde par Coperion.', null, false);
+        }
+        if (extra.evol && extra.evol.isoles > 0) {
+            add('info', 'T1', `${nb(extra.evol.isoles, 'trace à la date douteuse écartée', 'traces aux dates douteuses écartées')} des tendances`,
+                `Trace(s) finissant le ${fmtTsUtc(extra.evol.isolesFin).slice(0, 10)}, plus de ${TH.HORLOGE_SAUT_JOURS} jours avant les autres : probablement enregistrée(s) avant une remise à l'heure du KCM. Comptées dans les totaux, pas dans les évolutions (bruit, dérive, feed factor).`,
+                'Vérifier la date réelle de ces fichiers ; les supprimer du dossier Drive s\'ils sont anciens et sans intérêt.', null, false);
         }
         if (hasHist) {
             const stopIn = Object.entries(H.stoppedBy).filter(([k]) => /^5\b|stop input/i.test(k)).reduce((a, [, v]) => a + v, 0);
