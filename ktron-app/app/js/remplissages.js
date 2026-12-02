@@ -139,7 +139,7 @@ function renderRemplissagesParc(resumes) {
             </tr>`;
         }).join('');
 
-    const croise = KCM.fleetCrossDisturbances(resumes.map(s => ({ tube: s.id, refillTs: s.refillTs || [], pertTs: s.pertTs || [], refillSpans: s.refillSpans, pertSpans: s.pertSpans, tStart: s.tStart, tEnd: s.tEnd })));
+    const croise = KCM.fleetCrossDisturbances(resumes.map(s => ({ tube: s.id, refillTs: s.refillTs || '', pertTs: s.pertTs || '', refillSpans: s.refillSpans, pertSpans: s.pertSpans, tStart: s.tStart, tEnd: s.tEnd })));
     const cb = $('croise-box');
     cb.innerHTML = !croise.length
         ? `<p class="attenue">Aucune perturbation croisée repérée${resumes.length < 2 ? ' (il faut au moins 2 machines analysées sur la même période)' : ''}.</p>`

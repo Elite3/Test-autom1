@@ -854,6 +854,28 @@ test('Revue 3 : compteurs exacts, médianes pondérées, chevauchement échantil
     assert.ok(T2.refillSpans.every(x => x[1] <= sA.tEnd + 1000), JSON.stringify(T2.refillSpans.slice(-2)));
 });
 
+test('Revue 4 : plein fusionné pour les incomplets, fenêtre de 72 h commune pour les perturbations croisées', () => {
+    // Trace A : remplissages jusqu'à 30 kg ; trace B, 3 h plus tard : tous s'arrêtent à 22 kg (73 % du plein)
+    const gen = (t0, n, haut) => { const L = [HDR]; let t = t0, nw = haut, enR = false; for (let k = 0; k < n; k++) { if (!enR && nw <= 8) enR = true; if (enR) { nw += 2; if (nw >= haut) { nw = haut; enR = false; } } else nw -= 0.2; L.push(row(t, { nw, REFIL: enR ? 1 : 0, GRAV: enR ? 0 : 1 })); t += 1000; } return analyze(L).a.summary; };
+    const sA = gen(T0, 120 * 91, 30), sB = gen(T0 + 120 * 91 * 1000 + 3 * 3600000, 80 * 144, 22);
+    const R = K.summarizeTube('E01', [sA, sB], null, []);
+    assert.ok(R.refill.incompletPart > 50, 'incomplets ' + R.refill.incompletPart);
+    assert.ok(R.findings.some(f => f.det === 'R1' && /incomplets/.test(f.title)));
+    // 72 h : E01 remplit toutes les 200 s ; E02 perturbée 10 s après chaque remplissage pendant 60 h, puis calme 12 h
+    const A = [HDR], B = [HDR]; let t = T0;
+    for (let k = 0; k < 72 * 720; k++) { // pas de 5 s
+        const ph = k % 40, enR = ph >= 36;
+        A.push(row(t, { nw: enR ? 8 + 5.5 * (ph - 35) : 30 - 22 * ph / 36, REFIL: enR ? 1 : 0, GRAV: enR ? 0 : 1 }));
+        B.push(row(t, { nw: 20, PERT: ph === 38 && k < 60 * 720 ? 1 : 0 }));
+        t += 5000;
+    }
+    const tA = K.summarizeTube('E01', [analyze(A).a.summary], null, []), tB = K.summarizeTube('E02', [analyze(B).a.summary], null, []);
+    assert.ok(typeof tA.refillTs === 'string' && JSON.stringify(tA).length < 49000);
+    const X = K.fleetCrossDisturbances([tA, tB].map(x => ({ tube: x.tube, refillTs: x.refillTs, pertTs: x.pertTs, refillSpans: x.refillSpans, pertSpans: x.pertSpans, tStart: x.tStart, tEnd: x.tEnd })));
+    assert.ok(X.length === 1 && X[0].source === 'E01' && X[0].partPct >= 90, JSON.stringify(X));
+    assert.deepEqual(K.decTs(K.encTs([T0, T0 + 200000, T0 + 260000])), [Math.round(T0 / 1000) * 1000, Math.round(T0 / 1000) * 1000 + 200000, Math.round(T0 / 1000) * 1000 + 260000]);
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {

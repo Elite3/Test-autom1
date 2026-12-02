@@ -3,7 +3,7 @@
 
     // Version de l'algorithme : toute modification des calculs DOIT l'incrémenter
     // (invalide les synthèses mises en cache dans la Google Sheet).
-    const ANALYSIS_VERSION = 10;
+    const ANALYSIS_VERSION = 11;
 
     // ------------------------------------------------------------------
     // Seuils (spec §4) - centralisés pour réglage terrain
@@ -72,9 +72,10 @@
         PERT_APRES_SEC: 60,       // perturbation « après remplissage » : commence dans les 60 s après la fin
         PERT_AVANT_SEC: 5,        // perturbation qui précède de 5 s au plus le remplissage : arrivée du produit (normale)
         PERT_PERIODE_CV: 0.3,     // perturbations périodiques : coefficient de variation des intervalles
-        PERT_LISTE_MAX: 400,      // horodatages gardés par machine (perturbations croisées)
+        PERT_LISTE_MAX: 1500,     // plafond de garde des horodatages par machine (perturbations croisées)
+        CROISE_HEURES: 72,        // perturbations croisées : dernières heures de données gardées, même règle pour toutes les machines
         PERT_FICHIER_MAX: 150,    // perturbations classées gardées par trace (échantillon pour les médianes)
-        CROISE_FICHIER_MAX: 200,  // horodatages consécutifs gardés par trace pour les perturbations croisées
+        CROISE_FICHIER_MAX: 1500, // plafond de garde par trace (au-delà : derniers événements, période réduite d'autant)
         FF_TENDANCE_PCT: 5,       // évolution du feed factor entre début et fin de période
         CROISE_FENETRE_SEC: 60,   // perturbations croisées : dans les 60 s après le début d'un remplissage voisin
         CROISE_MIN: 3,
@@ -800,13 +801,23 @@
             return out;
         };
         const Rc = refillStats(Object.assign({}, S, { refills: res.refillsRec, refillCounts: null }));
-        S.refillCounts = { n: Rc.n, nMarche: Rc.nMarche || 0, incomplets: Rc.incomplets, retourMesures: Rc.retourMesures, retourLents: Rc.retourLents, monteeMesures: Rc.monteeMesures, montees: Rc.montees };
+        // Histogramme des poids en fin de remplissage : le plein et les incomplets se recalculent exactement après fusion
+        const pasKg = Math.max(0.1, (Rc.pleinKg || 0) / 200), hFins = {};
+        res.refillsRec.forEach(r => { if (Number.isFinite(r[3])) { const k = Math.round(Math.round(r[3] / pasKg) * pasKg * 1000) / 1000; hFins[k] = (hFins[k] || 0) + 1; } });
+        S.refillCounts = { n: Rc.n, nMarche: Rc.nMarche || 0, incomplets: Rc.incomplets, retourMesures: Rc.retourMesures, retourLents: Rc.retourLents, monteeMesures: Rc.monteeMesures, montees: Rc.montees,
+            finsKg: Object.keys(hFins).map(k => [Number(k), hFins[k]]) };
         S.refills = ech(res.refillsRec, TH.REFILLS_MAX);
         S.refillsTrunc = res.refillsRec.length > TH.REFILLS_MAX;
         // Perturbations croisées : derniers remplissages en marche, consécutifs, et date à partir de laquelle la liste est complète
         const rTs = res.refillsRec.filter(r => r[4] === 1).map(r => r[0]);
-        S.crRefillTs = rTs.slice(-TH.CROISE_FICHIER_MAX);
-        S.crRefillT0 = rTs.length > TH.CROISE_FICHIER_MAX ? S.crRefillTs[0] : null;
+        const fenetreCroise = (L) => {
+            const tCr = S.tEnd - TH.CROISE_HEURES * 3600000;
+            let k = L.filter(t => t >= tCr), t0 = tCr > S.tStart ? tCr : null;
+            if (k.length > TH.CROISE_FICHIER_MAX) { k = k.slice(-TH.CROISE_FICHIER_MAX); t0 = k[0]; }
+            return { ts: encTs(k), t0 };
+        };
+        const fR = fenetreCroise(rTs);
+        S.crRefillTs = fR.ts; S.crRefillT0 = fR.t0;
         if (S.marcheSpans.length > 200) {
             // Trop de périodes : on comble les plus petits arrêts (aucune période de marche n'est perdue)
             const M = S.marcheSpans, aFusionner = new Set(M.slice(1).map((x, k) => [x[0] - M[k][1], k + 1]).sort((a, b) => a[0] - b[0]).slice(0, M.length - 200).map(e => e[1]));
@@ -843,8 +854,8 @@
         S.pertList = ech(res.pertListAll, TH.PERT_FICHIER_MAX);
         S.pertListTrunc = res.pertListAll.length > TH.PERT_FICHIER_MAX;
         const pTs = res.pertListAll.filter(q => q[1] === 0 || q[1] === 2).map(q => q[0]);
-        S.crPertTs = pTs.slice(-TH.CROISE_FICHIER_MAX);
-        S.crPertT0 = pTs.length > TH.CROISE_FICHIER_MAX ? S.crPertTs[0] : null;
+        const fP = fenetreCroise(pTs);
+        S.crPertTs = fP.ts; S.crPertT0 = fP.t0;
 
         res.segments.forEach(sg => {
             S.segCount++; S.lostKg += sg.lostRealKg; S.intKg += sg.intMfKg;
@@ -888,13 +899,17 @@
         const dans = (t) => couverts.some(([a, b]) => t >= a && t <= b);
         const cR = { n: 0, nMarche: 0, incomplets: 0, retourMesures: 0, retourLents: 0, monteeMesures: 0, montees: 0 };
         const cP = { remplissage: 0, apres: 0, isolees: 0, arret: 0 };
-        let tousR = true, tousP = true;
+        let tousR = true, tousP = true, finsOk = true;
+        const finsKg = [];
         for (const s of valid) {
             if (Array.isArray(s.refills)) s.refills.forEach(e => { if (!dans(e[0])) T.refills.push(e); });
             if (Array.isArray(s.pertList)) s.pertList.forEach(e => { if (!dans(e[0])) T.pertList.push(e); });
             if (Number.isFinite(s.tStart) && Number.isFinite(s.tEnd)) couverts.push([s.tStart, s.tEnd]);
             if (Array.isArray(s.marcheSpans)) T.marcheSpans.push(...s.marcheSpans);
-            if (s.refillCounts) Object.keys(cR).forEach(k => { cR[k] += s.refillCounts[k] || 0; }); else tousR = false;
+            if (s.refillCounts) {
+                Object.keys(cR).forEach(k => { cR[k] += s.refillCounts[k] || 0; });
+                if (Array.isArray(s.refillCounts.finsKg)) finsKg.push(...s.refillCounts.finsKg); else finsOk = false;
+            } else tousR = false;
             if (s.pertCounts) Object.keys(cP).forEach(k => { cP[k] += s.pertCounts[k] || 0; }); else tousP = false;
             if (s.refillsTrunc) T.refillsTrunc = true;
             if (s.pertListTrunc) T.pertListTrunc = true;
@@ -902,7 +917,7 @@
         }
         T.refills.sort((a, b) => a[0] - b[0]);
         T.pertList.sort((a, b) => a[0] - b[0]);
-        T.refillCounts = tousR ? cR : null;
+        T.refillCounts = tousR ? Object.assign(cR, { finsKg: finsOk ? finsKg : null }) : null;
         T.pertCounts = tousP ? cP : null;
         T.marcheSpans = unionIntervalles(T.marcheSpans);
         return T;
@@ -956,7 +971,13 @@
         const C = S && S.refillCounts;
         if (C) {
             Object.assign(out, { n: C.n, nMarche: C.nMarche, incomplets: C.incomplets, retourMesures: C.retourMesures, retourLents: C.retourLents, monteeMesures: C.monteeMesures, montees: C.montees });
-            out.incompletPart = out.pleinKg > 0 && C.n ? C.incomplets / C.n * 100 : null;
+            if (Array.isArray(C.finsKg) && C.finsKg.length) {
+                // Plein et incomplets exacts sur l'ensemble des cycles (y compris après fusion de traces aux pleins différents)
+                out.pleinKg = centilePondere(C.finsKg, 0.9);
+                out.incomplets = C.finsKg.filter(x => x[0] < out.pleinKg * TH.REFILL_INCOMPLET_PCT / 100).reduce((a, x) => a + x[1], 0);
+                if (out.departMedKg != null && out.pleinKg > 0) out.departMedPct = out.departMedKg / out.pleinKg * 100;
+            }
+            out.incompletPart = out.pleinKg > 0 && C.n ? out.incomplets / C.n * 100 : null;
         }
         return out;
     }
@@ -1041,6 +1062,22 @@
         return { spanDays: span, files: L.length, ffDebut: ff0, ffFin: ff1, ffPct: (ff1 / ff0 - 1) * 100, drvDebut: d0, drvFin: d1, drvPct: (d1 / d0 - 1) * 100 };
     }
 
+    /** Horodatages compacts : « t0;d1,d2… » en secondes (écarts), pour tenir dans une cellule Google Sheet. */
+    function encTs(L) {
+        if (!L || !L.length) return '';
+        const sec = L.map(t => Math.round(t / 1000));
+        return sec[0] + ';' + sec.slice(1).map((v, k) => v - sec[k]).join(',');
+    }
+    function decTs(x) {
+        if (Array.isArray(x)) return x;
+        if (typeof x !== 'string' || !x) return [];
+        const [a, b] = x.split(';');
+        let t = Number(a);
+        const out = [t * 1000];
+        if (b) b.split(',').forEach(d => { t += Number(d); out.push(t * 1000); });
+        return out.filter(Number.isFinite);
+    }
+
     /** Réunion d'intervalles [début, fin] (ms), triés et fusionnés. */
     function unionIntervalles(L) {
         const v = (L || []).filter(x => Array.isArray(x) && Number.isFinite(x[0]) && Number.isFinite(x[1]) && x[1] > x[0]).map(x => [x[0], x[1]]).sort((a, b) => a[0] - b[0]);
@@ -1069,7 +1106,7 @@
      */
     function fleetCrossDisturbances(list) {
         const W = TH.CROISE_FENETRE_SEC * 1000;
-        const L = (list || []).filter(x => x && Array.isArray(x.refillTs) && Array.isArray(x.pertTs));
+        const L = (list || []).filter(Boolean).map(x => Object.assign({}, x, { refillTs: decTs(x.refillTs), pertTs: decTs(x.pertTs) }));
         const spans = (x, k) => unionIntervalles(Array.isArray(x[k]) ? x[k] : [[x.tStart, x.tEnd]]); // [] = aucune période connue
         const out = [];
         for (const A of L) {
@@ -1623,36 +1660,40 @@
     }
 
     /**
-     * Horodatages pour les perturbations croisées, avec les périodes où chaque liste est complète :
-     * une trace dont la liste est tronquée n'est connue qu'à partir de son premier événement gardé.
+     * Horodatages pour les perturbations croisées, avec les périodes de marche où chaque liste est complète.
+     * Même règle de date pour toutes les machines : les CROISE_HEURES dernières heures de données (jamais un nombre
+     * d'événements propre à chaque machine, qui donnerait des fenêtres sans recouvrement).
      */
     function listesCroisees(kept, S) {
-        if (!S) return { refillTs: [], pertTs: [], refillSpans: [], pertSpans: [] };
+        if (!S) return { refillTs: '', pertTs: '', refillSpans: [], pertSpans: [] };
         const ok = (kept || []).filter(s => Number.isFinite(s.tStart) && Number.isFinite(s.tEnd));
         const couper = (I, t0) => I.map(x => [Math.max(x[0], t0), x[1]]).filter(x => x[1] > x[0]);
         const R = new Set(), P = new Set(), sR = [], sP = [];
         for (const s of ok) {
             // Temps de marche de la trace (anciennes synthèses sans le champ : toute la durée du fichier)
             const marche = Array.isArray(s.marcheSpans) ? s.marcheSpans : [[s.tStart, s.tEnd]];
-            if (Array.isArray(s.crRefillTs)) {
-                s.crRefillTs.forEach(t => R.add(t));
+            if (s.crRefillTs != null) {
+                decTs(s.crRefillTs).forEach(t => R.add(t));
                 sR.push(...(s.crRefillT0 != null ? couper(marche, s.crRefillT0) : marche));
             } else if (Array.isArray(s.refills) && !s.refills.some(r => r.length > 9)) { // ancienne liste complète
                 s.refills.filter(r => r[4] === 1).forEach(r => R.add(r[0])); sR.push(...marche);
             }
-            if (Array.isArray(s.crPertTs)) {
-                s.crPertTs.forEach(t => P.add(t));
+            if (s.crPertTs != null) {
+                decTs(s.crPertTs).forEach(t => P.add(t));
                 sP.push(...(s.crPertT0 != null ? couper(marche, s.crPertT0) : marche));
             } else if (Array.isArray(s.pertList) && !s.pertList.some(q => q.length > 2)) {
                 s.pertList.filter(q => q[1] === 0 || q[1] === 2).forEach(q => P.add(q[0])); sP.push(...marche);
             }
         }
-        let refillTs = [...R].sort((a, b) => a - b), pertTs = [...P].sort((a, b) => a - b);
         let refillSpans = unionIntervalles(sR), pertSpans = unionIntervalles(sP);
+        const fin = Math.max(...ok.map(s => s.tEnd), -Infinity);
+        const tCr = fin - TH.CROISE_HEURES * 3600000;
+        refillSpans = couper(refillSpans, tCr); pertSpans = couper(pertSpans, tCr);
+        let refillTs = [...R].filter(t => t >= tCr).sort((a, b) => a - b), pertTs = [...P].filter(t => t >= tCr).sort((a, b) => a - b);
         if (refillTs.length > TH.PERT_LISTE_MAX) { refillTs = refillTs.slice(-TH.PERT_LISTE_MAX); refillSpans = couper(refillSpans, refillTs[0]); }
         if (pertTs.length > TH.PERT_LISTE_MAX) { pertTs = pertTs.slice(-TH.PERT_LISTE_MAX); pertSpans = couper(pertSpans, pertTs[0]); }
         const rd = (I) => I.slice(-300).map(x => [Math.round(x[0]), Math.round(x[1])]);
-        return { refillTs, pertTs, refillSpans: rd(refillSpans), pertSpans: rd(pertSpans) };
+        return { refillTs: encTs(refillTs), pertTs: encTs(pertTs), refillSpans: rd(refillSpans), pertSpans: rd(pertSpans) };
     }
 
     function summarizeTube(tubeId, traceSummaries, H, catches) {
@@ -1746,7 +1787,7 @@
         classifyText, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
         analyzeHistory, alarmOcc, buildFindings, priorityScore, healthOf, summarizeTube,
         fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, zeroChecks, evolution, catchSummary, tubeExtras, fileDateKey, sortFilesNewestFirst,
-        refillStats, precisionStats, drvCentile, pertStats, ffTendance, fleetCrossDisturbances, actionPlan
+        encTs, decTs, refillStats, precisionStats, drvCentile, pertStats, ffTendance, fleetCrossDisturbances, actionPlan
     };
     root.KCM = KCM;
     if (typeof module !== 'undefined' && module.exports) module.exports = KCM;
