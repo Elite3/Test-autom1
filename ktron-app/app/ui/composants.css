@@ -410,7 +410,9 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 
 /* Interfaces web des KCM */
 #btn-kcm.sans-lien{color:var(--discret)}
-#ctx-kcm{font-size:var(--second);color:var(--prim);overflow-wrap:anywhere}
+#ctx-kcm,#ctx-collecte{font-size:var(--second);color:var(--prim);overflow-wrap:anywhere}
+#ctx-collecte{background:none;border:0;padding:0;text-align:left;cursor:pointer;text-decoration:underline;font:inherit;font-size:var(--second)}
+#ctx-collecte[hidden]{display:none}
 #kcm-tbody input{width:100%;min-width:0}
 #kcm-tbody tr.actif td{background:var(--select)}
 #kcm-favori{cursor:grab}

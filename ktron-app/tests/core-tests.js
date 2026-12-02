@@ -916,6 +916,37 @@ test('Revue 6 : fusion de traces aux pleins différents, ni incomplet perdu ni i
     assert.equal(K.refillStats(M).incomplets, 0, '42,499 kg est au-dessus de 85 % de 49,884 kg');
 });
 
+test('Horloge du KCM remise à l\'heure en cours de trace : partie d\'avant recalée, constat T1', () => {
+    const vieux = Date.UTC(2025, 2, 18, 7, 19, 14, 238), neuf = Date.UTC(2026, 9, 8, 10, 50, 24, 980);
+    const L = [HDR];
+    for (let k = 0; k < 120; k++) L.push(row(vieux + k * 1000, { nw: 10 - k * 0.01 }));
+    for (let k = 0; k < 120; k++) L.push(row(neuf + k * 1000, { nw: 8.8 - k * 0.01 }));
+    const { p, a } = analyze(L);
+    assert.equal(p.error, null);
+    assert.ok(p.meta.horloge && p.meta.horloge.sauts === 1 && p.meta.horloge.jours > 500, JSON.stringify(p.meta.horloge));
+    assert.equal(p.meta.horloge.debutBrut.slice(0, 19), '2025-03-18 07:19:14');
+    assert.equal(p.rows[119].ts, neuf - 1000, 'dernière ligne d\'avant : 1 s avant la remise à l\'heure');
+    assert.equal(p.rows[0].dateStr.slice(0, 10), '2026-10-08', 'dates affichées recalées');
+    assert.equal(p.rows[0].timeShort, p.rows[0].dateStr.substr(11, 8));
+    assert.ok(p.rows.every((r, i) => !i || r.ts > p.rows[i - 1].ts), 'ordre conservé');
+    const S = a.summary;
+    assert.equal(S.tStart, neuf - 120000);
+    assert.equal(S.horlogeSauts, 1);
+    assert.ok(K.buildFindings(S, null, {}, {}).some(f => f.det === 'T1' && f.sev === 'warn'));
+    // Fusion : les sauts s'additionnent, le plus grand est gardé ; une trace normale n'a pas de T1
+    const normal = analyze([HDR].concat(Array.from({ length: 60 }, (_, k) => row(T0 + k * 1000, {})))).a.summary;
+    assert.equal(normal.horlogeSauts, 0);
+    assert.ok(!K.buildFindings(normal, null, {}, {}).some(f => f.det === 'T1'));
+    const M = K.mergeSummaries([S, normal, S]);
+    assert.equal(M.horlogeSauts, 2);
+    assert.ok(M.horlogeJours > 500);
+    // Un arrêt de 4 jours (fichier ouvert, rien écrit) n'est pas un saut d'horloge
+    const L2 = [HDR];
+    for (let k = 0; k < 30; k++) L2.push(row(T0 + k * 1000, {}));
+    for (let k = 0; k < 30; k++) L2.push(row(T0 + 4 * 86400000 + k * 1000, {}));
+    assert.equal(analyze(L2).p.meta.horloge, undefined);
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {

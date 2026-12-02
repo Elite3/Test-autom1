@@ -507,7 +507,7 @@ function renderExpertFindings() {
     if (!box) return;
     if (!app.rows.length && !curSlot().histAnalysis) {
         const id = app.activeMachineId;
-        box.innerHTML = `<p class="vide">Aucun fichier pour ${id}. Importez un export <span class="mono">Trace_…_LWF.txt</span> ou <span class="mono">History_….txt</span>${GASBridge.isGasEnv() ? ' : il sera rangé dans le dossier Drive de la machine' : ''}. <button class="btn petit" type="button" onclick="promptImportForMachine('${id}')">Importer pour ${id}</button></p>`;
+        box.innerHTML = `<p class="vide">Aucun fichier pour ${id}. Importez un export <span class="mono">Trace_…_LWF.txt</span> ou <span class="mono">History_….txt</span>${GASBridge.isGasEnv() ? ' : il sera rangé dans le dossier Drive de la machine' : ''}. <button class="btn petit" type="button" onclick="promptImportForMachine('${id}')">Importer pour ${id}</button>${lienKcm(id) ? ` <button class="btn petit" type="button" onclick="collecterDepuisKcm('${id}')">Collecter depuis le KCM</button>` : ''}</p>`;
         return;
     }
     box.innerHTML = app.findings.map(f => {
@@ -1269,7 +1269,7 @@ async function loadActiveTrace(idx, skipDiag, tok) {
     $('meta-badge-source').textContent = item.demo ? `Démonstration${app.demoCas && app.demoCas[app.activeMachineId] ? ' : ' + app.demoCas[app.activeMachineId] : ''}` : (item.driveId ? 'Fichier lu sur Google Drive' : 'Fichier local, non enregistré');
     const r0 = app.rows[0], r1 = app.rows[app.rows.length - 1];
     const m = app.meta;
-    $('trace-period-label').textContent = `${item.name} : du ${r0.dateStr.slice(0, 19)} au ${r1.dateStr.slice(0, 19)} (${KCM.fmtDuration((r1.ts - r0.ts) / 1000)}, ${nb(app.rows.length, 'point')}) ; SN ${m.sn}, logiciel ${m.sw}, appareil ${m.dev}`;
+    $('trace-period-label').textContent = `${item.name} : du ${r0.dateStr.slice(0, 19)} au ${r1.dateStr.slice(0, 19)} (${KCM.fmtDuration((r1.ts - r0.ts) / 1000)}, ${nb(app.rows.length, 'point')}) ; SN ${m.sn}, logiciel ${m.sw}, appareil ${m.dev}${m.horloge ? ` ; horloge du KCM remise à l'heure en cours de fichier (début brut ${m.horloge.debutBrut.slice(0, 16)}, ${nb(m.horloge.lignes, 'ligne recalée', 'lignes recalées')})` : ''}`;
     app.cursorIdx = Math.min(20, app.rows.length - 1);
     majContexte();
     if (!skipDiag) { refreshTubeSummary(slot); refreshActiveDiagnostics(); renderVirtualTree(); renderFleetUI(); }
@@ -1402,7 +1402,7 @@ async function confirmUpload() {
 /** Intègre les fichiers dans les machines (+ dépôt Drive optionnel), puis relance l'analyse. */
 async function commitCandidates(files, uploadToDrive) {
     const touched = new Set();
-    let nT = 0, nH = 0, nS = 0, up = 0, dup = 0, upErr = 0;
+    let nT = 0, nH = 0, nS = 0, up = 0, dup = 0, maj = 0, upErr = 0;
     const useSub = $('upload-subfolder-chk') && $('upload-subfolder-chk').checked;
     busy.start('Intégration des fichiers…');
     try {
@@ -1441,7 +1441,7 @@ async function commitCandidates(files, uploadToDrive) {
                 busy.set(`Envoi vers Drive ${i + 1} sur ${files.length} : ${c.name} dans ${slot.id}`, ((i + 1) / files.length) * 100);
                 try {
                     const res = await uploadItemToDrive(slot, item, useSub);
-                    if (res.status === 'duplicate') dup++; else up++;
+                    if (res.status === 'duplicate') dup++; else if (res.status === 'updated') maj++; else up++;
                     // Même nom, contenu différent : Drive garde les deux versions, la précédente reste listée
                     if (res.status === 'renamed' && c.replaced && c.replaced.driveId && c.replaced.driveId !== res.id) {
                         const list = c.kind === 'trace' ? slot.traces : slot.histories;
@@ -1470,7 +1470,7 @@ async function commitCandidates(files, uploadToDrive) {
     renderFleetUI();
     const parts = [nT ? nb(nT, 'trace') : '', nH ? nb(nH, 'History', 'History') : '', nS ? nb(nS, 'capture') : ''].filter(Boolean).join(', ');
     showToast(`${arr.join(', ')} : ${parts || 'aucun fichier'} importé${nT + nH + nS > 1 ? 's' : ''}` +
-        (uploadToDrive ? `. Drive : ${nb(up, 'fichier envoyé', 'fichiers envoyés', 'aucun fichier envoyé')}${dup ? `, ${nb(dup, 'déjà présent', 'déjà présents')}` : ''}${upErr ? `, ${nb(upErr, 'échec')}` : ''}` : ''), upErr > 0);
+        (uploadToDrive ? `. Drive : ${nb(up, 'fichier envoyé', 'fichiers envoyés', 'aucun fichier envoyé')}${maj ? `, ${nb(maj, 'mis à jour', 'mis à jour')}` : ''}${dup ? `, ${nb(dup, 'déjà présent', 'déjà présents')}` : ''}${upErr ? `, ${nb(upErr, 'échec')}` : ''}` : ''), upErr > 0);
 }
 
 /** Dépose un fichier (Trace, History, capture) dans le dossier Drive de la machine. */
@@ -1524,11 +1524,16 @@ function machinesACollecter(seuil, maintenant) {
     const t0 = (maintenant || new Date()).getTime();
     return MACHINE_IDS.map(id => {
         const m = app.fleet[id];
-        const cles = [...m.traces, ...m.histories].filter(f => !f.demo).map(f => KCM.fileDateKey(f.name)).filter(Boolean).sort();
-        if (!cles.length) return null;
-        const k = cles[cles.length - 1];
-        const d = new Date(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8));
-        const jours = Math.floor((t0 - d.getTime()) / 86400000);
+        // Date du fichier : fin réelle des données d'une trace si elle est connue (le nom peut porter une date
+        // fausse quand l'horloge du KCM n'était pas à l'heure), sinon la date du nom
+        const dates = [...m.traces, ...m.histories].filter(f => !f.demo).map(f => {
+            const k = KCM.fileDateKey(f.name);
+            const dn = k ? new Date(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8)).getTime() : NaN;
+            const fin = f.summary && Number.isFinite(f.summary.tEnd) ? f.summary.tEnd + new Date(f.summary.tEnd).getTimezoneOffset() * 60000 : NaN;
+            return Math.max(Number.isFinite(dn) ? dn : -Infinity, Number.isFinite(fin) ? fin : -Infinity);
+        }).filter(Number.isFinite);
+        if (!dates.length) return null;
+        const jours = Math.floor((t0 - Math.max(...dates)) / 86400000);
         return jours > seuil ? { id, jours } : null;
     }).filter(Boolean);
 }
@@ -1552,7 +1557,9 @@ function renderFleetUI() {
     const bc = $('fleet-collecte');
     if (bc) {
         bc.hidden = !anciennes.length;
-        bc.textContent = anciennes.length ? `À collecter : ${anciennes.map(x => `${x.id} (${nb(x.jours, 'jour', 'jours')})`).join(', ')}. Dernier fichier importé il y a plus de 7 jours : sans l'option de traçabilité étendue, le KCM n'en garde qu'environ 7, les plus anciens sont perdus.` : '';
+        bc.innerHTML = anciennes.length ? `À collecter : ${anciennes.map(x => lienKcm(x.id)
+            ? `<button class="btn petit" type="button" onclick="collecterDepuisKcm('${x.id}')" title="Ouvrir la page du KCM de ${x.id} pour collecter ses fichiers">${x.id} (${nb(x.jours, 'jour', 'jours')})</button>`
+            : `${x.id} (${nb(x.jours, 'jour', 'jours')})`).join(' ')}. Dernières données de plus de 7 jours : sans l'option de traçabilité étendue, le KCM ne garde qu'environ 7 jours, les plus anciens sont perdus.` : '';
     }
 
     const headerSel = $('header-machine-select');

@@ -56,7 +56,7 @@ const APPARENCES = [
         }
       }
       // Tiroir des interfaces KCM (tableau dans un conteneur à marges internes)
-      await page.evaluate(() => ouvrirLiensKcm('E01')); await page.waitForTimeout(250);
+      await page.evaluate(() => { if (!GASBridge.isGasEnv()) stock.ecrire('ktron:kcmLinks', JSON.stringify(Object.fromEntries(MACHINE_IDS.map((id, i) => [id, 'http://192.168.117.' + (150 + i) + '/dir.cgi'])))); ouvrirLiensKcm('E01'); }); await page.waitForTimeout(250);
       const t = await page.evaluate(() => { const d = document.getElementById('kcm-modal'); return { de: d.scrollWidth - d.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth }; });
       if (t.de > 1 || t.page > 1) pb.push({ w, grand: tag, m: '-', v: 'tiroir-kcm', quoi: 'kcm-modal', de: Math.max(t.de, t.page) });
       await page.close();

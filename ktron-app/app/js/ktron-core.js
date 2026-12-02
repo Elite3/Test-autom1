@@ -3,13 +3,14 @@
 
     // Version de l'algorithme : toute modification des calculs DOIT l'incrémenter
     // (invalide les synthèses mises en cache dans la Google Sheet).
-    const ANALYSIS_VERSION = 13;
+    const ANALYSIS_VERSION = 14;
 
     // ------------------------------------------------------------------
     // Seuils (spec §4) - centralisés pour réglage terrain
     // ------------------------------------------------------------------
     const TH = {
         GAP_SEC: 25,              // au-delà : saut temporel (gap), pas d'intégration
+        HORLOGE_SAUT_JOURS: 30,   // saut en avant plus grand dans un même fichier : horloge du KCM remise à l'heure
         SEG_MIN_SEC: 45,          // D1 : durée mini segment gravimétrique pur
         SEG_MIN_KG: 0.03,         // D1 : perte de poids mini pour calculer R²
         R2_MIN: 0.990,            // D1 : linéarité NetWeight vs ∫DriveCommand
@@ -306,6 +307,9 @@
             r.SALR = idx.SALR >= 0 ? bit((cols[idx.SALR] || '').trim()) : 0;
             rows.push(r);
         }
+        // Horloge du KCM remise à l'heure pendant l'enregistrement (ex. démarrage au 18/03/2025 puis mise à l'heure
+        // au 08/10/2026) : la partie d'avant le saut est recalée juste avant la partie à l'heure.
+        recalerHorloge(rows, out.meta);
         // Fichier non trié (concaténation d'exports) : tri stable par horodatage
         if (out.stats.unsorted > 0) {
             rows.sort((a, b) => a.ts - b.ts);
@@ -314,6 +318,32 @@
         if (rows.length < 3) { out.error = 'Moins de 3 lignes de données valides'; return out; }
         computeSlidingDepesage(rows);
         return out;
+    }
+
+    function fmtTsUtc(ts) {
+        const d = new Date(ts), p = (n, l) => String(n).padStart(l || 2, '0');
+        return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}.${p(d.getUTCMilliseconds(), 3)}`;
+    }
+    /**
+     * Sauts d'horloge en avant de plus de HORLOGE_SAUT_JOURS dans l'ordre du fichier : les lignes d'avant chaque saut
+     * sont décalées pour finir 1 s avant la première ligne d'après. Un doseur ne garde pas un fichier ouvert un mois
+     * sans écrire : un tel saut est une remise à l'heure (horloge repartie d'une date ancienne au démarrage).
+     */
+    function recalerHorloge(rows, meta) {
+        const seuil = TH.HORLOGE_SAUT_JOURS * 86400000, pas = 1000;
+        let C = 0, sauts = 0, joursMax = 0, decalees = 0;
+        for (let i = rows.length - 1; i >= 1; i--) {
+            const dt = rows[i].ts - rows[i - 1].ts;
+            if (C) { rows[i].ts += C; decalees++; }
+            if (dt > seuil) { C += dt - pas; sauts++; joursMax = Math.max(joursMax, dt / 86400000); }
+        }
+        if (!sauts) return;
+        if (rows.length) { rows[0].ts += C; decalees++; }
+        meta.horloge = { sauts, jours: Math.round(joursMax * 10) / 10, lignes: decalees, debutBrut: rows[0].dateStr };
+        for (const r of rows) {
+            const ds = fmtTsUtc(r.ts);
+            if (ds.slice(0, 19) !== r.dateStr.slice(0, 19)) { r.dateStr = ds; r.timeShort = ds.substr(11, 8); }
+        }
     }
 
     /** Dépesage glissant 30 s : −ΔNetWeight/Δt (kg/h), hors REFIL et hors gap */
@@ -473,7 +503,7 @@
             ffSum: 0, ffCnt: 0, ffMin: Infinity, ffMax: -Infinity, ffLast: NaN,
             stops: 0, microStops: 0, restarts: 0, ffDropMaxPct: 0, ffDropCount: 0, gainMinAfterRestart: Infinity,
             pertEdges: 0, pert200: 0, maxPert: 0, refils: 0, refilKgSum: 0, salrEdges: 0,
-            nwNegEpisodes: 0, nwMin: Infinity,
+            nwNegEpisodes: 0, nwMin: Infinity, horlogeSauts: 0, horlogeJours: 0,
             segCount: 0, lostKg: 0, intKg: 0, r2Min: NaN, r2Bad: 0,
             stopWinCount: 0, noiseMaxG: NaN, noiseMedG: NaN, driftMaxGmin: NaN, driftWinCount: 0,
             stopWins: [], stopWinsTrunc: false, // [début (ms), durée (s), poids moyen (kg), σ (g), pente (g/min) | null]
@@ -497,6 +527,7 @@
         S.files = 1; S.pts = rows.length;
         S.tStart = rows[0].ts; S.tEnd = rows[rows.length - 1].ts;
         if (meta) { S.sn = meta.sn; S.sw = meta.sw; S.dev = meta.dev; S.ver = meta.ver; }
+        if (meta && meta.horloge) { S.horlogeSauts = meta.horloge.sauts; S.horlogeJours = meta.horloge.jours; }
 
         const refs = res.refs;
         const ev = res.events;
@@ -875,9 +906,9 @@
         valid.sort((a, b) => (a.tStart || 0) - (b.tStart || 0));
         const sumKeys = ['files', 'pts', 'runSec', 'gravSec', 'stopSec', 'gapCount', 'gapSec', 'drvSum', 'drvCnt', 'drvLowSec', 'drvHighSec', 'spSum', 'spCnt', 'ffSum', 'ffCnt',
             'stops', 'microStops', 'restarts', 'ffDropCount', 'pertEdges', 'pert200', 'refils', 'refilKgSum', 'salrEdges', 'nwNegEpisodes', 'segCount', 'lostKg', 'intKg', 'r2Bad', 'stopWinCount', 'driftWinCount',
-            'refilSec', 'precN', 'precSum', 'precSq', 'blocEpisodes', 'blocSec', 'refilsMarche', 'apresCouvSec'];
+            'refilSec', 'precN', 'precSum', 'precSq', 'blocEpisodes', 'blocSec', 'refilsMarche', 'apresCouvSec', 'horlogeSauts'];
         const minKeys = ['tStart', 'drvMin', 'spMin', 'ffMin', 'gainMinAfterRestart', 'nwMin', 'r2Min'];
-        const maxKeys = ['tEnd', 'drvMax', 'spMax', 'ffMax', 'loadMax', 'ffDropMaxPct', 'maxPert', 'noiseMaxG'];
+        const maxKeys = ['tEnd', 'drvMax', 'spMax', 'ffMax', 'loadMax', 'ffDropMaxPct', 'maxPert', 'noiseMaxG', 'horlogeJours'];
         const noiseMeds = [];
         for (const s of valid) {
             sumKeys.forEach(k => { T[k] += (s[k] || 0); });
@@ -1569,6 +1600,12 @@
                     `De ${f(FT.ffDebut, 1)} à ${f(FT.ffFin, 1)} kg/h, commande ${FT.drvPct >= 0 ? '+' : ''}${f(FT.drvPct, 1)} % : produit plus dense (nouveau lot, fournisseur) ou vis nettoyée.`,
                     'Rapprocher la date du changement des lots de matière ; refaire une calibration FF si le produit a changé.', null, false);
             }
+        }
+        // ---- T1 : horloge du KCM remise à l'heure en cours de trace
+        if (hasTrace && S.horlogeSauts > 0) {
+            add('warn', 'T1', `Horloge du KCM remise à l'heure en cours d'enregistrement (saut de ${f(S.horlogeJours, 0)} jours)`,
+                `${nb(S.horlogeSauts, 'saut', 'sauts')} d'horloge dans les traces : le KCM a démarré avec une date ancienne puis a été remis à l'heure. Les lignes d'avant le saut ont été recalées juste avant la remise à l'heure (heure approchée). Les noms de fichiers créés avant la remise à l'heure portent une date fausse.`,
+                'Vérifier la date et l\'heure du KCM après chaque coupure de courant, et la synchronisation de l\'heure par l\'automate ; si l\'horloge repart d\'une date ancienne à chaque démarrage, faire contrôler la pile de sauvegarde par Coperion.', null, false);
         }
         if (hasHist) {
             const stopIn = Object.entries(H.stoppedBy).filter(([k]) => /^5\b|stop input/i.test(k)).reduce((a, [, v]) => a + v, 0);

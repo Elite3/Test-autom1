@@ -42,7 +42,7 @@ function check(name, cond, detail) {
     }
 
     // --------------------------------------------------------------
-    console.log('\n[B] Re-import of a MODIFIED file with the same name (server answers "renamed")');
+    console.log('\n[B] Re-import of a GROWN file with the same name (server answers "updated": old version trashed, replaced)');
     {
       const env = createGasEnv();
       const S1 = await openSession(browser, env, 'B1');
@@ -54,17 +54,26 @@ function check(name, cond, detail) {
       await importFiles(S1.page, [mod], 'E07');
       const ups = S1.logs.serverCalls.filter(c => c.fn === 'uploadFileToTube').map(c => c.status);
       const e07 = env.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'E07']);
-      const driveNames = env.drive.listChildren(e07.id).map(r => r.name).sort();
+      const driveNames = env.drive.listChildren(e07.id).filter(r => !r.trashed).map(r => r.name).sort();
+      const trashed = env.drive.listChildren(e07.id).filter(r => r.trashed).length;
       const uiNames = await S1.page.evaluate(() => app.fleet.E07.traces.map(t => t.name).sort());
-      console.log('    statuses', ups, 'drive', driveNames, 'ui', uiNames);
-      check('Server kept both versions (created, renamed)', ups.join() === 'created,renamed' && driveNames.length === 2, { ups, driveNames });
-      check('UI shows both Drive files of E07 in the same session', uiNames.length === 2, { uiNames, driveNames });
+      console.log('    statuses', ups, 'drive', driveNames, 'trashed', trashed, 'ui', uiNames);
+      check('Server replaced the grown file (created, updated) : one live file, old one in the trash', ups.join() === 'created,updated' && driveNames.length === 1 && trashed === 1, { ups, driveNames, trashed });
+      check('UI shows a single E07 trace in the same session', uiNames.length === 1, { uiNames, driveNames });
+      check('Index (DriveApp fallback) ignores the trashed version', env.call('getFleetIndexFromDrive').E07.traces.length === 1);
       await S1.page.waitForTimeout(300);
       const book = env.sheets.books.get(env.props.SHEET_ID);
       const sigSaved = String(book.getSheetByName('Machines').getRange(2, 2).getValue());
       const S2 = await openSession(browser, env, 'B2');
       const st = await S2.page.evaluate(() => ({ stale: app.fleet.E07.summaryStale, sig: tubeSignature(app.fleet.E07) }));
-      check('Tube summary saved after the rename is still valid after reload', !st.stale, { sigSaved, sigAfterReload: st.sig });
+      check('Tube summary saved after the update is still valid after reload', !st.stale, { sigSaved, sigAfterReload: st.sig });
+      // Contenu différent qui n'est pas un ajout en fin de fichier : les deux versions sont gardées (renamed)
+      const mod2 = path.join(dir, 'x', path.basename(SAMPLES[0])); fs.mkdirSync(path.dirname(mod2), { recursive: true });
+      fs.writeFileSync(mod2, txt.replace(/\t0\.0+\t/, '\t0.5\t'), 'latin1');
+      await importFiles(S1.page, [mod2], 'E07');
+      const ups2 = S1.logs.serverCalls.filter(c => c.fn === 'uploadFileToTube').map(c => c.status);
+      const live2 = env.drive.listChildren(e07.id).filter(r => !r.trashed).map(r => r.name).sort();
+      check('Different content (not appended) : both versions kept (renamed)', ups2[2] === 'renamed' && live2.length === 2, { ups2, live2 });
       await S1.context.close(); await S2.context.close();
     }
 

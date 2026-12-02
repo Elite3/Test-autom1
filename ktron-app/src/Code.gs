@@ -325,10 +325,11 @@ function listChildren_(folderId) {
   var it = folder.getFiles();
   while (it.hasNext()) {
     var f = it.next();
+    if (f.isTrashed()) continue; // DriveApp liste aussi les éléments mis à la corbeille
     out.files.push({ id: f.getId(), name: f.getName(), size: f.getSize(), updated: f.getLastUpdated().getTime(), mimeType: f.getMimeType(), md5: '' });
   }
   var sub = folder.getFolders();
-  while (sub.hasNext()) { var d = sub.next(); out.folders.push({ id: d.getId(), name: d.getName() }); }
+  while (sub.hasNext()) { var d = sub.next(); if (!d.isTrashed()) out.folders.push({ id: d.getId(), name: d.getName() }); }
   return out;
 }
 
@@ -480,6 +481,13 @@ function listTubeFiles_(folderId, depth, acc) {
   return acc;
 }
 
+/** Vrai si les octets a sont exactement le début des octets b. */
+function isPrefix_(a, b) {
+  if (a.length > b.length) return false;
+  for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 function md5Hex_(bytes) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes).map(function (b) {
     var h = (b & 0xff).toString(16);
@@ -495,8 +503,10 @@ function escapeRe_(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * @param {string} fileName nom d'origine (Trace_2026…_LWF.txt, History_2026….txt, capture…)
  * @param {{enc:string, data:string}} payload  'gzip-b64' (texte compressé) ou 'b64' (brut)
  * @param {{mimeType?:string, sn?:string, kind?:string, subFolder?:string}} meta
- * @return {{status:'created'|'duplicate'|'renamed', id, name, url, tube}}
+ * @return {{status:'created'|'duplicate'|'renamed'|'updated', id, name, url, tube}}
  *   - duplicate : un fichier au contenu IDENTIQUE (même MD5) existe déjà sous ce nom ou « nom__k » : rien n'est écrit
+ *   - updated   : le fichier a grossi (History ou Trace en cours d'écriture, collecté à nouveau) : l'ancienne version,
+ *                 début exact du nouveau contenu, est mise à la corbeille et remplacée sous le même nom
  *   - renamed   : même nom mais contenu différent -> enregistré sous « nom__k.ext » (première valeur libre)
  */
 function uploadFileToTube(tubeId, fileName, payload, meta) {
@@ -543,6 +553,21 @@ function uploadFileToTube(tubeId, fileName, payload, meta) {
         if (meta.sn) saveSn_(meta.sn, tube);
         return { status: 'duplicate', id: f.id, name: f.name, url: 'https://drive.google.com/file/d/' + f.id + '/view', tube: tube };
       }
+    }
+    // Fichier qui a grossi depuis la dernière collecte : on remplace l'ancienne version au lieu d'ajouter « nom__2 »
+    for (var g = 0; g < family.length; g++) {
+      var o = family[g];
+      if (!(o.size > 0 && o.size < size)) continue;
+      var oldFile = DriveApp.getFileById(o.id), oldBytes;
+      try { oldBytes = oldFile.getBlob().getBytes(); } catch (e) { continue; }
+      if (!isPrefix_(oldBytes, content)) continue;
+      var dossier = null;
+      try { var par = oldFile.getParents(); if (par.hasNext()) dossier = par.next(); } catch (e) { dossier = null; }
+      try { oldFile.setTrashed(true); } catch (e) { break; } // pas le droit de supprimer : on garde les deux versions
+      blob.setName(o.name);
+      var nf = (dossier || getSubFolder_(tubeFolder, sub)).createFile(blob);
+      if (meta.sn) saveSn_(meta.sn, tube);
+      return { status: 'updated', id: nf.getId(), name: o.name, url: nf.getUrl(), tube: tube, size: size, updated: nf.getLastUpdated().getTime(), replacedId: o.id };
     }
     var status = 'created';
     var taken = {};

@@ -54,7 +54,7 @@
       <a href="#journal" data-vue="events" id="mtab-events"><svg class="ico" aria-hidden="true"><use href="#i-journal"/></svg>Journal<span class="compte" id="badge-hist-count" title="Fichiers History">0</span></a>
       <a href="#captures" data-vue="screens" id="mtab-screens"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>Captures<span class="compte" id="badge-screen-count">0</span></a>
     </div>
-    <div class="contexte"><small>Machine en cours</small><b id="ctx-machine">E01 · zone 1</b><small id="ctx-sn">N° de série inconnu</small><a id="ctx-kcm" href="#" target="_blank" rel="noopener noreferrer" onclick="return clicInterfaceKcm(event)">Ajouter l'adresse du KCM</a></div>
+    <div class="contexte"><small>Machine en cours</small><b id="ctx-machine">E01 · zone 1</b><small id="ctx-sn">N° de série inconnu</small><a id="ctx-kcm" href="#" target="_blank" rel="noopener noreferrer" onclick="return clicInterfaceKcm(event)">Ajouter l'adresse du KCM</a><button class="lien" id="ctx-collecte" type="button" onclick="collecterDepuisKcm()" hidden>Collecter les fichiers du KCM</button></div>
     <div class="pied-lateral"><p class="etat-systeme attente" id="etat-systeme">Fichiers lus sur cet appareil, rien n'est enregistré</p></div>
   </nav>
 
@@ -500,16 +500,17 @@
   <header><h2 id="t-kcm" class="titre-aide">Interfaces web des KCM<button class="aide" type="button" data-aide="liens-kcm">?</button></h2><button class="btn discret" type="button" onclick="fermerLiensKcm()">Fermer</button></header>
   <p class="attenue">Adresse de la page web de chaque contrôleur sur le réseau de l'usine, par exemple <span class="mono">192.168.1.20</span> ou <span class="mono">http://192.168.1.20/dir.cgi</span>. Le bouton <svg class="ico" aria-hidden="true"><use href="#i-kcm"/></svg> de la barre du haut ouvre alors celle de la machine affichée. <span id="kcm-droits"></span></p>
   <table class="tableau empilable">
-    <thead><tr><th scope="col">Machine</th><th scope="col">Adresse</th><th scope="col">Ouvrir</th></tr></thead>
+    <thead><tr><th scope="col">Machine</th><th scope="col">Adresse</th><th scope="col">Ouvrir</th><th scope="col">Fichiers</th></tr></thead>
     <tbody id="kcm-tbody"></tbody>
   </table>
   <div class="rang"><button class="btn prim" type="button" id="btn-kcm-save" onclick="enregistrerLiensKcm()">Enregistrer les adresses</button></div>
-  <h3 class="titre-aide">Récupérer les fichiers depuis le KCM<button class="aide" type="button" data-aide="favori-kcm">?</button></h3>
+  <h3 class="titre-aide">Collecter les fichiers depuis le KCM<button class="aide" type="button" data-aide="favori-kcm">?</button></h3>
   <ol class="etapes-partage">
-    <li>Glissez ce bouton dans la barre de favoris du navigateur : <a class="btn" id="kcm-favori" href="#" onclick="event.preventDefault(); showToast('Glissez ce bouton dans la barre de favoris, puis utilisez-le sur la page du KCM.')">Récupérer les fichiers KCM</a></li>
-    <li>Ouvrez l'interface du KCM (liste des fichiers <span class="mono">dir.cgi</span>), puis cliquez sur ce favori : il reconnaît la machine (adresse ou n° de série), et télécharge les derniers Trace et History sous la forme <span class="mono">E05__Trace_….txt</span>.</li>
-    <li>Revenez ici : <b>Importer des fichiers</b>, sélectionnez-les dans Téléchargements. La machine est reconnue toute seule.</li>
+    <li>Une seule fois : glissez ce bouton dans la barre de favoris du navigateur (clic maintenu, puis glisser) : <a class="btn" id="kcm-favori" href="#" onclick="event.preventDefault(); showToast('Ce bouton ne fait rien ici : glissez-le dans la barre de favoris, puis utilisez le favori dans la page du KCM.', true)">Récupérer les fichiers KCM</a></li>
+    <li>Cliquez sur <b>Collecter</b> pour la machine (tableau ci-dessus, menu latéral ou bandeau « À collecter ») : la page des fichiers du KCM s'ouvre dans un nouvel onglet.</li>
+    <li>Dans cet onglet, cliquez sur le favori. Il lit les dossiers <span class="mono">Log</span> et <span class="mono">Log/Trace</span>, ne prend que les fichiers nouveaux ou en cours d'écriture, et les envoie ici : ils sont rangés dans Drive, sans doublon.</li>
   </ol>
+  <p class="attenue">Page du KCM ouverte à la main (sans passer par Collecter) : le favori télécharge un seul fichier <span class="mono">E05_KCM_….zip</span>, à importer avec <b>Importer des fichiers</b>. S'il ne trouve rien, il télécharge <span class="mono">kcm-diagnostic.txt</span> : envoyez-le pour adapter le favori.</p>
   <div class="rang"><button class="btn discret" type="button" onclick="copierFavoriKcm()">Copier le code du favori</button><span class="attenue">Recréez le favori après avoir ajouté des adresses : il les contient.</span></div>
 </aside>
 
