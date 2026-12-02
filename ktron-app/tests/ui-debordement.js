@@ -8,7 +8,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 const HTML = 'file://' + path.join(__dirname, '..', 'src', 'index.html');
 const LARGEURS = [390, 768, 1024, 1280, 1366, 1536, 1920];
-const VUES = ['fleet', 'diag', 'oscillo', 'depesage', 'events', 'screens'];
+const VUES = ['fleet', 'diag', 'oscillo', 'remplissages', 'depesage', 'events', 'screens'];
 const MACHINES = ['E01', 'E07', 'E12', 'E15', 'E22', 'E30'];
 // Réglages d'apparence (préréglages du kit) : défaut, puis les dispositions « menu en haut » en police large / tactile
 const APPARENCES = [

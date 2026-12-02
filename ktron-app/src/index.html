@@ -534,6 +534,14 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 .tableau.empilable.empile td.mono,.tableau.empilable.empile td.num{white-space:normal}
 @container (max-width:440px){.tableau.empilable td.mono,.tableau.empilable td.num{white-space:normal}}
 @media (max-width:600px){.tableau.empilable td.mono,.tableau.empilable td.num{white-space:normal}}
+
+/* Plan d'intervention et perturbations croisées */
+.plan,.croise{list-style:none;margin:0;padding:0}
+.plan li,.croise li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px var(--esp);align-items:start;padding:8px 12px;border-bottom:1px solid color-mix(in srgb,var(--bord) 60%,transparent)}
+.croise li{grid-template-columns:auto minmax(0,1fr);padding:6px 0}
+.plan li:last-child,.croise li:last-child{border-bottom:0}
+.plan li>span:nth-child(2),.croise li>span{overflow-wrap:anywhere}
+@media (max-width:520px){.plan li{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -553,6 +561,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
   <symbol id="i-relire" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
   <symbol id="i-reglage" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 4v6M8 14v6"/></symbol>
   <symbol id="i-kcm" viewBox="0 0 24 24"><path d="M3 5h12M3 5v11h18v-4M8 20h8M12 16v4M15 3h6v6M21 3l-8 8"/></symbol>
+  <symbol id="i-remplir" viewBox="0 0 24 24"><path d="M9 3h6M12 3v5M5 8h14l-2 13H7zM6 13h12"/></symbol>
   <symbol id="i-rapport" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></symbol>
 </svg>
 
@@ -573,6 +582,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
     <div class="nav">
       <a href="#diagnostic" data-vue="diag" id="mtab-diag" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#i-diag"/></svg>Diagnostic<span class="compte" id="badge-anom-count" title="Constats à traiter">0</span></a>
       <a href="#oscilloscope" data-vue="oscillo" id="mtab-oscillo"><svg class="ico" aria-hidden="true"><use href="#i-osc"/></svg>Oscilloscope</a>
+      <a href="#remplissages" data-vue="remplissages" id="mtab-remplissages"><svg class="ico" aria-hidden="true"><use href="#i-remplir"/></svg>Remplissages</a>
       <a href="#metrologie" data-vue="depesage" id="mtab-depesage"><svg class="ico" aria-hidden="true"><use href="#i-balance"/></svg>Métrologie balance</a>
       <a href="#journal" data-vue="events" id="mtab-events"><svg class="ico" aria-hidden="true"><use href="#i-journal"/></svg>Journal<span class="compte" id="badge-hist-count" title="Fichiers History">0</span></a>
       <a href="#captures" data-vue="screens" id="mtab-screens"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>Captures<span class="compte" id="badge-screen-count">0</span></a>
@@ -646,6 +656,18 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
           <div class="corps"><p id="ff-fleet-box" class="attenue"></p></div>
         </section>
 
+        <section class="carte" aria-labelledby="t-rempl-parc">
+          <header><span class="titre-aide"><h2 id="t-rempl-parc">Remplissages et régulation</h2><button class="aide" type="button" data-aide="rempl-parc">?</button></span><span class="attenue">Recommandations Coperion, toutes traces de chaque machine</span></header>
+          <table class="tableau empilable">
+            <thead><tr><th>Machine</th><th class="num">Remplissages / h</th><th class="num">Durée médiane</th><th class="num">Départ</th><th class="num">Incomplets</th><th class="num">Retour consigne</th><th class="num">Précision 2σ</th><th class="num">Commande P95</th><th class="num">Feed factor</th></tr></thead>
+            <tbody id="rempl-parc-tbody"></tbody>
+          </table>
+          <div class="corps">
+            <span class="titre-aide"><h3>Perturbations croisées</h3><button class="aide" type="button" data-aide="croise">?</button></span>
+            <div id="croise-box"></div>
+          </div>
+        </section>
+
         <section class="carte" aria-labelledby="t-comp">
           <header><span class="titre-aide"><h2 id="t-comp">Comparatif des machines</h2><button class="aide" type="button" data-aide="comparatif">?</button></span><span class="attenue">Toutes les traces de chaque machine agrégées</span></header>
           <div class="defile">
@@ -676,6 +698,10 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         </dl>
         <div class="travail">
           <div class="colonne">
+            <section class="groupe" aria-labelledby="t-plan" id="plan-section" hidden>
+              <header><span class="titre-aide"><h2 id="t-plan">Plan d'intervention</h2><button class="aide" type="button" data-aide="plan">?</button></span><span class="compteur" id="plan-count"></span></header>
+              <ol class="plan" id="plan-box"></ol>
+            </section>
             <section class="groupe" aria-labelledby="t-constats">
               <header><span class="titre-aide"><h2 id="t-constats">Constats</h2><button class="aide" type="button" data-aide="constats">?</button></span><span class="compteur" id="findings-count"></span></header>
               <div id="expert-findings-grid"></div>
@@ -750,6 +776,47 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
               </dl>
             </div>
           </section>
+        </div>
+      </div>
+
+      <!-- ================= Remplissages ================= -->
+      <div id="view-remplissages" class="vue" hidden>
+        <div class="entete-page">
+          <div>
+            <span class="titre-aide"><h1>Remplissages et régulation <span id="rem-title-exx">E01</span></h1><button class="aide" type="button" data-aide="remplissages">?</button></span>
+            <p class="resume" id="rempl-resume">Aucune trace chargée</p>
+          </div>
+        </div>
+        <dl class="mesures">
+          <div><dt>Remplissages par heure <button class="aide" type="button" data-aide="rk-perh">?</button></dt><dd id="rk-perh">-</dd><small id="rk-perh-sub">pas de trace</small></div>
+          <div><dt>Durée d'un remplissage <button class="aide" type="button" data-aide="rk-dur">?</button></dt><dd id="rk-dur">-</dd><small id="rk-dur-sub">pas de trace</small></div>
+          <div><dt>Niveau au départ <button class="aide" type="button" data-aide="rk-depart">?</button></dt><dd id="rk-depart">-</dd><small id="rk-depart-sub">pas de trace</small></div>
+          <div><dt>Retour à la consigne <button class="aide" type="button" data-aide="rk-retour">?</button></dt><dd id="rk-retour">-</dd><small id="rk-retour-sub">pas de trace</small></div>
+          <div><dt>Précision 2σ <button class="aide" type="button" data-aide="rk-prec">?</button></dt><dd id="rk-prec">-</dd><small id="rk-prec-sub">pas de trace</small></div>
+          <div><dt>Marge moteur (P95) <button class="aide" type="button" data-aide="rk-p95">?</button></dt><dd id="rk-p95">-</dd><small id="rk-p95-sub">pas de trace</small></div>
+        </dl>
+        <div class="travail">
+          <div class="colonne">
+            <section class="carte" aria-labelledby="t-rempl-courbe">
+              <header><span class="titre-aide"><h2 id="t-rempl-courbe">Durée et niveau de départ</h2><button class="aide" type="button" data-aide="rempl-courbe">?</button></span>
+                <span class="legende"><span class="s-cours"><i></i>Durée (s)</span><span class="s-texte"><i></i>Départ, % du plein (axe droit)</span></span></header>
+              <div class="corps"><div class="courbe basse"><canvas id="canvas-rempl" aria-label="Durée de chaque remplissage et niveau de la trémie au départ"></canvas></div></div>
+            </section>
+            <section class="carte" aria-labelledby="t-rempl-cycles">
+              <header><span class="titre-aide"><h2 id="t-rempl-cycles">Cycles de remplissage</h2><button class="aide" type="button" data-aide="rempl-cycles">?</button></span><span class="attenue" id="rempl-count"></span></header>
+              <table class="tableau empilable">
+                <thead><tr><th>Début</th><th class="num">Durée</th><th class="num">Poids</th><th class="num">Retour consigne</th><th class="num">Écart débit après</th><th class="num">Saut de commande</th><th class="num">Poids qui remonte</th><th>État</th><th></th></tr></thead>
+                <tbody id="rempl-tbody"></tbody>
+              </table>
+              <p class="attenue corps" id="rempl-trunc" hidden></p>
+            </section>
+          </div>
+          <div class="colonne">
+            <section class="carte" aria-labelledby="t-rempl-pert">
+              <header><span class="titre-aide"><h2 id="t-rempl-pert">Perturbations</h2><button class="aide" type="button" data-aide="rempl-pert">?</button></span></header>
+              <div class="corps" id="rempl-pert"></div>
+            </section>
+          </div>
         </div>
       </div>
 
@@ -845,6 +912,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
               <label class="champ">Durée du prélèvement (min, facultatif)<input id="catch-duree" type="number" step="0.1" min="0" inputmode="decimal"></label>
               <label class="champ">Note (facultatif)<input id="catch-note" type="text" maxlength="200" placeholder="Produit, opérateur, balance étalon…"></label>
             </div>
+            <p class="attenue">Faire la pesée hors remplissage : la trémie ne doit pas se remplir pendant le prélèvement (sinon le totalisateur compte en volumétrique).</p>
             <div id="catch-result" aria-live="polite"></div>
             <div class="rang"><button class="btn prim" type="button" id="btn-catch-save" onclick="saveCatchTest()">Enregistrer le CatchTest</button><span class="attenue" id="catch-dest"></span></div>
             <p id="catch-summary" class="attenue"></p>
@@ -1421,7 +1489,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         TENDANCE_JOURS: 7,        // durée mini couverte pour juger une évolution
         TENDANCE_RATIO: 2,        // évolution signalée si la fin de période vaut 2× le début
         // ---- Remplissages et process (recommandations Coperion / K-Tron ; seuils indicatifs, à ajuster au site)
-        REFILLS_MAX: 300,         // remplissages détaillés gardés par trace
+        REFILLS_MAX: 120,         // remplissages détaillés gardés par trace (synthèses envoyées au navigateur au démarrage)
         REFILL_DUR_WARN: 20,      // durée médiane d'un remplissage (s) : Coperion vise environ 6 à 10 s
         REFILL_DUR_CRIT: 40,
         REFILL_PER_H_MAX: 15,     // remplissages par heure de marche (règle de dimensionnement Brabender)
@@ -1448,7 +1516,8 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         PERT_APRES_SEC: 60,       // perturbation « après remplissage » : commence dans les 60 s après la fin
         PERT_AVANT_SEC: 5,        // perturbation qui précède de 5 s au plus le remplissage : arrivée du produit (normale)
         PERT_PERIODE_CV: 0.3,     // perturbations périodiques : coefficient de variation des intervalles
-        PERT_LISTE_MAX: 400,
+        PERT_LISTE_MAX: 400,      // horodatages gardés par machine (perturbations croisées)
+        PERT_FICHIER_MAX: 150,    // perturbations classées gardées par trace
         FF_TENDANCE_PCT: 5,       // évolution du feed factor entre début et fin de période
         CROISE_FENETRE_SEC: 60,   // perturbations croisées : dans les 60 s après le début d'un remplissage voisin
         CROISE_MIN: 3,
@@ -2147,7 +2216,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
                 if (t > tF && t <= tF + TH.PERT_APRES_SEC * 1000) { cat = 2; break; }
             }
             if (cat === 2 && refs.pertApresIdx == null) refs.pertApresIdx = i;
-            if (S.pertList.length < TH.PERT_LISTE_MAX) S.pertList.push([t, cat]); else S.pertListTrunc = true;
+            if (S.pertList.length < TH.PERT_FICHIER_MAX) S.pertList.push([t, cat]); else S.pertListTrunc = true;
         }
 
         res.segments.forEach(sg => {
@@ -3442,6 +3511,8 @@ function refreshActiveDiagnostics() {
     renderStopWindows();
     renderCalibAndTares();
     renderSuivi();
+    renderPlan();
+    renderRemplissages();
     renderEventsTable();
     drawAllCharts();
 }
@@ -3710,7 +3781,9 @@ function drawTimeChart(canvasId, series, opts) {
     const pts = series.flatMap(s => s.points);
     if (!pts.length) { ctx.fillStyle = T.discret; ctx.textAlign = 'left'; ctx.fillText(opts.vide || 'Pas de données', padL, padT + 20); return; }
     let x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0]));
-    if (x1 - x0 < 3600000) { x0 -= 1800000; x1 += 1800000; }
+    if (opts.serre) { const m = Math.max(60000, (x1 - x0) * 0.04); x0 -= m; x1 += m; }
+    else if (x1 - x0 < 3600000) { x0 -= 1800000; x1 += 1800000; }
+    const lib = (t) => (x1 - x0 < 2 * 86400000 ? KCM.fmtTs(t).slice(0, 16) : KCM.fmtTs(t).slice(0, 10));
     const borne = (axis) => {
         const v = series.filter(s => (s.axis || 0) === axis).flatMap(s => s.points.map(p => p[1])).concat((opts.seuils || []).filter(z => (z.axis || 0) === axis).map(z => z.v));
         if (!v.length) return null;
@@ -3744,8 +3817,8 @@ function drawTimeChart(canvasId, series, opts) {
     ctx.fillStyle = T.axe; ctx.textAlign = 'right';
     ctx.fillText(f(bL.b), padL - 6, padT + 10); ctx.fillText(f(bL.a), padL - 6, Hh - padB);
     if (bR) { ctx.textAlign = 'left'; ctx.fillText(f(bR.b), W - padR + 6, padT + 10); ctx.fillText(f(bR.a), W - padR + 6, Hh - padB); }
-    ctx.textAlign = 'left'; ctx.fillText(KCM.fmtTs(x0).slice(0, 10), padL, Hh - 6);
-    ctx.textAlign = 'right'; ctx.fillText(KCM.fmtTs(x1).slice(0, 10), W - padR, Hh - 6);
+    ctx.textAlign = 'left'; ctx.fillText(lib(x0), padL, Hh - 6);
+    ctx.textAlign = 'right'; ctx.fillText(lib(x1), W - padR, Hh - 6);
 }
 
 function drawSuiviCharts() {
@@ -4019,6 +4092,7 @@ function drawMultiSeriesCanvas(canvasId, startIdx, endIdx, seriesList, showBands
 function drawAllChartsNow() {
     const n = app.rows.length;
     if (app.activeTab === 'depesage') { drawTareChart(); drawSuiviCharts(); }
+    if (app.activeTab === 'remplissages') drawRemplissages();
     if (n < 2) {
         ['canvas-overview', 'osc-1', 'osc-2', 'osc-3', 'osc-4'].forEach(id => drawMultiSeriesCanvas(id, 0, 0, []));
         return;
@@ -4154,7 +4228,7 @@ async function selectMachine(machineId) {
     const slot = curSlot();
     const sel = $('header-machine-select');
     if (sel) sel.value = machineId;
-    ['nav-machine', 'fil-machine', 'tree-machine-lbl', 'diag-title-exx', 'osc-title-exx', 'dep-title-exx', 'evt-title-exx', 'scr-title-exx'].forEach(id => { const el = $(id); if (el) el.textContent = machineId; });
+    ['nav-machine', 'fil-machine', 'tree-machine-lbl', 'diag-title-exx', 'osc-title-exx', 'rem-title-exx', 'dep-title-exx', 'evt-title-exx', 'scr-title-exx'].forEach(id => { const el = $(id); if (el) el.textContent = machineId; });
     const link = $('tube-drive-link');
     if (link) { link.hidden = !slot.folderUrl; if (slot.folderUrl) link.href = slot.folderUrl; }
 
@@ -4541,6 +4615,8 @@ function renderFleetUI() {
             </tr>`;
         }).join('');
 
+    renderRemplissagesParc(ranked);
+
     // Comparaison inter-machines du FeedFactor (D3)
     const ffBox = $('ff-fleet-box');
     if (ffBox) {
@@ -4626,7 +4702,7 @@ function openScreenModal(idx) {
 }
 function closeScreenModal() { fermerTiroir('screen-modal'); }
 
-const VUES = { fleet: 'Synoptique du parc', diag: 'Diagnostic', oscillo: 'Oscilloscope', depesage: 'Métrologie balance', events: 'Journal', screens: 'Captures' };
+const VUES = { fleet: 'Synoptique du parc', diag: 'Diagnostic', oscillo: 'Oscilloscope', remplissages: 'Remplissages', depesage: 'Métrologie balance', events: 'Journal', screens: 'Captures' };
 function switchMainTab(tab) {
     if (!VUES[tab]) tab = 'diag';
     app.activeTab = tab;
@@ -4858,6 +4934,155 @@ window.addEventListener('load', async () => {
         await selectMachine('E01');
     }
 });
+</script>
+<script id="remplissages">
+'use strict';
+// =====================================================================
+// REMPLISSAGES ET RÉGULATION (recommandations Coperion)
+// ---------------------------------------------------------------------
+// - vue « Remplissages » de la machine active (trace affichée) : mesures clés, cycles, perturbations ;
+// - « Plan d'intervention » en tête du diagnostic : actions des constats, sans doublon ;
+// - synoptique : tableau Remplissages et régulation du parc + perturbations croisées entre doseurs.
+// Les calculs sont dans ktron-core.js (refillStats, precisionStats, drvCentile, pertStats,
+// fleetCrossDisturbances, actionPlan) ; ce fichier ne fait que l'affichage.
+// =====================================================================
+
+const REMPL_LIGNES_MAX = 200;
+
+/** Classe d'état d'un remplissage (durée, incomplet, retour, montée de poids). */
+function etatRemplissage(r, R) {
+    const lent = r.durSec > TH.REFILL_DUR_CRIT || r.retourSec === -1;
+    const incomplet = R.pleinKg > 0 && Number.isFinite(r.nwEnd) && r.nwEnd < R.pleinKg * TH.REFILL_INCOMPLET_PCT / 100;
+    const fuite = Number.isFinite(r.monteeKg) && r.monteeKg > Math.max(TH.FUITE_KG, TH.FUITE_PART_AJOUT * Math.max(0, r.nwEnd - r.nwStart));
+    if (fuite) return ['nok', 'Produit qui continue d\'entrer'];
+    if (lent) return ['nok', r.retourSec === -1 ? 'Pas de retour à la consigne' : 'Très lent'];
+    if (incomplet) return ['res', 'Incomplet'];
+    if (r.durSec > TH.REFILL_DUR_WARN || (r.retourSec != null && r.retourSec > TH.RETOUR_WARN_SEC)) return ['res', 'Lent'];
+    return ['ok', 'Normal'];
+}
+
+function renderRemplissages() {
+    if (!$('view-remplissages')) return;
+    const an = app.analysis, S = an ? an.summary : null;
+    const R = KCM.refillStats(S), P = KCM.precisionStats(S), Q = KCM.pertStats(S);
+    const p95 = KCM.drvCentile(S, 0.95);
+    const cls = (v, w, c) => (v == null ? null : v > c ? 'nok' : v > w ? 'res' : 'ok');
+    const lib = { ok: 'Conforme', res: 'À surveiller', nok: 'Critique' };
+    const kpi = (id, val, c, sous) => mesure(id, val, id + '-sub', c, c ? lib[c] : '', sous);
+    if (!S) {
+        ['rk-perh', 'rk-dur', 'rk-depart', 'rk-retour', 'rk-prec', 'rk-p95'].forEach(k => { $(k).textContent = '-'; $(k + '-sub').textContent = 'pas de trace'; });
+    } else {
+        kpi('rk-perh', fx(R.perH, 1) + (R.perH == null ? '' : unite('/h')), cls(R.perH, TH.REFILL_PER_H_MAX, TH.REFILL_PER_H_MAX * 1.5),
+            R.perH == null ? `${nb(R.n, 'remplissage')} ; il faut 30 min de marche` : `${nb(R.n, 'remplissage')}, ${fx(R.volPct, 1)} % du temps en volumétrique ; max ${TH.REFILL_PER_H_MAX}/h`);
+        kpi('rk-dur', R.durMed == null ? '-' : fx(R.durMed, 0) + unite('s'), cls(R.durMed, TH.REFILL_DUR_WARN, TH.REFILL_DUR_CRIT),
+            R.durMed == null ? 'aucun remplissage' : `max ${fx(R.durMax, 0)} s ; viser 6 à 10 s, alerte au-delà de ${TH.REFILL_DUR_WARN} s`);
+        const cDep = R.departMedPct == null ? null : R.departMedPct < TH.REFILL_START_MIN_PCT ? 'res' : (R.incompletPart || 0) > TH.REFILL_INCOMPLET_PART ? 'res' : 'ok';
+        kpi('rk-depart', R.departMedPct == null ? '-' : fx(R.departMedPct, 0) + unite('%'), cDep,
+            R.departMedPct == null ? 'aucun remplissage' : `du plein observé (${fx(R.pleinKg, 1)} kg) ; ${nb(R.incomplets, 'incomplet', 'incomplets', 'aucun incomplet')}`);
+        kpi('rk-retour', R.retourMed == null ? '-' : (R.retourMed > TH.RETOUR_MAX_SEC ? '> ' + TH.RETOUR_MAX_SEC : fx(R.retourMed, 0)) + unite('s'), cls(R.retourMed, TH.RETOUR_WARN_SEC, TH.RETOUR_MAX_SEC),
+            R.retourMesures ? `médiane ; ${nb(R.retourLents, 'retour lent', 'retours lents', 'aucun retour lent')} sur ${R.retourMesures}` : 'non mesuré');
+        kpi('rk-prec', P.deuxSigmaPct == null ? '-' : '±' + fx(P.deuxSigmaPct, 2) + unite('%'), P.n >= TH.PREC_MIN_FENETRES ? cls(P.deuxSigmaPct, TH.PREC_2S_WARN, TH.PREC_2S_CRIT) : null,
+            P.n ? `2σ sur ${nb(P.n, 'fenêtre')} de ${TH.PREC_FENETRE_SEC} s${P.n < TH.PREC_MIN_FENETRES ? ` (${TH.PREC_MIN_FENETRES} requises)` : ''}` : 'aucune fenêtre stable');
+        kpi('rk-p95', p95 == null ? '-' : fx(p95, 0) + unite('%'), cls(p95, TH.DRV_P95_WARN, TH.DRV_P95_CRIT),
+            p95 == null ? 'pas assez de marche' : `95 % du temps sous cette commande${S.blocEpisodes ? ` ; ${nb(S.blocEpisodes, 'blocage', 'blocages')}` : ''}`);
+    }
+    const tr = curSlot().traces[curSlot().activeTraceIdx];
+    $('rempl-resume').textContent = !S ? 'Aucune trace chargée' : tr ? `Trace affichée : ${tr.name}` : 'Trace affichée';
+
+    // Cycles de remplissage (trace affichée)
+    const L = (an && an.refills) || [];
+    $('rempl-count').textContent = nb(L.length, 'remplissage');
+    const tb = $('rempl-tbody');
+    if (!L.length) tb.innerHTML = `<tr><td colspan="9"><p class="vide">${S ? 'Aucun remplissage dans cette trace.' : 'Chargez une trace pour voir les remplissages.'}</p></td></tr>`;
+    else {
+        const lignes = L.slice(-REMPL_LIGNES_MAX).reverse();
+        tb.innerHTML = lignes.map(r => {
+            const [c, l] = etatRemplissage(r, R);
+            return `<tr>
+                <td data-l="Début" class="mono">${esc(r.time)}</td>
+                <td data-l="Durée" class="num">${fx(r.durSec, 0)}${unite('s')}</td>
+                <td data-l="Poids" class="num">${fx(r.nwStart, 1)} → ${fx(r.nwEnd, 1)}${unite('kg')}</td>
+                <td data-l="Retour consigne" class="num">${r.retourSec == null ? '-' : r.retourSec === -1 ? '> ' + TH.RETOUR_MAX_SEC + unite('s') : fx(r.retourSec, 0) + unite('s')}</td>
+                <td data-l="Écart débit après" class="num">${Number.isFinite(r.ecartPct) ? sgn(r.ecartPct, 1) + unite('%') : '-'}</td>
+                <td data-l="Saut de commande" class="num">${Number.isFinite(r.sautPct) ? sgn(r.sautPct, 1) + unite('%') : '-'}</td>
+                <td data-l="Poids qui remonte" class="num">${Number.isFinite(r.monteeKg) ? fx(r.monteeKg, 3) + unite('kg') : '-'}</td>
+                <td data-l="État">${etat(c, l)}</td>
+                <td class="action"><button class="btn petit discret" type="button" onclick="zoomAroundIndex(${r.idx})">Voir</button></td>
+            </tr>`;
+        }).join('');
+    }
+    $('rempl-trunc').hidden = !(L.length > REMPL_LIGNES_MAX || (S && S.refillsTrunc));
+    $('rempl-trunc').textContent = `Seuls les ${REMPL_LIGNES_MAX} remplissages les plus récents sont listés.`;
+
+    // Perturbations, grille Coperion
+    const box = $('rempl-pert');
+    box.innerHTML = !S ? '<p class="vide">Pas de trace.</p>' : `<dl class="valeurs">
+        <dt>À l'arrivée du produit (normal)</dt><dd>${NB_FR(Q.remplissage, 0)}</dd>
+        <dt>Juste après un remplissage</dt><dd>${NB_FR(Q.apres, 0)}${Q.apresPart != null ? ` <span class="attenue">(${fx(Q.apresPart, 0)} % des autres)</span>` : ''}</dd>
+        <dt>Isolées</dt><dd>${NB_FR(Q.isolees, 0)}</dd>
+        <dt>Rythme régulier</dt><dd>${Q.periodique ? etat('res', 'environ toutes les ' + KCM.fmtDuration(Math.round(Q.periodeSec))) : 'non'}</dd>
+    </dl>
+    <p class="attenue">${Q.periodique ? 'Un rythme régulier évoque une machine voisine (vibreur, cycle de presse, dépoussiérage).'
+        : Q.apresPart != null && Q.apresPart >= TH.PERT_PART ? 'Beaucoup de perturbations suivent les remplissages : évent, vanne, dépoussiérage.'
+            : Q.isolees ? 'Une perturbation isolée est un choc ponctuel (opérateur, porte, chariot).'
+                : 'Aucune perturbation en dehors de l\'arrivée normale du produit.'}</p>`;
+    drawRemplissages();
+}
+
+function drawRemplissages() {
+    if (app.activeTab !== 'remplissages') return;
+    const an = app.analysis, L = (an && an.refills) || [];
+    const R = KCM.refillStats(an ? an.summary : null);
+    drawTimeChart('canvas-rempl', [
+        { points: L.map(r => [r.tStart, r.durSec, etatRemplissage(r, R)[0] === 'ok' ? null : etatRemplissage(r, R)[0]]), couleur: 'cours', rayon: 3 },
+        { points: R.pleinKg > 0 ? L.filter(r => Number.isFinite(r.nwStart)).map(r => [r.tStart, r.nwStart / R.pleinKg * 100]) : [], couleur: 'texte', axis: 1, rayon: 2 }
+    ], { vide: 'Aucun remplissage dans la trace affichée', zero: true, seuils: [{ v: TH.REFILL_DUR_WARN, couleur: 'res' }, { v: TH.REFILL_START_MIN_PCT, axis: 1, couleur: 'discret' }], decimales: 0, serre: true });
+}
+
+/** Plan d'intervention en tête du diagnostic. */
+function renderPlan() {
+    const box = $('plan-box'), sec = $('plan-section');
+    if (!box || !sec) return;
+    const plan = KCM.actionPlan(app.findings || []);
+    sec.hidden = !plan.length;
+    $('plan-count').textContent = nb(plan.length, 'action');
+    box.innerHTML = plan.map(a => `<li class="${a.sev === 'crit' ? 'nok' : 'res'}">${etat(a.sev === 'crit' ? 'nok' : 'res', a.sev === 'crit' ? 'En premier' : 'Ensuite')}
+        <span>${esc(a.action)}${a.metro ? ' <span class="attenue">(contrôle métrologique)</span>' : ''}</span>
+        <span class="mono attenue">${esc(a.dets.join(', '))}</span></li>`).join('');
+}
+
+/** Tableau du parc + perturbations croisées (synoptique). */
+function renderRemplissagesParc(resumes) {
+    const tb = $('rempl-parc-tbody');
+    if (!tb) return;
+    const avec = resumes.filter(s => s.refill);
+    tb.innerHTML = !avec.length ? '<tr><td colspan="9"><p class="vide">Pas encore de données : lancez « Analyser le parc ».</p></td></tr>'
+        : avec.map(s => {
+            const r = s.refill;
+            const t = s.ffTendance;
+            return `<tr>
+                <td data-l="Machine"><span class="mono">${s.id}</span>&nbsp;<span class="attenue">Z${KCM.zoneOf(s.id)}</span></td>
+                <td data-l="Remplissages / h" class="num">${r.perH != null ? fx(r.perH, 1) : '-'}</td>
+                <td data-l="Durée médiane" class="num">${r.durMed != null ? fx(r.durMed, 0) + unite('s') : '-'}</td>
+                <td data-l="Départ" class="num">${r.departMedPct != null ? fx(r.departMedPct, 0) + unite('%') : '-'}</td>
+                <td data-l="Incomplets" class="num">${r.incompletPart != null ? fx(r.incompletPart, 0) + unite('%') : '-'}</td>
+                <td data-l="Retour consigne" class="num">${r.retourMed != null ? fx(Math.min(r.retourMed, TH.RETOUR_MAX_SEC), 0) + unite('s') : '-'}</td>
+                <td data-l="Précision 2σ" class="num">${s.prec2s != null ? '±' + fx(s.prec2s, 2) + unite('%') : '-'}</td>
+                <td data-l="Commande P95" class="num">${s.drvP95 != null ? fx(s.drvP95, 0) + unite('%') : '-'}</td>
+                <td data-l="Feed factor" class="num" title="${t ? `sur ${fx(t.jours, 0)} jours, commande ${sgn(t.drvPct, 1, ' %')}` : ''}">${t ? sgn(t.pct, 1) + unite('%') : '-'}</td>
+            </tr>`;
+        }).join('');
+
+    const croise = KCM.fleetCrossDisturbances(resumes.map(s => ({ tube: s.id, refillTs: s.refillTs || [], pertTs: s.pertTs || [], tStart: s.tStart, tEnd: s.tEnd })));
+    const cb = $('croise-box');
+    cb.innerHTML = !croise.length
+        ? `<p class="attenue">Aucune perturbation croisée repérée${resumes.length < 2 ? ' (il faut au moins 2 machines analysées sur la même période)' : ''}.</p>`
+        : `<ul class="croise">${croise.map(c => `<li>${etat('res', 'À vérifier')}
+            <span>Le remplissage de <button class="btn petit discret mono" type="button" onclick="selectMachine('${c.source}'); switchMainTab('remplissages');">${c.source}</button>
+            précède ${c.coincidences} des ${c.pertCible} perturbations de <button class="btn petit discret mono" type="button" onclick="selectMachine('${c.cible}'); switchMainTab('remplissages');">${c.cible}</button>
+            (dans les ${TH.CROISE_FENETRE_SEC} s ; ${Number.isFinite(c.ratio) ? fx(c.ratio, 1) + ' fois' : 'bien'} plus que le hasard).</span></li>`).join('')}</ul>
+        <p class="attenue">Causes fréquentes : dépoussiérage ou mise à l'air commun, vibration de la structure, à-coup d'azote. Contrôler les évents et les fixations entre ces doseurs.</p>`;
+}
 </script>
 <script id="liens-kcm">
 // =====================================================================
@@ -5423,6 +5648,20 @@ const AIDE = {
     // ---------- Oscilloscope
     'oscillo': { titre: 'Oscilloscope', texte: 'Quatre courbes alignées sur le même temps, comme sur un oscilloscope. Cliquer ou glisser sur une courbe déplace le curseur : le pupitre à droite affiche alors toutes les valeurs à cet instant. Les boutons du haut zooment sur la 1re perturbation, le 1er arrêt ou le débit maximal ; les curseurs Début et Fin règlent la fenêtre.' },
     'pupitre': { titre: 'Pupitre au curseur', texte: 'Les valeurs exactes du doseur à l\'instant choisi sur les courbes, comme sur l\'écran du KCM : état (marche, mode, recharge, perturbation), consigne, débit, poids, vitesse de vis, réglage appris (FeedFactor) et code d\'état du variateur.' },
+    // ---------- Remplissages (recommandations Coperion)
+    'plan': { titre: 'Plan d\'intervention', texte: 'Les actions conseillées par les constats, sans doublon, de la plus urgente à la moins urgente. « En premier » vient d\'un constat critique. Les codes à droite renvoient aux constats concernés.' },
+    'remplissages': { titre: 'Remplissages et régulation', texte: 'Pendant un remplissage, le doseur ne peut pas peser ce qu\'il sort : il dose « à l\'aveugle » (volumétrique). Coperion conseille des remplissages courts (6 à 10 s), pas plus de 15 par heure, lancés quand il reste environ 20 % de produit, et complets. Cette page mesure tout cela sur la trace affichée, ainsi que la précision de régulation et la marge du moteur.' },
+    'rk-perh': { titre: 'Remplissages par heure', texte: 'Nombre de remplissages par heure de marche. Au-delà de 15, le doseur passe trop de temps sans pesée : trémie trop petite pour le débit, ou seuils de remplissage trop rapprochés.' },
+    'rk-dur': { titre: 'Durée d\'un remplissage', texte: 'Durée médiane pendant laquelle le doseur est en remplissage. Viser 6 à 10 s ; au-delà de 20 s, vérifier la vanne ou l\'écluse de remplissage, le débit d\'alimentation et l\'écoulement du produit.' },
+    'rk-depart': { titre: 'Niveau au départ', texte: 'Poids de la trémie quand le remplissage commence, en % du plein observé dans la trace (la capacité réelle de la trémie n\'est pas dans le fichier). Environ 20 % est conseillé. Un remplissage est dit incomplet s\'il s\'arrête sous 85 % du plein habituel.' },
+    'rk-retour': { titre: 'Retour à la consigne', texte: 'Temps médian, après la fin du remplissage, pour que le débit revienne à moins de 5 % de la consigne. Un retour lent montre que le produit arrive tassé ou aéré différemment, ou que le délai après remplissage est trop court.' },
+    'rk-prec': { titre: 'Précision 2σ', texte: 'Méthode Coperion : le débit moyen est comparé à la consigne sur des fenêtres de 30 s en pesée stable (hors remplissage, perturbation et blocage). 95 % des écarts sont dans ± cette valeur. Il faut au moins 30 fenêtres pour conclure. Les seuils sont indicatifs : la fiche du doseur fait foi.' },
+    'rk-p95': { titre: 'Marge moteur (P95)', texte: 'Commande du moteur de la vis que le doseur ne dépasse pas 95 % du temps. Au-delà de 90 %, il n\'a plus de réserve pour rattraper une baisse de densité : vis trop petite ou produit qui s\'écoule mal.' },
+    'rempl-courbe': { titre: 'Durée et niveau de départ', texte: 'Chaque point est un remplissage : sa durée (axe gauche, couleur selon l\'état) et le niveau de la trémie au départ (axe droit). Les pointillés marquent 20 s de durée et 15 % de niveau.' },
+    'rempl-cycles': { titre: 'Cycles de remplissage', texte: 'Un remplissage par ligne, le plus récent en haut : durée, poids avant et après, temps de retour à la consigne, écart de débit et saut de commande juste après, et poids qui remonte dans les 30 s suivantes (produit qui continue d\'entrer : vanne qui fuit). « Voir » ouvre l\'oscilloscope à cet instant.' },
+    'rempl-pert': { titre: 'Perturbations', texte: 'Grille de lecture Coperion. Au remplissage : l\'arrivée du produit secoue la balance, c\'est normal. Juste après : évent, vanne ou dépoussiérage. Isolées : choc ponctuel. Rythme régulier : machine voisine (vibreur, presse).' },
+    'rempl-parc': { titre: 'Remplissages et régulation du parc', texte: 'Les mesures de remplissage, de précision et de marge moteur de chaque machine, toutes traces confondues. La colonne Feed factor donne son évolution sur plusieurs jours : en baisse alors que la commande monte, la vis s\'encrasse probablement.' },
+    'croise': { titre: 'Perturbations croisées', texte: 'L\'app cherche si le remplissage d\'un doseur est suivi, dans la minute, de perturbations sur un autre, bien plus souvent que le hasard ne le voudrait. C\'est le signe d\'un lien physique : dépoussiérage ou mise à l\'air commun, structure qui vibre, azote.' },
     // ---------- Métrologie
     'detecteurs': { titre: 'Les 5 détecteurs de santé balance', texte: 'D1 frottement (le poids descend-il régulièrement ?), D2 bruit et dérive à l\'arrêt (le poids reste-t-il stable vis arrêtée ?), D3 justesse (le doseur pèse-t-il juste ?), D4 zéro et tare (la balance revient-elle à zéro ?), D5 surcharges (subit-elle des chocs ?). Chaque ligne donne la mesure, le seuil et l\'état.' },
     'segments': { titre: 'Segments de dosage stable', texte: 'Périodes d\'au moins 45 s où le doseur dose au poids sans recharge ni perturbation. Sur chacune, l\'app compare le poids perdu à la masse annoncée par le KCM et vérifie que le poids descend régulièrement (R²).' },

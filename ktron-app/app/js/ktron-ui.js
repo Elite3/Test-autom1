@@ -496,6 +496,8 @@ function refreshActiveDiagnostics() {
     renderStopWindows();
     renderCalibAndTares();
     renderSuivi();
+    renderPlan();
+    renderRemplissages();
     renderEventsTable();
     drawAllCharts();
 }
@@ -764,7 +766,9 @@ function drawTimeChart(canvasId, series, opts) {
     const pts = series.flatMap(s => s.points);
     if (!pts.length) { ctx.fillStyle = T.discret; ctx.textAlign = 'left'; ctx.fillText(opts.vide || 'Pas de données', padL, padT + 20); return; }
     let x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0]));
-    if (x1 - x0 < 3600000) { x0 -= 1800000; x1 += 1800000; }
+    if (opts.serre) { const m = Math.max(60000, (x1 - x0) * 0.04); x0 -= m; x1 += m; }
+    else if (x1 - x0 < 3600000) { x0 -= 1800000; x1 += 1800000; }
+    const lib = (t) => (x1 - x0 < 2 * 86400000 ? KCM.fmtTs(t).slice(0, 16) : KCM.fmtTs(t).slice(0, 10));
     const borne = (axis) => {
         const v = series.filter(s => (s.axis || 0) === axis).flatMap(s => s.points.map(p => p[1])).concat((opts.seuils || []).filter(z => (z.axis || 0) === axis).map(z => z.v));
         if (!v.length) return null;
@@ -798,8 +802,8 @@ function drawTimeChart(canvasId, series, opts) {
     ctx.fillStyle = T.axe; ctx.textAlign = 'right';
     ctx.fillText(f(bL.b), padL - 6, padT + 10); ctx.fillText(f(bL.a), padL - 6, Hh - padB);
     if (bR) { ctx.textAlign = 'left'; ctx.fillText(f(bR.b), W - padR + 6, padT + 10); ctx.fillText(f(bR.a), W - padR + 6, Hh - padB); }
-    ctx.textAlign = 'left'; ctx.fillText(KCM.fmtTs(x0).slice(0, 10), padL, Hh - 6);
-    ctx.textAlign = 'right'; ctx.fillText(KCM.fmtTs(x1).slice(0, 10), W - padR, Hh - 6);
+    ctx.textAlign = 'left'; ctx.fillText(lib(x0), padL, Hh - 6);
+    ctx.textAlign = 'right'; ctx.fillText(lib(x1), W - padR, Hh - 6);
 }
 
 function drawSuiviCharts() {
@@ -1073,6 +1077,7 @@ function drawMultiSeriesCanvas(canvasId, startIdx, endIdx, seriesList, showBands
 function drawAllChartsNow() {
     const n = app.rows.length;
     if (app.activeTab === 'depesage') { drawTareChart(); drawSuiviCharts(); }
+    if (app.activeTab === 'remplissages') drawRemplissages();
     if (n < 2) {
         ['canvas-overview', 'osc-1', 'osc-2', 'osc-3', 'osc-4'].forEach(id => drawMultiSeriesCanvas(id, 0, 0, []));
         return;
@@ -1208,7 +1213,7 @@ async function selectMachine(machineId) {
     const slot = curSlot();
     const sel = $('header-machine-select');
     if (sel) sel.value = machineId;
-    ['nav-machine', 'fil-machine', 'tree-machine-lbl', 'diag-title-exx', 'osc-title-exx', 'dep-title-exx', 'evt-title-exx', 'scr-title-exx'].forEach(id => { const el = $(id); if (el) el.textContent = machineId; });
+    ['nav-machine', 'fil-machine', 'tree-machine-lbl', 'diag-title-exx', 'osc-title-exx', 'rem-title-exx', 'dep-title-exx', 'evt-title-exx', 'scr-title-exx'].forEach(id => { const el = $(id); if (el) el.textContent = machineId; });
     const link = $('tube-drive-link');
     if (link) { link.hidden = !slot.folderUrl; if (slot.folderUrl) link.href = slot.folderUrl; }
 
@@ -1595,6 +1600,8 @@ function renderFleetUI() {
             </tr>`;
         }).join('');
 
+    renderRemplissagesParc(ranked);
+
     // Comparaison inter-machines du FeedFactor (D3)
     const ffBox = $('ff-fleet-box');
     if (ffBox) {
@@ -1680,7 +1687,7 @@ function openScreenModal(idx) {
 }
 function closeScreenModal() { fermerTiroir('screen-modal'); }
 
-const VUES = { fleet: 'Synoptique du parc', diag: 'Diagnostic', oscillo: 'Oscilloscope', depesage: 'Métrologie balance', events: 'Journal', screens: 'Captures' };
+const VUES = { fleet: 'Synoptique du parc', diag: 'Diagnostic', oscillo: 'Oscilloscope', remplissages: 'Remplissages', depesage: 'Métrologie balance', events: 'Journal', screens: 'Captures' };
 function switchMainTab(tab) {
     if (!VUES[tab]) tab = 'diag';
     app.activeTab = tab;

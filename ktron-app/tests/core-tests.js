@@ -642,6 +642,45 @@ test('CatchTests : dernier verdict, constat D3 et synthèse machine', () => {
     assert.ok(JSON.stringify(K.summarizeTube('E05', [], null, c)).length < 49000);
 });
 
+test('refillStats : durée, plein observé, incomplets, retours, montée de poids', () => {
+    const r = (ts, dur, a, b, ret, mont) => [ts, dur, a, b, 1, ret, 0, 0, mont];
+    const S = { runSec: 7200, refils: 4, refilSec: 100, refills: [r(1, 8, 5, 30, 10, 0), r(2, 10, 6, 30, 12, 0), r(3, 50, 6, 20, -1, 0), r(4, 9, 5, 30, 40, 0.5)] };
+    const R = K.refillStats(S);
+    assert.equal(R.n, 4); near(R.perH, 2, 1e-9); near(R.pleinKg, 30, 1e-9);
+    assert.equal(R.incomplets, 1); assert.equal(R.retourLents, 2); assert.equal(R.montees, 1);
+    near(R.durMed, 9.5, 1e-9); assert.equal(R.durMax, 50);
+    assert.equal(K.refillStats(null).n, 0);
+});
+
+test('precisionStats, drvCentile, pertStats : 2σ, centile, périodicité', () => {
+    const P = K.precisionStats({ precN: 4, precSum: 0, precSq: 4 });
+    near(P.deuxSigmaPct, 2 * Math.sqrt(4 / 3), 1e-9);
+    assert.equal(K.precisionStats({ precN: 0 }).deuxSigmaPct, null);
+    const h = new Array(101).fill(0); h[50] = 90; h[95] = 10;
+    assert.equal(K.drvCentile({ drvHist: h }, 0.95), 95);
+    assert.equal(K.drvCentile({ drvHist: new Array(101).fill(0) }, 0.95), null);
+    const L = []; for (let k = 0; k < 8; k++) L.push([k * 240000, 0]); L.push([5000, 1], [7000, 2]);
+    const Q = K.pertStats({ pertList: L.sort((a, b) => a[0] - b[0]) });
+    assert.equal(Q.isolees, 8); assert.equal(Q.remplissage, 1); assert.equal(Q.apres, 1);
+    assert.ok(Q.periodique); near(Q.periodeSec, 240, 1e-6);
+});
+
+test('ffTendance, fleetCrossDisturbances, actionPlan', () => {
+    const J = 86400000;
+    const T = K.ffTendance([{ t: 0, ffMean: 300, avgDrv: 40 }, { t: 5 * J, ffMean: 280, avgDrv: 43 }, { t: 10 * J, ffMean: 255, avgDrv: 47 }]);
+    near(T.ffPct, -15, 1e-9); assert.ok(T.drvPct > 0);
+    assert.equal(K.ffTendance([{ t: 0, ffMean: 1, avgDrv: 1 }]), null);
+    const rA = [], pB = [], pC = [];
+    for (let k = 0; k < 10; k++) { rA.push(k * 600000); pB.push(k * 600000 + 3000); pC.push(k * 600000 + 300000); }
+    const X = K.fleetCrossDisturbances([
+        { tube: 'E13', refillTs: rA, pertTs: [], tStart: 0, tEnd: 6000000 },
+        { tube: 'E14', refillTs: [], pertTs: pB, tStart: 0, tEnd: 6000000 },
+        { tube: 'E15', refillTs: [], pertTs: pC, tStart: 0, tEnd: 6000000 }]);
+    assert.equal(X.length, 1); assert.equal(X[0].source, 'E13'); assert.equal(X[0].cible, 'E14'); assert.equal(X[0].coincidences, 10);
+    const plan = K.actionPlan([{ sev: 'warn', det: 'A', action: 'Faire X' }, { sev: 'crit', det: 'B', action: 'faire x' }, { sev: 'warn', det: 'C', action: 'Faire Y' }, { sev: 'ok', det: 'D', action: 'Rien' }]);
+    assert.equal(plan.length, 2); assert.equal(plan[0].sev, 'crit'); assert.deepEqual(plan[0].dets, ['A', 'B']);
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {

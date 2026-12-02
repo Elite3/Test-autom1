@@ -44,7 +44,7 @@
         TENDANCE_JOURS: 7,        // durée mini couverte pour juger une évolution
         TENDANCE_RATIO: 2,        // évolution signalée si la fin de période vaut 2× le début
         // ---- Remplissages et process (recommandations Coperion / K-Tron ; seuils indicatifs, à ajuster au site)
-        REFILLS_MAX: 300,         // remplissages détaillés gardés par trace
+        REFILLS_MAX: 120,         // remplissages détaillés gardés par trace (synthèses envoyées au navigateur au démarrage)
         REFILL_DUR_WARN: 20,      // durée médiane d'un remplissage (s) : Coperion vise environ 6 à 10 s
         REFILL_DUR_CRIT: 40,
         REFILL_PER_H_MAX: 15,     // remplissages par heure de marche (règle de dimensionnement Brabender)
@@ -71,7 +71,8 @@
         PERT_APRES_SEC: 60,       // perturbation « après remplissage » : commence dans les 60 s après la fin
         PERT_AVANT_SEC: 5,        // perturbation qui précède de 5 s au plus le remplissage : arrivée du produit (normale)
         PERT_PERIODE_CV: 0.3,     // perturbations périodiques : coefficient de variation des intervalles
-        PERT_LISTE_MAX: 400,
+        PERT_LISTE_MAX: 400,      // horodatages gardés par machine (perturbations croisées)
+        PERT_FICHIER_MAX: 150,    // perturbations classées gardées par trace
         FF_TENDANCE_PCT: 5,       // évolution du feed factor entre début et fin de période
         CROISE_FENETRE_SEC: 60,   // perturbations croisées : dans les 60 s après le début d'un remplissage voisin
         CROISE_MIN: 3,
@@ -770,7 +771,7 @@
                 if (t > tF && t <= tF + TH.PERT_APRES_SEC * 1000) { cat = 2; break; }
             }
             if (cat === 2 && refs.pertApresIdx == null) refs.pertApresIdx = i;
-            if (S.pertList.length < TH.PERT_LISTE_MAX) S.pertList.push([t, cat]); else S.pertListTrunc = true;
+            if (S.pertList.length < TH.PERT_FICHIER_MAX) S.pertList.push([t, cat]); else S.pertListTrunc = true;
         }
 
         res.segments.forEach(sg => {

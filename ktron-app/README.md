@@ -192,8 +192,9 @@ Ce cache évite de recharger les gros fichiers Trace : seules les machines dont 
 
 | Écran | Contenu |
 |---|---|
-| Synoptique (parc) | synoptique 28 machines groupé par zone, classement préventif (score), FeedFactor inter-machines, comparatif métrologique |
-| Diagnostic | constats experts (Trace active + History fusionnés), KPI, vue d'ensemble |
+| Synoptique (parc) | synoptique 28 machines groupé par zone, classement préventif (score), FeedFactor inter-machines, remplissages et régulation par machine, perturbations croisées entre doseurs, comparatif métrologique |
+| Diagnostic | plan d'intervention (actions des constats, sans doublon, critiques d'abord), constats experts (Trace active + History fusionnés), KPI, vue d'ensemble |
+| Remplissages | trace affichée : remplissages par heure, durée, niveau au départ, retour à la consigne, précision 2σ, marge moteur P95 ; courbe et liste des cycles (« Voir » ouvre l'oscilloscope) ; perturbations classées (arrivée du produit, après remplissage, isolées, rythme régulier) |
 | Oscilloscope | 4 voies synchronisées (sous-échantillonnage min/max par pixel : aucun pic perdu), zoom, curseur |
 | Métrologie balance | 5 détecteurs, segments purs (R², bilan masse), fenêtres d'arrêt (σ, dérive), redémarrages, calibrations FF, courbe de tare, calculateur CatchTest |
 | Journal | History fusionnés et dédoublonnés (ou fichier par fichier), filtres par type et recherche ; transitions détectées dans la Trace |
@@ -212,7 +213,7 @@ Recherche détaillée (conseils Coperion, fichiers à ajouter, détecteurs possi
 
 ### Affichage
 
-Aucun défilement horizontal : un tableau trop large pour sa carte se resserre, puis passe en fiches empilées, selon la place réellement disponible (et non la seule largeur d'écran). La barre du haut passe sur deux lignes sur les écrans moyens. Contrôlé par `tests/ui-debordement.js` (6 vues, 6 machines, 7 largeurs de 390 à 1920 px, taille de texte normale et grande).
+Aucun défilement horizontal : un tableau trop large pour sa carte se resserre, puis passe en fiches empilées, selon la place réellement disponible (et non la seule largeur d'écran). La barre du haut passe sur deux lignes sur les écrans moyens. Contrôlé par `tests/ui-debordement.js` (7 vues, 6 machines, 7 largeurs de 390 à 1920 px, taille de texte normale et grande).
 
 ---
 
@@ -229,6 +230,15 @@ Aucun défilement horizontal : un tableau trop large pour sa carte se resserre, 
 | **D3** CatchTest suivi | chaque CatchTest est enregistré (Google Sheet, onglet `CatchTests`, ou appareil en mode local) ; le dernier verdict alimente les constats et le classement | 0,5 % / 1 % |
 | **D5** Fatigue / surcharges | épisodes `PertValue > 200 %` + alarmes 53 → score de classement préventif | - |
 | **P1-P4** Process | DriveCommand moyen (< 15 % ou > 85 %), micro-arrêts et chute FF/AdaptGain à la reprise, taux GRAV, bilan ∫Massflow vs −ΔNetWeight | GRAV < 94 % / 80 % ; bilan > 1,8 % / 3 % |
+| **R1** Remplissages | chaque passage `REFIL=1` : durée, poids avant / après ; « plein observé » = 90e centile des poids en fin de remplissage (la capacité de la trémie n'est pas dans la Trace) | durée médiane > 20 s / 40 s ; > 15 /h ; départ < 15 % du plein ; > 20 % de remplissages sous 85 % du plein |
+| **R2** Après remplissage | temps pour revenir à ± 5 % de la consigne (max 120 s), écart de débit sur la minute suivante | retour médian > 30 s ; écart > 5 % |
+| **R3** Fuite au remplissage | le poids remonte dans les 30 s qui suivent la fin du remplissage, vis en marche | > 0,05 kg et > 1 % de l'ajout, sur ≥ 30 % des remplissages |
+| **P5** Précision 2σ | méthode Coperion : débit moyen / consigne sur fenêtres de 30 s de pesée pure (20 s de stabilisation après remplissage ou reprise, blocages exclus), 2σ des écarts | ≥ 30 fenêtres ; ± 2 % / 5 % (indicatif) |
+| **P6** Marge moteur | 95e centile de `DriveCommand` en marche (hors blocages) | > 90 % / 97 % |
+| **P7** Voûte / blocage | vis ≥ 80 %, débit < 20 % de la consigne, hors remplissage, pendant ≥ 20 s | 1 épisode |
+| **P8** Encrassement | feed factor et commande moyens d'un fichier à l'autre (premier tiers contre dernier tiers, ≥ 7 jours) | FF −5 % avec commande en hausse |
+| **P9** Perturbations | grille Coperion : arrivée du produit (normal), dans la minute après un remplissage, isolées ; rythme régulier si les intervalles varient de moins de 30 % | ≥ 30 % après remplissage ; rythme régulier |
+| Perturbations croisées (parc) | le début de remplissage de A précède-t-il (≤ 60 s) les perturbations de B plus souvent que le hasard, sur ≥ 1 h de marche commune ? | ≥ 3 coïncidences, × 3 le hasard, ≥ 30 % des perturbations de B |
 
 Les seuils marqués « spec » viennent du document de spécification ; les autres (tare, chute FF, micro-arrêt < 5 min…) sont des heuristiques réglables dans l'objet `TH` du script `ktron-core` (`index.html`).
 **Toute modification d'un calcul doit incrémenter `ANALYSIS_VERSION`**, ce qui invalide le cache de la Google Sheet.
@@ -242,6 +252,8 @@ Les horodatages KCM sont conservés tels quels (aucune conversion de fuseau hora
 
 - Taille d'envoi : un fichier compressé doit rester sous ~45 Mo en base64, soit environ 300 Mo de Trace brute. Une journée à 1 Hz fait environ 13 Mo bruts.
 - Le mode local ne conserve rien après fermeture de l'onglet. Pour l'historique, utilisez le mode Drive.
+- Remplissages : la Trace ne donne ni la capacité de la trémie ni les réglages de remplissage du KCM ; les niveaux sont exprimés en % du « plein observé ». Pour garder un démarrage rapide, chaque synthèse de fichier garde au plus 120 remplissages et 150 perturbations détaillés (les compteurs restent exacts).
+- Seuils de précision 2σ indicatifs : la fiche de performance du doseur (Coperion) fait foi.
 - Navigateur récent requis : Chrome, Edge, Firefox ou Safari ≥ 16.4 (pour `CompressionStream`). Sans cette API, l'envoi se fait sans compression.
 
 ## 7. Tests
@@ -262,4 +274,4 @@ NODE_PATH=$(npm root -g) node ktron-app/tests/gas-e2e.js
 NODE_PATH=$(npm root -g) node ktron-app/tests/gas-edge.js
 ```
 
-Autres suites : `ui-liens-kcm.js` (adresses des KCM, favori sur un faux KCM), `ui-debordement.js` (aucun défilement horizontal), `gas-multiuser.js` et `ui-multiuser.js` (administrateurs, lecture seule, dossier non partagé), `gas-catchtest.js` (enregistrement des CatchTests), `api-mock-gas.js` (dépôt idempotent, contrôle d'accès), `ui-local.js`, `ui-gas.js` (scénarios d'interface, courses async), `ui-idcheck.js` (cohérence des identifiants DOM).
+Autres suites : `demo-cas.js` (chaque cas de démonstration déclenche le constat qu'il illustre, sans faux positif), `ui-liens-kcm.js` (adresses des KCM, favori sur un faux KCM), `ui-debordement.js` (aucun défilement horizontal), `gas-multiuser.js` et `ui-multiuser.js` (administrateurs, lecture seule, dossier non partagé), `gas-catchtest.js` (enregistrement des CatchTests), `api-mock-gas.js` (dépôt idempotent, contrôle d'accès), `ui-local.js`, `ui-gas.js` (scénarios d'interface, courses async), `ui-idcheck.js` (cohérence des identifiants DOM).

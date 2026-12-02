@@ -419,3 +419,11 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 .tableau.empilable.empile td.mono,.tableau.empilable.empile td.num{white-space:normal}
 @container (max-width:440px){.tableau.empilable td.mono,.tableau.empilable td.num{white-space:normal}}
 @media (max-width:600px){.tableau.empilable td.mono,.tableau.empilable td.num{white-space:normal}}
+
+/* Plan d'intervention et perturbations croisées */
+.plan,.croise{list-style:none;margin:0;padding:0}
+.plan li,.croise li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px var(--esp);align-items:start;padding:8px 12px;border-bottom:1px solid color-mix(in srgb,var(--bord) 60%,transparent)}
+.croise li{grid-template-columns:auto minmax(0,1fr);padding:6px 0}
+.plan li:last-child,.croise li:last-child{border-bottom:0}
+.plan li>span:nth-child(2),.croise li>span{overflow-wrap:anywhere}
+@media (max-width:520px){.plan li{grid-template-columns:minmax(0,1fr)}}
