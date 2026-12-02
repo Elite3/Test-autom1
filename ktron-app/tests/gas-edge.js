@@ -84,6 +84,21 @@ function check(name, cond, detail) {
       const sums3 = S1.logs.serverCalls.filter(c => c.fn === 'saveFileSummaries').slice(avantSum);
       check('Older prefix copy re-imported : duplicate, UI keeps the long version (2 traces, no short copy)', ups3[3] === 'duplicate' && ui3.length === 2 && ui3.filter(t => t.id === idLong).length === 1 && ui3.find(t => t.id === idLong).s === tailleLongue, { ups3, ui3, tailleLongue });
       check('Older prefix copy : no summary of the short copy saved under the long file id', !sums3.some(c => JSON.stringify(c).indexOf(idLong) >= 0), sums3.length);
+      check('Older prefix copy : the active trace is the long version that was kept', await S1.page.evaluate(id => { const s = app.fleet.E07; return s.traces[s.activeTraceIdx] && s.traces[s.activeTraceIdx].driveId === id; }, idLong));
+      // « Envoyer vers Drive » des fichiers locaux : la trace affichée ne change pas
+      const autre = txt.replace(/2025-03-14/g, '2025-04-02');
+      const actifAvant = await S1.page.evaluate(async (t) => {
+        const f = new File([t], 'Trace_20250402T091500_LWF.txt', { type: 'text/plain' });
+        const c = await collectCandidates([f], 'test'); c.forEach(x => { x.tube = 'E07'; x.upload = true; });
+        await commitCandidates(c, false);
+        const s = app.fleet.E07, k = s.traces.findIndex(x => x.driveId);
+        await loadActiveTrace(k);
+        return s.traces[s.activeTraceIdx].driveId;
+      }, autre);
+      await S1.page.evaluate(() => uploadLocalOnly());
+      await waitIdle(S1.page);
+      const apres = await S1.page.evaluate(() => { const s = app.fleet.E07; return { id: s.traces[s.activeTraceIdx].driveId, locaux: s.traces.filter(x => !x.driveId).length }; });
+      check('Upload of local files keeps the displayed trace active', apres.id === actifAvant && apres.locaux === 0, { actifAvant, apres });
       // Serveur : une version plus ancienne (début du fichier) renvoyée après la grande -> doublon ; plusieurs versions
       // plus petites (nom et nom__2) -> toutes remplacées par la nouvelle
       {

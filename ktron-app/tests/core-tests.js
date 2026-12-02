@@ -1016,6 +1016,43 @@ test('Horloge (revue) : long arrêt réel jamais recalé, remise à l\'heure rec
     assert.ok(!K.summarizeTube('E05', sums, null, []).findings.some(f => f.det === 'T1'));
 });
 
+test('Horloge (revue 2) : journal avec démarrages réels avant la remise à l\'heure, plusieurs sauts dans une trace', () => {
+    const fh = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' ');
+    const a = Date.UTC(2024, 0, 10, 8), d = Date.UTC(2025, 2, 18, 0), n = Date.UTC(2026, 9, 8, 10);
+    const H = K.parseHistory(['HW: X\tSN: 1', fh(a) + '\tSTART UP (SW: V1.3.1)', fh(a + 60000) + '\tStartedBy\t1\tDIO\tby DIO', fh(Date.UTC(2024, 2, 10)) + '\tStoppedBy\t5\tStop Input\tby DIO',
+        fh(d) + '\tSTART UP (SW: V1.3.1)', fh(d + 1800000) + '\tStartedBy\t1\tDIO\tby DIO', fh(n) + '\tStoppedBy\t5\tStop Input\tby DIO'].join('\n'), 'h');
+    assert.ok(H.meta.horloge && H.meta.horloge.sauts === 1 && H.meta.horloge.lignes === 2, JSON.stringify(H.meta.horloge));
+    assert.equal(H.entries[0].time.slice(0, 10), '2024-01-10', 'entrées réelles d\'avant le démarrage inchangées');
+    assert.equal(H.entries[2].time.slice(0, 10), '2024-03-10');
+    assert.equal(H.entries[3].time.slice(0, 10), '2026-10-08', 'segment du démarrage à la date par défaut recalé');
+    assert.equal(H.meta.horloge.debutBrut.slice(0, 10), '2025-03-18');
+    // Trace : deux remises à l'heure successives -> les deux parties recalées avant la dernière
+    const L = [HDR];
+    [Date.UTC(2024, 0, 1), Date.UTC(2025, 0, 1), Date.UTC(2026, 0, 1)].forEach(t0 => { for (let k = 0; k < 20; k++) L.push(row(t0 + k * 1000, {})); });
+    const p = analyze(L).p;
+    assert.ok(p.meta.horloge && p.meta.horloge.sauts === 2, JSON.stringify(p.meta.horloge));
+    assert.ok(p.rows.every((r, i) => !i || r.ts > p.rows[i - 1].ts));
+    assert.equal(p.rows[0].dateStr.slice(0, 4), '2025');
+    assert.ok(Date.UTC(2026, 0, 1) - p.rows[0].ts < 3600000, 'toutes les parties juste avant la dernière');
+});
+
+test('Remplissages (revue 2) : trace sans NetWeight fusionnée avec une trace pesée : pas de faux incomplets', () => {
+    const H = HDR17.filter(c => c !== 'NetWeight[kg]').concat(['SW: V9.9 Test', 'SN: 1', 'DEVICE_ID: 7', 'TRACE_VER: 1.1']).join('\t');
+    const r = (t, o) => row(t, o).split('\t').filter((_, i) => i !== 6).join('\t');
+    const LA = [H]; let t = T0;
+    for (let b = 0; b < 8; b++) { for (let k = 0; k < 30; k++) { LA.push(r(t, {})); t += 1000; } for (let k = 0; k < 5; k++) { LA.push(r(t, { REFIL: 1, GRAV: 0, mdu: '0247' })); t += 1000; } }
+    for (let k = 0; k < 30; k++) { LA.push(r(t, {})); t += 1000; }
+    const A = analyze(LA).a.summary;
+    const LB = [HDR]; t = T0 + 86400000; let nw = 40;
+    for (let b = 0; b < 8; b++) { for (let k = 0; k < 30; k++) { LB.push(row(t, { nw })); t += 1000; nw -= 0.05; } for (let k = 0; k < 5; k++) { LB.push(row(t, { nw, REFIL: 1, GRAV: 0, mdu: '0247' })); t += 1000; nw += 7; } nw = 75; }
+    for (let k = 0; k < 30; k++) { LB.push(row(t, { nw })); t += 1000; nw -= 0.05; }
+    const B = analyze(LB).a.summary;
+    const RB = K.refillStats(B), RM = K.refillStats(K.mergeSummaries([A, B]));
+    assert.equal(RM.incomplets, RB.incomplets, JSON.stringify({ RB: RB.incomplets, RM: RM.incomplets }));
+    near(RM.departMedKg, RB.departMedKg, 0.01);
+    assert.ok(!K.buildFindings(K.mergeSummaries([A, B]), null, {}, {}).some(f => /incomplets/.test(f.title)));
+});
+
 test('Remplissages (revue) : sans colonne NetWeight, pas de « sans prise » ni de R4 ; départ à -10 g = 0 %', () => {
     const H = HDR17.filter(c => c !== 'NetWeight[kg]').concat(['SW: V9.9 Test', 'SN: 1', 'DEVICE_ID: 7', 'TRACE_VER: 1.1']).join('\t');
     const r = (t, o) => row(t, o).split('\t').filter((_, i) => i !== 6).join('\t');

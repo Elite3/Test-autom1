@@ -1480,6 +1480,8 @@ function reconcilierEnvoi(slot, item, replaced, res) {
     const key = item.kind === 'trace' ? 'traces' : item.kind === 'history' ? 'histories' : null;
     if (!key || !res) return;
     let L = slot[key];
+    const actif = key === 'traces' ? L[slot.activeTraceIdx] : null;
+    let remplacant = null; // version conservée à la place de l'élément envoyé, s'il est retiré
     const remettre = (x) => { if (x && x !== item && x.driveId && !L.includes(x)) L.push(x); };
     if (res.status === 'renamed') {
         if (replaced && replaced.driveId && replaced.driveId !== res.id) remettre(replaced);
@@ -1490,21 +1492,29 @@ function reconcilierEnvoi(slot, item, replaced, res) {
     } else if (res.status === 'duplicate') {
         const autre = L.find(x => x !== item && x.driveId === res.id);
         if (res.contientPlus) {
+            const cf = app.cache.files[res.id];
             const vrai = autre || (replaced && replaced.driveId === res.id ? replaced : null) || (key === 'traces'
-                ? { name: res.name, path: res.name, driveId: res.id, size: res.size, lazy: true, rows: null, meta: null, summary: null, kind: 'trace' }
+                ? { name: res.name, path: res.name, driveId: res.id, size: res.size, lazy: true, rows: null, kind: 'trace',
+                    meta: cf && cf.summary ? { sn: cf.summary.sn, sw: cf.summary.sw, dev: cf.summary.dev, ver: cf.summary.ver } : null,
+                    summary: cf && cf.v === KCM.ANALYSIS_VERSION ? cf.summary : null }
                 : { name: res.name, path: res.name, driveId: res.id, size: res.size, lazy: true, parsed: null, kind: 'history' });
+            remplacant = vrai;
             L = L.filter(x => x !== item);
             if (!L.includes(vrai)) L.push(vrai);
             if (replaced && replaced !== vrai && replaced.driveId && replaced.driveId !== res.id) remettre(replaced);
         } else {
-            if (autre) L = L.filter(x => x !== item);
+            if (autre) { L = L.filter(x => x !== item); remplacant = autre; }
             if (replaced && replaced.driveId && replaced.driveId !== res.id) remettre(replaced);
         }
     }
     slot[key] = L;
     KCM.sortFilesNewestFirst(L);
-    if (key === 'traces') { const k = L.indexOf(item); slot.activeTraceIdx = k >= 0 ? k : 0; }
-    else slot.histMerged = null;
+    // La trace active reste la même (ou sa version conservée si c'est elle qui a été retirée)
+    if (key === 'traces') {
+        const cible = actif && !L.includes(actif) && actif === item ? remplacant : actif;
+        const k = cible ? L.indexOf(cible) : -1;
+        slot.activeTraceIdx = k >= 0 ? k : 0;
+    } else slot.histMerged = null;
 }
 
 /** Dépose un fichier (Trace, History, capture) dans le dossier Drive de la machine. */

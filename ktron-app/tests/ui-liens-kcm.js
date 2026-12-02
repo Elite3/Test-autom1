@@ -254,7 +254,17 @@ const attendre = async (page, f, ms) => { for (let i = 0; i < (ms || 15000) / 15
       check('Lecteur : aucun envoi vers Drive', !R.logs.serverCalls.some(c => c.fn === 'uploadFileToTube'));
       await R.page.waitForTimeout(800);
       const ar = await R.page.evaluate(h => fichiersARevoir('http://' + h), host);
-      check('Lecteur : fichiers en cours d\'écriture notés à revoir (repris une fois terminés)', !!ar['History_20250124T192909.txt'] || Object.keys(ar).length >= 2, ar);
+      check('Lecteur : fichiers en cours d\'écriture notés à revoir (repris une fois terminés)', Object.keys(ar).length >= 2, ar);
+      // Lecteur : un fichier noté « à revoir » (version tronquée dans Drive) reste à revoir même reçu terminé, faute d'enregistrement
+      await R.page.evaluate(h => noterARevoir(['http://' + h, 'E05'], [{ nom: 'Trace_20250318T071914_LWF.txt', ouvert: true }]), host);
+      await attendre(kr, () => kr.evaluate(() => !window.__ktronCollecte));
+      await kr.reload(); await kr.waitForLoadState('load');
+      const dlr2 = kr.waitForEvent('download');
+      await kr.evaluate(decodeURIComponent(code3.slice('javascript:'.length)));
+      await dlr2;
+      await R.page.waitForTimeout(800);
+      const ar2 = await R.page.evaluate(h => ({ o: fichiersARevoir('http://' + h), m: fichiersARevoir('E05') }), host);
+      check('Lecteur : « à revoir » jamais vidé sans enregistrement Drive', !!ar2.o['Trace_20250318T071914_LWF.txt'] && !!ar2.m['Trace_20250318T071914_LWF.txt'], ar2);
       errors.push(...R.logs.pageerror);
       await R.context.close();
       env.setUser('chef@exemple.fr');

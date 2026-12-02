@@ -339,26 +339,29 @@
      */
     function recalerHorloge(rows, meta, debutSegment, refaire, accepteSaut) {
         const seuil = TH.HORLOGE_SAUT_JOURS * 864e5, segMax = TH.HORLOGE_SEGMENT_MAX_H * 3600e3, pas = (TH.GAP_SEC + 1) * 1000;
-        const sautsRetenus = [];
+        // Segment d'un saut : depuis le début donné (fichier ou dernier démarrage), sans remonter avant le grand saut précédent
+        const retenus = [];
+        let sautPrec = 0;
         for (let i = 1; i < rows.length; i++) {
-            const dt = rows[i].ts - rows[i - 1].ts;
-            if (!(dt > seuil)) continue;
-            const d0 = debutSegment(i);
+            if (!(rows[i].ts - rows[i - 1].ts > seuil)) continue;
+            const d0 = Math.max(debutSegment(i), sautPrec);
+            sautPrec = i;
             if (rows[i - 1].ts - rows[d0].ts > segMax) continue;
             if (accepteSaut && !accepteSaut(i)) continue;
-            sautsRetenus.push(i);
+            retenus.push([d0, i]);
         }
-        if (!sautsRetenus.length) return;
-        const debutBrut = rows[0].dateStr || rows[0].time || '';
-        let C = 0, joursMax = 0, decalees = 0, k = sautsRetenus.length - 1;
-        for (let i = rows.length - 1; i >= 0; i--) {
-            if (C) { rows[i].ts += C; decalees++; }
-            if (k >= 0 && sautsRetenus[k] === i) {
-                const dt = rows[i].ts - (rows[i - 1].ts + C);
-                C += dt - pas; joursMax = Math.max(joursMax, dt / 864e5); k--;
-            }
+        if (!retenus.length) return;
+        const debutBrut = rows[retenus[0][0]].dateStr || rows[retenus[0][0]].time || '';
+        let total = 0, joursMax = 0, lignes = 0;
+        // De la fin vers le début : chaque segment finit juste avant la première ligne (déjà recalée) d'après son saut
+        for (let k = retenus.length - 1; k >= 0; k--) {
+            const [d0, i] = retenus[k];
+            const delta = rows[i].ts - pas - rows[i - 1].ts;
+            joursMax = Math.max(joursMax, (rows[i].ts - rows[i - 1].ts) / 864e5);
+            for (let j = d0; j < i; j++) rows[j].ts += delta;
+            total = Math.max(total, delta + 0); lignes += i - d0;
         }
-        meta.horloge = { sauts: sautsRetenus.length, jours: Math.round(joursMax * 10) / 10, decalageJours: Math.round(C / 864e5 * 10) / 10, lignes: decalees, debutBrut };
+        meta.horloge = { sauts: retenus.length, jours: Math.round(joursMax * 10) / 10, decalageJours: Math.round(total / 864e5 * 10) / 10, lignes, debutBrut };
         if (refaire) rows.forEach(refaire);
     }
 
@@ -836,7 +839,9 @@
                 if (Number.isFinite(maxNw)) montee = maxNw - nwEnd;
             }
             const rd = (v, d) => (v == null || !Number.isFinite(v) ? v : Math.round(v * Math.pow(10, d)) / Math.pow(10, d));
-            const rec = [rows[i0].ts, Math.round(dur), rd(nwStart, 3), rd(nwEnd, 3), enMarche, retour, rd(ecart, 2), rd(saut, 1), rd(montee, 3)];
+            // Sans poids mesuré : durée et fréquence gardées, poids inconnus (hors plein, départ, incomplets, montées)
+            const rec = poidsMesure ? [rows[i0].ts, Math.round(dur), rd(nwStart, 3), rd(nwEnd, 3), enMarche, retour, rd(ecart, 2), rd(saut, 1), rd(montee, 3)]
+                : [rows[i0].ts, Math.round(dur), null, null, enMarche, retour, rd(ecart, 2), rd(saut, 1), null];
             // Demande de remplissage terminée sans que le poids monte : silo vide, vanne fermée ou balance faussée.
             // Ce n'est pas un remplissage : compté à part, hors statistiques des remplissages.
             const sansPrise = poidsMesure && !enCours && !(nwEnd - nwStart > TH.REFILL_PRISE_MIN_KG);

@@ -1787,26 +1787,29 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
      */
     function recalerHorloge(rows, meta, debutSegment, refaire, accepteSaut) {
         const seuil = TH.HORLOGE_SAUT_JOURS * 864e5, segMax = TH.HORLOGE_SEGMENT_MAX_H * 3600e3, pas = (TH.GAP_SEC + 1) * 1000;
-        const sautsRetenus = [];
+        // Segment d'un saut : depuis le début donné (fichier ou dernier démarrage), sans remonter avant le grand saut précédent
+        const retenus = [];
+        let sautPrec = 0;
         for (let i = 1; i < rows.length; i++) {
-            const dt = rows[i].ts - rows[i - 1].ts;
-            if (!(dt > seuil)) continue;
-            const d0 = debutSegment(i);
+            if (!(rows[i].ts - rows[i - 1].ts > seuil)) continue;
+            const d0 = Math.max(debutSegment(i), sautPrec);
+            sautPrec = i;
             if (rows[i - 1].ts - rows[d0].ts > segMax) continue;
             if (accepteSaut && !accepteSaut(i)) continue;
-            sautsRetenus.push(i);
+            retenus.push([d0, i]);
         }
-        if (!sautsRetenus.length) return;
-        const debutBrut = rows[0].dateStr || rows[0].time || '';
-        let C = 0, joursMax = 0, decalees = 0, k = sautsRetenus.length - 1;
-        for (let i = rows.length - 1; i >= 0; i--) {
-            if (C) { rows[i].ts += C; decalees++; }
-            if (k >= 0 && sautsRetenus[k] === i) {
-                const dt = rows[i].ts - (rows[i - 1].ts + C);
-                C += dt - pas; joursMax = Math.max(joursMax, dt / 864e5); k--;
-            }
+        if (!retenus.length) return;
+        const debutBrut = rows[retenus[0][0]].dateStr || rows[retenus[0][0]].time || '';
+        let total = 0, joursMax = 0, lignes = 0;
+        // De la fin vers le début : chaque segment finit juste avant la première ligne (déjà recalée) d'après son saut
+        for (let k = retenus.length - 1; k >= 0; k--) {
+            const [d0, i] = retenus[k];
+            const delta = rows[i].ts - pas - rows[i - 1].ts;
+            joursMax = Math.max(joursMax, (rows[i].ts - rows[i - 1].ts) / 864e5);
+            for (let j = d0; j < i; j++) rows[j].ts += delta;
+            total = Math.max(total, delta + 0); lignes += i - d0;
         }
-        meta.horloge = { sauts: sautsRetenus.length, jours: Math.round(joursMax * 10) / 10, decalageJours: Math.round(C / 864e5 * 10) / 10, lignes: decalees, debutBrut };
+        meta.horloge = { sauts: retenus.length, jours: Math.round(joursMax * 10) / 10, decalageJours: Math.round(total / 864e5 * 10) / 10, lignes, debutBrut };
         if (refaire) rows.forEach(refaire);
     }
 
@@ -2284,7 +2287,9 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
                 if (Number.isFinite(maxNw)) montee = maxNw - nwEnd;
             }
             const rd = (v, d) => (v == null || !Number.isFinite(v) ? v : Math.round(v * Math.pow(10, d)) / Math.pow(10, d));
-            const rec = [rows[i0].ts, Math.round(dur), rd(nwStart, 3), rd(nwEnd, 3), enMarche, retour, rd(ecart, 2), rd(saut, 1), rd(montee, 3)];
+            // Sans poids mesuré : durée et fréquence gardées, poids inconnus (hors plein, départ, incomplets, montées)
+            const rec = poidsMesure ? [rows[i0].ts, Math.round(dur), rd(nwStart, 3), rd(nwEnd, 3), enMarche, retour, rd(ecart, 2), rd(saut, 1), rd(montee, 3)]
+                : [rows[i0].ts, Math.round(dur), null, null, enMarche, retour, rd(ecart, 2), rd(saut, 1), null];
             // Demande de remplissage terminée sans que le poids monte : silo vide, vanne fermée ou balance faussée.
             // Ce n'est pas un remplissage : compté à part, hors statistiques des remplissages.
             const sansPrise = poidsMesure && !enCours && !(nwEnd - nwStart > TH.REFILL_PRISE_MIN_KG);
@@ -4840,6 +4845,8 @@ function reconcilierEnvoi(slot, item, replaced, res) {
     const key = item.kind === 'trace' ? 'traces' : item.kind === 'history' ? 'histories' : null;
     if (!key || !res) return;
     let L = slot[key];
+    const actif = key === 'traces' ? L[slot.activeTraceIdx] : null;
+    let remplacant = null; // version conservée à la place de l'élément envoyé, s'il est retiré
     const remettre = (x) => { if (x && x !== item && x.driveId && !L.includes(x)) L.push(x); };
     if (res.status === 'renamed') {
         if (replaced && replaced.driveId && replaced.driveId !== res.id) remettre(replaced);
@@ -4850,21 +4857,29 @@ function reconcilierEnvoi(slot, item, replaced, res) {
     } else if (res.status === 'duplicate') {
         const autre = L.find(x => x !== item && x.driveId === res.id);
         if (res.contientPlus) {
+            const cf = app.cache.files[res.id];
             const vrai = autre || (replaced && replaced.driveId === res.id ? replaced : null) || (key === 'traces'
-                ? { name: res.name, path: res.name, driveId: res.id, size: res.size, lazy: true, rows: null, meta: null, summary: null, kind: 'trace' }
+                ? { name: res.name, path: res.name, driveId: res.id, size: res.size, lazy: true, rows: null, kind: 'trace',
+                    meta: cf && cf.summary ? { sn: cf.summary.sn, sw: cf.summary.sw, dev: cf.summary.dev, ver: cf.summary.ver } : null,
+                    summary: cf && cf.v === KCM.ANALYSIS_VERSION ? cf.summary : null }
                 : { name: res.name, path: res.name, driveId: res.id, size: res.size, lazy: true, parsed: null, kind: 'history' });
+            remplacant = vrai;
             L = L.filter(x => x !== item);
             if (!L.includes(vrai)) L.push(vrai);
             if (replaced && replaced !== vrai && replaced.driveId && replaced.driveId !== res.id) remettre(replaced);
         } else {
-            if (autre) L = L.filter(x => x !== item);
+            if (autre) { L = L.filter(x => x !== item); remplacant = autre; }
             if (replaced && replaced.driveId && replaced.driveId !== res.id) remettre(replaced);
         }
     }
     slot[key] = L;
     KCM.sortFilesNewestFirst(L);
-    if (key === 'traces') { const k = L.indexOf(item); slot.activeTraceIdx = k >= 0 ? k : 0; }
-    else slot.histMerged = null;
+    // La trace active reste la même (ou sa version conservée si c'est elle qui a été retirée)
+    if (key === 'traces') {
+        const cible = actif && !L.includes(actif) && actif === item ? remplacant : actif;
+        const k = cible ? L.indexOf(cible) : -1;
+        slot.activeTraceIdx = k >= 0 ? k : 0;
+    } else slot.histMerged = null;
 }
 
 /** Dépose un fichier (Trace, History, capture) dans le dossier Drive de la machine. */
@@ -6000,10 +6015,15 @@ function fichiersConnus(id) {
 /** Fichiers reçus alors qu'ils étaient en cours d'écriture (ou les plus récents) : à reprendre à la prochaine collecte. */
 const CLE_A_REVOIR = 'ktron:kcmARevoir'; // par adresse du KCM (origine) : les fichiers appartiennent à l'appareil
 function fichiersARevoir(id) { const t = lireJson(CLE_A_REVOIR, {}); return (t && Object.prototype.hasOwnProperty.call(t, id) && typeof t[id] === 'object' && t[id]) || {}; }
-function noterARevoir(id, recus) {
-    const t = lireJson(CLE_A_REVOIR, {}), m = Object.assign({}, fichiersARevoir(id));
-    recus.forEach(f => { if (f.ouvert) m[f.nom] = 1; else delete m[f.nom]; });
-    t[id] = m;
+/** Noté sous l'adresse du KCM ET sous la machine (adresse corrigée ou fichiers rangés ailleurs : rien n'est perdu).
+ *  ajoutSeul : sans enregistrement Drive, un fichier terminé n'est pas retiré (Drive garde peut-être une version tronquée). */
+function noterARevoir(cles, recus, ajoutSeul) {
+    const t = lireJson(CLE_A_REVOIR, {});
+    cles.filter(Boolean).forEach(id => {
+        const m = Object.assign({}, fichiersARevoir(id));
+        recus.forEach(f => { if (f.ouvert) m[f.nom] = 1; else if (!ajoutSeul) delete m[f.nom]; });
+        t[id] = m;
+    });
     stock.ecrire(CLE_A_REVOIR, JSON.stringify(t));
 }
 const droitDriveKcm = () => GASBridge.isGasEnv() && droitEcriture();
@@ -6017,7 +6037,7 @@ function recevoirMessageKcm(ev) {
     // Message accepté seulement de l'onglet ouvert par « Collecter », à l'adresse du KCM (ev.source + ev.origin)
     const jeton = jetonKcm();
     if (d.type === 'ktron-kcm-bonjour') {
-        ev.source.postMessage({ type: 'ktron-kcm-contexte', v: 3, jeton, machine: c.machine, connus: fichiersConnus(c.machine), aRevoir: fichiersARevoir(c.origine), drive: droitDriveKcm() }, ev.origin);
+        ev.source.postMessage({ type: 'ktron-kcm-contexte', v: 3, jeton, machine: c.machine, connus: fichiersConnus(c.machine), aRevoir: Object.assign({}, fichiersARevoir(c.machine), fichiersARevoir(c.origine)), drive: droitDriveKcm() }, ev.origin);
         return;
     }
     if (d.type !== 'ktron-kcm-fichiers' || !Array.isArray(d.fichiers)) return;
@@ -6039,10 +6059,10 @@ function recevoirMessageKcm(ev) {
         // Reçus pendant leur écriture : repris à la prochaine collecte (aussi en lecture seule : l'app les affiche) ;
         // en cas d'échec d'enregistrement, tout est repris.
         const ok = b && !b.echecs;
-        noterARevoir(c.origine, ok ? recus : recus.map(r => ({ nom: r.nom, ouvert: true })));
+        noterARevoir([c.origine, c.machine, machine], ok ? recus : recus.map(r => ({ nom: r.nom, ouvert: true })), !drive);
         bilan(b || { envoyes: 0, maj: 0, doublons: 0, echecs: 0, erreur: 'aucun fichier Trace ou History reconnu par l\'app' });
     }).catch(e => {
-        noterARevoir(c.origine, recus.map(r => ({ nom: r.nom, ouvert: true })));
+        noterARevoir([c.origine, c.machine, machine], recus.map(r => ({ nom: r.nom, ouvert: true })));
         bilan({ envoyes: 0, maj: 0, doublons: 0, echecs: 0, erreur: (e && e.message) || 'erreur inattendue' });
         showToast(`Collecte ${machine} : ${(e && e.message) || 'erreur inattendue'}`, true);
     });

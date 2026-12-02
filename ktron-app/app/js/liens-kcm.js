@@ -515,10 +515,15 @@ function fichiersConnus(id) {
 /** Fichiers reçus alors qu'ils étaient en cours d'écriture (ou les plus récents) : à reprendre à la prochaine collecte. */
 const CLE_A_REVOIR = 'ktron:kcmARevoir'; // par adresse du KCM (origine) : les fichiers appartiennent à l'appareil
 function fichiersARevoir(id) { const t = lireJson(CLE_A_REVOIR, {}); return (t && Object.prototype.hasOwnProperty.call(t, id) && typeof t[id] === 'object' && t[id]) || {}; }
-function noterARevoir(id, recus) {
-    const t = lireJson(CLE_A_REVOIR, {}), m = Object.assign({}, fichiersARevoir(id));
-    recus.forEach(f => { if (f.ouvert) m[f.nom] = 1; else delete m[f.nom]; });
-    t[id] = m;
+/** Noté sous l'adresse du KCM ET sous la machine (adresse corrigée ou fichiers rangés ailleurs : rien n'est perdu).
+ *  ajoutSeul : sans enregistrement Drive, un fichier terminé n'est pas retiré (Drive garde peut-être une version tronquée). */
+function noterARevoir(cles, recus, ajoutSeul) {
+    const t = lireJson(CLE_A_REVOIR, {});
+    cles.filter(Boolean).forEach(id => {
+        const m = Object.assign({}, fichiersARevoir(id));
+        recus.forEach(f => { if (f.ouvert) m[f.nom] = 1; else if (!ajoutSeul) delete m[f.nom]; });
+        t[id] = m;
+    });
     stock.ecrire(CLE_A_REVOIR, JSON.stringify(t));
 }
 const droitDriveKcm = () => GASBridge.isGasEnv() && droitEcriture();
@@ -532,7 +537,7 @@ function recevoirMessageKcm(ev) {
     // Message accepté seulement de l'onglet ouvert par « Collecter », à l'adresse du KCM (ev.source + ev.origin)
     const jeton = jetonKcm();
     if (d.type === 'ktron-kcm-bonjour') {
-        ev.source.postMessage({ type: 'ktron-kcm-contexte', v: 3, jeton, machine: c.machine, connus: fichiersConnus(c.machine), aRevoir: fichiersARevoir(c.origine), drive: droitDriveKcm() }, ev.origin);
+        ev.source.postMessage({ type: 'ktron-kcm-contexte', v: 3, jeton, machine: c.machine, connus: fichiersConnus(c.machine), aRevoir: Object.assign({}, fichiersARevoir(c.machine), fichiersARevoir(c.origine)), drive: droitDriveKcm() }, ev.origin);
         return;
     }
     if (d.type !== 'ktron-kcm-fichiers' || !Array.isArray(d.fichiers)) return;
@@ -554,10 +559,10 @@ function recevoirMessageKcm(ev) {
         // Reçus pendant leur écriture : repris à la prochaine collecte (aussi en lecture seule : l'app les affiche) ;
         // en cas d'échec d'enregistrement, tout est repris.
         const ok = b && !b.echecs;
-        noterARevoir(c.origine, ok ? recus : recus.map(r => ({ nom: r.nom, ouvert: true })));
+        noterARevoir([c.origine, c.machine, machine], ok ? recus : recus.map(r => ({ nom: r.nom, ouvert: true })), !drive);
         bilan(b || { envoyes: 0, maj: 0, doublons: 0, echecs: 0, erreur: 'aucun fichier Trace ou History reconnu par l\'app' });
     }).catch(e => {
-        noterARevoir(c.origine, recus.map(r => ({ nom: r.nom, ouvert: true })));
+        noterARevoir([c.origine, c.machine, machine], recus.map(r => ({ nom: r.nom, ouvert: true })));
         bilan({ envoyes: 0, maj: 0, doublons: 0, echecs: 0, erreur: (e && e.message) || 'erreur inattendue' });
         showToast(`Collecte ${machine} : ${(e && e.message) || 'erreur inattendue'}`, true);
     });
