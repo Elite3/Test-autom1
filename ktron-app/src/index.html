@@ -168,7 +168,7 @@ a{color:var(--lien)}
 .fil a{color:inherit;text-decoration:none}
 @media (hover:hover){.fil a:hover{color:var(--lien)}}
 .fil b{color:var(--texte);font-weight:600}
-.actions-haut{display:flex;align-items:center;gap:8px}
+.actions-haut{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;min-width:0}
 .avatar{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--panneau);border:1px solid var(--bord);font-size:var(--second);font-weight:600}
 .btn.menu-mobile{display:none}
 
@@ -292,14 +292,22 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 @container (max-width:440px){
   .tableau.empilable thead{display:none}
   .tableau.empilable tr{display:grid;padding:8px 0;border-bottom:1px solid var(--bord)}
-  .tableau.empilable td{height:auto;border:0;display:flex;align-items:baseline;gap:4px 8px;text-align:right}
-  .tableau.empilable td::before{content:attr(data-l);margin-right:auto;text-align:left;color:var(--discret);font-size:var(--second)}
+  .tableau.empilable td{height:auto;border:0;display:flex;align-items:baseline;gap:4px 8px;text-align:right;white-space:normal;overflow-wrap:anywhere;min-width:0}
+  .tableau.empilable td::before{content:attr(data-l);margin-right:auto;text-align:left;color:var(--discret);font-size:var(--second);flex:none;white-space:nowrap}
 }
+/* Ajustement à la place réelle (js/ajuste.js) : resserré, puis empilé si ça déborde encore */
+.tableau.serre th,.tableau.serre td{padding-left:6px;padding-right:6px}
+.tableau.serre th{white-space:normal;vertical-align:bottom}
+.tableau.serre td:not(.num):not(.mono):not(.action){overflow-wrap:anywhere}
+.tableau.empilable.empile thead{display:none}
+.tableau.empilable.empile tr{display:grid;padding:8px 0;border-bottom:1px solid var(--bord)}
+.tableau.empilable.empile td{height:auto;border:0;display:flex;align-items:baseline;gap:4px 8px;text-align:right;padding:2px 6px;white-space:normal;overflow-wrap:anywhere;min-width:0}
+.tableau.empilable.empile td::before{content:attr(data-l);margin-right:auto;text-align:left;color:var(--discret);font-size:var(--second);flex:none;white-space:nowrap}
 @media (max-width:600px){
   .tableau.empilable thead{display:none}
   .tableau.empilable tr{display:grid;padding:8px 0;border-bottom:1px solid var(--bord)}
-  .tableau.empilable td{height:auto;border:0;display:flex;align-items:baseline;gap:4px 8px;text-align:right}
-  .tableau.empilable td::before{content:attr(data-l);margin-right:auto;text-align:left;color:var(--discret);font-size:var(--second)}
+  .tableau.empilable td{height:auto;border:0;display:flex;align-items:baseline;gap:4px 8px;text-align:right;white-space:normal;overflow-wrap:anywhere;min-width:0}
+  .tableau.empilable td::before{content:attr(data-l);margin-right:auto;text-align:left;color:var(--discret);font-size:var(--second);flex:none;white-space:nowrap}
 }
 
 /* ---------- Onglets ---------- */
@@ -462,7 +470,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 /* ---------- Tiroirs de travail (dépôt Drive, paramètres, visionneuse) : réutilisent .tiroir ---------- */
 .tiroir.large{width:min(820px,100%)}
 .tiroir .tableau select{min-height:calc(var(--cible) - 6px);font:inherit;font-family:var(--mono);background:var(--carte);color:var(--texte);border:1px solid var(--bord);border-radius:min(var(--r-btn),8px)}
-.tiroir .tableau select.a-verifier{border:2px solid var(--res)}
+.tiroir .tableau input.a-verifier,.tiroir .tableau select.a-verifier{border:2px solid var(--res)}
 .tiroir .tableau input[type=checkbox],.case input{width:20px;height:20px;accent-color:var(--prim)}
 .case{display:flex;align-items:center;gap:8px;min-height:var(--cible)}
 
@@ -476,6 +484,11 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 @media print{.activite,.courbe canvas{display:none!important}}
 .groupe>div>.vide,.groupe>.vide{margin:12px}
 /* Barre haute sur téléphone : fil d'Ariane puis machine et actions sur une seconde ligne (pas de défilement horizontal) */
+/* Écrans moyens : la barre passe sur deux lignes si besoin et les libellés secondaires deviennent des icônes */
+.haut{flex-wrap:wrap;row-gap:4px}
+@media (max-width:1200px){
+  .actions-haut [data-apparence="panneau"] .txt,.choix-machine .txt{display:none}
+}
 @media (max-width:760px){
   .haut{flex-wrap:wrap;row-gap:4px}
   .actions-haut{flex:1 1 100%;flex-wrap:wrap;gap:6px}
@@ -509,6 +522,18 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 #set-app-url{flex:1 1 220px;min-width:0}
 .tiroir [data-admin-only]:not([hidden]){display:grid;gap:var(--esp)}
 .tiroir h3.titre-aide{margin:var(--esp) 0 0;font-size:1em}
+
+/* Interfaces web des KCM */
+#btn-kcm.sans-lien{color:var(--discret)}
+#ctx-kcm{font-size:var(--second);color:var(--prim);overflow-wrap:anywhere}
+#kcm-tbody input{width:100%;min-width:0}
+#kcm-tbody tr.actif td{background:var(--select)}
+#kcm-favori{cursor:grab}
+
+/* Fiches empilées : les cellules mono / chiffres reviennent aussi à la ligne (prioritaire sur le nowrap des tableaux) */
+.tableau.empilable.empile td.mono,.tableau.empilable.empile td.num{white-space:normal}
+@container (max-width:440px){.tableau.empilable td.mono,.tableau.empilable td.num{white-space:normal}}
+@media (max-width:600px){.tableau.empilable td.mono,.tableau.empilable td.num{white-space:normal}}
 </style>
 </head>
 <body>
@@ -527,6 +552,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
   <symbol id="i-depot" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></symbol>
   <symbol id="i-relire" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
   <symbol id="i-reglage" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 4v6M8 14v6"/></symbol>
+  <symbol id="i-kcm" viewBox="0 0 24 24"><path d="M3 5h12M3 5v11h18v-4M8 20h8M12 16v4M15 3h6v6M21 3l-8 8"/></symbol>
   <symbol id="i-rapport" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></symbol>
 </svg>
 
@@ -551,7 +577,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
       <a href="#journal" data-vue="events" id="mtab-events"><svg class="ico" aria-hidden="true"><use href="#i-journal"/></svg>Journal<span class="compte" id="badge-hist-count" title="Fichiers History">0</span></a>
       <a href="#captures" data-vue="screens" id="mtab-screens"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>Captures<span class="compte" id="badge-screen-count">0</span></a>
     </div>
-    <div class="contexte"><small>Machine en cours</small><b id="ctx-machine">E01 · zone 1</b><small id="ctx-sn">N° de série inconnu</small></div>
+    <div class="contexte"><small>Machine en cours</small><b id="ctx-machine">E01 · zone 1</b><small id="ctx-sn">N° de série inconnu</small><a id="ctx-kcm" href="#" target="_blank" rel="noopener noreferrer" onclick="return clicInterfaceKcm(event)">Ajouter l'adresse du KCM</a></div>
     <div class="pied-lateral"><p class="etat-systeme attente" id="etat-systeme">Fichiers lus sur cet appareil, rien n'est enregistré</p></div>
   </nav>
 
@@ -563,6 +589,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
       </div>
       <div class="actions-haut">
         <label class="choix-machine"><span class="txt">Machine</span><select id="header-machine-select" onchange="selectMachine(this.value)" aria-label="Machine"></select></label>
+        <a class="btn icone petit" id="btn-kcm" href="#" target="_blank" rel="noopener noreferrer" onclick="return clicInterfaceKcm(event)" aria-label="Interface web du KCM" title="Interface web du KCM"><svg class="ico" aria-hidden="true"><use href="#i-kcm"/></svg></a>
         <button class="btn prim petit" type="button" id="btn-importer" onclick="promptImport()"><svg class="ico" aria-hidden="true"><use href="#i-depot"/></svg><span class="txt">Importer des fichiers</span></button>
         <button class="btn icone petit" type="button" data-gas-only hidden id="btn-gas-sync" onclick="GASBridge.syncFromDrive()" aria-label="Relire Google Drive" title="Relire Google Drive"><svg class="ico" aria-hidden="true"><use href="#i-relire"/></svg></button>
         <button class="btn icone petit" type="button" data-gas-only hidden onclick="openSettings()" aria-label="Connexion Google Drive" title="Connexion Google Drive"><svg class="ico" aria-hidden="true"><use href="#i-reglage"/></svg></button>
@@ -596,6 +623,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
           </div>
         </div>
         <p class="bandeau cours" id="fleet-bandeau" role="status" hidden></p>
+        <p class="bandeau res" id="fleet-collecte" role="status" hidden></p>
 
         <section aria-labelledby="t-syno" class="voies">
           <div class="outils">
@@ -604,6 +632,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             <button class="btn petit" type="button" data-admin-only hidden onclick="initFolders()">Créer les 28 dossiers Drive</button>
             <button class="btn petit" type="button" onclick="document.getElementById('input-folder').click()">Importer un dossier</button>
             <button class="btn petit discret" type="button" onclick="downloadFolderTemplateZip()">Modèle d'arborescence (ZIP)</button>
+            <button class="btn petit" type="button" id="btn-liens-kcm" onclick="ouvrirLiensKcm()">Interfaces web des KCM</button>
           </div>
           <div id="fleet-24-grid" class="voies"></div>
         </section>
@@ -929,6 +958,24 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
   <div class="rang"><button class="btn discret" type="button" onclick="GASBridge.syncFromDrive()">Relire Drive</button></div>
   <label class="case"><input id="set-autoupload" type="checkbox" onchange="toggleAutoUpload(this.checked)"> Proposer l'envoi vers Drive à chaque import</label>
   <div class="champ">N° de série KCM associés aux machines (appris au premier dépôt)<div id="set-snmap" class="rang"></div></div>
+</aside>
+
+<!-- Tiroir : interfaces web des KCM -->
+<aside class="tiroir large" id="kcm-modal" aria-labelledby="t-kcm" tabindex="-1" hidden>
+  <header><h2 id="t-kcm" class="titre-aide">Interfaces web des KCM<button class="aide" type="button" data-aide="liens-kcm">?</button></h2><button class="btn discret" type="button" onclick="fermerLiensKcm()">Fermer</button></header>
+  <p class="attenue">Adresse de la page web de chaque contrôleur sur le réseau de l'usine, par exemple <span class="mono">192.168.1.20</span> ou <span class="mono">http://192.168.1.20/dir.cgi</span>. Le bouton <svg class="ico" aria-hidden="true"><use href="#i-kcm"/></svg> de la barre du haut ouvre alors celle de la machine affichée. <span id="kcm-droits"></span></p>
+  <table class="tableau empilable">
+    <thead><tr><th scope="col">Machine</th><th scope="col">Adresse</th><th scope="col">Ouvrir</th></tr></thead>
+    <tbody id="kcm-tbody"></tbody>
+  </table>
+  <div class="rang"><button class="btn prim" type="button" id="btn-kcm-save" onclick="enregistrerLiensKcm()">Enregistrer les adresses</button></div>
+  <h3 class="titre-aide">Récupérer les fichiers depuis le KCM<button class="aide" type="button" data-aide="favori-kcm">?</button></h3>
+  <ol class="etapes-partage">
+    <li>Glissez ce bouton dans la barre de favoris du navigateur : <a class="btn" id="kcm-favori" href="#" onclick="event.preventDefault(); showToast('Glissez ce bouton dans la barre de favoris, puis utilisez-le sur la page du KCM.')">Récupérer les fichiers KCM</a></li>
+    <li>Ouvrez l'interface du KCM (liste des fichiers <span class="mono">dir.cgi</span>), puis cliquez sur ce favori : il reconnaît la machine (adresse ou n° de série), et télécharge les derniers Trace et History sous la forme <span class="mono">E05__Trace_….txt</span>.</li>
+    <li>Revenez ici : <b>Importer des fichiers</b>, sélectionnez-les dans Téléchargements. La machine est reconnue toute seule.</li>
+  </ol>
+  <div class="rang"><button class="btn discret" type="button" onclick="copierFavoriKcm()">Copier le code du favori</button><span class="attenue">Recréez le favori après avoir ajouté des adresses : il les contient.</span></div>
 </aside>
 
 <!-- Tiroir : visionneuse de capture -->
@@ -2762,6 +2809,7 @@ function appliquerDroits() {
     const gas = GASBridge.isGasEnv();
     document.querySelectorAll('[data-admin-only]').forEach(el => { el.hidden = !estAdmin(); });
     document.querySelectorAll('[data-ecriture-only]').forEach(el => { el.hidden = gas && !droitEcriture(); });
+    if (typeof majBoutonKcm === 'function') majBoutonKcm();
     const b = $('bandeau-acces');
     if (b) {
         const c = app.config;
@@ -3710,6 +3758,7 @@ function majContexte() {
     const sn = app.meta && app.meta.sn !== '-' ? app.meta.sn : (slot.histories.find(h => h.parsed && h.parsed.meta.sn !== '-')?.parsed.meta.sn || null);
     $('ctx-machine').textContent = `${id} · zone ${KCM.zoneOf(id)}`;
     $('ctx-sn').textContent = sn ? `N° de série ${sn}` : 'N° de série inconnu';
+    if (typeof majBoutonKcm === 'function') majBoutonKcm();
 }
 
 async function selectMachine(machineId) {
@@ -3856,7 +3905,7 @@ async function handleFileList(fileList, sourceType) {
 let ouvreurTiroir = null;
 function ouvrirTiroir(id) {
     ouvreurTiroir = document.activeElement;
-    ['upload-modal', 'settings-modal', 'screen-modal'].forEach(t => { if (t !== id) $(t).hidden = true; });
+    ['upload-modal', 'settings-modal', 'screen-modal', 'kcm-modal'].forEach(t => { if (t !== id) $(t).hidden = true; });
     const el = $(id);
     el.hidden = false;
     const barre = document.querySelector('.haut');
@@ -4025,6 +4074,20 @@ async function uploadLocalOnly() {
 // =====================================================================
 // 10. PARC (28 MACHINES), CLASSEMENT PRÉVENTIF, FICHIERS
 // =====================================================================
+/** Machines (fichiers réels, hors démo) dont le dernier Trace ou History date de plus de `seuil` jours. */
+function machinesACollecter(seuil, maintenant) {
+    const t0 = (maintenant || new Date()).getTime();
+    return MACHINE_IDS.map(id => {
+        const m = app.fleet[id];
+        const cles = [...m.traces, ...m.histories].filter(f => !f.demo).map(f => KCM.fileDateKey(f.name)).filter(Boolean).sort();
+        if (!cles.length) return null;
+        const k = cles[cles.length - 1];
+        const d = new Date(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8));
+        const jours = Math.floor((t0 - d.getTime()) / 86400000);
+        return jours > seuil ? { id, jours } : null;
+    }).filter(Boolean);
+}
+
 function renderFleetUI() {
     const loaded = MACHINE_IDS.filter(id => slotHasFiles(app.fleet[id]));
     const resumes = loaded.map(id => app.fleet[id].tubeSummary).filter(Boolean);
@@ -4038,6 +4101,14 @@ function renderFleetUI() {
     const band = $('fleet-bandeau');
     band.hidden = !stale;
     band.textContent = stale ? `${nb(stale, 'machine a', 'machines ont')} des fichiers non encore analysés : lancez « Analyser le parc ».` : '';
+    // Sans l'option « Data Logging / Traceability Bundle », le KCM-III ne garde qu'environ 7 jours de traces :
+    // au-delà, les fichiers non collectés sont perdus. On signale les machines dont le dernier fichier est ancien.
+    const anciennes = machinesACollecter(7);
+    const bc = $('fleet-collecte');
+    if (bc) {
+        bc.hidden = !anciennes.length;
+        bc.textContent = anciennes.length ? `À collecter : ${anciennes.map(x => `${x.id} (${nb(x.jours, 'jour', 'jours')})`).join(', ')}. Dernier fichier importé il y a plus de 7 jours : sans l'option de traçabilité étendue, le KCM n'en garde qu'environ 7, les plus anciens sont perdus.` : '';
+    }
 
     const headerSel = $('header-machine-select');
     if (headerSel) headerSel.innerHTML = [1, 2].map(z => `<optgroup label="Zone ${z}">` + MACHINE_IDS.filter(id => KCM.zoneOf(id) === z).map(id => {
@@ -4378,7 +4449,7 @@ window.addEventListener('load', async () => {
     });
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
-        ['upload-modal', 'settings-modal', 'screen-modal'].forEach(id => { if (!$(id).hidden) { if (id === 'upload-modal') closeUploadModal(); else fermerTiroir(id); } });
+        ['upload-modal', 'settings-modal', 'screen-modal', 'kcm-modal'].forEach(id => { if (!$(id).hidden) { if (id === 'upload-modal') closeUploadModal(); else fermerTiroir(id); } });
     });
     renderCatchTest();
     switchMainTab('diag');
@@ -4401,6 +4472,234 @@ window.addEventListener('load', async () => {
         await selectMachine('E01');
     }
 });
+</script>
+<script id="liens-kcm">
+// =====================================================================
+// LIENS VERS L'INTERFACE WEB DE CHAQUE KCM (réseau local de l'usine)
+// ---------------------------------------------------------------------
+// - un lien par machine (ex. http://192.168.1.20/dir.cgi), commun à tous les utilisateurs
+//   sous Apps Script (propriété KCM_LINKS), sur l'appareil en mode local ;
+// - bouton « Interface KCM » dans la barre du haut et le menu latéral ;
+// - favori « Récupérer les fichiers KCM » : exécuté sur la page du KCM (même origine), il télécharge
+//   les derniers Trace / History en les préfixant par la machine (E05__Trace_…), que l'import reconnaît.
+//   Une page HTTPS (Apps Script) ne peut pas lire elle-même une adresse http du réseau local
+//   (contenu mixte, accès au réseau privé) : le favori contourne cela proprement, côté KCM.
+// =====================================================================
+
+/** Même règle que normalizeKcmUrl_ côté serveur. '' si vide, null si invalide. */
+function normaliserUrlKcm(v) {
+    let s = String(v == null ? '' : v).trim();
+    if (!s) return '';
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) {
+        if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[^:/]+:\d+/.test(s)) return null;
+        s = 'http://' + s;
+    }
+    const m = s.match(/^(https?):\/\/([A-Za-z0-9.\-]+|\[[0-9A-Fa-f:]+\])(:\d{1,5})?(\/[^\s"'<>\\]*)?$/i);
+    if (!m) return null;
+    let chemin = m[4] || '';
+    if (chemin === '' || chemin === '/') chemin = '/dir.cgi';
+    return m[1].toLowerCase() + '://' + m[2] + (m[3] || '') + chemin;
+}
+
+function liensKcm() {
+    if (GASBridge.isGasEnv()) return (app.config && app.config.kcmLinks) || {};
+    return lireJson('ktron:kcmLinks', {});
+}
+function lienKcm(id) { return liensKcm()[id] || ''; }
+function peutModifierLiens() { return droitEcriture(); }
+
+/** Met à jour le bouton de la barre du haut et le lien du menu latéral pour la machine active. */
+function majBoutonKcm() {
+    const id = app.activeMachineId, u = lienKcm(id);
+    const b = $('btn-kcm'), c = $('ctx-kcm');
+    if (b) {
+        b.href = u || '#';
+        b.title = u ? `Ouvrir l'interface web du KCM de ${id} (${u})` : `Aucune adresse pour ${id} : cliquer pour la renseigner`;
+        b.setAttribute('aria-label', u ? `Interface web du KCM de ${id}` : `Renseigner l'adresse du KCM de ${id}`);
+        b.classList.toggle('sans-lien', !u);
+    }
+    if (c) {
+        c.href = u || '#';
+        c.textContent = u ? 'Interface web du KCM ↗' : 'Ajouter l\'adresse du KCM';
+        c.title = u || '';
+    }
+}
+
+/** Lien présent : ouverture normale dans un nouvel onglet. Sinon : ouvre la saisie. */
+function clicInterfaceKcm(e) {
+    if (lienKcm(app.activeMachineId)) return true;
+    if (e) e.preventDefault();
+    ouvrirLiensKcm(app.activeMachineId);
+    return false;
+}
+
+function ouvrirLiensKcm(focusId) {
+    renderLiensKcm();
+    ouvrirTiroir('kcm-modal');
+    if (focusId) {
+        const inp = document.querySelector(`#kcm-tbody input[data-id="${focusId}"]`);
+        if (inp) { inp.focus(); inp.select(); }
+    }
+}
+function fermerLiensKcm() { fermerTiroir('kcm-modal'); }
+
+function renderLiensKcm() {
+    const L = liensKcm(), modif = peutModifierLiens();
+    $('kcm-tbody').innerHTML = MACHINE_IDS.map(id => {
+        const u = L[id] || '';
+        return `<tr${id === app.activeMachineId ? ' class="actif"' : ''}>
+            <td data-l="Machine" class="mono">${id}</td>
+            <td data-l="Adresse"><input type="text" class="mono" data-id="${id}" value="${esc(u)}" placeholder="192.168.x.x" aria-label="Adresse de l'interface web du KCM de ${id}" ${modif ? '' : 'disabled'} oninput="this.classList.toggle('a-verifier', normaliserUrlKcm(this.value) === null)"></td>
+            <td data-l="Ouvrir">${u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">Ouvrir ↗</a>` : '<span class="attenue">-</span>'}</td>
+        </tr>`;
+    }).join('');
+    $('btn-kcm-save').disabled = !modif;
+    $('kcm-droits').textContent = !GASBridge.isGasEnv() ? 'Adresses enregistrées sur cet appareil.'
+        : modif ? 'Adresses communes à tous les utilisateurs de l\'app.' : 'Lecture seule : seuls les comptes Éditeur du dossier du parc peuvent modifier les adresses.';
+    majFavoriKcm();
+}
+
+async function enregistrerLiensKcm() {
+    const saisies = {}, erreurs = [];
+    document.querySelectorAll('#kcm-tbody input[data-id]').forEach(inp => {
+        const id = inp.dataset.id, v = normaliserUrlKcm(inp.value);
+        if (v === null) { erreurs.push(id); inp.classList.add('a-verifier'); return; }
+        if ((liensKcm()[id] || '') !== v) saisies[id] = v;
+    });
+    if (erreurs.length) { showToast(`Adresse invalide pour ${erreurs.join(', ')}. Format attendu : 192.168.1.20 ou http://192.168.1.20/dir.cgi`, true); return; }
+    if (!Object.keys(saisies).length) { showToast('Aucune modification.'); return; }
+    const btn = $('btn-kcm-save');
+    btn.disabled = true;
+    try {
+        if (GASBridge.isGasEnv()) {
+            const res = await GASBridge.call('setKcmLinks', saisies);
+            app.config = Object.assign({}, app.config, { kcmLinks: res });
+        } else {
+            const L = Object.assign({}, liensKcm());
+            Object.keys(saisies).forEach(id => { if (saisies[id]) L[id] = saisies[id]; else delete L[id]; });
+            stock.ecrire('ktron:kcmLinks', JSON.stringify(L));
+        }
+        renderLiensKcm();
+        majBoutonKcm();
+        showToast(`${nb(Object.keys(saisies).length, 'adresse enregistrée', 'adresses enregistrées')}.`);
+    } catch (e) { showToast(e.message, true); }
+    finally { btn.disabled = !peutModifierLiens(); }
+}
+
+// ---------------------------------------------------------------------
+// Favori (bookmarklet) exécuté sur la page du KCM
+// ---------------------------------------------------------------------
+// Pas de commentaire // dans cette fonction : son texte devient le code du favori.
+function favoriKcmSource(M, SN) {
+    var docs = [document];
+    for (var i = 0; i < window.frames.length; i++) { try { if (window.frames[i].document) docs.push(window.frames[i].document); } catch (e) { } }
+    var texte = docs.map(function (d) { return d.body ? d.body.innerText : ''; }).join('\n');
+    var sn = (texte.match(/Serial\s*-?\s*number\s*[:\t ]\s*([A-Za-z0-9\-]{4,})/i) || [])[1] || '';
+    var id = prompt('Machine de ce KCM (E01 à E16, E21 à E32)' + (sn ? ' - n° de série ' + sn : ''), M[location.host] || SN[sn] || '');
+    if (!id) return;
+    var n0 = String(id).trim().toUpperCase().replace(/^E/, '');
+    var num = parseInt(n0, 10);
+    if (!/^\d{1,2}$/.test(n0) || !((num >= 1 && num <= 16) || (num >= 21 && num <= 32))) { alert('Machine inconnue : ' + id); return; }
+    id = 'E' + (num < 10 ? '0' : '') + num;
+    var RX = /((?:trace|history)[^\/\\?#&=<>"]*?\.(?:txt|csv))/i, vus = {}, fichiers = [];
+    docs.forEach(function (d) {
+        Array.prototype.forEach.call(d.querySelectorAll('a[href]'), function (a) {
+            var h = a.href; try { h = decodeURIComponent(h); } catch (e) { }
+            var m = h.match(RX) || String(a.textContent || '').match(RX);
+            if (m && !vus[a.href]) { vus[a.href] = 1; fichiers.push({ url: a.href, nom: m[1].split('/').pop() }); }
+        });
+    });
+    if (!fichiers.length) { alert('Aucun lien vers un fichier Trace ou History sur cette page. Ouvrez la liste des fichiers du KCM (dir.cgi) puis relancez le favori.'); return; }
+    var cle = function (f) { return (f.nom.match(/\d{8}(?:T?\d{4,6})?/) || [''])[0]; };
+    fichiers.sort(function (a, b) { return cle(b).localeCompare(cle(a)) || a.nom.localeCompare(b.nom); });
+    var n = parseInt(prompt(fichiers.length + ' fichiers Trace / History trouvés pour ' + id + '. Combien des plus récents télécharger ?', Math.min(fichiers.length, 10)), 10);
+    if (!(n > 0)) return;
+    var liste = fichiers.slice(0, n), ok = 0, ko = [];
+    var suivant = function (i) {
+        if (i >= liste.length) {
+            alert((ok === 0 ? 'Aucun fichier téléchargé' : ok === 1 ? '1 fichier téléchargé' : ok + ' fichiers téléchargés') + (ko.length ? ', échec : ' + ko.join(', ') : '') + '.\nDans K-Tron Diag : Importer des fichiers, puis choisir dans Téléchargements les fichiers qui commencent par ' + id + '__');
+            return;
+        }
+        var f = liste[i];
+        fetch(f.url, { credentials: 'include' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(function (b) {
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(b); a.download = id + '__' + f.nom;
+            document.body.appendChild(a); a.click();
+            setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+            ok++;
+        }).catch(function () { ko.push(f.nom); }).then(function () { setTimeout(function () { suivant(i + 1); }, 400); });
+    };
+    suivant(0);
+}
+
+/** Code du favori, avec la correspondance adresse -> machine et n° de série -> machine connue de l'app. */
+function codeFavoriKcm() {
+    const M = {}, L = liensKcm();
+    Object.keys(L).forEach(id => { try { M[new URL(L[id]).host] = id; } catch (e) { /* adresse invalide ignorée */ } });
+    const SN = Object.assign({}, app.snMap || {});
+    return 'javascript:' + encodeURIComponent('(' + favoriKcmSource.toString() + ')(' + JSON.stringify(M) + ',' + JSON.stringify(SN) + ');void 0');
+}
+function majFavoriKcm() {
+    const a = $('kcm-favori');
+    if (a) a.href = codeFavoriKcm();
+}
+async function copierFavoriKcm() {
+    const code = codeFavoriKcm();
+    try { await navigator.clipboard.writeText(code); showToast('Code du favori copié : créez un favori et collez-le comme adresse (URL).'); }
+    catch (e) { showToast('Copie bloquée par le navigateur : glissez plutôt le bouton « Récupérer les fichiers KCM » dans la barre de favoris.', true); }
+}
+</script>
+<script id="ajuste">
+// =====================================================================
+// AJUSTEMENT DES TABLEAUX À LA PLACE DISPONIBLE (pas de défilement latéral)
+// ---------------------------------------------------------------------
+// Pour chaque .tableau.empilable : s'il est plus large que son conteneur, on le resserre (.serre :
+// marges réduites, en-têtes sur deux lignes) ; s'il déborde encore, on l'empile en fiches (.empile).
+// Décision prise sur la largeur réelle, recalculée quand le conteneur change de taille ou que les
+// lignes sont redessinées. Les règles @container / @media restent un filet de sécurité.
+// =====================================================================
+const Ajuste = (() => {
+    const suivis = new WeakMap(); // table -> { largeur }
+    const deborde = (t) => t.offsetWidth > t.parentElement.clientWidth + 1;
+
+    function ajuster(t) {
+        const parent = t.parentElement;
+        const s0 = suivis.get(t);
+        if (!parent || !parent.clientWidth) { if (s0) s0.largeur = -1; return; } // vue masquée : recalcul à l'affichage
+        t.classList.remove('serre', 'empile');
+        if (deborde(t)) {
+            t.classList.add('serre');
+            if (deborde(t)) t.classList.add('empile');
+        }
+        if (s0) s0.largeur = parent.clientWidth;
+    }
+
+    const ro = new ResizeObserver(entrees => {
+        for (const e of entrees) {
+            const t = e.target.querySelector(':scope > table.tableau.empilable');
+            if (!t) continue;
+            const s = suivis.get(t);
+            if (s && s.largeur === e.target.clientWidth) continue; // seule la hauteur a changé
+            ajuster(t);
+        }
+    });
+    const mo = new MutationObserver(muts => {
+        const vues = new Set();
+        muts.forEach(m => { const t = m.target.closest && m.target.closest('table.tableau.empilable'); if (t) vues.add(t); });
+        vues.forEach(ajuster);
+    });
+
+    function suivre(t) {
+        if (suivis.has(t) || !t.parentElement) return;
+        suivis.set(t, { largeur: -1 });
+        ro.observe(t.parentElement);
+        mo.observe(t, { childList: true, subtree: true, characterData: true });
+        ajuster(t);
+    }
+    function tout() { document.querySelectorAll('table.tableau.empilable').forEach(suivre); }
+    return { tout, ajuster, suivre };
+})();
+window.addEventListener('load', () => { Ajuste.tout(); document.fonts && document.fonts.ready.then(() => document.querySelectorAll('table.tableau.empilable').forEach(Ajuste.ajuster)); });
 </script>
 <script id="demo">
 'use strict';
@@ -4659,6 +4958,8 @@ function effacerDemo() {
    ===================================================================== */
 const AIDE = {
     // ---------- Accès
+    'liens-kcm': { titre: 'Interfaces web des KCM', texte: 'Chaque KCM-III a une page web sur le réseau de l\'usine (liste des fichiers dir.cgi, page About avec n° de série, version logicielle et options). Enregistrez son adresse une fois : le bouton de la barre du haut ouvre celle de la machine affichée, dans un nouvel onglet. Le lien ne fonctionne que depuis un poste branché sur le réseau des machines. L\'app elle-même ne peut pas lire ces pages : elle est servie en HTTPS par Google et le KCM en http local, ce que les navigateurs bloquent.' },
+    'favori-kcm': { titre: 'Favori « Récupérer les fichiers KCM »', texte: 'Un favori est un petit programme lancé sur la page affichée. Sur la page des fichiers du KCM, il repère les liens vers les fichiers Trace et History, propose de télécharger les plus récents et ajoute la machine devant leur nom (E05__…). Il ne modifie rien sur le KCM et n\'envoie rien ailleurs. Il n\'a pas pu être essayé sur un vrai KCM : si la page des fichiers est construite autrement, il dira qu\'il ne trouve aucun fichier.' },
     'partage': { titre: 'Plusieurs utilisateurs', texte: 'L\'app s\'exécute avec le compte Google de chaque personne : chacun ne voit que ce que Drive lui autorise. Le dossier racine du parc décide des droits. Éditeur : déposer des fichiers, enregistrer des CatchTests et les synthèses. Lecteur : consulter le parc et analyser des fichiers sur son appareil, sans rien enregistrer. La Google Sheet de synthèse, rangée dans ce dossier, suit le même partage. Les administrateurs choisissent le dossier racine et gèrent la liste des administrateurs.' },
     // ---------- Parc
     'parc': { titre: 'Synoptique du parc', texte: 'Une tuile par doseur, regroupées par zone (zone 1 : E01 à E16, zone 2 : E21 à E32). La pastille donne l\'état de la machine : Conforme, À surveiller, Critique, ou À analyser si ses fichiers n\'ont pas encore été lus. Cliquer sur une tuile ouvre son diagnostic ; une tuile en pointillés n\'a encore aucun fichier.' },

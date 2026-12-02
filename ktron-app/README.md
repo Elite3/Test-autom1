@@ -177,7 +177,7 @@ Ce cache évite de recharger les gros fichiers Trace : seules les machines dont 
 
 ## 4. Utilisation au quotidien
 
-1. **Récupérer les exports** sur le KCM : `History_2026xxxx.txt`, `Trace_2026xxxx_LWF.txt`.
+1. **Récupérer les exports** sur le KCM : `History_2026xxxx.txt`, `Trace_2026xxxx_LWF.txt` (clé USB, ou interface web du KCM : voir [Interfaces web des KCM](#interfaces-web-des-kcm)). **Au moins une fois par semaine** : sans l'option « Data Logging / Traceability Bundle » (page *About* du KCM), le contrôleur ne garde qu'environ 7 jours de traces. Le Synoptique affiche « À collecter » pour les machines dont le dernier fichier a plus de 7 jours.
 2. **Glisser-déposer** les fichiers (ou un dossier, ou un `.zip`) n'importe où dans l'app.
 3. Le panneau latéral **« Ranger N fichiers dans Google Drive »** propose une machine pour chaque fichier :
    - d'après le **nom de dossier** (`E07/…`, `Tube 07/…`) ;
@@ -198,6 +198,21 @@ Ce cache évite de recharger les gros fichiers Trace : seules les machines dont 
 | Métrologie balance | 5 détecteurs, segments purs (R², bilan masse), fenêtres d'arrêt (σ, dérive), redémarrages, calibrations FF, courbe de tare, calculateur CatchTest |
 | Journal | History fusionnés et dédoublonnés (ou fichier par fichier), filtres par type et recherche ; transitions détectées dans la Trace |
 | Captures | captures d'écran du pupitre, chargées à la demande depuis Drive |
+
+### Interfaces web des KCM
+
+Chaque KCM-III a une page web sur le réseau de l'usine (ex. `http://192.168.x.x/dir.cgi#`).
+
+- **Synoptique → Interfaces web des KCM** : une adresse par machine (`192.168.1.20` suffit, complété en `http://192.168.1.20/dir.cgi`). Sous Apps Script, les adresses sont communes à tous les utilisateurs et modifiables par les comptes Éditeur ; en mode local, elles restent sur l'appareil.
+- Le bouton écran ↗ de la barre du haut (et le lien sous « Machine en cours ») ouvre l'interface de la machine affichée dans un nouvel onglet. Il ne fonctionne que depuis un poste branché sur le réseau des machines (ou en VPN).
+- **Favori « Récupérer les fichiers KCM »** (même tiroir) : à glisser dans la barre de favoris. Lancé sur la page des fichiers du KCM, il reconnaît la machine (adresse enregistrée, sinon n° de série affiché sur la page), télécharge les derniers Trace / History sous la forme `E05__Trace_….txt`, que l'import range tout seul dans E05. Il a été testé sur une page simulée : le format réel de `dir.cgi` n'est pas documenté publiquement ; s'il ne trouve aucun fichier, il le dit.
+- Pourquoi l'app ne lit pas directement les KCM : elle est servie en HTTPS par Google, le KCM en `http` sur le réseau local. Les navigateurs bloquent ce mélange (contenu mixte, accès au réseau local) et les serveurs Google ne voient pas les adresses `192.168.x.x`. La seule automatisation complète serait un petit agent sur un PC de l'usine (téléchargement planifié vers un dossier Google Drive Desktop), à valider avec l'informatique.
+
+Recherche détaillée (conseils Coperion, fichiers à ajouter, détecteurs possibles) : [`docs/recherche-coperion.md`](docs/recherche-coperion.md).
+
+### Affichage
+
+Aucun défilement horizontal : un tableau trop large pour sa carte se resserre, puis passe en fiches empilées, selon la place réellement disponible (et non la seule largeur d'écran). La barre du haut passe sur deux lignes sur les écrans moyens. Contrôlé par `tests/ui-debordement.js` (6 vues, 6 machines, 7 largeurs de 390 à 1920 px, taille de texte normale et grande).
 
 ---
 
@@ -247,4 +262,4 @@ NODE_PATH=$(npm root -g) node ktron-app/tests/gas-e2e.js
 NODE_PATH=$(npm root -g) node ktron-app/tests/gas-edge.js
 ```
 
-Autres suites : `gas-multiuser.js` et `ui-multiuser.js` (administrateurs, lecture seule, dossier non partagé), `gas-catchtest.js` (enregistrement des CatchTests), `api-mock-gas.js` (dépôt idempotent, contrôle d'accès), `ui-local.js`, `ui-gas.js` (scénarios d'interface, courses async), `ui-idcheck.js` (cohérence des identifiants DOM).
+Autres suites : `ui-liens-kcm.js` (adresses des KCM, favori sur un faux KCM), `ui-debordement.js` (aucun défilement horizontal), `gas-multiuser.js` et `ui-multiuser.js` (administrateurs, lecture seule, dossier non partagé), `gas-catchtest.js` (enregistrement des CatchTests), `api-mock-gas.js` (dépôt idempotent, contrôle d'accès), `ui-local.js`, `ui-gas.js` (scénarios d'interface, courses async), `ui-idcheck.js` (cohérence des identifiants DOM).

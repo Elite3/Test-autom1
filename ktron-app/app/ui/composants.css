@@ -53,7 +53,7 @@ a{color:var(--lien)}
 .fil a{color:inherit;text-decoration:none}
 @media (hover:hover){.fil a:hover{color:var(--lien)}}
 .fil b{color:var(--texte);font-weight:600}
-.actions-haut{display:flex;align-items:center;gap:8px}
+.actions-haut{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;min-width:0}
 .avatar{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--panneau);border:1px solid var(--bord);font-size:var(--second);font-weight:600}
 .btn.menu-mobile{display:none}
 
@@ -177,14 +177,22 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 @container (max-width:440px){
   .tableau.empilable thead{display:none}
   .tableau.empilable tr{display:grid;padding:8px 0;border-bottom:1px solid var(--bord)}
-  .tableau.empilable td{height:auto;border:0;display:flex;align-items:baseline;gap:4px 8px;text-align:right}
-  .tableau.empilable td::before{content:attr(data-l);margin-right:auto;text-align:left;color:var(--discret);font-size:var(--second)}
+  .tableau.empilable td{height:auto;border:0;display:flex;align-items:baseline;gap:4px 8px;text-align:right;white-space:normal;overflow-wrap:anywhere;min-width:0}
+  .tableau.empilable td::before{content:attr(data-l);margin-right:auto;text-align:left;color:var(--discret);font-size:var(--second);flex:none;white-space:nowrap}
 }
+/* Ajustement à la place réelle (js/ajuste.js) : resserré, puis empilé si ça déborde encore */
+.tableau.serre th,.tableau.serre td{padding-left:6px;padding-right:6px}
+.tableau.serre th{white-space:normal;vertical-align:bottom}
+.tableau.serre td:not(.num):not(.mono):not(.action){overflow-wrap:anywhere}
+.tableau.empilable.empile thead{display:none}
+.tableau.empilable.empile tr{display:grid;padding:8px 0;border-bottom:1px solid var(--bord)}
+.tableau.empilable.empile td{height:auto;border:0;display:flex;align-items:baseline;gap:4px 8px;text-align:right;padding:2px 6px;white-space:normal;overflow-wrap:anywhere;min-width:0}
+.tableau.empilable.empile td::before{content:attr(data-l);margin-right:auto;text-align:left;color:var(--discret);font-size:var(--second);flex:none;white-space:nowrap}
 @media (max-width:600px){
   .tableau.empilable thead{display:none}
   .tableau.empilable tr{display:grid;padding:8px 0;border-bottom:1px solid var(--bord)}
-  .tableau.empilable td{height:auto;border:0;display:flex;align-items:baseline;gap:4px 8px;text-align:right}
-  .tableau.empilable td::before{content:attr(data-l);margin-right:auto;text-align:left;color:var(--discret);font-size:var(--second)}
+  .tableau.empilable td{height:auto;border:0;display:flex;align-items:baseline;gap:4px 8px;text-align:right;white-space:normal;overflow-wrap:anywhere;min-width:0}
+  .tableau.empilable td::before{content:attr(data-l);margin-right:auto;text-align:left;color:var(--discret);font-size:var(--second);flex:none;white-space:nowrap}
 }
 
 /* ---------- Onglets ---------- */
@@ -347,7 +355,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 /* ---------- Tiroirs de travail (dépôt Drive, paramètres, visionneuse) : réutilisent .tiroir ---------- */
 .tiroir.large{width:min(820px,100%)}
 .tiroir .tableau select{min-height:calc(var(--cible) - 6px);font:inherit;font-family:var(--mono);background:var(--carte);color:var(--texte);border:1px solid var(--bord);border-radius:min(var(--r-btn),8px)}
-.tiroir .tableau select.a-verifier{border:2px solid var(--res)}
+.tiroir .tableau input.a-verifier,.tiroir .tableau select.a-verifier{border:2px solid var(--res)}
 .tiroir .tableau input[type=checkbox],.case input{width:20px;height:20px;accent-color:var(--prim)}
 .case{display:flex;align-items:center;gap:8px;min-height:var(--cible)}
 
@@ -361,6 +369,11 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 @media print{.activite,.courbe canvas{display:none!important}}
 .groupe>div>.vide,.groupe>.vide{margin:12px}
 /* Barre haute sur téléphone : fil d'Ariane puis machine et actions sur une seconde ligne (pas de défilement horizontal) */
+/* Écrans moyens : la barre passe sur deux lignes si besoin et les libellés secondaires deviennent des icônes */
+.haut{flex-wrap:wrap;row-gap:4px}
+@media (max-width:1200px){
+  .actions-haut [data-apparence="panneau"] .txt,.choix-machine .txt{display:none}
+}
 @media (max-width:760px){
   .haut{flex-wrap:wrap;row-gap:4px}
   .actions-haut{flex:1 1 100%;flex-wrap:wrap;gap:6px}
@@ -394,3 +407,15 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 #set-app-url{flex:1 1 220px;min-width:0}
 .tiroir [data-admin-only]:not([hidden]){display:grid;gap:var(--esp)}
 .tiroir h3.titre-aide{margin:var(--esp) 0 0;font-size:1em}
+
+/* Interfaces web des KCM */
+#btn-kcm.sans-lien{color:var(--discret)}
+#ctx-kcm{font-size:var(--second);color:var(--prim);overflow-wrap:anywhere}
+#kcm-tbody input{width:100%;min-width:0}
+#kcm-tbody tr.actif td{background:var(--select)}
+#kcm-favori{cursor:grab}
+
+/* Fiches empilées : les cellules mono / chiffres reviennent aussi à la ligne (prioritaire sur le nowrap des tableaux) */
+.tableau.empilable.empile td.mono,.tableau.empilable.empile td.num{white-space:normal}
+@container (max-width:440px){.tableau.empilable td.mono,.tableau.empilable td.num{white-space:normal}}
+@media (max-width:600px){.tableau.empilable td.mono,.tableau.empilable td.num{white-space:normal}}

@@ -25,7 +25,7 @@
  *      └── KTRON_Synthese_Parc    (Google Sheet : cache des analyses + audits)
  *
  *  Fonctions appelées par le front (google.script.run) :
- *    getAppConfig, setRootFolder, initFleetFolders, setAdmins, resetRootFolder,
+ *    getAppConfig, setRootFolder, initFleetFolders, setAdmins, resetRootFolder, setKcmLinks,
  *    getFleetIndexFromDrive, getDriveFileText, getDriveFilePayload,
  *    getDriveImageDataUrl, uploadFileToTube, setSnMapping,
  *    saveFileSummaries, saveTubeSummary, saveAuditReportToDrive,
@@ -46,7 +46,8 @@ var APP = {
   PROP_ROOT: 'ROOT_FOLDER_ID',
   PROP_SHEET: 'SHEET_ID',
   PROP_SNMAP: 'SN_MAP',
-  PROP_ADMINS: 'ADMIN_EMAILS'      // administrateurs de l'app (e-mails séparés par des virgules)
+  PROP_ADMINS: 'ADMIN_EMAILS',     // administrateurs de l'app (e-mails séparés par des virgules)
+  PROP_KCMLINKS: 'KCM_LINKS'       // { E05: 'http://192.168.x.x/dir.cgi' } : interface web de chaque KCM
 };
 
 var TEXT_EXT = /\.(txt|tsv|csv|log)$/i;
@@ -214,7 +215,7 @@ function currentUser_() { return activeUser_(); }
 function getAppConfig() {
   var user = activeUser_();
   var admin = isAdmin_();
-  var cfg = { user: user, admin: admin, admins: admins_(), snMap: getSnMap_(), tubes: allTubeIds_(),
+  var cfg = { user: user, admin: admin, admins: admins_(), snMap: getSnMap_(), kcmLinks: getKcmLinks_(), tubes: allTubeIds_(),
     rootId: null, rootName: null, rootUrl: null, sheetUrl: null, ecriture: false, erreurAcces: null, appUrl: null };
   try { cfg.appUrl = ScriptApp.getService().getUrl(); } catch (e) { cfg.appUrl = null; }
   var root;
@@ -568,6 +569,52 @@ function saveSn_(sn, tube) {
   if (map[sn] === tube) return;
   map[sn] = tube;
   props_().setProperty(APP.PROP_SNMAP, JSON.stringify(map));
+}
+
+// ---------------------------------------------------------------------
+// Liens vers l'interface web de chaque KCM (réseau local de l'usine)
+// ---------------------------------------------------------------------
+/**
+ * Normalise une adresse saisie : « 192.168.1.20 » -> « http://192.168.1.20/dir.cgi ».
+ * Seuls http et https sont acceptés (jamais javascript:, data:, file:). Renvoie '' si vide, null si invalide.
+ */
+function normalizeKcmUrl_(v) {
+  var s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[^:\/]+:\d+/.test(s)) return null; // autre schéma (javascript:, data:…)
+    s = 'http://' + s;
+  }
+  var m = s.match(/^(https?):\/\/([A-Za-z0-9.\-]+|\[[0-9A-Fa-f:]+\])(:\d{1,5})?(\/[^\s"'<>\\]*)?$/i);
+  if (!m) return null;
+  var chemin = m[4] || '';
+  if (chemin === '' || chemin === '/') chemin = '/dir.cgi';
+  return m[1].toLowerCase() + '://' + m[2] + (m[3] || '') + chemin;
+}
+
+function getKcmLinks_() {
+  try { var o = JSON.parse(props_().getProperty(APP.PROP_KCMLINKS) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; }
+}
+
+/** Enregistre les liens des machines fournies ({ E05: '192.168.1.20', E06: '' }). Réservé aux comptes Éditeur. */
+function setKcmLinks(map) {
+  if (!map || typeof map !== 'object') throw new Error('Liens invalides.');
+  if (!peutEcrire_(getRootFolder_())) throw new Error('Lecture seule : votre compte ne peut pas modifier les liens des KCM.');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var cur = getKcmLinks_(), erreurs = [];
+    Object.keys(map).forEach(function (k) {
+      var id = normalizeTubeName_(k);
+      if (!id) { erreurs.push(k + ' : machine inconnue'); return; }
+      var u = normalizeKcmUrl_(map[k]);
+      if (u === null) { erreurs.push(id + ' : adresse invalide'); return; }
+      if (u) cur[id] = u; else delete cur[id];
+    });
+    if (erreurs.length) throw new Error('Rien n\'a été enregistré. ' + erreurs.join(' ; ') + '. Format attendu : 192.168.1.20 ou http://192.168.1.20/dir.cgi');
+    props_().setProperty(APP.PROP_KCMLINKS, JSON.stringify(cur));
+    return cur;
+  } finally { lock.releaseLock(); }
 }
 
 function setSnMapping(sn, tubeId) {

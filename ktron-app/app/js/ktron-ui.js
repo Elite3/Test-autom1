@@ -249,6 +249,7 @@ function appliquerDroits() {
     const gas = GASBridge.isGasEnv();
     document.querySelectorAll('[data-admin-only]').forEach(el => { el.hidden = !estAdmin(); });
     document.querySelectorAll('[data-ecriture-only]').forEach(el => { el.hidden = gas && !droitEcriture(); });
+    if (typeof majBoutonKcm === 'function') majBoutonKcm();
     const b = $('bandeau-acces');
     if (b) {
         const c = app.config;
@@ -1197,6 +1198,7 @@ function majContexte() {
     const sn = app.meta && app.meta.sn !== '-' ? app.meta.sn : (slot.histories.find(h => h.parsed && h.parsed.meta.sn !== '-')?.parsed.meta.sn || null);
     $('ctx-machine').textContent = `${id} · zone ${KCM.zoneOf(id)}`;
     $('ctx-sn').textContent = sn ? `N° de série ${sn}` : 'N° de série inconnu';
+    if (typeof majBoutonKcm === 'function') majBoutonKcm();
 }
 
 async function selectMachine(machineId) {
@@ -1343,7 +1345,7 @@ async function handleFileList(fileList, sourceType) {
 let ouvreurTiroir = null;
 function ouvrirTiroir(id) {
     ouvreurTiroir = document.activeElement;
-    ['upload-modal', 'settings-modal', 'screen-modal'].forEach(t => { if (t !== id) $(t).hidden = true; });
+    ['upload-modal', 'settings-modal', 'screen-modal', 'kcm-modal'].forEach(t => { if (t !== id) $(t).hidden = true; });
     const el = $(id);
     el.hidden = false;
     const barre = document.querySelector('.haut');
@@ -1512,6 +1514,20 @@ async function uploadLocalOnly() {
 // =====================================================================
 // 10. PARC (28 MACHINES), CLASSEMENT PRÉVENTIF, FICHIERS
 // =====================================================================
+/** Machines (fichiers réels, hors démo) dont le dernier Trace ou History date de plus de `seuil` jours. */
+function machinesACollecter(seuil, maintenant) {
+    const t0 = (maintenant || new Date()).getTime();
+    return MACHINE_IDS.map(id => {
+        const m = app.fleet[id];
+        const cles = [...m.traces, ...m.histories].filter(f => !f.demo).map(f => KCM.fileDateKey(f.name)).filter(Boolean).sort();
+        if (!cles.length) return null;
+        const k = cles[cles.length - 1];
+        const d = new Date(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8));
+        const jours = Math.floor((t0 - d.getTime()) / 86400000);
+        return jours > seuil ? { id, jours } : null;
+    }).filter(Boolean);
+}
+
 function renderFleetUI() {
     const loaded = MACHINE_IDS.filter(id => slotHasFiles(app.fleet[id]));
     const resumes = loaded.map(id => app.fleet[id].tubeSummary).filter(Boolean);
@@ -1525,6 +1541,14 @@ function renderFleetUI() {
     const band = $('fleet-bandeau');
     band.hidden = !stale;
     band.textContent = stale ? `${nb(stale, 'machine a', 'machines ont')} des fichiers non encore analysés : lancez « Analyser le parc ».` : '';
+    // Sans l'option « Data Logging / Traceability Bundle », le KCM-III ne garde qu'environ 7 jours de traces :
+    // au-delà, les fichiers non collectés sont perdus. On signale les machines dont le dernier fichier est ancien.
+    const anciennes = machinesACollecter(7);
+    const bc = $('fleet-collecte');
+    if (bc) {
+        bc.hidden = !anciennes.length;
+        bc.textContent = anciennes.length ? `À collecter : ${anciennes.map(x => `${x.id} (${nb(x.jours, 'jour', 'jours')})`).join(', ')}. Dernier fichier importé il y a plus de 7 jours : sans l'option de traçabilité étendue, le KCM n'en garde qu'environ 7, les plus anciens sont perdus.` : '';
+    }
 
     const headerSel = $('header-machine-select');
     if (headerSel) headerSel.innerHTML = [1, 2].map(z => `<optgroup label="Zone ${z}">` + MACHINE_IDS.filter(id => KCM.zoneOf(id) === z).map(id => {
@@ -1865,7 +1889,7 @@ window.addEventListener('load', async () => {
     });
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
-        ['upload-modal', 'settings-modal', 'screen-modal'].forEach(id => { if (!$(id).hidden) { if (id === 'upload-modal') closeUploadModal(); else fermerTiroir(id); } });
+        ['upload-modal', 'settings-modal', 'screen-modal', 'kcm-modal'].forEach(id => { if (!$(id).hidden) { if (id === 'upload-modal') closeUploadModal(); else fermerTiroir(id); } });
     });
     renderCatchTest();
     switchMainTab('diag');

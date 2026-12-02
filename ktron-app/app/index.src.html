@@ -27,6 +27,7 @@
   <symbol id="i-depot" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></symbol>
   <symbol id="i-relire" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
   <symbol id="i-reglage" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 4v6M8 14v6"/></symbol>
+  <symbol id="i-kcm" viewBox="0 0 24 24"><path d="M3 5h12M3 5v11h18v-4M8 20h8M12 16v4M15 3h6v6M21 3l-8 8"/></symbol>
   <symbol id="i-rapport" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></symbol>
 </svg>
 
@@ -51,7 +52,7 @@
       <a href="#journal" data-vue="events" id="mtab-events"><svg class="ico" aria-hidden="true"><use href="#i-journal"/></svg>Journal<span class="compte" id="badge-hist-count" title="Fichiers History">0</span></a>
       <a href="#captures" data-vue="screens" id="mtab-screens"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>Captures<span class="compte" id="badge-screen-count">0</span></a>
     </div>
-    <div class="contexte"><small>Machine en cours</small><b id="ctx-machine">E01 · zone 1</b><small id="ctx-sn">N° de série inconnu</small></div>
+    <div class="contexte"><small>Machine en cours</small><b id="ctx-machine">E01 · zone 1</b><small id="ctx-sn">N° de série inconnu</small><a id="ctx-kcm" href="#" target="_blank" rel="noopener noreferrer" onclick="return clicInterfaceKcm(event)">Ajouter l'adresse du KCM</a></div>
     <div class="pied-lateral"><p class="etat-systeme attente" id="etat-systeme">Fichiers lus sur cet appareil, rien n'est enregistré</p></div>
   </nav>
 
@@ -63,6 +64,7 @@
       </div>
       <div class="actions-haut">
         <label class="choix-machine"><span class="txt">Machine</span><select id="header-machine-select" onchange="selectMachine(this.value)" aria-label="Machine"></select></label>
+        <a class="btn icone petit" id="btn-kcm" href="#" target="_blank" rel="noopener noreferrer" onclick="return clicInterfaceKcm(event)" aria-label="Interface web du KCM" title="Interface web du KCM"><svg class="ico" aria-hidden="true"><use href="#i-kcm"/></svg></a>
         <button class="btn prim petit" type="button" id="btn-importer" onclick="promptImport()"><svg class="ico" aria-hidden="true"><use href="#i-depot"/></svg><span class="txt">Importer des fichiers</span></button>
         <button class="btn icone petit" type="button" data-gas-only hidden id="btn-gas-sync" onclick="GASBridge.syncFromDrive()" aria-label="Relire Google Drive" title="Relire Google Drive"><svg class="ico" aria-hidden="true"><use href="#i-relire"/></svg></button>
         <button class="btn icone petit" type="button" data-gas-only hidden onclick="openSettings()" aria-label="Connexion Google Drive" title="Connexion Google Drive"><svg class="ico" aria-hidden="true"><use href="#i-reglage"/></svg></button>
@@ -96,6 +98,7 @@
           </div>
         </div>
         <p class="bandeau cours" id="fleet-bandeau" role="status" hidden></p>
+        <p class="bandeau res" id="fleet-collecte" role="status" hidden></p>
 
         <section aria-labelledby="t-syno" class="voies">
           <div class="outils">
@@ -104,6 +107,7 @@
             <button class="btn petit" type="button" data-admin-only hidden onclick="initFolders()">Créer les 28 dossiers Drive</button>
             <button class="btn petit" type="button" onclick="document.getElementById('input-folder').click()">Importer un dossier</button>
             <button class="btn petit discret" type="button" onclick="downloadFolderTemplateZip()">Modèle d'arborescence (ZIP)</button>
+            <button class="btn petit" type="button" id="btn-liens-kcm" onclick="ouvrirLiensKcm()">Interfaces web des KCM</button>
           </div>
           <div id="fleet-24-grid" class="voies"></div>
         </section>
@@ -429,6 +433,24 @@
   <div class="rang"><button class="btn discret" type="button" onclick="GASBridge.syncFromDrive()">Relire Drive</button></div>
   <label class="case"><input id="set-autoupload" type="checkbox" onchange="toggleAutoUpload(this.checked)"> Proposer l'envoi vers Drive à chaque import</label>
   <div class="champ">N° de série KCM associés aux machines (appris au premier dépôt)<div id="set-snmap" class="rang"></div></div>
+</aside>
+
+<!-- Tiroir : interfaces web des KCM -->
+<aside class="tiroir large" id="kcm-modal" aria-labelledby="t-kcm" tabindex="-1" hidden>
+  <header><h2 id="t-kcm" class="titre-aide">Interfaces web des KCM<button class="aide" type="button" data-aide="liens-kcm">?</button></h2><button class="btn discret" type="button" onclick="fermerLiensKcm()">Fermer</button></header>
+  <p class="attenue">Adresse de la page web de chaque contrôleur sur le réseau de l'usine, par exemple <span class="mono">192.168.1.20</span> ou <span class="mono">http://192.168.1.20/dir.cgi</span>. Le bouton <svg class="ico" aria-hidden="true"><use href="#i-kcm"/></svg> de la barre du haut ouvre alors celle de la machine affichée. <span id="kcm-droits"></span></p>
+  <table class="tableau empilable">
+    <thead><tr><th scope="col">Machine</th><th scope="col">Adresse</th><th scope="col">Ouvrir</th></tr></thead>
+    <tbody id="kcm-tbody"></tbody>
+  </table>
+  <div class="rang"><button class="btn prim" type="button" id="btn-kcm-save" onclick="enregistrerLiensKcm()">Enregistrer les adresses</button></div>
+  <h3 class="titre-aide">Récupérer les fichiers depuis le KCM<button class="aide" type="button" data-aide="favori-kcm">?</button></h3>
+  <ol class="etapes-partage">
+    <li>Glissez ce bouton dans la barre de favoris du navigateur : <a class="btn" id="kcm-favori" href="#" onclick="event.preventDefault(); showToast('Glissez ce bouton dans la barre de favoris, puis utilisez-le sur la page du KCM.')">Récupérer les fichiers KCM</a></li>
+    <li>Ouvrez l'interface du KCM (liste des fichiers <span class="mono">dir.cgi</span>), puis cliquez sur ce favori : il reconnaît la machine (adresse ou n° de série), et télécharge les derniers Trace et History sous la forme <span class="mono">E05__Trace_….txt</span>.</li>
+    <li>Revenez ici : <b>Importer des fichiers</b>, sélectionnez-les dans Téléchargements. La machine est reconnue toute seule.</li>
+  </ol>
+  <div class="rang"><button class="btn discret" type="button" onclick="copierFavoriKcm()">Copier le code du favori</button><span class="attenue">Recréez le favori après avoir ajouté des adresses : il les contient.</span></div>
 </aside>
 
 <!-- Tiroir : visionneuse de capture -->
