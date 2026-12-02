@@ -3,7 +3,7 @@
 
     // Version de l'algorithme : toute modification des calculs DOIT l'incrémenter
     // (invalide les synthèses mises en cache dans la Google Sheet).
-    const ANALYSIS_VERSION = 12;
+    const ANALYSIS_VERSION = 13;
 
     // ------------------------------------------------------------------
     // Seuils (spec §4) - centralisés pour réglage terrain
@@ -802,9 +802,9 @@
         };
         const Rc = refillStats(Object.assign({}, S, { refills: res.refillsRec, refillCounts: null }));
         // Histogramme des poids en fin de remplissage : le plein et les incomplets se recalculent exactement après fusion
-        // (cases de 0,1 % du plein, rangées par leur borne basse : une fin sous le seuil reste sous le seuil)
-        const pasKg = Math.max(0.0001, (Rc.pleinKg > 0 ? Rc.pleinKg : 1) / 1000), hFins = {};
-        res.refillsRec.forEach(r => { if (Number.isFinite(r[3])) { const k = Math.round(Math.floor(r[3] / pasKg + 1e-9) * pasKg * 10000) / 10000; hFins[k] = (hFins[k] || 0) + 1; } });
+        // (grille logarithmique commune à toutes les traces : cases de 0,1 % de la valeur, rangées par leur borne basse)
+        const hFins = {};
+        res.refillsRec.forEach(r => { if (Number.isFinite(r[3])) { const k = caseFin(r[3]); hFins[k] = (hFins[k] || 0) + 1; } });
         S.refillCounts = { n: Rc.n, nMarche: Rc.nMarche || 0, incomplets: Rc.incomplets, retourMesures: Rc.retourMesures, retourLents: Rc.retourLents, monteeMesures: Rc.monteeMesures, montees: Rc.montees,
             pleinKg: Rc.pleinKg, nSources: 1, finsKg: Object.keys(hFins).map(k => [Number(k), hFins[k]]) };
         S.refills = ech(res.refillsRec, TH.REFILLS_MAX);
@@ -979,12 +979,22 @@
             } else if (Array.isArray(C.finsKg) && C.finsKg.length) {
                 // Plusieurs traces aux pleins éventuellement différents : plein et incomplets recalculés sur l'histogramme fusionné
                 out.pleinKg = centilePondere(C.finsKg, 0.9);
-                out.incomplets = C.finsKg.filter(x => x[0] < out.pleinKg * TH.REFILL_INCOMPLET_PCT / 100).reduce((a, x) => a + x[1], 0);
+                // Seuil pris sur la borne haute de la case du plein : un remplissage vraiment incomplet est toujours compté
+                const seuil = out.pleinKg * FIN_RATIO * TH.REFILL_INCOMPLET_PCT / 100;
+                out.incomplets = C.finsKg.filter(x => x[0] < seuil).reduce((a, x) => a + x[1], 0);
             }
             if (out.departMedKg != null && out.pleinKg > 0) out.departMedPct = out.departMedKg / out.pleinKg * 100;
             out.incompletPart = out.pleinKg > 0 && C.n ? out.incomplets / C.n * 100 : null;
         }
         return out;
+    }
+
+    const FIN_RATIO = 1.001;
+    /** Case (borne basse) d'un poids de fin de remplissage sur la grille logarithmique à 0,1 %. */
+    function caseFin(kg) {
+        if (!(kg > 0)) return Math.round(kg * 10000) / 10000;
+        const L = Math.log(FIN_RATIO);
+        return Math.round(Math.exp(Math.floor(Math.log(kg) / L + 1e-9) * L) * 10000) / 10000;
     }
 
     /** Centile pondéré : vals = [[valeur, poids], ...] ; même convention que median() quand tous les poids valent 1. */

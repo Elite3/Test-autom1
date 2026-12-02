@@ -900,6 +900,22 @@ test('Revue 5 : plein et incomplets exacts (une trace), histogramme fin et prude
     assert.equal(T2.refill.incompletPart, 0);
 });
 
+test('Revue 6 : fusion de traces aux pleins différents, ni incomplet perdu ni incomplet inventé', () => {
+    // Passe par de vraies traces pour avoir l'histogramme réel
+    const gen = (t0, fins) => { const haut = Math.max(...fins), L = [HDR]; let t = t0, niv = haut;
+        fins.forEach(f => { for (let k = 0; k < 60; k++) { L.push(row(t, { nw: niv - (niv - 20) * k / 60 })); t += 1000; }
+            for (let k = 1; k <= 5; k++) { L.push(row(t, { nw: 20 + (f - 20) * k / 5, REFIL: 1, GRAV: 0 })); t += 1000; } niv = f; });
+        for (let k = 0; k < 60; k++) { L.push(row(t, { nw: niv - 0.001 * k })); t += 1000; }
+        return analyze(L).a.summary; };
+    const rep = (n, v) => Array.from({ length: n }, () => v);
+    let M = K.mergeSummaries([gen(T0, [100].concat(rep(9, 99.95))), gen(T0 + 86400000, [85].concat(rep(9, 84.95)))]);
+    const inc = K.refillStats(M).incomplets;
+    // 9 vrais incomplets (84,95 kg < 85 % de 99,95) ; la case de 85 kg frôle le seuil : +1 toléré (< 0,2 % du plein)
+    assert.ok(inc === 9 || inc === 10, 'incomplets réels à 84,95 kg : ' + inc);
+    M = K.mergeSummaries([gen(T0, rep(9, 100).concat([42.499])), gen(T0 + 86400000, rep(100, 49.884))]);
+    assert.equal(K.refillStats(M).incomplets, 0, '42,499 kg est au-dessus de 85 % de 49,884 kg');
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {
