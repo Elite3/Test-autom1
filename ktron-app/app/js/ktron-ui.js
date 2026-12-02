@@ -564,11 +564,12 @@ function ligneProduction(S, H) {
     const etatC1 = !S ? (hors ? etat('ok', 'Isolé') : etat('cours', 'Sans données')) : S.prodMarches > 0 ? etat('ok', 'Isolé') : etat('res', 'Pas de production');
     const compl = S ? [S.horsEssais ? nb(S.horsEssais, 'essai de vis', 'essais de vis') : '', S.horsPert200 ? nb(S.horsPert200, 'choc', 'chocs') : '',
         S.horsNwNeg ? nb(S.horsNwNeg, 'poids négatif', 'poids négatifs') : '', S.horsRefils ? nb(S.horsRefils, 'demande de remplissage', 'demandes de remplissage') : ''].filter(Boolean).join(', ') : '';
+    const calmes = S && S.stopWinsCalmesHors ? ` ; ${nb(S.stopWinsCalmesHors, 'arrêt calme gardé', 'arrêts calmes gardés')} pour D2` : '';
     return `<tr>
         <td data-l="Détecteur"><span class="mono">C1</span> Production analysée, hors production écarté</td>
         <td data-l="Mesure" class="mono">${S ? `${KCM.fmtDuration(S.runSec)} de marche ; ${KCM.fmtDuration(S.horsSec || 0)} écartés` : '-'}</td>
-        <td data-l="Seuil">${esc(`marche ≥ ${TH.PROD_MARCHE_MIN_SEC} s avec consigne, ± ${Math.round(TH.PROD_MARGE_SEC / 60)} min`)}</td>
-        <td data-l="Complément">${esc((S ? `${nb(S.prodMarches || 0, 'marche de production', 'marches de production', 'aucune marche de production')}${compl ? ' ; écartés : ' + compl : ''}` : 'pas de trace') + (hors ? ` ; alarmes History écartées : ${hors}` : ''))}</td>
+        <td data-l="Seuil">${esc(`vis en marche ≥ ${TH.PROD_MARCHE_MIN_SEC} s (ou cycles répétés), ± ${Math.round(TH.PROD_MARGE_SEC / 60)} min`)}</td>
+        <td data-l="Complément">${esc((S ? `${nb(S.prodMarches || 0, 'marche de production', 'marches de production', 'aucune marche de production')}${compl ? ' ; écartés : ' + compl : ''}${calmes}` : 'pas de trace') + (hors ? ` ; alarmes History écartées : ${hors}` : ''))}</td>
         <td data-l="État">${etatC1}</td></tr>`;
 }
 
@@ -1011,8 +1012,10 @@ function drawMultiSeriesCanvas(canvasId, startIdx, endIdx, seriesList, showBands
             motif = ctx.createPattern(m, 'repeat');
         }
         for (let c = 0; c < cols; c++) {
-            let stop = false, vol = false, gap = false, prod = !masque;
-            for (let i = Math.max(startIdx, colStart[c]); i < colStart[c + 1]; i++) {
+            // Colonne sans échantillon (zoom serré) : état de l'échantillon le plus proche
+            const i0 = Math.max(startIdx, colStart[c]);
+            let stop = false, vol = false, gap = false, prod = !masque || (i0 >= colStart[c + 1] && masque[Math.min(i0, endIdx)] === 1);
+            for (let i = i0; i < colStart[c + 1]; i++) {
                 const r = rows[i];
                 if (r.DENA === 0) stop = true; else if (r.GRAV === 0) vol = true;
                 if (i > 0 && r.ts - rows[i - 1].ts > TH.GAP_SEC * 1000) gap = true;

@@ -1452,7 +1452,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 
     // Version de l'algorithme : toute modification des calculs DOIT l'incrémenter
     // (invalide les synthèses mises en cache dans la Google Sheet).
-    const ANALYSIS_VERSION = 15;
+    const ANALYSIS_VERSION = 16;
 
     // ------------------------------------------------------------------
     // Seuils (spec §4) - centralisés pour réglage terrain
@@ -1485,8 +1485,12 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         GRAV_WARN_PCT: 94,
         GRAV_CRIT_PCT: 80,
         MICROSTOP_SEC: 300,       // arrêt < 5 min = micro-arrêt
-        PROD_MARCHE_MIN_SEC: 15,  // production : marche d'au moins 15 s avec consigne (un essai de vis de quelques secondes n'en est pas)
+        PROD_MARCHE_MIN_SEC: 15,  // production : vis en marche (DENA=1) au moins 15 s (un essai de vis de quelques secondes n'en est pas)
+        PROD_BORD_MIN_SEC: 8,     // marche coupée par le début ou la fin du fichier : 8 s suffisent (fichier tourné en production)
+        PROD_CYCLES_MIN: 3,       // dosage par cycles courts : au moins 3 marches...
+        PROD_CYCLES_PAUSE_SEC: 60,// ... séparées de pauses ≤ 60 s, totalisant ≥ 2 × PROD_MARCHE_MIN_SEC
         PROD_MARGE_SEC: 600,      // abords analysés autour de chaque marche de production (avant / après, pauses courtes)
+        PERT_CALME: 100,          // hors production : arrêt calme (PertValue ≤ 100 %, poids ≥ -0,05 kg) gardé pour le bruit à l'arrêt (D2)
         RESTART_WIN_SEC: 60,      // fenêtre d'observation après redémarrage
         FF_RESTART_DROP_PCT: 3,   // chute AveFeedFactor au redémarrage
         CALIB_WINDOW_SEC: 900,    // regroupement des lignes d'une calibration FF
@@ -1995,31 +1999,38 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             mduCodes: {}, sn: '-', sw: '-', dev: '-', ver: '-',
             // Hors production (KCM sous tension sans production : arrêt prolongé, maintenance, manutention, essais de vis) :
             // écarté de toute l'analyse, seulement compté pour être signalé
-            prodMarches: 0, horsSec: 0, horsPts: 0, horsPeriodes: 0, horsEssais: 0, horsPert200: 0, horsMaxPert: 0, horsNwNeg: 0, horsRefils: 0
+            prodMarches: 0, horsSec: 0, horsSpanSec: 0, horsPts: 0, horsPeriodes: 0, horsEssais: 0, horsPert200: 0, horsMaxPert: 0, horsNwNeg: 0, horsRefils: 0,
+            stopWinsCalmesHors: 0  // arrêts calmes hors production gardés pour le bruit à l'arrêt (D2)
         };
     }
 
     /**
      * Contexte de production de chaque ligne : 1 = analysée (marche de production, pauses courtes et abords), 0 = hors production.
-     * Marche de production : suite de lignes DENA=1 d'au moins PROD_MARCHE_MIN_SEC (temps enregistré) avec une consigne.
-     * Analysé : PROD_MARGE_SEC avant et après chaque marche de production. Tout le reste (arrêt prolongé, maintenance,
-     * manutention autour du doseur, essais de vis de quelques secondes) est hors production.
+     * Marche de production : vis en marche (DENA=1) au moins PROD_MARCHE_MIN_SEC, ou PROD_BORD_MIN_SEC si la marche est coupée
+     * par le bord du fichier, ou cycles courts répétés (dosage par cycles). La consigne n'entre pas en compte : le KCM la garde
+     * à l'arrêt, et une trace peut ne pas l'enregistrer.
+     * Analysé : PROD_MARGE_SEC avant et après chaque marche de production. Le reste (arrêt prolongé, maintenance,
+     * manutention autour du doseur, essais de vis isolés de quelques secondes) est hors production.
      */
     function masqueProduction(rows) {
-        const n = rows.length, masque = new Uint8Array(n), gapMs = TH.GAP_SEC * 1000;
-        const marches = [];
-        let a = -1, dur = 0, avecSp = 0, nL = 0;
-        // Une marche coupée par le début ou la fin du fichier (fichier tourné en pleine production) compte quelle que soit sa durée
-        const fermer = (b) => { if (a >= 0 && (dur >= TH.PROD_MARCHE_MIN_SEC * 1000 || a === 0 || b === n - 1) && avecSp >= nL / 2) marches.push([rows[a].ts, rows[b].ts]); a = -1; };
-        for (let i = 0; i < n; i++) {
-            const r = rows[i];
-            if (r.DENA === 1) {
-                if (a < 0) { a = i; dur = 0; avecSp = 0; nL = 0; }
-                else { const dt = r.ts - rows[i - 1].ts; if (dt <= gapMs) dur += dt; }
-                nL++; if (r.sp > 0.05) avecSp++;
-            } else fermer(i - 1);
+        const n = rows.length, masque = new Uint8Array(n), pasMax = TH.PROD_MARGE_SEC * 1000;
+        // Marches DENA=1 [i début, i fin, durée ms] ; un pas d'enregistrement compte au plus PROD_MARGE_SEC (trace à pas lent)
+        const runs = [];
+        let a = -1, dur = 0;
+        for (let i = 0; i <= n; i++) {
+            if (i < n && rows[i].DENA === 1) {
+                if (a < 0) { a = i; dur = 0; } else dur += Math.max(0, Math.min(pasMax, rows[i].ts - rows[i - 1].ts));
+            } else if (a >= 0) { runs.push([a, i - 1, dur]); a = -1; }
         }
-        fermer(n - 1);
+        const min = TH.PROD_MARCHE_MIN_SEC * 1000;
+        const garde = runs.map(([x, y, d]) => d >= min || ((x === 0 || y === n - 1) && d >= TH.PROD_BORD_MIN_SEC * 1000));
+        for (let k = 0; k < runs.length;) {
+            let j = k, tot = runs[k][2];
+            while (j + 1 < runs.length && rows[runs[j + 1][0]].ts - rows[runs[j][1]].ts <= TH.PROD_CYCLES_PAUSE_SEC * 1000) { j++; tot += runs[j][2]; }
+            if (j - k + 1 >= TH.PROD_CYCLES_MIN && tot >= 2 * min) for (let q = k; q <= j; q++) garde[q] = true;
+            k = j + 1;
+        }
+        const marches = runs.filter((_, k) => garde[k]).map(([x, y]) => [rows[x].ts, rows[y].ts]).sort((u, v) => u[0] - v[0]);
         const marge = TH.PROD_MARGE_SEC * 1000;
         let k = 0;
         for (let i = 0; i < n; i++) {
@@ -2049,26 +2060,33 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         S.prodMarches = MP.marches;
         res.masqueProd = dansProd;
         // Hors production : compté à part (chocs, poids négatif, demandes de remplissage, essais de vis), rien d'autre
-        let horsI0 = -1, horsPertOpen = false, horsNegOpen = false, hP = 0, hN = 0, hR = 0, hE = 0, hMax = 0;
+        let horsI0 = -1, horsPertOpen = false, horsNegOpen = false, hP = 0, hN = 0, hR = 0, hE = 0, hSec = 0;
         const finHors = (iFin) => {
             if (horsI0 < 0) return;
-            const dur = (rows[iFin].ts - rows[horsI0].ts) / 1000;
-            S.horsPeriodes++;
+            const span = Math.max(0, (rows[iFin].ts - rows[horsI0].ts) / 1000);
+            S.horsPeriodes++; S.horsSpanSec += span;
             const d = [hE ? nb(hE, 'essai de vis', 'essais de vis') : '', hP ? nb(hP, 'choc', 'chocs') + ` PertValue > ${TH.PERT_PEAK} %` : '', hN ? nb(hN, 'passage', 'passages') + ' en poids négatif' : '', hR ? nb(hR, 'demande', 'demandes') + ' de remplissage' : ''].filter(Boolean).join(', ');
-            ev.push({ idx: horsI0, type: 'hors', time: rows[horsI0].timeShort, badge: 'HORS PROD', desc: `Hors production pendant ${fmtDuration(dur)} : écarté de l'analyse${d ? ' (' + d + ')' : ''}`, nw: rows[horsI0].nw, pert: rows[horsI0].pertVal, mdu: rows[horsI0].mduHex });
+            const duree = fmtDuration(hSec) + ' enregistrés' + (span > hSec + 60 ? ` sur ${fmtDuration(span)}` : '');
+            ev.push({ idx: horsI0, type: 'hors', time: rows[horsI0].timeShort, badge: 'HORS PROD', desc: `Hors production (${duree}) : écarté de l'analyse${d ? ' (' + d + ')' : ''}`, nw: rows[horsI0].nw, pert: rows[horsI0].pertVal, mdu: rows[horsI0].mduHex });
             horsI0 = -1;
         };
-        // Arrêts hors production qui suivent de près une rotation de vis (fin de vidange) : gardés à part pour le zéro après vidange
-        let swHors = -1, swHorsAct = -Infinity, derniereRotation = -Infinity;
+        // Arrêts hors production : calmes (PertValue ≤ PERT_CALME, poids non négatif) -> mesure du bruit à l'arrêt (D2) ;
+        // sinon, s'ils suivent de près une rotation de vis (fin de vidange) ou ouvrent le fichier : gardés à part pour le zéro après vidange
+        let swHors = -1, swHorsAct = -Infinity, swPertMax = 0, swNwMin = Infinity, derniereRotation = -Infinity;
         const closeArretHors = (i1) => {
-            if (swHors >= 0 && rows[swHors].ts - swHorsAct <= TH.ZERO_FENETRE_SEC * 1000 && S.stopWinsHors.length < TH.STOPWINS_MAX) {
+            if (swHors < 0) return;
+            if (swPertMax <= TH.PERT_CALME && swNwMin >= TH.ZERO_NEGATIF_KG) {
+                const avant = res.stopWindows.length;
+                closeStopWindow(swHors, i1);
+                if (res.stopWindows.length > avant) S.stopWinsCalmesHors++;
+            } else if ((swHors === 0 || rows[swHors].ts - swHorsAct <= TH.ZERO_FENETRE_SEC * 1000) && S.stopWinsHors.length < TH.STOPWINS_MAX) {
                 const w = statsArret(swHors, i1);
                 if (w) S.stopWinsHors.push(ligneArret(w));
             }
             swHors = -1;
         };
         let pertPeakOpen = false, nwNegOpen = false;
-        let stopStartIdx = -1, lastRunIdx = -1;
+        let stopStartIdx = -1, lastRunIdx = -1, maintDansArret = false; // arrêt qui contient une période hors production
         let segStart = -1;
         let swStart = -1; // fenêtre d'arrêt (DENA=0 && REFIL=0)
         let refilStartNw = NaN;
@@ -2167,42 +2185,60 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         for (let i = 0; i < rows.length; i++) {
             const r = rows[i];
             const tourne = r.DENA === 1 || r.drv > 0.1;
+            const pr = i > 0 ? rows[i - 1] : null;
             if (!dansProd[i]) {
-                // Entrée hors production : tout ce qui est ouvert se ferme sur la dernière ligne analysée (comme un saut)
-                if (i > 0 && dansProd[i - 1]) {
+                // Entrée hors production : tout ce qui est ouvert se ferme sur la dernière ligne analysée (comme un saut),
+                // sauf un remplissage en cours, suivi jusqu'à sa fin, et les épisodes en cours (comptés là où ils ont commencé)
+                if (pr && dansProd[i - 1]) {
                     if (segStart >= 0) closeSegment(segStart, i - 1);
                     if (swStart >= 0) closeStopWindow(swStart, i - 1);
                     if (blocI0 >= 0) closeBloc(i - 1);
-                    segStart = -1; swStart = -1; precT0 = -1; pertPeakOpen = false; nwNegOpen = false;
-                    if (refilI0 > 0) { refilI0 = -1; refilStartNw = NaN; }
-                    if (Number.isFinite(refilT0)) { fenRefil.push([refilT0, rows[i - 1].ts]); refilT0 = NaN; }
+                    segStart = -1; swStart = -1; precT0 = -1;
+                    horsPertOpen = pertPeakOpen; horsNegOpen = nwNegOpen;
+                    if (stopStartIdx >= 0) maintDansArret = true;
                 }
-                if (horsI0 < 0) { horsI0 = i; hP = 0; hN = 0; hR = 0; hE = 0; }
-                const q = i > 0 && !dansProd[i - 1] ? rows[i - 1] : null;
+                if (horsI0 < 0) { horsI0 = i; hP = 0; hN = 0; hR = 0; hE = 0; hSec = 0; }
+                const q = pr && !dansProd[i - 1] ? pr : null;  // ligne précédente hors production
+                const pasOk = !!(pr && r.ts - pr.ts <= gapMs);
                 S.horsPts++;
-                if (q && r.ts - q.ts <= gapMs) S.horsSec += (r.ts - q.ts) / 1000;
+                if (q && pasOk) { S.horsSec += (r.ts - q.ts) / 1000; hSec += (r.ts - q.ts) / 1000; }
                 if (r.pertVal > TH.PERT_PEAK) { if (!horsPertOpen) { S.horsPert200++; hP++; horsPertOpen = true; } } else horsPertOpen = false;
                 if (r.pertVal > S.horsMaxPert) S.horsMaxPert = r.pertVal;
                 if (r.nw < 0) { if (!horsNegOpen) { S.horsNwNeg++; hN++; horsNegOpen = true; } } else horsNegOpen = false;
-                if (q && r.REFIL === 1 && q.REFIL === 0) { S.horsRefils++; hR++; }
-                if (q && r.DENA === 1 && q.DENA === 0) { S.horsEssais++; hE++; }
+                if (r.REFIL === 1 && (!pr || pr.REFIL === 0)) { S.horsRefils++; hR++; }
+                if (r.DENA === 1 && (!pr || pr.DENA === 0)) { S.horsEssais++; hE++; }
+                // Remplissage commencé en production : suivi jusqu'à sa fin (un saut d'enregistrement le rend inconnu)
+                if (refilI0 > 0 && !pasOk) { refilI0 = -1; refilStartNw = NaN; }
+                if (pr && r.REFIL === 0 && pr.REFIL === 1 && (refilI0 > 0 || Number.isFinite(refilT0))) {
+                    if (Number.isFinite(refilStartNw) && pr.nw - refilStartNw > 0) S.refilKgSum += pr.nw - refilStartNw;
+                    if (refilI0 > 0) refillBornes.push({ i0: refilI0, iE: i });
+                    if (Number.isFinite(refilT0)) fenRefil.push([refilT0, r.ts]);
+                    refilI0 = -1; refilT0 = NaN; refilStartNw = NaN; derniereFinRefill = r.ts;
+                }
                 const calme = !tourne && r.REFIL === 0 && r.PERT === 0;
-                if (swHors >= 0 && (!calme || !q || r.ts - q.ts > gapMs)) closeArretHors(i - 1);
-                if (calme && swHors < 0) { swHors = i; swHorsAct = derniereRotation; }
+                if (swHors >= 0 && (!calme || !q || !pasOk)) closeArretHors(i - 1);
+                if (calme && swHors < 0) { swHors = i; swHorsAct = derniereRotation; swPertMax = 0; swNwMin = Infinity; }
+                if (swHors >= 0) { if (r.pertVal > swPertMax) swPertMax = r.pertVal; if (r.nw < swNwMin) swNwMin = r.nw; }
                 if (tourne) derniereRotation = r.ts;
                 if (i === rows.length - 1 || dansProd[i + 1]) { closeArretHors(i); finHors(i); }
                 continue;
             }
-            horsPertOpen = false; horsNegOpen = false;
             if (tourne) derniereRotation = r.ts;
-            // Première ligne analysée après une période hors production : pas de lien avec la ligne d'avant
-            const p = i > 0 && dansProd[i - 1] ? rows[i - 1] : null;
+            // Première ligne analysée après une période hors production : reprise comme après un saut (pas de durée
+            // attribuée), mais les fronts (redémarrage, PERT, REFIL) restent vus et les épisodes en cours continuent
+            const coupe = !!(pr && !dansProd[i - 1]);
+            if (coupe) {
+                pertPeakOpen = horsPertOpen; nwNegOpen = horsNegOpen;
+                if (r.REFIL === 1 && pr.REFIL === 1 && !Number.isFinite(refilT0)) refilT0 = r.ts;
+            }
+            const p = pr;
             const dtRaw = p ? (r.ts - p.ts) : 0;
-            const gap = p && dtRaw > gapMs;
+            const saut = !!(p && dtRaw > gapMs);
+            const gap = saut || coupe;
             const dt = (p && !gap) ? Math.max(0, dtRaw / 1000) : 0;
 
-            if (gap && refilI0 > 0) { refilI0 = -1; refilStartNw = NaN; } // cycle traversé par un saut : durée et niveaux inconnus
-            if (gap) {
+            if (saut && refilI0 > 0) { refilI0 = -1; refilStartNw = NaN; } // cycle traversé par un saut : durée et niveaux inconnus
+            if (saut) {
                 S.gapCount++; S.gapSec += dtRaw / 1000;
                 res.gaps.push({ idx: i, durSec: dtRaw / 1000 });
                 ev.push({ idx: i, type: 'gap', time: r.timeShort, badge: 'GAP', desc: `Saut temporel de ${fmtDuration(dtRaw / 1000)} (pas d'enregistrement)`, nw: r.nw, pert: r.pertVal, mdu: r.mduHex });
@@ -2277,8 +2313,8 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
                     ev.push({ idx: i, type: 'vol', time: r.timeShort, badge: r.GRAV ? 'GRAV=1' : 'GRAV=0', desc: r.GRAV ? 'Retour en régulation gravimétrique' : `Passage volumétrique (FF = ${r.ff.toFixed(1).replace('.', ',')} kg/h)`, nw: r.nw, pert: r.pertVal, mdu: r.mduHex });
                 }
                 // Arrêt DENA 1 -> 0
-                if (r.DENA === 0 && p.DENA === 1) {
-                    S.stops++; stopStartIdx = i; lastRunIdx = i - 1;
+                if (r.DENA === 0 && p.DENA === 1 && !coupe) {
+                    S.stops++; stopStartIdx = i; lastRunIdx = i - 1; maintDansArret = false;
                     if (refs.firstStopIdx == null) refs.firstStopIdx = i;
                     ev.push({ idx: i, type: 'stop', time: r.timeShort, badge: 'DENA=0', desc: 'Arrêt (Drive Enable retiré)', nw: r.nw, pert: r.pertVal, mdu: r.mduHex });
                 }
@@ -2286,7 +2322,9 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
                 if (r.DENA === 1 && p.DENA === 0 && stopStartIdx >= 0) {
                     const stopDur = (r.ts - rows[stopStartIdx].ts) / 1000;
                     if (stopDur < TH.MICROSTOP_SEC) S.microStops++;
-                    const ffBefore = rows[lastRunIdx].ff;
+                    // Après une période hors production (maintenance, recalibration), FF de référence = juste avant la reprise
+                    const ffBefore = coupe || maintDansArret ? p.ff : rows[lastRunIdx].ff;
+                    maintDansArret = false;
                     let ffMinAfter = Infinity, gMin = Infinity;
                     for (let k = i; k < rows.length && (rows[k].ts - r.ts) / 1000 <= TH.RESTART_WIN_SEC; k++) {
                         // Fenêtre limitée à la reprise elle-même : un REFIL/PERT ou un saut temporel la termine
@@ -2490,7 +2528,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         const sumKeys = ['files', 'pts', 'runSec', 'gravSec', 'stopSec', 'gapCount', 'gapSec', 'drvSum', 'drvCnt', 'drvLowSec', 'drvHighSec', 'spSum', 'spCnt', 'ffSum', 'ffCnt',
             'stops', 'microStops', 'restarts', 'ffDropCount', 'pertEdges', 'pert200', 'refils', 'refilKgSum', 'salrEdges', 'nwNegEpisodes', 'segCount', 'lostKg', 'intKg', 'r2Bad', 'stopWinCount', 'driftWinCount',
             'refilSec', 'precN', 'precSum', 'precSq', 'blocEpisodes', 'blocSec', 'refilsMarche', 'apresCouvSec', 'horlogeSauts', 'refilsSansPrise', 'refilsSansPriseMarche',
-            'prodMarches', 'horsSec', 'horsPts', 'horsPeriodes', 'horsEssais', 'horsPert200', 'horsNwNeg', 'horsRefils'];
+            'prodMarches', 'horsSec', 'horsSpanSec', 'horsPts', 'horsPeriodes', 'horsEssais', 'horsPert200', 'horsNwNeg', 'horsRefils', 'stopWinsCalmesHors'];
         const minKeys = ['tStart', 'drvMin', 'spMin', 'ffMin', 'gainMinAfterRestart', 'nwMin', 'r2Min'];
         const maxKeys = ['tEnd', 'drvMax', 'spMax', 'ffMax', 'loadMax', 'ffDropMaxPct', 'maxPert', 'noiseMaxG', 'horlogeJours', 'horlogeDecalage', 'horsMaxPert'];
         const noiseMeds = [];
@@ -2891,32 +2929,42 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             // RESETWHILERUNNING juste après un boot = coupure secteur en marche (déjà compté via l'alarme)
             void lastBootTs;
         }
-        // Alarmes balance (53 / 54) hors production : chocs ou manutention machine arrêtée, écartées des constats.
-        // Marches = StartedBy -> StoppedBy (≥ PROD_MARCHE_MIN_SEC), élargies de PROD_MARGE_SEC ; seulement si le History en contient.
+        // Alarmes balance (53 / 54) hors production : chocs, manutention, vidange ou calibration machine arrêtée.
+        // Prudence : une alarme n'est écartée que si elle apparaît ET retombe dans un arrêt certain, c.-à-d. entre un StoppedBy
+        // et le StartedBy (de production) suivant, sans reprise automatique (Zero SP) ni coupure en marche (49) entre les deux, à plus de PROD_MARGE_SEC des deux bornes. Vidange et calibration
+        // (StartedBy / StoppedBy 8 Emptying, 10 Calib) sont de la maintenance : elles ne coupent pas l'arrêt.
         H.alarmsHors = {};
-        const marches = [];
-        // Prudence : un StoppedBy sans StartedBy avant lui (démarrage non journalisé) rend toute la période depuis le
-        // dernier arrêt (ou le début / le dernier boot) possiblement en marche : ses alarmes restent comptées.
-        let t0 = NaN, vuMarche = false, depuis = H.tStart;
+        const maintenance = (e) => e.code === 8 || e.code === 10 || /empty|calib/i.test(e.label || '');
+        const arrets = [];
+        let a0 = NaN; // début de l'arrêt certain en cours
         for (const e of entries) {
             if (!Number.isFinite(e.ts)) continue;
-            if (e.kind === 'start') { vuMarche = true; if (!Number.isFinite(t0)) t0 = e.ts; continue; }
-            if (e.kind !== 'stop' && e.kind !== 'boot') continue;
-            if (Number.isFinite(t0)) { if (e.ts - t0 >= TH.PROD_MARCHE_MIN_SEC * 1000) marches.push([t0, e.ts]); }
-            else if (e.kind === 'stop') marches.push([depuis, e.ts]);
-            if (e.kind === 'stop') vuMarche = true;
-            t0 = NaN; depuis = e.ts;
+            // Un arrêt ouvre un arrêt certain (le précédent, sans StartedBy entre les deux, est abandonné : démarrage non
+            // journalisé) ; après Zero SP la reprise est automatique et non journalisée : état inconnu
+            if (e.kind === 'stop' && !maintenance(e)) a0 = (e.code === 7 || /zero\s*sp/i.test(e.label || '')) ? NaN : e.ts;
+            else if (e.kind === 'start' && !maintenance(e)) { if (Number.isFinite(a0)) arrets.push([a0, e.ts]); a0 = NaN; }
+            else if (e.kind === 'alarm' && e.code === 49 && e.state !== 'RESET PENDING ALARM') a0 = NaN; // coupure en marche
         }
-        if (Number.isFinite(t0)) marches.push([t0, H.tEnd]); // en marche à la fin du History
-        if (vuMarche) {
+        if (arrets.length) {
             const m = TH.PROD_MARGE_SEC * 1000;
-            const enProd = (t) => marches.some(([a, b]) => t >= a - m && t <= b + m);
+            // Fin de chaque occurrence : RESET PENDING ALARM du même code, ou boot ; sinon fin du History (toujours active)
+            const fins = new Map();
+            const ouvertes = {};
             for (const e of entries) {
-                if (e.kind !== 'alarm' || (e.code !== 53 && e.code !== 54) || e.state === 'RESET PENDING ALARM' || !Number.isFinite(e.ts) || enProd(e.ts)) continue;
+                if (!Number.isFinite(e.ts)) continue;
+                if (e.kind === 'boot') { Object.keys(ouvertes).forEach(c => { ouvertes[c].forEach(x => fins.set(x, e.ts)); delete ouvertes[c]; }); continue; }
+                if (e.kind !== 'alarm' || (e.code !== 53 && e.code !== 54)) continue;
+                if (e.state === 'RESET PENDING ALARM') { (ouvertes[e.code] || []).forEach(x => fins.set(x, e.ts)); delete ouvertes[e.code]; }
+                else (ouvertes[e.code] = ouvertes[e.code] || []).push(e);
+            }
+            const dansArret = (t0, t1) => arrets.some(([a, b]) => t0 >= a + m && t1 <= b - m);
+            for (const e of entries) {
+                if (e.kind !== 'alarm' || (e.code !== 53 && e.code !== 54) || e.state === 'RESET PENDING ALARM' || !Number.isFinite(e.ts)) continue;
+                if (!dansArret(e.ts, fins.has(e) ? fins.get(e) : H.tEnd)) continue;
                 const a = H.alarms[e.code];
                 if (e.state === 'NEW ALARM (TIMED)') a.timedHors = (a.timedHors || 0) + 1; else a.occHors = (a.occHors || 0) + 1;
             }
-            [53, 54].forEach(c => { const a = H.alarms[c]; if (a && (a.occHors || a.timedHors)) H.alarmsHors[c] = Math.max(a.occ, a.timed) - alarmOcc(H, c); });
+            [53, 54].forEach(c => { const a = H.alarms[c]; const d = a ? Math.max(a.occ, a.timed) - alarmOcc(H, c) : 0; if (d > 0) H.alarmsHors[c] = d; });
         }
         H.calibs.forEach(c => {
             c.ok = (c.corr != null && c.corr >= TH.CALIB_CORR_MIN) && (c.iff != null && c.iff > 0) && !c.ffTol && !c.ignored;
@@ -3253,16 +3301,18 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
                 S.horsNwNeg ? nb(S.horsNwNeg, 'passage', 'passages') + ' en poids négatif' : '',
                 S.horsRefils ? nb(S.horsRefils, 'demande', 'demandes') + ' de remplissage' : ''].filter(Boolean).join(', ');
             const tout = !(S.prodMarches > 0);
-            add('info', 'C1', tout ? 'Aucune production dans la période : rien à analyser' : `Hors production écarté : ${fmtDuration(S.horsSec)} (${nb(S.horsPeriodes, 'période', 'périodes')})`,
-                (tout ? `Pas de marche de production (vis en marche ≥ ${TH.PROD_MARCHE_MIN_SEC} s avec une consigne) : ` : `En dehors des marches de production et de ${Math.round(TH.PROD_MARGE_SEC / 60)} min avant / après chacune, `)
-                + `les ${fmtDuration(S.horsSec)} enregistrés (${nb(S.horsPts, 'point', 'points')}) ne sont pas pris en compte : machine arrêtée, préventif, manutention autour du doseur.`
-                + (det ? ` On y relève ${det} : parasites de l'environnement, pas des défauts du doseur.` : ''),
+            const duree = fmtDuration(S.horsSec) + ' enregistrés' + (S.horsSpanSec > S.horsSec + 60 ? ` sur ${fmtDuration(S.horsSpanSec)}` : '');
+            add('info', 'C1', tout ? 'Aucune production dans la période : rien à analyser' : `Hors production écarté : ${duree} (${nb(S.horsPeriodes, 'période', 'périodes')})`,
+                (tout ? `Pas de marche de production (vis en marche au moins ${TH.PROD_MARCHE_MIN_SEC} s, ou cycles courts répétés) : ` : `En dehors des marches de production et de ${Math.round(TH.PROD_MARGE_SEC / 60)} min avant / après chacune, `)
+                + `${tout ? 'les ' : ''}${duree} (${nb(S.horsPts, 'point', 'points')}) ne sont pas pris en compte : machine arrêtée, préventif, manutention autour du doseur.`
+                + (det ? ` On y relève ${det} : activité autour du doseur, pas des défauts de dosage.` : '')
+                + (S.stopWinsCalmesHors ? ` Seuls ${nb(S.stopWinsCalmesHors, 'arrêt calme', 'arrêts calmes')} (balance stable, PertValue ≤ ${TH.PERT_CALME} %) ${S.stopWinsCalmesHors > 1 ? 'sont gardés' : 'est gardé'} pour le bruit à l'arrêt (D2).` : ''),
                 tout ? 'Récupérer une trace couvrant une période de production.' : 'Rien à faire : information sur ce qui a été écarté.', null, false);
         }
         if (hasHist && H.alarmsHors && Object.keys(H.alarmsHors).length) {
             const L = Object.entries(H.alarmsHors).map(([c, n]) => `${n}× ${c} ${ALARM_NAMES[c] || ''}`.trim()).join(', ');
             add('info', 'C1', `Alarmes balance hors production écartées : ${L}`,
-                `Ces alarmes sont apparues machine arrêtée, à plus de ${Math.round(TH.PROD_MARGE_SEC / 60)} min d'une marche (StartedBy / StoppedBy du History) : chocs ou manutention autour du doseur. Elles ne comptent pas dans les constats ni dans la priorité.`,
+                `Ces alarmes sont apparues et retombées pendant un arrêt connu (entre un StoppedBy et le StartedBy suivant du History), à plus de ${Math.round(TH.PROD_MARGE_SEC / 60)} min de toute marche : chocs, manutention, vidange ou calibration. Elles ne comptent pas dans les constats ni dans la priorité.`,
                 'Rien à faire, sauf si elles se répètent à chaque intervention (vérifier qu\'on ne s\'appuie pas sur la trémie).', null, false);
         }
         if (extra.evol && extra.evol.isoles > 0) {
@@ -3331,7 +3381,9 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
                 C.verdict === 'crit' ? 'Contrôle Zéro/Span avec poids étalons, puis recalibration.' : 'Répéter le CatchTest pour confirmer.', null, true);
         }
 
-        if (!F.some(x => x.sev !== 'ok')) {
+        // Les notes C1 (ce qui a été écarté) n'empêchent pas le verdict ; une trace sans production n'a rien de « conforme »
+        const rienAnalyse = hasTrace && S.prodMarches === 0 && !hasHist;
+        if (!rienAnalyse && !F.some(x => x.sev !== 'ok' && x.det !== 'C1')) {
             add('ok', 'OK', hasTrace ? `Aucune anomalie détectée${D.depErrPct != null ? ` (bilan ${D.depErrPct >= 0 ? '+' : ''}${f(D.depErrPct, 2)} %, R² ${f(D.r2Min, 4)})` : ''}` : 'Aucune anomalie dans les journaux History',
                 hasTrace ? `${nb(S.segCount, 'segment gravimétrique pur', 'segments gravimétriques purs')}, ${nb(S.stopWinCount, 'fenêtre d\'arrêt analysée', 'fenêtres d\'arrêt analysées', 'aucune fenêtre d\'arrêt analysée')}.` : `${nb(H ? H.n : 0, 'événement analysé', 'événements analysés')}.`,
                 'RAS - poursuivre la surveillance périodique.', null, false);
@@ -3353,9 +3405,11 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         return { score: Math.round(score * 10) / 10, breakdown: br };
     }
 
-    function healthOf(findings) {
+    function healthOf(findings, S, H) {
         if ((findings || []).some(f => f.sev === 'crit')) return 'crit';
         if ((findings || []).some(f => f.sev === 'warn')) return 'warn';
+        // Traces sans aucune production et pas de History : rien n'a été analysé, ce n'est pas « conforme »
+        if (S && S.pts > 0 && S.prodMarches === 0 && !(H && H.n > 0)) return 'none';
         return 'ok';
     }
 
@@ -3433,7 +3487,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         const pr = priorityScore(S, H, findings);
         const lastCalib = H && H.calibs.length ? H.calibs[H.calibs.length - 1] : null;
         return {
-            v: ANALYSIS_VERSION, tube: tubeId, health: (S || (H && H.n)) ? healthOf(findings) : 'none',
+            v: ANALYSIS_VERSION, tube: tubeId, health: (S || (H && H.n)) ? healthOf(findings, S, H) : 'none',
             score: pr.score, scoreBreakdown: pr.breakdown,
             sn: S ? S.sn : '-', sw: S ? S.sw : (H && H.boots ? '' : '-'), dev: S ? S.dev : '-',
             traceFiles: S ? S.files : 0, pts: S ? S.pts : 0, dupTraces: dd.dropped, overlapSec: dd.overlapSec,
@@ -4080,11 +4134,12 @@ function ligneProduction(S, H) {
     const etatC1 = !S ? (hors ? etat('ok', 'Isolé') : etat('cours', 'Sans données')) : S.prodMarches > 0 ? etat('ok', 'Isolé') : etat('res', 'Pas de production');
     const compl = S ? [S.horsEssais ? nb(S.horsEssais, 'essai de vis', 'essais de vis') : '', S.horsPert200 ? nb(S.horsPert200, 'choc', 'chocs') : '',
         S.horsNwNeg ? nb(S.horsNwNeg, 'poids négatif', 'poids négatifs') : '', S.horsRefils ? nb(S.horsRefils, 'demande de remplissage', 'demandes de remplissage') : ''].filter(Boolean).join(', ') : '';
+    const calmes = S && S.stopWinsCalmesHors ? ` ; ${nb(S.stopWinsCalmesHors, 'arrêt calme gardé', 'arrêts calmes gardés')} pour D2` : '';
     return `<tr>
         <td data-l="Détecteur"><span class="mono">C1</span> Production analysée, hors production écarté</td>
         <td data-l="Mesure" class="mono">${S ? `${KCM.fmtDuration(S.runSec)} de marche ; ${KCM.fmtDuration(S.horsSec || 0)} écartés` : '-'}</td>
-        <td data-l="Seuil">${esc(`marche ≥ ${TH.PROD_MARCHE_MIN_SEC} s avec consigne, ± ${Math.round(TH.PROD_MARGE_SEC / 60)} min`)}</td>
-        <td data-l="Complément">${esc((S ? `${nb(S.prodMarches || 0, 'marche de production', 'marches de production', 'aucune marche de production')}${compl ? ' ; écartés : ' + compl : ''}` : 'pas de trace') + (hors ? ` ; alarmes History écartées : ${hors}` : ''))}</td>
+        <td data-l="Seuil">${esc(`vis en marche ≥ ${TH.PROD_MARCHE_MIN_SEC} s (ou cycles répétés), ± ${Math.round(TH.PROD_MARGE_SEC / 60)} min`)}</td>
+        <td data-l="Complément">${esc((S ? `${nb(S.prodMarches || 0, 'marche de production', 'marches de production', 'aucune marche de production')}${compl ? ' ; écartés : ' + compl : ''}${calmes}` : 'pas de trace') + (hors ? ` ; alarmes History écartées : ${hors}` : ''))}</td>
         <td data-l="État">${etatC1}</td></tr>`;
 }
 
@@ -4527,8 +4582,10 @@ function drawMultiSeriesCanvas(canvasId, startIdx, endIdx, seriesList, showBands
             motif = ctx.createPattern(m, 'repeat');
         }
         for (let c = 0; c < cols; c++) {
-            let stop = false, vol = false, gap = false, prod = !masque;
-            for (let i = Math.max(startIdx, colStart[c]); i < colStart[c + 1]; i++) {
+            // Colonne sans échantillon (zoom serré) : état de l'échantillon le plus proche
+            const i0 = Math.max(startIdx, colStart[c]);
+            let stop = false, vol = false, gap = false, prod = !masque || (i0 >= colStart[c + 1] && masque[Math.min(i0, endIdx)] === 1);
+            for (let i = i0; i < colStart[c + 1]; i++) {
                 const r = rows[i];
                 if (r.DENA === 0) stop = true; else if (r.GRAV === 0) vol = true;
                 if (i > 0 && r.ts - rows[i - 1].ts > TH.GAP_SEC * 1000) gap = true;
@@ -6663,7 +6720,7 @@ const AIDE = {
     'rempl-parc': { titre: 'Remplissages et régulation du parc', texte: 'Les mesures de remplissage, de précision et de marge moteur de chaque machine, toutes traces confondues. La colonne Feed factor donne son évolution sur plusieurs jours : en baisse alors que la commande monte, la vis s\'encrasse probablement.' },
     'croise': { titre: 'Perturbations croisées', texte: 'L\'app cherche si le remplissage d\'un doseur est suivi, dans la minute, de perturbations sur un autre, bien plus souvent que le hasard ne le voudrait. C\'est le signe d\'un lien physique : dépoussiérage ou mise à l\'air commun, structure qui vibre, azote.' },
     // ---------- Métrologie
-    'detecteurs': { titre: 'Les 5 détecteurs de santé balance', texte: 'D1 frottement (le poids descend-il régulièrement ?), D2 bruit et dérive à l\'arrêt (le poids reste-t-il stable vis arrêtée ?), D3 justesse (le doseur pèse-t-il juste ?), D4 zéro et tare (la balance revient-elle à zéro ?), D5 surcharges (subit-elle des chocs ?). Chaque ligne donne la mesure, le seuil et l\'état. La ligne C1 dit ce qui a été analysé et ce qui a été écarté : seules comptent les marches de production (vis en marche au moins 15 s avec une consigne) et les 10 min avant et après chacune ; le reste (machine à l\'arrêt, préventif, chocs et manutention autour du doseur, essais de vis) est mis de côté automatiquement, de même que les alarmes 53 et 54 du History apparues machine arrêtée.' },
+    'detecteurs': { titre: 'Les 5 détecteurs de santé balance', texte: 'D1 frottement (le poids descend-il régulièrement ?), D2 bruit et dérive à l\'arrêt (le poids reste-t-il stable vis arrêtée ?), D3 justesse (le doseur pèse-t-il juste ?), D4 zéro et tare (la balance revient-elle à zéro ?), D5 surcharges (subit-elle des chocs ?). Chaque ligne donne la mesure, le seuil et l\'état. La ligne C1 dit ce qui a été analysé et ce qui a été écarté : seules comptent les marches de production (vis en marche au moins 15 s, ou cycles courts répétés) et les 10 min avant et après chacune ; le reste (machine à l\'arrêt, préventif, chocs et manutention autour du doseur, essais de vis isolés) est mis de côté automatiquement. Exception : les arrêts calmes (balance stable) restent mesurés pour le bruit à l\'arrêt (D2). Les alarmes 53 et 54 du History apparues et retombées pendant un arrêt certain (entre un arrêt et le démarrage suivant) sont écartées aussi.' },
     'segments': { titre: 'Segments de dosage stable', texte: 'Périodes d\'au moins 45 s où le doseur dose au poids sans recharge ni perturbation. Sur chacune, l\'app compare le poids perdu à la masse annoncée par le KCM et vérifie que le poids descend régulièrement (R²).' },
     'arrets': { titre: 'Fenêtres d\'arrêt', texte: 'Moments où la vis est arrêtée sans recharge : le poids devrait rester fixe. σ mesure le tremblement (au-delà de 5 g : vibrations). La dérive mesure si le poids monte ou descend tout seul (au-delà de 20 g/min : fuite de produit ou capteur qui dérive).' },
     'redemarrages': { titre: 'Redémarrages', texte: 'À chaque reprise après un arrêt, l\'app regarde si le doseur a perdu une partie de son réglage appris (FeedFactor) pendant la première minute. Une chute de plus de 3 % se répète souvent sur les lignes avec beaucoup de micro-arrêts.' },

@@ -353,14 +353,16 @@ test('Hors production : essais de vis, chocs, poids négatif et REFIL à l\'arr�
     for (let i = 0; i < 120; i++, t += 1000) L.push(row(t, Object.assign({}, STOP, { sp: 0, nw: 5 + gauss() * 0.001 })));
     for (let k = 0; k < 14; k++) {
         for (let i = 0; i < 4; i++, t += 1000) L.push(row(t, { sp: 0, mf: 0, drv: 12.5, nw: 5 }));
-        for (let i = 0; i < 60; i++, t += 1000) L.push(row(t, Object.assign({}, STOP, { sp: 0, nw: i === 10 ? -0.4 : i === 20 ? 9.8 : 5 + gauss() * 0.05, pv: i === 20 ? 999 : 10, REFIL: i % 30 === 5 ? 1 : 0 })));
+        for (let i = 0; i < 60; i++, t += 1000) L.push(row(t, Object.assign({}, STOP, { sp: 0, nw: i === 10 ? -0.4 : i === 20 ? 9.8 : 5 + gauss() * 0.05, pv: i === 20 ? 999 : 150, REFIL: i % 30 === 5 ? 1 : 0 })));  // manutention : PertValue agitée
     }
     const { a } = analyze(L);
     const S = a.summary;
     assert.equal(S.prodMarches, 0);
     assert.equal(S.horsPts, L.length - 1);
     assert.equal(S.horsEssais, 14); assert.equal(S.horsPert200, 14); assert.equal(S.horsNwNeg, 14); assert.equal(S.horsRefils, 28);
-    assert.equal(S.stopWinCount, 0); assert.equal(S.pert200, 0); assert.equal(S.nwNegEpisodes, 0); assert.equal(S.refils, 0); assert.equal(S.stops, 0);
+    // Seul l'arrêt calme du début (balance stable, PertValue faible) est gardé pour le bruit à l'arrêt (D2), sans constat
+    assert.equal(S.stopWinCount, 1); assert.equal(S.stopWinsCalmesHors, 1); assert.ok(S.noiseMaxG < 3, 'σ=' + S.noiseMaxG);
+    assert.equal(S.pert200, 0); assert.equal(S.nwNegEpisodes, 0); assert.equal(S.refils, 0); assert.equal(S.stops, 0);
     const F = K.buildFindings(S, null, a.refs);
     assert.deepEqual(F.map(f => f.det), ['C1'], F.map(f => f.det + ' ' + f.title).join(' | '));
     assert.ok(/Aucune production/.test(F[0].title) && /14 essais de vis/.test(F[0].desc));
@@ -390,31 +392,111 @@ test('Production ± 10 min analysée, manutention pendant la longue pause écart
     void p;
 });
 
-test('Marche coupée par le début du fichier : comptée même courte', () => {
-    const L = [HDR];
-    for (let i = 0; i < 5; i++) L.push(row(T0 + i * 1000, {}));
-    for (let i = 5; i < 40; i++) L.push(row(T0 + i * 1000, Object.assign({}, STOP)));
-    const { a } = analyze(L);
-    assert.equal(a.summary.prodMarches, 1); assert.equal(a.summary.horsPts, 0); assert.equal(a.summary.stops, 1);
+test('Marche coupée par le bord du fichier : comptée dès 8 s, pas un essai de vis de 4 s', () => {
+    const mk = (nRun) => { const L = [HDR]; for (let i = 0; i < nRun; i++) L.push(row(T0 + i * 1000, {})); for (let i = nRun; i < nRun + 40; i++) L.push(row(T0 + i * 1000, Object.assign({}, STOP))); return analyze(L).a.summary; };
+    const S10 = mk(10);
+    assert.equal(S10.prodMarches, 1); assert.equal(S10.horsPts, 0); assert.equal(S10.stops, 1);
+    const S5 = mk(5);
+    assert.equal(S5.prodMarches, 0); assert.equal(S5.horsEssais, 1);
 });
 
-test('History : alarmes 53/54 machine arrêtée (loin d\'une marche) écartées, celles en marche gardées', () => {
-    const txt = ['2025-03-10 06:00:00\t*-*-* KCM-III START UP (SW: V1.1) *-*-*',
+test('History : alarmes 53/54 apparues et retombées pendant un arrêt certain écartées, les autres gardées', () => {
+    const H_ = (lignes) => K.analyzeHistory(K.mergeHistories([K.parseHistory(lignes.join('\n'))]));
+    const base = ['2025-03-10 06:00:00\t*-*-* KCM-III START UP (SW: V1.1) *-*-*',
         '2025-03-10 06:15:11\tStartedBy\t5\tStart Input\tby System',
         '2025-03-10 06:30:00\tPENDING ALARM\t53\tSCALE OVERRANGE',
+        '2025-03-10 06:30:05\tRESET PENDING ALARM\t53\tSCALE OVERRANGE',
         '2025-03-10 06:42:18\tStoppedBy\t5\tStop Input\tby System',
         '2025-03-10 06:50:00\tNEW ALARM\t54\tSCALE UNDERRANGE',
+        '2025-03-10 06:50:10\tRESET PENDING ALARM\t54\tSCALE UNDERRANGE',
+        '2025-03-10 07:30:00\tStartedBy\t8\tEmptying\tby HPORT1',
+        '2025-03-10 07:33:00\tStoppedBy\t8\tEmptying\tby System',
+        '2025-03-10 07:34:00\tNEW ALARM\t54\tSCALE UNDERRANGE',
+        '2025-03-10 07:34:30\tRESET PENDING ALARM\t54\tSCALE UNDERRANGE',
         '2025-03-10 08:00:00\tPENDING ALARM\t53\tSCALE OVERRANGE',
-        '2025-03-10 08:00:30\tNEW ALARM\t54\tSCALE UNDERRANGE',
+        '2025-03-10 08:00:20\tRESET PENDING ALARM\t53\tSCALE OVERRANGE',
         '2025-03-10 09:00:00\tStartedBy\t5\tStart Input\tby System',
-        '2025-03-10 10:00:00\tStoppedBy\t5\tStop Input\tby System'].join('\n');
-    const H = K.analyzeHistory(K.mergeHistories([K.parseHistory(txt)]));
+        '2025-03-10 10:00:00\tStoppedBy\t5\tStop Input\tby System'];
+    const H = H_(base);
     assert.equal(K.alarmOcc(H, 53), 1, '53 en marche gardée'); assert.equal(K.alarmOcc(H, 54), 1, '54 à +8 min de l\'arrêt gardée');
-    assert.deepEqual(H.alarmsHors, { 53: 1, 54: 1 });
+    assert.deepEqual(H.alarmsHors, { 53: 1, 54: 1 }, 'vidange : maintenance, l\'arrêt continue');
     assert.ok(K.buildFindings(null, H).some(f => f.det === 'C1' && /53 SCALE OVERRANGE/.test(f.title)));
-    // Arrêt sans démarrage journalisé avant lui : prudence, l'alarme reste comptée
-    const H2 = K.analyzeHistory(K.mergeHistories([K.parseHistory(txt.replace('2025-03-10 09:00:00\tStartedBy', '2025-03-10 09:00:00\tParamX'))]));
-    assert.equal(K.alarmOcc(H2, 53), 2);
+    // Alarme toujours active à la reprise (pas de RESET avant 09:00) : gardée
+    assert.equal(K.alarmOcc(H_(base.filter(l => !/08:00:20/.test(l))), 53), 2);
+    // Démarrage non journalisé (StoppedBy 7 Zero SP puis StoppedBy) : pas d'arrêt certain, tout est gardé
+    const zsp = base.slice(); zsp.splice(11, 0, '2025-03-10 07:50:00\tStoppedBy\t7\tZero SP\tby System');
+    assert.deepEqual(H_(zsp).alarmsHors, {}); assert.equal(K.alarmOcc(H_(zsp), 53), 2);
+    // Coupure en marche (49) pendant l'arrêt supposé : la machine tournait, rien n'est écarté
+    const cut = base.slice(); cut.splice(11, 0, '2025-03-10 07:50:00\t*-*-* KCM-III START UP (SW: V1.1) *-*-*', '2025-03-10 07:50:04\tNEW ALARM\t49\tRESETWHILERUNNING');
+    assert.deepEqual(H_(cut).alarmsHors, {});
+    // Tentative de démarrage de 3 s qui déclenche une 54 : en marche, gardée
+    const essai = base.slice(); essai.splice(11, 0, '2025-03-10 07:50:00\tStartedBy\t5\tStart Input\tby System', '2025-03-10 07:50:03\tNEW ALARM\t54\tSCALE UNDERRANGE', '2025-03-10 07:50:04\tStoppedBy\t20\tMDU Alarm\tby System');
+    assert.equal(K.alarmOcc(H_(essai), 54), 2);
+    // PENDING pendant l'arrêt, escaladée (TIMED) en production : pas de « 0× » écarté
+    const esc = base.filter(l => !/08:00:20/.test(l)).concat(['2025-03-10 09:00:10\tNEW ALARM (TIMED)\t53\tSCALE OVERRANGE']).sort();
+    const He = H_(esc); assert.ok(!(53 in He.alarmsHors)); assert.equal(K.alarmOcc(He, 53), 2);
+});
+
+// ---- Revue : la production réelle n'est jamais écartée, les frontières production / hors production sont cohérentes
+const gen = (segs, dt) => { // segs : [[durée s, options de ligne | fn(i)]] -> lignes
+    const L = [HDR]; let t = T0; dt = dt || 1000;
+    for (const [d, o] of segs) for (let i = 0; i < d * 1000 / dt; i++, t += dt) L.push(row(t, typeof o === 'function' ? o(i) : o));
+    return L;
+};
+const ST = (o) => Object.assign({}, STOP, o || {});
+test('Production gardée : consigne à 0 en marche, sans colonne Setpoint, micro-doseur, cycles courts, pas lent', () => {
+    // DENA=1 tout du long, consigne 20 kg/h puis 0 (ligne en pause, DENA maintenu)
+    let S = analyze(gen([[600, ST()], [1200, { sp: 20, mf: 20 }], [1800, { sp: 0, mf: 0, drv: 0 }], [600, ST()]])).a.summary;
+    assert.equal(S.prodMarches, 1); near(S.runSec, 3000, 2);
+    // Sans colonne Setpoint
+    const sansSp = gen([[3600, {}]]).map(l => l.split('\t').filter((_, k) => k !== 1).join('\t'));
+    S = analyze(sansSp).a.summary; assert.equal(S.prodMarches, 1); assert.equal(S.horsPts, 0);
+    // Micro-doseur 30 g/h
+    S = analyze(gen([[3600, { sp: 0.03, mf: 0.03 }]])).a.summary; assert.equal(S.prodMarches, 1);
+    // Dosage par cycles : 10 s de marche toutes les 60 s
+    const cyc = []; for (let k = 0; k < 60; k++) cyc.push([10, {}], [50, ST()]);
+    S = analyze(gen(cyc)).a.summary; assert.ok(S.prodMarches >= 60 && S.horsPts === 0, 'cycles : ' + S.prodMarches + ' / ' + S.horsPts);
+    // ... mais des essais de vis de 4 s espacés de 2 min ou plus restent des essais
+    const jog = [[300, ST()]]; for (let k = 0; k < 6; k++) jog.push([4, { sp: 7.2, drv: 12.5 }], [120 + k * 40, ST()]);
+    S = analyze(gen(jog)).a.summary; assert.equal(S.prodMarches, 0); assert.equal(S.horsEssais, 6);
+    // Trace à pas lent (30 s) : la marche de 6 h est vue
+    S = analyze(gen([[3600, ST()], [21600, {}], [3600, ST()]], 30000)).a.summary; assert.equal(S.prodMarches, 1);
+});
+
+test('Frontières : remplissage, épisodes, reprise après un trou, FF recalibré pendant la maintenance', () => {
+    // Remplissage demandé en marche sans prise de poids (silo vide), qui dure 1 h machine arrêtée
+    let a = analyze(gen([[1800, i => ({ nw: 20 - i * 0.01 })], [60, { REFIL: 1, nw: 2 }], [3600, ST({ REFIL: 1, nw: 2 })], [1800, ST({ nw: 2 })], [600, { nw: 2 }]])).a;
+    assert.equal(a.summary.refilsSansPrise, 1, 'sans prise vu'); assert.equal(a.summary.refils, 0, 'pas compté comme remplissage réussi');
+    // Poids négatif qui commence dans les abords et continue hors production : un seul épisode, côté production
+    a = analyze(gen([[1800, i => ({ nw: 10 - i * 0.005 })], [3600, ST({ nw: -0.02 })]])).a;
+    assert.equal(a.summary.nwNegEpisodes, 1); assert.equal(a.summary.horsNwNeg, 0);
+    // Arrêt long sans ligne pendant 700 s puis reprise avec FF plus bas : redémarrage mesuré
+    const L = gen([[1200, { ff: 300 }], [1200, ST({ ff: 300 })]]); let t = T0 + 2400e3 + 700e3;
+    for (let i = 0; i < 60; i++, t += 1000) L.push(row(t, { ff: 250, mf: 20 }));
+    a = analyze(L).a; assert.equal(a.summary.restarts, 1); assert.ok(a.summary.ffDropMaxPct > 10, 'chute ' + a.summary.ffDropMaxPct);
+    // FF recalibré de 60 à 40 pendant la maintenance : la reprise à 40 n'est pas une chute
+    a = analyze(gen([[1800, { ff: 60 }], [1700, ST({ ff: 60 })], [4, { ff: 40, drv: 12.5 }], [2500, ST({ ff: 40 })], [600, { ff: 40 }]])).a;
+    assert.equal(a.summary.ffDropCount, 0, 'chute FF ' + a.summary.ffDropMaxPct);
+    // Événement et constat C1 donnent la même durée enregistrée
+    const evH = a.events.find(e => e.type === 'hors'); assert.ok(/enregistrés/.test(evH.desc), evH.desc);
+});
+
+test('Arrêts calmes hors production gardés pour D2 ; trace sans production « À analyser », pas « Conforme »', () => {
+    // Trace d'arrêt seul, balance bruitée σ≈10 g mais calme (PertValue normale) : D2 mesuré
+    seed = 9; let a = analyze(gen([[600, ST({ nw: 0 })]].map(([d]) => [d, () => ST({ nw: 5 + gauss() * 0.010 })]))).a;
+    assert.equal(a.summary.prodMarches, 0); assert.equal(a.summary.stopWinsCalmesHors, 1);
+    assert.ok(K.buildFindings(a.summary, null, a.refs).some(f => f.det === 'D2'), 'bruit à l\'arrêt signalé');
+    // Fuite lente (30 g/min) qui commence 11 min après l'arrêt : dérive vue
+    a = analyze(gen([[1800, i => ({ nw: 20 - i * 0.005 })], [660, ST({ nw: 11 })], [1800, i => ST({ nw: 11 + i * 0.0005 })]])).a;
+    assert.ok(Math.abs(a.summary.driftMaxGmin) > 20, 'dérive ' + a.summary.driftMaxGmin);
+    // Machine à l'arrêt avec chocs de manutention seulement : santé « none » (À analyser)
+    a = analyze(gen([[3600, i => ST({ pv: i % 600 < 3 ? 500 : 150, nw: i % 600 < 3 ? -0.5 : 5 })]])).a;
+    const T = K.summarizeTube('E01', [a.summary], null, []);
+    assert.equal(T.health, 'none'); assert.equal(T.score, 0);
+    // Trace saine avec un long arrêt écarté : le verdict OK reste affiché
+    a = analyze(gen([[1800, i => ({ nw: 20 - i * 0.01 })], [3600, ST({ nw: 2, pv: 150 })]])).a;
+    const F = K.buildFindings(a.summary, null, a.refs);
+    assert.ok(F.some(f => f.det === 'C1') && F.some(f => f.det === 'OK'), F.map(f => f.det).join(','));
 });
 
 test('D4 : NetWeight < 0 compté par épisode', () => {
@@ -528,7 +610,7 @@ test('mergeSummaries / summarizeTube : robustes au JSON round-trip (NaN/Infinity
 
 test('mergeSummaries : deux fichiers disjoints s\'additionnent', () => {
     const lines = TRACE_TXT.split('\r\n');
-    const A = [lines[0]].concat(lines.slice(1, 13)), B = [lines[0]].concat(lines.slice(13));
+    const A = [lines[0]].concat(lines.slice(1, 27)), B = [lines[0]].concat(lines.slice(27));
     const sa = K.analyzeTrace(K.parseTrace(A.join('\r\n')).rows).summary, sb = K.analyzeTrace(K.parseTrace(B.join('\r\n')).rows).summary;
     const m = K.mergeSummaries([sb, sa]);
     assert.equal(m.files, 2); assert.equal(m.pts, 30);
@@ -1170,7 +1252,7 @@ test('Demandes de remplissage sans prise de poids : exclues des remplissages, co
 let fail = 0;
 for (const r of results) {
     if (r.ok) console.log('  ok   ' + r.name);
-    else { fail++; console.log('  FAIL ' + r.name + '\n       ' + String(r.err && r.err.message).split('\n')[0]); }
+    else { fail++; console.log('  FAIL ' + r.name + '\n       ' + String(r.err && r.err.message).split('\n').filter(Boolean).slice(0, 4).join(' | ')); }
 }
 console.log(`\n${results.length - fail}/${results.length} tests OK, ${fail} échec(s)` + (fail ? ' (voir [DEFECT])' : ''));
 process.exitCode = fail ? 1 : 0;
