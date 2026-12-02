@@ -175,7 +175,7 @@
             </section>
             <section class="carte" aria-labelledby="t-apercu">
               <header><span class="titre-aide"><h2 id="t-apercu">Vue d'ensemble de la trace</h2><button class="aide" type="button" data-aide="apercu">?</button></span>
-                <span class="legende"><span class="s-discret"><i class="tirets"></i>Consigne</span><span class="s-cours"><i></i>Massflow</span><span class="s-texte"><i></i>Poids net (axe droit)</span><span class="s-res"><i class="zone"></i>Volumétrique</span><span class="s-nok"><i class="zone"></i>Arrêt</span></span>
+                <span class="legende"><span class="s-discret"><i class="tirets"></i>Consigne</span><span class="s-cours"><i></i>Massflow</span><span class="s-texte"><i></i>Poids net (axe droit)</span><span class="s-res"><i class="zone"></i>Volumétrique</span><span class="s-nok"><i class="zone"></i>Arrêt</span><span class="s-discret" title="Machine arrêtée loin de toute marche de production (préventif, manutention, essais de vis) : non pris en compte dans l'analyse"><i class="zone hachure"></i>Hors production (écarté)</span></span>
               </header>
               <div class="corps"><div class="courbe"><canvas id="canvas-overview" aria-label="Courbe de la trace active : cliquer pour placer le curseur"></canvas></div></div>
             </section>
@@ -221,7 +221,7 @@
         <div class="travail">
           <section class="carte" aria-label="Voies de l'oscilloscope">
             <div class="corps voies">
-              <div class="voie"><h3>Consigne, Massflow KCM et dépesage mesuré (kg/h)</h3><span class="legende"><span class="s-discret"><i class="tirets"></i>Consigne</span><span class="s-cours"><i></i>Massflow</span><span class="s-texte"><i></i>Dépesage −ΔP/Δt 30 s</span><span class="s-res"><i class="zone"></i>GRAV=0</span><span class="s-nok"><i class="zone"></i>DENA=0</span></span><div class="courbe basse"><canvas id="osc-1"></canvas></div></div>
+              <div class="voie"><h3>Consigne, Massflow KCM et dépesage mesuré (kg/h)</h3><span class="legende"><span class="s-discret"><i class="tirets"></i>Consigne</span><span class="s-cours"><i></i>Massflow</span><span class="s-texte"><i></i>Dépesage −ΔP/Δt 30 s</span><span class="s-res"><i class="zone"></i>GRAV=0</span><span class="s-nok"><i class="zone"></i>DENA=0</span><span class="s-discret"><i class="zone hachure"></i>Hors production</span></span><div class="courbe basse"><canvas id="osc-1"></canvas></div></div>
               <div class="voie"><h3>Poids net (kg) et perturbation PertValue (%, axe droit)</h3><span class="legende"><span class="s-texte"><i></i>NetWeight</span><span class="s-res"><i></i>PertValue</span></span><div class="courbe basse"><canvas id="osc-2"></canvas></div></div>
               <div class="voie"><h3>Régulation : AveFeedFactor (kg/h) et AdaptGain (%, axe droit)</h3><span class="legende"><span class="s-cours"><i></i>AveFeedFactor</span><span class="s-texte"><i class="tirets"></i>AdaptGain</span></span><div class="courbe basse"><canvas id="osc-3"></canvas></div></div>
               <div class="voie"><h3>Variateur MDU : DriveCommand et charge MDU1Load (%)</h3><span class="legende"><span class="s-cours"><i></i>DriveCommand</span><span class="s-texte"><i class="tirets"></i>MDU1Load</span></span><div class="courbe basse"><canvas id="osc-4"></canvas></div></div>
@@ -415,7 +415,7 @@
         <div class="outils" id="trace-event-filter-wrap" hidden>
           <label class="champ">Type<select id="filter-event-type" onchange="renderEventsTable()">
             <option value="all">Toutes les transitions</option><option value="pert">Perturbations (PERT=1)</option><option value="refil">Recharges (REFIL=1)</option>
-            <option value="vol">Changements de mode (GRAV)</option><option value="stop">Arrêts (DENA=0)</option><option value="gap">Sauts temporels</option><option value="alarm">SALR et poids négatif</option>
+            <option value="vol">Changements de mode (GRAV)</option><option value="stop">Arrêts (DENA=0)</option><option value="gap">Sauts temporels</option><option value="alarm">SALR et poids négatif</option><option value="hors">Hors production (écarté)</option>
           </select></label>
         </div>
         <section class="carte" id="panel-histories-table">

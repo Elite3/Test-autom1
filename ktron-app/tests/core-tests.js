@@ -347,6 +347,76 @@ test('D2 : arrêt stable (σ 1 g, pas de dérive) -> aucun constat ; fenêtre DE
     assert.equal(a.stopWindows.length, 0);
 });
 
+test('Hors production : essais de vis, chocs, poids négatif et REFIL à l\'arrêt écartés -> seul C1', () => {
+    seed = 3; const L = [HDR]; let t = T0;
+    // 2 min d'arrêt calme, puis 14 essais de vis de 4 s séparés de chocs (manutention), poids négatif, demandes de remplissage
+    for (let i = 0; i < 120; i++, t += 1000) L.push(row(t, Object.assign({}, STOP, { sp: 0, nw: 5 + gauss() * 0.001 })));
+    for (let k = 0; k < 14; k++) {
+        for (let i = 0; i < 4; i++, t += 1000) L.push(row(t, { sp: 0, mf: 0, drv: 12.5, nw: 5 }));
+        for (let i = 0; i < 60; i++, t += 1000) L.push(row(t, Object.assign({}, STOP, { sp: 0, nw: i === 10 ? -0.4 : i === 20 ? 9.8 : 5 + gauss() * 0.05, pv: i === 20 ? 999 : 10, REFIL: i % 30 === 5 ? 1 : 0 })));
+    }
+    const { a } = analyze(L);
+    const S = a.summary;
+    assert.equal(S.prodMarches, 0);
+    assert.equal(S.horsPts, L.length - 1);
+    assert.equal(S.horsEssais, 14); assert.equal(S.horsPert200, 14); assert.equal(S.horsNwNeg, 14); assert.equal(S.horsRefils, 28);
+    assert.equal(S.stopWinCount, 0); assert.equal(S.pert200, 0); assert.equal(S.nwNegEpisodes, 0); assert.equal(S.refils, 0); assert.equal(S.stops, 0);
+    const F = K.buildFindings(S, null, a.refs);
+    assert.deepEqual(F.map(f => f.det), ['C1'], F.map(f => f.det + ' ' + f.title).join(' | '));
+    assert.ok(/Aucune production/.test(F[0].title) && /14 essais de vis/.test(F[0].desc));
+    assert.ok(a.events.some(e => e.type === 'hors'));
+});
+
+test('Production ± 10 min analysée, manutention pendant la longue pause écartée', () => {
+    seed = 5; const L = [HDR]; let t = T0;
+    const arret = (n, fn) => { for (let i = 0; i < n; i++, t += 1000) L.push(row(t, Object.assign({}, STOP, fn(i)))); };
+    for (let i = 0; i < 60; i++, t += 1000) L.push(row(t, { nw: 10 - i * 0.01 }));   // 1 min de production
+    arret(300, () => ({ nw: 9.4 + gauss() * 0.001 }));                                // 5 min juste après : analysées
+    arret(1800, i => ({ nw: i % 300 === 100 ? 12 : 9.4 + gauss() * 0.001, pv: i % 300 === 100 ? 800 : 10 }));  // 30 min : 6 chocs
+    const iReprise = L.length;
+    arret(120, () => ({ nw: 9.4 + gauss() * 0.001 }));                                // 2 min avant la reprise : analysées
+    for (let i = 0; i < 60; i++, t += 1000) L.push(row(t, { nw: 9.4 - i * 0.01 }));
+    const { p, a } = analyze(L);
+    const S = a.summary;
+    assert.equal(S.prodMarches, 2); assert.equal(S.horsPeriodes, 1);
+    // Fin de la 1re marche à 59 s, reprise à 2280 s : analysé jusqu'à 659 s et à partir de 1680 s.
+    // Chocs à 460 et 1960 s dans les abords (comptés), à 760, 1060, 1360 et 1660 s écartés.
+    assert.equal(S.pert200, 2, 'chocs dans les abords : comptés'); assert.equal(S.horsPert200, 4);
+    assert.ok(a.masqueProd[60 + 299] === 1 && a.masqueProd[iReprise - 1] === 1, 'abords inclus');
+    assert.equal(a.masqueProd[60 + 300 + 900], 0, 'milieu de la pause écarté');
+    assert.equal(S.restarts, 1, 'reprise après la longue pause mesurée');
+    near(S.horsSec, 1679 - 660, 1, 'temps écarté');
+    assert.ok(K.buildFindings(S, null, a.refs).some(f => f.det === 'C1' && /Hors production écarté/.test(f.title)));
+    void p;
+});
+
+test('Marche coupée par le début du fichier : comptée même courte', () => {
+    const L = [HDR];
+    for (let i = 0; i < 5; i++) L.push(row(T0 + i * 1000, {}));
+    for (let i = 5; i < 40; i++) L.push(row(T0 + i * 1000, Object.assign({}, STOP)));
+    const { a } = analyze(L);
+    assert.equal(a.summary.prodMarches, 1); assert.equal(a.summary.horsPts, 0); assert.equal(a.summary.stops, 1);
+});
+
+test('History : alarmes 53/54 machine arrêtée (loin d\'une marche) écartées, celles en marche gardées', () => {
+    const txt = ['2025-03-10 06:00:00\t*-*-* KCM-III START UP (SW: V1.1) *-*-*',
+        '2025-03-10 06:15:11\tStartedBy\t5\tStart Input\tby System',
+        '2025-03-10 06:30:00\tPENDING ALARM\t53\tSCALE OVERRANGE',
+        '2025-03-10 06:42:18\tStoppedBy\t5\tStop Input\tby System',
+        '2025-03-10 06:50:00\tNEW ALARM\t54\tSCALE UNDERRANGE',
+        '2025-03-10 08:00:00\tPENDING ALARM\t53\tSCALE OVERRANGE',
+        '2025-03-10 08:00:30\tNEW ALARM\t54\tSCALE UNDERRANGE',
+        '2025-03-10 09:00:00\tStartedBy\t5\tStart Input\tby System',
+        '2025-03-10 10:00:00\tStoppedBy\t5\tStop Input\tby System'].join('\n');
+    const H = K.analyzeHistory(K.mergeHistories([K.parseHistory(txt)]));
+    assert.equal(K.alarmOcc(H, 53), 1, '53 en marche gardée'); assert.equal(K.alarmOcc(H, 54), 1, '54 à +8 min de l\'arrêt gardée');
+    assert.deepEqual(H.alarmsHors, { 53: 1, 54: 1 });
+    assert.ok(K.buildFindings(null, H).some(f => f.det === 'C1' && /53 SCALE OVERRANGE/.test(f.title)));
+    // Arrêt sans démarrage journalisé avant lui : prudence, l'alarme reste comptée
+    const H2 = K.analyzeHistory(K.mergeHistories([K.parseHistory(txt.replace('2025-03-10 09:00:00\tStartedBy', '2025-03-10 09:00:00\tParamX'))]));
+    assert.equal(K.alarmOcc(H2, 53), 2);
+});
+
 test('D4 : NetWeight < 0 compté par épisode', () => {
     const L = [HDR];
     for (let i = 0; i < 30; i++) L.push(row(T0 + i * 1000, { nw: (i >= 5 && i < 10) || (i >= 20 && i < 22) ? -0.2 : 0.5 }));
@@ -583,8 +653,15 @@ test('robustesse : lignes corrompues ignorées et comptées', () => {
 // ---------------------------------------------------------------- suivi dans le temps
 const SUIVI_HEAD = 'Date\tSetpoint[kg/h]\tMassflow[kg/h]\tDriveCommand[%]\tMDU1Load[%]\tMDU1Status\tNetWeight[kg]\tAveFeedFactor[kg/h]\tAdaptGain[%]\tPertValue[%]\tAcfDisplVal[%]\tPressureWeight[kg]\tPERT\tREFIL\tGRAV\tDENA\tSALR\tSW: x\tSN: 1\tDEVICE_ID: 1\tTRACE_VER: 1.1';
 const p2 = (n) => String(n).padStart(2, '0');
-function traceArret(day, startSec, n, nwFn) {
+// avant : 'vidange' = 20 s de vis en rotation sans consigne juste avant l'arrêt (fin de vidange),
+//         'prod' = 20 s de marche en production juste avant l'arrêt
+function traceArret(day, startSec, n, nwFn, avant) {
     const L = [SUIVI_HEAD];
+    for (let s = -20; s < 0 && avant; s++) {
+        const t = startSec + s, h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), se = t % 60;
+        const prod = avant === 'prod';
+        L.push([`2025-03-${p2(day)} ${p2(h)}:${p2(m)}:${p2(se)}.000`, prod ? 36 : 0, prod ? 36 : 0, prod ? 50 : 100, 20, '0207', (nwFn(0) + 0.1).toFixed(4), 300, 100, 10, 0, 0, 0, 0, prod ? 1 : 0, prod ? 1 : 0, 0].join('\t'));
+    }
     for (let s = 0; s < n; s++) {
         const t = startSec + s, h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), se = t % 60;
         L.push([`2025-03-${p2(day)} ${p2(h)}:${p2(m)}:${p2(se)}.000`, 0, 0, 0, 0, '0007', nwFn(s).toFixed(4), 300, 100, 10, 0, 0, 0, 0, 0, 0, 0].join('\t'));
@@ -602,7 +679,7 @@ test('analyzeHistory : vidanges EMPTY FEEDER (2048) terminées par StoppedBy 8',
 
 test('zéro après vidange : résidu, saut entre vidanges, dérive, constats D4', () => {
     const res = [[1, 0.12], [5, 0.15], [10, 0.45]];
-    const sums = res.map(([d, r]) => traceArret(d, 6 * 3600 + 34 * 60 + 41, 120, s => r + (s % 2) * 0.001));
+    const sums = res.map(([d, r]) => traceArret(d, 6 * 3600 + 34 * 60 + 41, 120, s => r + (s % 2) * 0.001, 'vidange'));
     const H = histVidanges(res.map(x => x[0]));
     const X = K.tubeExtras(sums, H, []);
     assert.deepEqual(X.zero.valid.map(v => Math.round(v.residuKg * 100) / 100), [0.12, 0.15, 0.45]);
@@ -613,7 +690,7 @@ test('zéro après vidange : résidu, saut entre vidanges, dérive, constats D4'
     assert.ok(T.findings.some(f => f.det === 'D4' && /dérive/.test(f.title)));
     assert.equal(T.zero.nValid, 3);
     // Poids négatif après vidange : constat critique
-    const Tneg = K.summarizeTube('E05', [traceArret(1, 6 * 3600 + 34 * 60 + 41, 120, () => -0.2)], histVidanges([1]), []);
+    const Tneg = K.summarizeTube('E05', [traceArret(1, 6 * 3600 + 34 * 60 + 41, 120, () => -0.2, 'vidange')], histVidanges([1]), []);
     assert.ok(Tneg.findings.some(f => f.det === 'D4' && f.sev === 'crit' && /négatif/.test(f.title)));
     // Vidange non couverte par une Trace : listée, sans mesure
     const Xv = K.tubeExtras([], histVidanges([2]), []);
@@ -622,7 +699,7 @@ test('zéro après vidange : résidu, saut entre vidanges, dérive, constats D4'
 
 test('évolution à l\'arrêt : bruit ×4 entre début et fin de période -> constat D2', () => {
     const ev = [];
-    for (let d = 1; d <= 21; d++) { const sig = d < 8 ? 0.001 : d > 14 ? 0.004 : 0.002; ev.push(traceArret(d, 3600, 400, s => 10 + (s % 2 ? sig : -sig))); }
+    for (let d = 1; d <= 21; d++) { const sig = d < 8 ? 0.001 : d > 14 ? 0.004 : 0.002; ev.push(traceArret(d, 3600, 400, s => 10 + (s % 2 ? sig : -sig), 'prod')); }
     const E = K.evolution(ev);
     assert.ok(E.spanDays >= 19);
     near(E.sigma.debut, 1, 0.1); near(E.sigma.fin, 4, 0.1);

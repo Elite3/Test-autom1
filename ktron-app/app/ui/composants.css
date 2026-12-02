@@ -318,6 +318,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 .legende i{display:inline-block;width:16px;height:0;border-top:3px solid currentColor}
 .legende i.tirets{border-top-style:dashed}
 .legende i.zone{height:10px;border:1px solid currentColor;border-radius:min(var(--r-pastille),2px)}
+.legende i.hachure{background:repeating-linear-gradient(135deg,currentColor 0 1px,transparent 1px 4px)}
 .s-texte{color:var(--texte)}.s-discret{color:var(--discret)}.s-cours{color:var(--cours)}.s-res{color:var(--res)}.s-nok{color:var(--nok)}.s-ok{color:var(--ok)}
 .voies{display:grid;gap:var(--esp)}
 .voie h3{font-size:var(--second);font-weight:600;color:var(--discret);margin-bottom:4px}
