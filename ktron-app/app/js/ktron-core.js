@@ -3,7 +3,7 @@
 
     // Version de l'algorithme : toute modification des calculs DOIT l'incrémenter
     // (invalide les synthèses mises en cache dans la Google Sheet).
-    const ANALYSIS_VERSION = 11;
+    const ANALYSIS_VERSION = 12;
 
     // ------------------------------------------------------------------
     // Seuils (spec §4) - centralisés pour réglage terrain
@@ -802,10 +802,11 @@
         };
         const Rc = refillStats(Object.assign({}, S, { refills: res.refillsRec, refillCounts: null }));
         // Histogramme des poids en fin de remplissage : le plein et les incomplets se recalculent exactement après fusion
-        const pasKg = Math.max(0.1, (Rc.pleinKg || 0) / 200), hFins = {};
-        res.refillsRec.forEach(r => { if (Number.isFinite(r[3])) { const k = Math.round(Math.round(r[3] / pasKg) * pasKg * 1000) / 1000; hFins[k] = (hFins[k] || 0) + 1; } });
+        // (cases de 0,1 % du plein, rangées par leur borne basse : une fin sous le seuil reste sous le seuil)
+        const pasKg = Math.max(0.0001, (Rc.pleinKg > 0 ? Rc.pleinKg : 1) / 1000), hFins = {};
+        res.refillsRec.forEach(r => { if (Number.isFinite(r[3])) { const k = Math.round(Math.floor(r[3] / pasKg + 1e-9) * pasKg * 10000) / 10000; hFins[k] = (hFins[k] || 0) + 1; } });
         S.refillCounts = { n: Rc.n, nMarche: Rc.nMarche || 0, incomplets: Rc.incomplets, retourMesures: Rc.retourMesures, retourLents: Rc.retourLents, monteeMesures: Rc.monteeMesures, montees: Rc.montees,
-            finsKg: Object.keys(hFins).map(k => [Number(k), hFins[k]]) };
+            pleinKg: Rc.pleinKg, nSources: 1, finsKg: Object.keys(hFins).map(k => [Number(k), hFins[k]]) };
         S.refills = ech(res.refillsRec, TH.REFILLS_MAX);
         S.refillsTrunc = res.refillsRec.length > TH.REFILLS_MAX;
         // Perturbations croisées : derniers remplissages en marche, consécutifs, et date à partir de laquelle la liste est complète
@@ -917,7 +918,9 @@
         }
         T.refills.sort((a, b) => a[0] - b[0]);
         T.pertList.sort((a, b) => a[0] - b[0]);
-        T.refillCounts = tousR ? Object.assign(cR, { finsKg: finsOk ? finsKg : null }) : null;
+        const nSrc = valid.filter(s => s.refillCounts && s.refillCounts.n > 0).length;
+        const seul = nSrc === 1 ? valid.find(s => s.refillCounts && s.refillCounts.n > 0).refillCounts : null;
+        T.refillCounts = tousR ? Object.assign(cR, { finsKg: finsOk ? finsKg : null, nSources: nSrc, pleinKg: seul ? seul.pleinKg : null }) : null;
         T.pertCounts = tousP ? cP : null;
         T.marcheSpans = unionIntervalles(T.marcheSpans);
         return T;
@@ -971,12 +974,14 @@
         const C = S && S.refillCounts;
         if (C) {
             Object.assign(out, { n: C.n, nMarche: C.nMarche, incomplets: C.incomplets, retourMesures: C.retourMesures, retourLents: C.retourLents, monteeMesures: C.monteeMesures, montees: C.montees });
-            if (Array.isArray(C.finsKg) && C.finsKg.length) {
-                // Plein et incomplets exacts sur l'ensemble des cycles (y compris après fusion de traces aux pleins différents)
+            if ((C.nSources || 1) <= 1 && Number.isFinite(C.pleinKg)) {
+                out.pleinKg = C.pleinKg; // une seule trace : plein et incomplets exacts de la liste complète
+            } else if (Array.isArray(C.finsKg) && C.finsKg.length) {
+                // Plusieurs traces aux pleins éventuellement différents : plein et incomplets recalculés sur l'histogramme fusionné
                 out.pleinKg = centilePondere(C.finsKg, 0.9);
                 out.incomplets = C.finsKg.filter(x => x[0] < out.pleinKg * TH.REFILL_INCOMPLET_PCT / 100).reduce((a, x) => a + x[1], 0);
-                if (out.departMedKg != null && out.pleinKg > 0) out.departMedPct = out.departMedKg / out.pleinKg * 100;
             }
+            if (out.departMedKg != null && out.pleinKg > 0) out.departMedPct = out.departMedKg / out.pleinKg * 100;
             out.incompletPart = out.pleinKg > 0 && C.n ? out.incomplets / C.n * 100 : null;
         }
         return out;
@@ -986,7 +991,12 @@
     function centilePondere(vals, q) {
         const V = vals.filter(v => Number.isFinite(v[0]) && v[1] > 0).sort((a, b) => a[0] - b[0]);
         if (!V.length) return null;
-        if (q !== 0.5 && V.every(v => v[1] === 1)) return V[Math.min(V.length - 1, Math.floor(V.length * q))][0];
+        if (q !== 0.5 && V.every(v => Number.isInteger(v[1]))) {
+            // Poids entiers (histogramme, ou tous à 1) : même règle d'indice que sur la liste dépliée
+            const tot = V.reduce((a, v) => a + v[1], 0), idx = Math.min(tot - 1, Math.floor(tot * q));
+            let c = 0;
+            for (const v of V) { c += v[1]; if (c > idx) return v[0]; }
+        }
         const tot = V.reduce((a, v) => a + v[1], 0);
         let c = 0;
         for (let k = 0; k < V.length; k++) {

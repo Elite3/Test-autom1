@@ -876,6 +876,30 @@ test('Revue 4 : plein fusionné pour les incomplets, fenêtre de 72 h commune po
     assert.deepEqual(K.decTs(K.encTs([T0, T0 + 200000, T0 + 260000])), [Math.round(T0 / 1000) * 1000, Math.round(T0 / 1000) * 1000 + 200000, Math.round(T0 / 1000) * 1000 + 260000]);
 });
 
+test('Revue 5 : plein et incomplets exacts (une trace), histogramme fin et prudent (fusion), micro-trémie', () => {
+    const gen = (t0, fins) => { // un remplissage par entrée de fins, départ à 20 % du plus haut
+        const haut = Math.max(...fins), L = [HDR]; let t = t0, niv = haut;
+        fins.forEach(f => {
+            for (let k = 0; k < 60; k++) { L.push(row(t, { nw: niv - (niv - haut * 0.2) * k / 60 })); t += 1000; }
+            for (let k = 1; k <= 5; k++) { L.push(row(t, { nw: haut * 0.2 + (f - haut * 0.2) * k / 5, REFIL: 1, GRAV: 0 })); t += 1000; }
+            niv = f; // la descente suivante part du niveau atteint
+        });
+        for (let k = 0; k < 60; k++) { L.push(row(t, { nw: fins[fins.length - 1] - 0.001 * k })); t += 1000; }
+        return analyze(L).a.summary;
+    };
+    let S = gen(T0, [30, 30, 40, 40, 40, 40, 40, 40, 40, 50]);
+    let R = K.refillStats(S);
+    assert.equal(R.incomplets, S.refillCounts.incomplets); assert.equal(R.pleinKg, S.refillCounts.pleinKg);
+    S = gen(T0, [84.8, 84.8, 84.8, 100, 100, 100, 100, 100, 100, 100, 100, 100]);
+    assert.equal(K.refillStats(S).incomplets, 3);
+    const T = K.summarizeTube('E01', [S, gen(T0 + 86400000, [84.8, 84.8, 84.8, 100, 100, 100, 100, 100, 100, 100, 100, 100])], null, []);
+    near(T.refill.incompletPart, 25, 0.01);
+    assert.ok(T.findings.some(f => f.det === 'R1' && /incomplets/.test(f.title)));
+    S = gen(T0, [0.44, 0.5, 0.5, 0.44, 0.5, 0.5, 0.44, 0.5, 0.5, 0.44, 0.5, 0.5]); // micro-trémie : 0,44 kg = 88 % du plein, complet
+    const T2 = K.summarizeTube('E01', [S, gen(T0 + 86400000, [0.44, 0.5, 0.5, 0.44, 0.5, 0.5])], null, []);
+    assert.equal(T2.refill.incompletPart, 0);
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {
