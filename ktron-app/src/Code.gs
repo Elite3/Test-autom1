@@ -554,20 +554,49 @@ function uploadFileToTube(tubeId, fileName, payload, meta) {
         return { status: 'duplicate', id: f.id, name: f.name, url: 'https://drive.google.com/file/d/' + f.id + '/view', tube: tube };
       }
     }
-    // Fichier qui a grossi depuis la dernière collecte : on remplace l'ancienne version au lieu d'ajouter « nom__2 »
-    for (var g = 0; g < family.length; g++) {
-      var o = family[g];
-      if (!(o.size > 0 && o.size < size)) continue;
-      var oldFile = DriveApp.getFileById(o.id), oldBytes;
-      try { oldBytes = oldFile.getBlob().getBytes(); } catch (e) { continue; }
-      if (!isPrefix_(oldBytes, content)) continue;
+    // Versions successives d'un fichier en cours d'écriture (History, Trace collectée pendant l'enregistrement) :
+    //  - le nouveau contenu est le DÉBUT d'une version plus grande déjà présente -> doublon, rien n'est écrit ;
+    //  - des versions plus petites sont le début du nouveau contenu -> le nouveau fichier est créé D'ABORD
+    //    (rien n'est perdu si la création échoue), puis toutes ces versions partent à la corbeille.
+    var octets = {};
+    var lire = function (f) {
+      if (!(f.id in octets)) { try { octets[f.id] = DriveApp.getFileById(f.id).getBlob().getBytes(); } catch (e) { octets[f.id] = null; } }
+      return octets[f.id];
+    };
+    for (var h = 0; h < family.length; h++) {
+      var big = family[h];
+      if (!(big.size > size)) continue;
+      var bb = lire(big);
+      if (bb && isPrefix_(content, bb)) {
+        if (meta.sn) saveSn_(meta.sn, tube);
+        return { status: 'duplicate', id: big.id, name: big.name, url: 'https://drive.google.com/file/d/' + big.id + '/view', tube: tube };
+      }
+    }
+    var prefixes = family.filter(function (o) { if (!(o.size > 0 && o.size < size)) return false; var ob = lire(o); return !!ob && isPrefix_(ob, content); });
+    if (prefixes.length) {
+      prefixes.sort(function (x, y) { return (x.name === name ? 0 : 1) - (y.name === name ? 0 : 1); });
       var dossier = null;
-      try { var par = oldFile.getParents(); if (par.hasNext()) dossier = par.next(); } catch (e) { dossier = null; }
-      try { oldFile.setTrashed(true); } catch (e) { break; } // pas le droit de supprimer : on garde les deux versions
-      blob.setName(o.name);
+      try { var par = DriveApp.getFileById(prefixes[0].id).getParents(); if (par.hasNext()) dossier = par.next(); } catch (e) { dossier = null; }
+      var nomsPris = {};
+      family.forEach(function (f) { nomsPris[f.name] = 1; });
+      prefixes.forEach(function (o) { delete nomsPris[o.name]; });
+      var nomNeuf = name;
+      if (nomsPris[nomNeuf]) { var kk = 2; while (nomsPris[base + '__' + kk + ext]) kk++; nomNeuf = base + '__' + kk + ext; }
+      blob.setName(nomNeuf);
       var nf = (dossier || getSubFolder_(tubeFolder, sub)).createFile(blob);
+      var remplaces = [], gardes = [];
+      prefixes.forEach(function (o) {
+        try { DriveApp.getFileById(o.id).setTrashed(true); remplaces.push(o.id); } catch (e) { gardes.push(o.name); }
+      });
+      if (gardes.indexOf(nomNeuf) >= 0) { // ancienne version impossible à supprimer et de même nom : le nouveau prend un nom libre
+        nomsPris[nomNeuf] = 1; gardes.forEach(function (g) { nomsPris[g] = 1; });
+        var k3 = 2; while (nomsPris[base + '__' + k3 + ext]) k3++;
+        nomNeuf = base + '__' + k3 + ext;
+        nf.setName(nomNeuf);
+      }
       if (meta.sn) saveSn_(meta.sn, tube);
-      return { status: 'updated', id: nf.getId(), name: o.name, url: nf.getUrl(), tube: tube, size: size, updated: nf.getLastUpdated().getTime(), replacedId: o.id };
+      if (!remplaces.length) return { status: 'renamed', id: nf.getId(), name: nomNeuf, url: nf.getUrl(), tube: tube, size: size, updated: nf.getLastUpdated().getTime() };
+      return { status: 'updated', id: nf.getId(), name: nomNeuf, url: nf.getUrl(), tube: tube, size: size, updated: nf.getLastUpdated().getTime(), replacedId: remplaces[0], replacedIds: remplaces };
     }
     var status = 'created';
     var taken = {};

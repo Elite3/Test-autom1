@@ -74,6 +74,32 @@ function check(name, cond, detail) {
       const ups2 = S1.logs.serverCalls.filter(c => c.fn === 'uploadFileToTube').map(c => c.status);
       const live2 = env.drive.listChildren(e07.id).filter(r => !r.trashed).map(r => r.name).sort();
       check('Different content (not appended) : both versions kept (renamed)', ups2[2] === 'renamed' && live2.length === 2, { ups2, live2 });
+      // Serveur : une version plus ancienne (début du fichier) renvoyée après la grande -> doublon ; plusieurs versions
+      // plus petites (nom et nom__2) -> toutes remplacées par la nouvelle
+      {
+        const env2 = createGasEnv();
+        env2.call('initFleetFolders');
+        const b64 = (t) => ({ enc: 'b64', data: Buffer.from(t, 'latin1').toString('base64') });
+        const N = 'History_20260101T000000.txt';
+        const l1 = 'HW: X\tSN: 1\n2026-01-01 00:00:00\tStartedBy\t1\tDIO\tby DIO\n', l2 = l1 + '2026-01-01 00:10:00\tStoppedBy\t5\tStop Input\tby DIO\n', l3 = l2 + '2026-01-01 00:20:00\tStartedBy\t1\tDIO\tby DIO\n';
+        const r1 = env2.call('uploadFileToTube', ['E09', N, b64(l2), { kind: 'history' }]);
+        const r0 = env2.call('uploadFileToTube', ['E09', N, b64(l1), { kind: 'history' }]);
+        check('Server: older (prefix) version sent after the larger one is a duplicate', r1.status === 'created' && r0.status === 'duplicate' && r0.id === r1.id, { r1: r1.status, r0: r0.status });
+        const rx = env2.call('uploadFileToTube', ['E09', N, b64(l1.replace('DIO\n', 'HPORT1\n')), { kind: 'history' }]);
+        const r3 = env2.call('uploadFileToTube', ['E09', N, b64(l3), { kind: 'history' }]);
+        const e09 = env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'E09']);
+        const live = env2.drive.listChildren(e09.id).filter(r => !r.trashed).map(r => r.name).sort();
+        check('Server: grown file replaces its prefix version, the unrelated version stays', rx.status === 'renamed' && r3.status === 'updated' && r3.name === N && (r3.replacedIds || []).length === 1 && live.join() === [N, 'History_20260101T000000__2.txt'].sort().join(), { rx: rx.status, r3, live });
+        // Deux versions préfixes (nom et nom__2) : les deux partent à la corbeille
+        const M = 'History_20260202T000000.txt';
+        env2.call('uploadFileToTube', ['E09', M, b64(l1), { kind: 'history' }]);
+        const items = env2.drive.listChildren(e09.id).filter(r => r.name === M && !r.trashed);
+        const copie = env2.call('uploadFileToTube', ['E09', M, b64(l1.replace('DIO\n', 'HPORT1\n')), { kind: 'history' }]);
+        env2.drive.listChildren(e09.id).filter(r => r.name === copie.name)[0].buf = Buffer.from(l1, 'latin1'); // M__2 = même début que M
+        const r4 = env2.call('uploadFileToTube', ['E09', M, b64(l3), { kind: 'history' }]);
+        const liveM = env2.drive.listChildren(e09.id).filter(r => /^History_20260202/.test(r.name) && !r.trashed).map(r => r.name);
+        check('Server: every prefix version (name and name__2) replaced by the grown file', copie.status === 'renamed' && items.length === 1 && r4.status === 'updated' && (r4.replacedIds || []).length === 2 && liveM.join() === M, { copie: copie.status, r4, liveM });
+      }
       await S1.context.close(); await S2.context.close();
     }
 

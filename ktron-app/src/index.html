@@ -4778,6 +4778,16 @@ async function commitCandidates(files, uploadToDrive) {
                         if (!list.includes(c.replaced)) { list.push(c.replaced); KCM.sortFilesNewestFirst(list); }
                         if (c.kind === 'trace') slot.activeTraceIdx = slot.traces.indexOf(item);
                     }
+                    // Versions plus petites remplacées (mises à la corbeille) : retirées de la liste ; une version de même
+                    // nom qui n'en fait pas partie (contenu différent) reste listée
+                    if (res.status === 'updated' && c.kind !== 'screen') {
+                        const ids = Array.isArray(res.replacedIds) ? res.replacedIds : (res.replacedId ? [res.replacedId] : []);
+                        const key = c.kind === 'trace' ? 'traces' : 'histories';
+                        slot[key] = slot[key].filter(x => x === item || !x.driveId || ids.indexOf(x.driveId) < 0);
+                        if (c.replaced && c.replaced.driveId && c.replaced.driveId !== res.id && ids.indexOf(c.replaced.driveId) < 0 && !slot[key].includes(c.replaced)) slot[key].push(c.replaced);
+                        KCM.sortFilesNewestFirst(slot[key]);
+                        if (key === 'traces') slot.activeTraceIdx = slot.traces.indexOf(item); else slot.histMerged = null;
+                    }
                 } catch (e) { upErr++; showToast(`Envoi de ${c.name} impossible : ${e.message}`, true); }
             }
         }
