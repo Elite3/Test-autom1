@@ -340,7 +340,7 @@
     function recalerHorloge(rows, meta, debutSegment, refaire, accepteSaut) {
         const seuil = TH.HORLOGE_SAUT_JOURS * 864e5, segMax = TH.HORLOGE_SEGMENT_MAX_H * 3600e3, pas = (TH.GAP_SEC + 1) * 1000;
         // Segment d'un saut : depuis le début donné (fichier ou dernier démarrage), sans remonter avant le grand saut précédent
-        const retenus = [];
+        const retenus = [], brut = {};
         let sautPrec = 0;
         for (let i = 1; i < rows.length; i++) {
             if (!(rows[i].ts - rows[i - 1].ts > seuil)) continue;
@@ -348,7 +348,7 @@
             sautPrec = i;
             if (rows[i - 1].ts - rows[d0].ts > segMax) continue;
             if (accepteSaut && !accepteSaut(i)) continue;
-            retenus.push([d0, i]);
+            retenus.push([d0, i]); brut[i] = rows[i].ts - rows[i - 1].ts; // taille du saut avant tout décalage
         }
         if (!retenus.length) return;
         const debutBrut = rows[retenus[0][0]].dateStr || rows[retenus[0][0]].time || '';
@@ -357,7 +357,7 @@
         for (let k = retenus.length - 1; k >= 0; k--) {
             const [d0, i] = retenus[k];
             const delta = rows[i].ts - pas - rows[i - 1].ts;
-            joursMax = Math.max(joursMax, (rows[i].ts - rows[i - 1].ts) / 864e5);
+            joursMax = Math.max(joursMax, brut[i] / 864e5);
             for (let j = d0; j < i; j++) rows[j].ts += delta;
             total = Math.max(total, delta + 0); lignes += i - d0;
         }

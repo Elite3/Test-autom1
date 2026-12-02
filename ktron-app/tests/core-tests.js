@@ -1034,6 +1034,7 @@ test('Horloge (revue 2) : journal avec démarrages réels avant la remise à l\'
     assert.ok(p.rows.every((r, i) => !i || r.ts > p.rows[i - 1].ts));
     assert.equal(p.rows[0].dateStr.slice(0, 4), '2025');
     assert.ok(Date.UTC(2026, 0, 1) - p.rows[0].ts < 3600000, 'toutes les parties juste avant la dernière');
+    assert.ok(p.meta.horloge.jours < 367, 'plus grand saut brut, pas le cumul : ' + p.meta.horloge.jours);
 });
 
 test('Remplissages (revue 2) : trace sans NetWeight fusionnée avec une trace pesée : pas de faux incomplets', () => {

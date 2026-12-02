@@ -1511,7 +1511,8 @@ function reconcilierEnvoi(slot, item, replaced, res) {
     KCM.sortFilesNewestFirst(L);
     // La trace active reste la même (ou sa version conservée si c'est elle qui a été retirée)
     if (key === 'traces') {
-        const cible = actif && !L.includes(actif) && actif === item ? remplacant : actif;
+        // Active retirée : élément envoyé -> version conservée ; ancienne version remplacée (updated) -> nouvelle version
+        const cible = actif && !L.includes(actif) ? (actif === item ? remplacant : (res.status === 'updated' ? item : null)) : actif;
         const k = cible ? L.indexOf(cible) : -1;
         slot.activeTraceIdx = k >= 0 ? k : 0;
     } else slot.histMerged = null;
