@@ -85,6 +85,7 @@ function renderRemplissages() {
         <dt>À l'arrivée du produit (normal)</dt><dd>${NB_FR(Q.remplissage, 0)}</dd>
         <dt>Juste après un remplissage</dt><dd>${NB_FR(Q.apres, 0)}${Q.apresPart != null ? ` <span class="attenue">(${fx(Q.apresPart, 0)} % des autres)</span>` : ''}</dd>
         <dt>Isolées</dt><dd>${NB_FR(Q.isolees, 0)}</dd>
+        <dt>Doseur à l'arrêt</dt><dd>${NB_FR(Q.arret, 0)}</dd>
         <dt>Rythme régulier</dt><dd>${Q.periodique ? etat('res', 'environ toutes les ' + KCM.fmtDuration(Math.round(Q.periodeSec))) : 'non'}</dd>
     </dl>
     <p class="attenue">${Q.periodique ? 'Un rythme régulier évoque une machine voisine (vibreur, cycle de presse, dépoussiérage).'

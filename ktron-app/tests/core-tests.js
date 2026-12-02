@@ -749,6 +749,73 @@ test('Revue : fusion sans doublon, P9 comparé au hasard, perturbations croisée
     assert.equal(faux, 0, faux + ' fausses perturbations croisées sur 50 tirages');
 });
 
+test('Revue 2 : P9 avec remplissages fréquents, échantillon réparti, rampe de consigne, rafale de chocs, fin de remplissage pendant un saut', () => {
+    // Remplissages toutes les ~80 s et un choc 10 s après chaque fin : P9 doit sortir même si les fenêtres couvrent 80 % du temps
+    const L = [HDR]; let nw = 30, enR = false, t = T0, fin = -100;
+    for (let k = 0; k < 7200; k++) {
+        if (!enR && nw <= 8) enR = true;
+        if (enR) { nw += 22 / 6; if (nw >= 30) { nw = 30; enR = false; fin = k; } } else nw -= 1100 / 3600;
+        L.push(row(t, { sp: 1100, mf: 1100, nw, REFIL: enR ? 1 : 0, GRAV: enR ? 0 : 1, PERT: k - fin === 10 ? 1 : 0 })); t += 1000;
+    }
+    let { a } = analyze(L);
+    const Q = K.pertStats(a.summary);
+    assert.ok(Q.apresAttendu > 50 && Q.apresSignificatif, `attendu ${Q.apresAttendu}`);
+    assert.ok(K.buildFindings(a.summary, null, a.refs, {}).some(f => f.det === 'P9'));
+    // Plus de 120 remplissages : les premiers (lents) restent représentés
+    const L2 = [HDR]; nw = 30; enR = false; t = T0; let nR = 0, dur = 0;
+    for (let k = 0; k < 40000; k++) {
+        if (!enR && nw <= 8) { enR = true; nR++; dur = 0; }
+        if (enR) { dur++; nw += 22 / (nR <= 150 ? 60 : 8); if (nw >= 30) { nw = 30; enR = false; } } else nw -= 1100 / 3600;
+        L2.push(row(t, { sp: 1100, mf: 1100, nw, REFIL: enR ? 1 : 0, GRAV: enR ? 0 : 1 })); t += 1000;
+    }
+    ({ a } = analyze(L2));
+    assert.ok(a.summary.refills.length <= 120 && K.refillStats(a.summary).n === a.refillsRec.length);
+    near(K.refillStats(a.summary).durMed, K.refillStats(Object.assign({}, a.summary, { refills: a.refillsRec })).durMed, 30, 'médiane échantillon / trace complète');
+    // Rampe de consigne de 90 s toutes les 10 min, régulation parfaite avec retard : pas de fausse précision
+    const L3 = [HDR]; let mf = 360; t = T0;
+    for (let k = 0; k < 14400; k++) {
+        const ph = k % 1200, sp = ph < 600 ? 360 : ph < 690 ? 360 + 108 * (ph - 600) / 90 : 468;
+        mf += (sp - mf) * 0.1;
+        L3.push(row(t, { sp, mf, nw: 20 })); t += 1000;
+    }
+    ({ a } = analyze(L3));
+    assert.ok(K.precisionStats(a.summary).deuxSigmaPct < 0.5, 'rampe ' + K.precisionStats(a.summary).deuxSigmaPct);
+    // Rafale de chocs à 3 s d'écart dans une seule trace : gardés après fusion
+    const S1 = Object.assign({}, a.summary, { pertList: [[100000, 0], [103000, 2], [106000, 0], [109000, 0]] });
+    assert.equal(K.mergeSummaries([S1]).pertList.length, 4);
+    // Remplissage terminé pendant un saut : la perturbation 10 s après le premier point observé est « après remplissage »
+    const L4 = [HDR]; t = T0;
+    for (let k = 0; k < 60; k++) { L4.push(row(t, { nw: 20 - k * 0.01 })); t += 1000; }
+    for (let k = 0; k < 5; k++) { L4.push(row(t, { nw: 15 + k, REFIL: 1, GRAV: 0 })); t += 1000; }
+    t += 300000;
+    for (let k = 0; k < 60; k++) { L4.push(row(t, { nw: 30 - k * 0.01, PERT: k === 10 ? 1 : 0 })); t += 1000; }
+    ({ a } = analyze(L4));
+    assert.equal(a.summary.pertList[0][1], 2);
+});
+
+test('Revue 2 : perturbations croisées sur le seul temps de marche (fichier de 24 h, 8 h de production)', () => {
+    let faux = 0;
+    const J = 86400000, debut = T0 + 6 * 3600000, poste = 8 * 3600000;
+    for (let n = 0; n < 60; n++) {
+        const rA = [], pB = [];
+        for (let x = debut; x < debut + poste;) { x += -Math.log(rnd()) * 180000; if (x < debut + poste) rA.push(x); } // 20 /h
+        for (let x = debut; x < debut + poste;) { x += -Math.log(rnd()) * 720000; if (x < debut + poste) pB.push(x); } // 5 /h
+        const marche = [[debut, debut + poste]];
+        const X = K.fleetCrossDisturbances([
+            { tube: 'E01', refillTs: rA, pertTs: [], refillSpans: marche, pertSpans: marche, tStart: T0, tEnd: T0 + J },
+            { tube: 'E02', refillTs: [], pertTs: pB, refillSpans: marche, pertSpans: marche, tStart: T0, tEnd: T0 + J }]);
+        if (X.length) faux++;
+    }
+    assert.ok(faux <= 1, faux + ' fausses détections sur 60');
+    // Et la synthèse transmet bien les périodes de marche
+    const L = [HDR]; let t = T0;
+    for (let k = 0; k < 3000; k++) { L.push(row(t, k < 1000 || k >= 2000 ? {} : STOP)); t += 1000; }
+    const { a } = analyze(L);
+    assert.equal(a.summary.marcheSpans.length, 2);
+    const T = K.summarizeTube('E01', [a.summary], null, []);
+    assert.equal(T.refillSpans.length, 2);
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {
