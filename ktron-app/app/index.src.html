@@ -508,10 +508,10 @@
   <ol class="etapes-partage">
     <li>Une seule fois : glissez ce bouton dans la barre de favoris du navigateur (clic maintenu, puis glisser) : <a class="btn" id="kcm-favori" href="#" onclick="event.preventDefault(); showToast('Ce bouton ne fait rien ici : glissez-le dans la barre de favoris, puis utilisez le favori dans la page du KCM.', true)">Récupérer les fichiers KCM</a></li>
     <li>Cliquez sur <b>Collecter</b> pour la machine (tableau ci-dessus, menu latéral ou bandeau « À collecter ») : la page des fichiers du KCM s'ouvre dans un nouvel onglet.</li>
-    <li>Dans cet onglet, cliquez sur le favori. Il lit les dossiers <span class="mono">Log</span> et <span class="mono">Log/Trace</span>, ne prend que les fichiers nouveaux ou en cours d'écriture, et les envoie ici : ils sont rangés dans Drive, sans doublon.</li>
+    <li>Dans cet onglet, cliquez sur le favori. Il lit les dossiers <span class="mono">Log</span> et <span class="mono">Log/Trace</span>, ne prend que les fichiers nouveaux ou en cours d'écriture, et les envoie ici : <span id="kcm-destination">ils sont rangés dans Drive, sans doublon.</span></li>
   </ol>
   <p class="attenue">Page du KCM ouverte à la main (sans passer par Collecter) : le favori télécharge un seul fichier <span class="mono">E05_KCM_….zip</span>, à importer avec <b>Importer des fichiers</b>. S'il ne trouve rien, il télécharge <span class="mono">kcm-diagnostic.txt</span> : envoyez-le pour adapter le favori.</p>
-  <div class="rang"><button class="btn discret" type="button" onclick="copierFavoriKcm()">Copier le code du favori</button><span class="attenue">Recréez le favori après avoir ajouté des adresses : il les contient.</span></div>
+  <div class="rang"><button class="btn discret" type="button" onclick="copierFavoriKcm()">Copier le code du favori</button><span class="attenue">Recréez le favori après avoir ajouté des adresses et après chaque mise à jour de l'app : il les contient, avec la clé qui le relie à cette app.</span></div>
 </aside>
 
 <!-- Tiroir : visionneuse de capture -->

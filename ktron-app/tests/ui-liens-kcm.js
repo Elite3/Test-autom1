@@ -32,18 +32,19 @@ function fauxKcm(opts) {
     '/Log/Trace/20261013/073056_LWF': TRACE_TXT.replace(/2025-03-14/g, '2026-10-13'),
     '/Log/Trace/20261117/101010_LWF': TRACE_TXT.replace(/2025-03-14/g, '2026-11-17'),
   };
-  const li = (t, b) => `<li><a href="#"><img src="/Pictures/file.png" alt="">${b ? `<b>${t}</b>` : t}</a></li>`;
-  const page = `<!doctype html><html><head><link rel="stylesheet" href="/CSS/style.css"><script src="/JS/tree.js"></script></head><body>
+  const gras = new Set(['History_20250124T192909.txt', '071914_LWF']);
+  const li = (t) => `<li><a href="#"><img src="/Pictures/file.png" alt="">${gras.has(t) ? `<b>${t}</b>` : t}</a></li>`;
+  const pageDe = () => `<!doctype html><html><head><link rel="stylesheet" href="/CSS/style.css"><script src="/JS/tree.js"></script></head><body>
     <nav>KCM-III <a href="index.cgi">Home</a> <a href="dir.cgi">List Directory</a> <a href="about.cgi">About</a></nav>
     <h1>SD Card File Directory</h1>
     <ul class="arbre">
       <li><a href="#" class="dossier">CSS</a></li>
       <li><a href="#" class="dossier" onclick="this.nextElementSibling.style.display='block';return false">Log</a>
         <ul style="display:none">
-          ${li('History_20261016T131045.txt')}${li('History_20250124T192909.txt', true)}${li('KGR_BuiltIn.txt')}
+          ${li('History_20261016T131045.txt')}${li('History_20250124T192909.txt')}${li('KGR_BuiltIn.txt')}
           <li><a href="#" class="dossier" onclick="this.nextElementSibling.style.display='block';return false">Trace</a>
             <ul style="display:none">
-              <li><a href="#" class="dossier">20250318</a><ul>${li('071914_LWF', true)}</ul></li>
+              <li><a href="#" class="dossier">20250318</a><ul>${li('071914_LWF')}</ul></li>
               <li><a href="#" class="dossier">20261013</a><ul style="display:none">${li('073056_LWF')}</ul></li>
               <li><a href="#" class="dossier" id="paresseux" onclick="charger(this);return false">20261117</a></li>
             </ul></li>
@@ -57,12 +58,12 @@ function fauxKcm(opts) {
     const u = decodeURIComponent(req.url.split('?')[0]);
     log.push(req.url);
     if (u === '/dir.cgi' && /path=/.test(req.url)) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(li('101010_LWF')); }
-    if (u === '/dir.cgi') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(opts.page || page); }
+    if (u === '/dir.cgi') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(opts.page || pageDe()); }
     if (/^\/(CSS|JS|Pictures)\//.test(u)) { res.writeHead(200); return res.end(''); }
     if (!opts.sansFichiers && fichiers[u] != null) { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(fichiers[u]); }
     res.writeHead(404, { 'content-type': 'text/html' }); res.end('<html>404</html>');
   });
-  srv.fichiers = fichiers; srv.log = log;
+  srv.fichiers = fichiers; srv.log = log; srv.gras = gras;
   return new Promise(r => srv.listen(0, '127.0.0.1', () => r(srv)));
 }
 const attendre = async (page, f, ms) => { for (let i = 0; i < (ms || 15000) / 150; i++) { if (await f()) return true; await page.waitForTimeout(150); } return false; };
@@ -138,7 +139,7 @@ const attendre = async (page, f, ms) => { for (let i = 0; i < (ms || 15000) / 15
       const vivants = () => { const all = []; const walk = id => env.drive.listChildren(id).forEach(r => { if (r.trashed) return; if (r.type === 'folder') walk(r.id); else all.push(r.name); }); walk(e05.id); return all.sort(); };
       check('Collecte : 5 fichiers rangés dans le dossier Drive de E05', vivants().length === 5, vivants());
       const bandeau = await k.evaluate(() => [...document.querySelectorAll('div')].map(d => d.textContent).find(t => /^K-Tron Diag/.test(t)) || '');
-      check('Collecte : bilan affiché dans la page du KCM', /5 fichier\(s\) envoyé\(s\).*E05/.test(bandeau), bandeau);
+      check('Collecte : bilan Drive affiché dans la page du KCM', /Drive \(E05\) : 5 enregistré/.test(bandeau), bandeau);
 
       // Deuxième passage : seuls les fichiers en gras et les plus récents sont repris ; rien de nouveau dans Drive
       await attendre(k, () => k.evaluate(() => !window.__ktronCollecte));
@@ -160,6 +161,36 @@ const attendre = async (page, f, ms) => { for (let i = 0; i < (ms || 15000) / 15
       const st3 = C.logs.serverCalls.slice(appels3).filter(c => c.fn === 'uploadFileToTube').map(c => c.status).sort();
       check('3e passage : fichier qui a grossi mis à jour, sans copie', st3.join() === 'duplicate,duplicate,duplicate,updated' && vivants().length === 5, { st3, vivants: vivants() });
 
+      // Quatrième passage : le History et la trace ne sont plus en gras (terminés) ; le History a encore grossi
+      // entre-temps : repris une dernière fois (liste « à revoir » de l'app), puis plus jamais
+      srv.gras.clear();
+      srv.fichiers['/Log/History_20250124T192909.txt'] += '\n' + HIST_TXT.split('\n').slice(40, 60).join('\n');
+      await attendre(k, () => k.evaluate(() => !window.__ktronCollecte));
+      await k.reload(); await k.waitForLoadState('load');
+      let avantN = srv.log.length, appelsN = C.logs.serverCalls.length;
+      await k.evaluate(decodeURIComponent(code2.slice('javascript:'.length)));
+      await attendre(q, () => Promise.resolve(C.logs.serverCalls.filter((c, i) => i >= appelsN && c.fn === 'uploadFileToTube').length >= 4));
+      const reqs4 = srv.log.slice(avantN).filter(r => /^\/Log\//.test(r)).sort();
+      const st4 = C.logs.serverCalls.slice(appelsN).filter(c => c.fn === 'uploadFileToTube').map(c => c.status).sort();
+      check('4e passage : fichiers terminés depuis la collecte précédente repris (fin d\'écriture récupérée)', reqs4.includes('/Log/History_20250124T192909.txt') && reqs4.includes('/Log/Trace/20250318/071914_LWF') && st4.includes('updated'), { reqs4, st4 });
+      // Bilan Drive reçu : l'app a fini d'enregistrer et mis à jour sa liste « à revoir »
+      await attendre(k, () => k.evaluate(() => /Drive \(E05\) : 0 enregistré\(s\), 1 mis à jour/.test([...document.querySelectorAll('div')].map(d => d.textContent).filter(t => /^K-Tron Diag/.test(t)).pop() || '')));
+      await attendre(k, () => k.evaluate(() => !window.__ktronCollecte));
+      avantN = srv.log.length; appelsN = C.logs.serverCalls.length;
+      await k.evaluate(decodeURIComponent(code2.slice('javascript:'.length)));
+      await attendre(q, () => Promise.resolve(C.logs.serverCalls.filter((c, i) => i >= appelsN && c.fn === 'uploadFileToTube').length >= 2));
+      const reqs5 = srv.log.slice(avantN).filter(r => /^\/Log\//.test(r)).sort();
+      check('5e passage : plus que les fichiers les plus récents', JSON.stringify(reqs5) === JSON.stringify(['/Log/History_20261016T131045.txt', '/Log/Trace/20261117/101010_LWF']), reqs5);
+      check('Drive : toujours 5 fichiers après 5 collectes', vivants().length === 5, vivants());
+
+      // « Collecter » à nouveau pour une machine dont la page est déjà ouverte : pas de rechargement, onglet remis devant
+      let popups = 0; const surPop = () => popups++; q.on('popup', surPop);
+      await q.evaluate(() => { window.__toasts = []; const o = showToast; window.showToast = (m, e) => { window.__toasts.push(m); o(m, e); }; collecterDepuisKcm('E05'); });
+      await q.waitForTimeout(400);
+      q.off('popup', surPop);
+      const toast = await q.evaluate(() => window.__toasts.join(' | '));
+      check('Collecter de nouveau : page du KCM déjà ouverte réutilisée', popups === 0 && /déjà ouverte/.test(toast), { popups, toast });
+
       // Favori lancé dans l'app elle-même : message clair, rien d'autre
       const dlgApp = [];
       q.on('dialog', d => { dlgApp.push(d.message()); d.accept(); });
@@ -168,6 +199,46 @@ const attendre = async (page, f, ms) => { for (let i = 0; i < (ms || 15000) / 15
       check('Favori lancé dans l\'app : explique de passer par Collecter', dlgApp.length === 1 && /pas dans K-Tron Diag/.test(dlgApp[0]) && /Collecter/.test(dlgApp[0]), dlgApp);
       errors.push(...C.logs.pageerror);
       await C.context.close();
+    }
+
+    // [E] Page appelante qui n'est pas l'app (pas le bon jeton) : rien ne lui est envoyé, l'utilisateur est prévenu
+    {
+      const ctx = await browser.newContext({ acceptDownloads: true });
+      const pirate = await ctx.newPage();
+      await pirate.goto(`http://localhost:${srv.address().port}/autre`);
+      await pirate.evaluate(() => { window.recus = []; window.addEventListener('message', ev => { window.recus.push(ev.data && ev.data.type); if (ev.data && ev.data.type === 'ktron-kcm-bonjour') ev.source.postMessage({ type: 'ktron-kcm-contexte', machine: 'E05', connus: {}, jeton: 'faux' }, '*'); }); });
+      const popP = pirate.waitForEvent('popup');
+      await pirate.evaluate(u => { window.fen = window.open(u); }, `http://${host}/dir.cgi`);
+      const kp = await popP; await kp.waitForLoadState('load');
+      const dp = []; kp.on('dialog', x => { dp.push(x.message()); x.accept(); });
+      const dlp = kp.waitForEvent('download');
+      await kp.evaluate(decodeURIComponent(code.slice('javascript:'.length)));
+      const zz = await dlp;
+      const recus = await pirate.evaluate(() => window.recus);
+      check('Fausse page appelante : aucun fichier ne lui est envoyé', !recus.includes('ktron-kcm-fichiers'), recus);
+      check('Fausse page appelante : favori périmé signalé, ZIP à la place', dp.some(m => /périmé/.test(m)) && /\.zip$/.test(zz.suggestedFilename()), { dp, zip: zz.suggestedFilename() });
+      await ctx.close();
+    }
+
+    // [F] Compte lecteur : les fichiers sont affichés mais pas enregistrés ; le favori le dit et télécharge un ZIP
+    {
+      env.setUser('lecteur@exemple.fr');
+      const R = await openSession(browser, env, 'lecteur-collecte');
+      const code3 = await R.page.evaluate(() => codeFavoriKcm());
+      const popR = R.page.waitForEvent('popup');
+      await R.page.evaluate(() => collecterDepuisKcm('E05'));
+      const kr = await popR; await kr.waitForLoadState('load');
+      kr.on('dialog', x => x.accept());
+      const dlr = kr.waitForEvent('download');
+      await kr.evaluate(decodeURIComponent(code3.slice('javascript:'.length)));
+      const zr = await dlr;
+      await attendre(kr, () => kr.evaluate(() => !window.__ktronCollecte));
+      const bandeauR = await kr.evaluate(() => [...document.querySelectorAll('div')].map(d => d.textContent).find(t => /^K-Tron Diag/.test(t)) || '');
+      check('Lecteur : favori annonce « NON enregistrés » et fournit un ZIP', /NON enregistrés/.test(bandeauR) && /\.zip$/.test(zr.suggestedFilename()), bandeauR);
+      check('Lecteur : aucun envoi vers Drive', !R.logs.serverCalls.some(c => c.fn === 'uploadFileToTube'));
+      errors.push(...R.logs.pageerror);
+      await R.context.close();
+      env.setUser('chef@exemple.fr');
     }
 
     // [D] Page du KCM ouverte à la main : un seul ZIP, importable tel quel

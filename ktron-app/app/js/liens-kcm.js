@@ -86,6 +86,10 @@ function renderLiensKcm() {
     $('kcm-droits').textContent = !GASBridge.isGasEnv() ? 'Adresses enregistrées sur cet appareil.'
         : modif ? 'Adresses communes à tous les utilisateurs de l\'app.' : 'Lecture seule : seuls les comptes Éditeur du dossier du parc peuvent modifier les adresses.';
     majFavoriKcm();
+    const dest = $('kcm-destination');
+    if (dest) dest.textContent = droitDriveKcm() ? 'ils sont rangés dans Drive, sans doublon.'
+        : GASBridge.isGasEnv() ? 'ils sont affichés ici, mais votre compte (lecteur) ne peut pas les enregistrer dans Drive : le favori télécharge aussi un ZIP.'
+        : 'ils sont affichés ici (mode local, rien n\'est enregistré dans Drive) ; le favori télécharge aussi un ZIP.';
 }
 
 async function enregistrerLiensKcm() {
@@ -110,6 +114,8 @@ async function enregistrerLiensKcm() {
         }
         renderLiensKcm();
         majBoutonKcm();
+        // Boutons « Collecter » du parc et des états vides : dépendent des adresses
+        try { renderFleetUI(); renderVirtualTree(); renderExpertFindings(); } catch (e) { /* vue pas encore construite */ }
         showToast(`${nb(Object.keys(saisies).length, 'adresse enregistrée', 'adresses enregistrées')}.`);
     } catch (e) { showToast(e.message, true); }
     finally { btn.disabled = !peutModifierLiens(); }
@@ -142,6 +148,17 @@ function favoriKcmSource(M, SN, CFG) {
     var texteDirect = function (el) { var s = ''; for (var n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3) s += n.nodeValue; return s.replace(/\s+/g, ' ').trim(); };
     var lienReel = function (a) { var h = a && a.getAttribute('href'); return h && !/^\s*(#|javascript:)/i.test(h) ? a.href : ''; };
 
+    function estGras(el) {
+        try { if (el.ownerDocument === document) { var w = getComputedStyle(el).fontWeight; if ((parseInt(w, 10) || (w === 'bold' ? 700 : 400)) >= 600) return true; } } catch (x) { }
+        for (var e = el, k = 0; e && k < 6; e = e.parentElement, k++) {
+            if (/^(B|STRONG)$/.test(e.tagName)) return true;
+            var st = e.getAttribute && (e.getAttribute('style') || '');
+            if (/font-weight\s*:\s*(bold|[6-9]00)/i.test(st)) return true;
+            if (/(^|[\s_-])(bold|gras|actif|active|writing|open(ed)?|current)([\s_-]|$)/i.test(e.getAttribute && e.getAttribute('class') || '')) return true;
+            if (/^(LI|TR)$/.test(e.tagName)) break;
+        }
+        return false;
+    }
     function lister(doc, dateInit) {
         var res = { fichiers: [], dates: [], log: null, trace: null }, date = dateInit || null;
         var els = doc.body ? doc.body.getElementsByTagName('*') : [];
@@ -164,8 +181,7 @@ function favoriKcmSource(M, SN, CFG) {
                     if (at.name !== 'class' && at.name !== 'style' && at.value.indexOf(t) >= 0) f.attrs.push(at.value);
                 }
             }
-            f.actif = false;
-            try { var w = getComputedStyle(el).fontWeight; f.actif = (parseInt(w, 10) || (w === 'bold' ? 700 : 400)) >= 600; } catch (x) { f.actif = /^(B|STRONG)$/.test(el.tagName); }
+            f.actif = estGras(el);
             res.fichiers.push(f);
         }
         return res;
@@ -305,40 +321,55 @@ function favoriKcmSource(M, SN, CFG) {
         e.setUint32(12, taille, true); e.setUint32(16, off, true);
         return new Blob(parts.concat(central, [e]), { type: 'application/zip' });
     }
-    var origineApp = function (o) { return !!o && (o === CFG.origine || (o === 'null' && /^(null|file:\/\/)$/.test(CFG.origine || '')) || /^https:\/\/[a-z0-9\-]+-script\.googleusercontent\.com$/.test(o)); };
+    var origineApp = function (o, d) { return !!o && !!CFG.jeton && !!d && d.jeton === CFG.jeton && (o === CFG.origine || (o === 'null' && /^(null|file:\/\/)$/.test(CFG.origine || ''))); };
     function relierApp() {
         return new Promise(function (ok) {
             var op = window.opener, fini = false;
             if (!op) return ok(null);
             var ecoute = function (ev) {
                 var d = ev.data;
-                if (ev.source !== op || !d || d.type !== 'ktron-kcm-contexte' || !origineApp(ev.origin)) return;
+                if (ev.source !== op || !d || d.type !== 'ktron-kcm-contexte' || !origineApp(ev.origin, d)) return;
                 fini = true; window.removeEventListener('message', ecoute);
-                ok({ origine: ev.origin, machine: d.machine, connus: d.connus || {} });
+                ok({ origine: ev.origin, machine: d.machine, connus: d.connus || {}, aRevoir: d.aRevoir || {}, drive: !!d.drive });
             };
             window.addEventListener('message', ecoute);
-            try { op.postMessage({ type: 'ktron-kcm-bonjour', v: 2 }, '*'); } catch (x) { window.removeEventListener('message', ecoute); return ok(null); }
-            setTimeout(function () { if (!fini) { window.removeEventListener('message', ecoute); ok(null); } }, 2500);
+            try { op.postMessage({ type: 'ktron-kcm-bonjour', v: 3 }, CFG.origine && !/^(null|file:\/\/)$/.test(CFG.origine) ? CFG.origine : '*'); } catch (x) { window.removeEventListener('message', ecoute); return ok(null); }
+            setTimeout(function () { if (!fini) { window.removeEventListener('message', ecoute); ok(false); } }, 2500);
         });
     }
-    function envoyerApp(lien, machine, liste) {
+    async function envoyerApp(lien, machine, liste) {
+        var cible = lien.origine;
+        if (cible === 'null') {
+            var re = await relierApp();
+            if (!re || re.origine !== 'null') throw new Error('l\'app n\'a pas confirmé son identité avant l\'envoi');
+            cible = '*';
+        }
         return new Promise(function (ok, ko) {
             var op = window.opener, fini = false;
             var ecoute = function (ev) {
                 var d = ev.data;
-                if (ev.source !== op || ev.origin !== lien.origine || !d || d.type !== 'ktron-kcm-recu') return;
-                fini = true; window.removeEventListener('message', ecoute); ok(d);
+                if (ev.source !== op || ev.origin !== lien.origine || !d || d.jeton !== CFG.jeton) return;
+                if (d.type === 'ktron-kcm-recu') { fini = true; ok(d); }
+                else if (d.type === 'ktron-kcm-bilan') { window.removeEventListener('message', ecoute); if (lien.surBilan) lien.surBilan(d); }
             };
             window.addEventListener('message', ecoute);
-            var cible = lien.origine === 'null' ? '*' : lien.origine;
-            try { op.postMessage({ type: 'ktron-kcm-fichiers', v: 2, machine: machine, fichiers: liste.map(function (f) { return { nom: f.nom, octets: f.octets }; }) }, cible); }
+            try { op.postMessage({ type: 'ktron-kcm-fichiers', v: 3, jeton: CFG.jeton, machine: machine, fichiers: liste.map(function (f) { return { nom: f.nom, octets: f.octets, ouvert: !!f.ouvert }; }) }, cible); }
             catch (x) { window.removeEventListener('message', ecoute); return ko(x); }
             setTimeout(function () { if (!fini) { window.removeEventListener('message', ecoute); ko(new Error('l\'app n\'a pas répondu')); } }, 20000);
+            setTimeout(function () { window.removeEventListener('message', ecoute); }, 600000);
         });
     }
     var CLE = 'ktronDiag.fichiersRecus';
     var memoire = function () { try { return JSON.parse(localStorage.getItem(CLE) || '{}') || {}; } catch (x) { return {}; } };
-    var retenir = function (liste) { try { var m = memoire(); liste.forEach(function (f) { m[f.nom] = f.taille; }); localStorage.setItem(CLE, JSON.stringify(m)); } catch (x) { } };
+    var CLE_O = CLE + '.ouverts';
+    var ouvertsZip = function () { try { return JSON.parse(localStorage.getItem(CLE_O) || '{}') || {}; } catch (x) { return {}; } };
+    var retenir = function (liste) {
+        try {
+            var m = memoire(), o = ouvertsZip();
+            liste.forEach(function (f) { m[f.nom] = f.taille; if (f.ouvert) o[f.nom] = 1; else delete o[f.nom]; });
+            localStorage.setItem(CLE, JSON.stringify(m)); localStorage.setItem(CLE_O, JSON.stringify(o));
+        } catch (x) { }
+    };
     function machineValide(v) {
         var n0 = String(v || '').trim().toUpperCase().replace(/^E/, ''), num = parseInt(n0, 10);
         if (!/^\d{1,2}$/.test(n0) || !((num >= 1 && num <= 16) || (num >= 21 && num <= 32))) return '';
@@ -349,18 +380,23 @@ function favoriKcmSource(M, SN, CFG) {
     async function collecter() {
         dire('recherche de K-Tron Diag…');
         var lien = await relierApp();
+        if (lien === false) {
+            if (!confirm('Cet onglet a été ouvert depuis une page qui ne répond pas comme K-Tron Diag.\n\nSi vous avez cliqué sur « Collecter » dans K-Tron Diag, ce favori est périmé : recréez-le depuis le tiroir « Interfaces KCM » de l\'app (il change à chaque mise à jour).\n\nOK : continuer et télécharger un ZIP.\nAnnuler : arrêter.')) { dire('collecte annulée.'); return; }
+            lien = null;
+        }
         dire('lecture de la liste des fichiers du KCM…');
         var L = await inventaire();
         if (!L.fichiers.length) { diagnostic('Aucun fichier Trace ou History trouvé dans cette page. Ouvrez « List Directory » du KCM, puis relancez le favori.'); return; }
-        var connus = lien ? lien.connus : memoire();
+        var connus = lien ? lien.connus : memoire(), aRevoir = lien ? lien.aRevoir : ouvertsZip();
         var recents = {};
         ['trace', 'history'].forEach(function (ty) {
             var l = L.fichiers.filter(function (f) { return f.type === ty; }).sort(function (a, b) { return cleDate(b).localeCompare(cleDate(a)); });
             if (l.length) recents[l[0].nom] = 1;
         });
-        var liste = L.fichiers.filter(function (f) { return !own(connus, f.nom) || f.actif || recents[f.nom]; });
+        L.fichiers.forEach(function (f) { f.ouvert = !!(f.actif || recents[f.nom]); });
+        var liste = L.fichiers.filter(function (f) { return !own(connus, f.nom) || f.ouvert || own(aRevoir, f.nom); });
         var nNouveaux = L.fichiers.filter(function (f) { return !own(connus, f.nom); }).length;
-        if (!nNouveaux && !confirm(L.fichiers.length + ' fichiers sur ce KCM, tous déjà récupérés.\n\nOK : reprendre seulement les ' + liste.length + ' fichiers en cours d\'écriture.\nAnnuler : tout reprendre.')) liste = L.fichiers.slice();
+        if (!nNouveaux && !confirm(L.fichiers.length + ' fichiers sur ce KCM, tous déjà récupérés.\n\nOK : reprendre seulement les ' + liste.length + ' fichiers en cours d\'écriture ou récemment modifiés.\nAnnuler : tout reprendre.')) liste = L.fichiers.slice();
         var ok = [], echecs = [];
         for (var i = 0; i < liste.length; i++) {
             dire('téléchargement ' + (i + 1) + ' sur ' + liste.length + ' : ' + liste[i].nom);
@@ -379,19 +415,37 @@ function favoriKcmSource(M, SN, CFG) {
         if (lien) {
             dire('envoi de ' + ok.length + ' fichier(s) à K-Tron Diag pour ' + machine + '…');
             try {
+                lien.surBilan = function (b) {
+                    dire('Drive (' + machine + ') : ' + (b.envoyes || 0) + ' enregistré(s), ' + (b.maj || 0) + ' mis à jour, ' + (b.doublons || 0) + ' déjà présent(s)' + (b.echecs ? ', ' + b.echecs + ' échec(s) : relancez la collecte plus tard' : '') + '. Vous pouvez fermer cet onglet.' + bilanEchecs);
+                };
                 var rep = await envoyerApp(lien, machine, ok);
-                retenir(ok);
-                dire(rep.n + ' fichier(s) envoyé(s) à K-Tron Diag pour ' + machine + ' : l\'app les range dans Drive, sans doublon. Vous pouvez fermer cet onglet.' + bilanEchecs);
-                return;
+                if (rep.drive) {
+                    dire(rep.n + ' fichier(s) reçu(s) par K-Tron Diag pour ' + machine + ' : enregistrement dans Drive en cours (doublons ignorés)…' + bilanEchecs);
+                    return;
+                }
+                lien.surBilan = null;
+                journal.push('App sans droit d\'écriture sur Drive : ZIP en plus');
+                lien.nonEnregistres = rep.n;
             } catch (x) { journal.push('Envoi à l\'app impossible : ' + x.message); }
         }
         var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
         var nomZip = machine + '_KCM_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.zip';
         telechargerBlob(zip(ok.map(function (f) { return { nom: machine + '/' + f.nom, octets: f.octets }; })), nomZip);
         retenir(ok);
-        dire(ok.length + ' fichier(s) dans ' + nomZip + ' (Téléchargements).' + bilanEchecs + '\nDans K-Tron Diag : Importer des fichiers, puis choisir ce ZIP. Les fichiers déjà présents sont ignorés.');
+        dire((lien && lien.nonEnregistres != null ? lien.nonEnregistres + ' fichier(s) affiché(s) dans K-Tron Diag mais NON enregistrés dans Drive (compte sans droit d\'écriture, ou app hors Apps Script).\n' : '') + ok.length + ' fichier(s) dans ' + nomZip + ' (Téléchargements).' + bilanEchecs + '\nDans K-Tron Diag (compte Éditeur) : Importer des fichiers, puis choisir ce ZIP. Les fichiers déjà présents sont ignorés.');
     }
     collecter().catch(function (x) { diagnostic('Erreur inattendue : ' + (x && x.message)); }).then(function () { window.__ktronCollecte = 0; });
+}
+
+/** Secret propre à cette installation de l'app (ce navigateur) : le favori n'envoie les fichiers qu'à une page qui le connaît. */
+function jetonKcm() {
+    let j = stock.lire('ktron:kcmJeton');
+    if (!j || !/^[0-9a-f]{32}$/.test(j)) {
+        const a = new Uint8Array(16); crypto.getRandomValues(a);
+        j = Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+        stock.ecrire('ktron:kcmJeton', j);
+    }
+    return j;
 }
 
 /** Code du favori, avec la correspondance adresse -> machine et n° de série -> machine connue de l'app. */
@@ -399,7 +453,7 @@ function codeFavoriKcm() {
     const M = {}, L = liensKcm();
     Object.keys(L).forEach(id => { try { M[new URL(L[id]).host] = id; } catch (e) { /* adresse invalide ignorée */ } });
     const SN = Object.assign({}, app.snMap || {});
-    const CFG = { origine: location.origin, v: 2 };
+    const CFG = { origine: location.origin, v: 3, jeton: jetonKcm() };
     return 'javascript:' + encodeURIComponent('(' + favoriKcmSource.toString() + ')(' + JSON.stringify(M) + ',' + JSON.stringify(SN) + ',' + JSON.stringify(CFG) + ');void 0');
 }
 function majFavoriKcm() {
@@ -415,7 +469,7 @@ async function copierFavoriKcm() {
 // ---------------------------------------------------------------------
 // Collecte depuis l'app : ouvre la page du KCM et reçoit les fichiers du favori
 // ---------------------------------------------------------------------
-let collecteKcm = null; // { fen, origine, machine }
+const collectesKcm = new Map(); // fenêtre du KCM -> { origine, machine }
 
 /** Ouvre la page du KCM de la machine dans un nouvel onglet, en gardant le lien avec l'app (pas de noopener). */
 function collecterDepuisKcm(id) {
@@ -424,9 +478,17 @@ function collecterDepuisKcm(id) {
     if (!u) { ouvrirLiensKcm(id); showToast(`Renseignez d'abord l'adresse du KCM de ${id}.`, true); return; }
     let origine;
     try { origine = new URL(u).origin; } catch (e) { showToast(`Adresse du KCM de ${id} invalide.`, true); return; }
+    for (const [fen, c] of collectesKcm) {
+        if (fen.closed) { collectesKcm.delete(fen); continue; }
+        if (c.machine === id) {
+            try { fen.focus(); } catch (e) { /* onglet inaccessible */ }
+            showToast(`La page du KCM de ${id} est déjà ouverte dans un autre onglet : cliquez sur le favori « Récupérer les fichiers KCM » dans cet onglet.`);
+            return;
+        }
+    }
     const fen = window.open(u, 'ktron-kcm-' + id);
     if (!fen) { showToast('Le navigateur a bloqué l\'ouverture de la page du KCM : autorisez les fenêtres pop-up pour cette app, puis recommencez.', true); return; }
-    collecteKcm = { fen, origine, machine: id };
+    collectesKcm.set(fen, { origine, machine: id });
     showToast(`Page du KCM de ${id} ouverte dans un nouvel onglet : cliquez sur le favori « Récupérer les fichiers KCM » dans cet onglet.`);
 }
 
@@ -438,39 +500,60 @@ function fichiersConnus(id) {
     return o;
 }
 
+/** Fichiers reçus alors qu'ils étaient en cours d'écriture (ou les plus récents) : à reprendre à la prochaine collecte. */
+const CLE_A_REVOIR = 'ktron:kcmARevoir';
+function fichiersARevoir(id) { const t = lireJson(CLE_A_REVOIR, {}); return (t && typeof t[id] === 'object' && t[id]) || {}; }
+function noterARevoir(id, recus) {
+    const t = lireJson(CLE_A_REVOIR, {}), m = Object.assign({}, fichiersARevoir(id));
+    recus.forEach(f => { if (f.ouvert) m[f.nom] = 1; else delete m[f.nom]; });
+    t[id] = m;
+    stock.ecrire(CLE_A_REVOIR, JSON.stringify(t));
+}
+const droitDriveKcm = () => GASBridge.isGasEnv() && droitEcriture();
+
 const NOM_FICHIER_KCM = /^(Trace_\d{8}T\d{6}_LWF|History_\d{8}T\d{6}[A-Za-z0-9_-]*)\.txt$/;
 function recevoirMessageKcm(ev) {
-    const d = ev.data, c = collecteKcm;
+    const d = ev.data;
     if (!d || typeof d !== 'object' || typeof d.type !== 'string' || d.type.indexOf('ktron-kcm-') !== 0) return;
-    if (!c || ev.source !== c.fen || ev.origin !== c.origine) return;
+    const c = ev.source && collectesKcm.get(ev.source);
+    if (!c || ev.origin !== c.origine) return;
+    const jeton = jetonKcm();
     if (d.type === 'ktron-kcm-bonjour') {
-        ev.source.postMessage({ type: 'ktron-kcm-contexte', v: 2, machine: c.machine, connus: fichiersConnus(c.machine) }, ev.origin);
+        ev.source.postMessage({ type: 'ktron-kcm-contexte', v: 3, jeton, machine: c.machine, connus: fichiersConnus(c.machine), aRevoir: fichiersARevoir(c.machine), drive: droitDriveKcm() }, ev.origin);
         return;
     }
-    if (d.type !== 'ktron-kcm-fichiers' || !Array.isArray(d.fichiers)) return;
+    if (d.type !== 'ktron-kcm-fichiers' || !Array.isArray(d.fichiers) || d.jeton !== jeton) return;
     const machine = MACHINE_IDS.includes(d.machine) ? d.machine : c.machine;
-    const files = [];
+    const files = [], recus = [];
     for (const f of d.fichiers.slice(0, 500)) {
         if (!f || typeof f.nom !== 'string' || !NOM_FICHIER_KCM.test(f.nom) || !(f.octets instanceof ArrayBuffer) || f.octets.byteLength > 60e6) continue;
         const file = new File([f.octets], f.nom, { type: 'text/plain' });
         file._customRelPath = machine + '/' + f.nom;
         files.push(file);
+        recus.push({ nom: f.nom, ouvert: !!f.ouvert });
     }
-    ev.source.postMessage({ type: 'ktron-kcm-recu', v: 2, n: files.length }, ev.origin);
-    importerCollecte(files, machine);
+    const drive = droitDriveKcm();
+    const source = ev.source, origine = ev.origin;
+    source.postMessage({ type: 'ktron-kcm-recu', v: 3, jeton, n: files.length, drive }, origine);
+    importerCollecte(files, machine).then(b => {
+        if (b && drive && !b.echecs) noterARevoir(machine, recus);
+        else if (b && drive) noterARevoir(machine, recus.map(r => ({ nom: r.nom, ouvert: true })));
+        if (b) try { source.postMessage(Object.assign({ type: 'ktron-kcm-bilan', v: 3, jeton }, b), origine); } catch (e) { /* onglet fermé */ }
+    });
 }
 window.addEventListener('message', recevoirMessageKcm);
 
 /** Intègre les fichiers collectés : rangés dans Drive (doublons écartés par le serveur) quand le compte peut écrire. */
 async function importerCollecte(files, machine) {
-    if (!files.length) { showToast(`Collecte ${machine} : aucun fichier exploitable reçu.`, true); return; }
+    if (!files.length) { showToast(`Collecte ${machine} : aucun fichier exploitable reçu.`, true); return null; }
     let cands;
     busy.start(`Collecte ${machine} : lecture de ${nb(files.length, 'fichier')}…`);
     try { cands = await collectCandidates(files, 'kcm'); } finally { busy.end(); }
     const usable = cands.filter(c => c.kind !== 'other');
-    if (!usable.length) { showToast(`Collecte ${machine} : aucun fichier Trace ou History reconnu.`, true); return; }
+    if (!usable.length) { showToast(`Collecte ${machine} : aucun fichier Trace ou History reconnu.`, true); return null; }
     usable.forEach(c => { c.tube = machine; c.tubeFrom = 'collecte'; c.upload = true; });
-    const drive = GASBridge.isGasEnv() && droitEcriture();
-    await commitCandidates(usable, drive);
+    const drive = droitDriveKcm();
+    const b = await commitCandidates(usable, drive);
     if (GASBridge.isGasEnv() && !drive) showToast('Lecture seule : les fichiers collectés sont affichés mais pas enregistrés dans Drive.', true);
+    return b;
 }

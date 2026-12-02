@@ -1481,6 +1481,7 @@ async function commitCandidates(files, uploadToDrive) {
     const parts = [nT ? nb(nT, 'trace') : '', nH ? nb(nH, 'History', 'History') : '', nS ? nb(nS, 'capture') : ''].filter(Boolean).join(', ');
     showToast(`${arr.join(', ')} : ${parts || 'aucun fichier'} importé${nT + nH + nS > 1 ? 's' : ''}` +
         (uploadToDrive ? `. Drive : ${nb(up, 'fichier envoyé', 'fichiers envoyés', 'aucun fichier envoyé')}${maj ? `, ${nb(maj, 'mis à jour', 'mis à jour')}` : ''}${dup ? `, ${nb(dup, 'déjà présent', 'déjà présents')}` : ''}${upErr ? `, ${nb(upErr, 'échec')}` : ''}` : ''), upErr > 0);
+    return { envoyes: up, maj, doublons: dup, echecs: upErr };
 }
 
 /** Dépose un fichier (Trace, History, capture) dans le dossier Drive de la machine. */
@@ -1665,7 +1666,7 @@ function renderVirtualTree() {
         <span class="code">History</span><span class="libelle">${esc(h.name)}<small>${h.parsed ? nb(h.parsed.entries.length, 'événement') : 'non chargé'}, ${src(h)}</small></span></button>`).join('');
     const caps = slot.screens.length ? `<button class="rangee fichier" type="button" onclick="switchMainTab('screens')"><span class="code">Captures</span><span class="libelle">${nb(slot.screens.length, 'capture')}</span></button>` : '';
     const locaux = slot.traces.concat(slot.histories, slot.screens).filter(f => !f.driveId && !f.demo && f.rawBytes).length;
-    container.innerHTML = (traces + hist + caps) || `<p class="vide">Aucun fichier pour ${app.activeMachineId}. <button class="btn petit" type="button" onclick="promptImportForMachine('${app.activeMachineId}')">Importer pour ${app.activeMachineId}</button></p>`;
+    container.innerHTML = (traces + hist + caps) || `<p class="vide">Aucun fichier pour ${app.activeMachineId}. <button class="btn petit" type="button" onclick="promptImportForMachine('${app.activeMachineId}')">Importer pour ${app.activeMachineId}</button>${lienKcm(app.activeMachineId) ? ` <button class="btn petit" type="button" onclick="collecterDepuisKcm('${app.activeMachineId}')">Collecter depuis le KCM</button>` : ''}</p>`;
     if (locaux && GASBridge.isGasEnv()) container.innerHTML += `<div class="rangee"><span class="libelle">${nb(locaux, 'fichier local non envoyé', 'fichiers locaux non envoyés')}</span><button class="btn petit" type="button" onclick="uploadLocalOnly()">Envoyer vers Drive</button></div>`;
     $('badge-screen-count').textContent = slot.screens.length;
 }
