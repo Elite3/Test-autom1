@@ -33,6 +33,10 @@ function throws(fn) { try { fn(); return null; } catch (e) { return e.message ||
   check('Collègue : index du parc lisible (28 machines)', Object.keys(idx).filter(k => /^E\d\d$/.test(k)).length === 28);
 
   // [C] Dossier non partagé : erreur explicite, aucun dossier recréé
+  env.setUser('chef@exemple.fr');
+  env.call('setKcmLinks', [{ E05: '192.168.1.20' }]);
+  env.call('setSnMapping', ['212XXX505', 'E05']);
+  check('Éditeur : setSnMapping et setKcmLinks acceptés', env.call('getAppConfig').snMap['212XXX505'] === 'E05' && env.call('getAppConfig').kcmLinks.E05 === 'http://192.168.1.20/dir.cgi');
   const nbDossiers = [...env.drive.items.values()].filter(r => r.type === 'folder').length;
   env.drive.denied.add(cfg.rootId);
   env.setUser('inconnu@exemple.fr');
@@ -43,7 +47,13 @@ function throws(fn) { try { fn(); return null; } catch (e) { return e.message ||
   check('Non partagé : aucun nouveau dossier créé', [...env.drive.items.values()].filter(r => r.type === 'folder').length === nbDossiers);
   check('Non partagé : ROOT_FOLDER_ID inchangé', env.props.ROOT_FOLDER_ID === cfg.rootId);
   check('Non partagé : dépôt refusé avec message', /pas accessible/.test(throws(() => env.call('uploadFileToTube', ['E01', 'History_20260101.txt', { enc: 'b64', data: '' }, {}])) || ''));
+  check('Non partagé : ni liens KCM ni n° de série transmis', JSON.stringify(c3.kcmLinks) === '{}' && JSON.stringify(c3.snMap) === '{}', { k: c3.kcmLinks, s: c3.snMap });
   env.drive.denied.delete(cfg.rootId);
+
+  // [C2] Lecteur : n° de série non modifiables
+  env.setUser('lecteur@exemple.fr'); env.drive.access.set('lecteur@exemple.fr', 'VIEW');
+  check('Lecteur : setSnMapping refusé', /Lecture seule/.test(throws(() => env.call('setSnMapping', ['212XXX505', 'E12'])) || ''));
+  env.drive.access.delete('lecteur@exemple.fr');
 
   // [D] L'administrateur gère la liste
   env.setUser('chef@exemple.fr');

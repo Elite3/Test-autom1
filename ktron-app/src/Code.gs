@@ -215,13 +215,16 @@ function currentUser_() { return activeUser_(); }
 function getAppConfig() {
   var user = activeUser_();
   var admin = isAdmin_();
-  var cfg = { user: user, admin: admin, admins: admins_(), snMap: getSnMap_(), kcmLinks: getKcmLinks_(), tubes: allTubeIds_(),
+  // admins : affichés dans le message d'accès refusé (à qui demander). snMap et kcmLinks (plan d'adressage
+  // du réseau machines) seulement après un accès réussi au dossier du parc.
+  var cfg = { user: user, admin: admin, admins: admins_(), snMap: {}, kcmLinks: {}, tubes: allTubeIds_(),
     rootId: null, rootName: null, rootUrl: null, sheetUrl: null, ecriture: false, erreurAcces: null, appUrl: null };
   try { cfg.appUrl = ScriptApp.getService().getUrl(); } catch (e) { cfg.appUrl = null; }
   var root;
   try { root = getRootFolder_(); } catch (e) { cfg.erreurAcces = e.message; return cfg; }
   cfg.rootId = root.getId(); cfg.rootName = root.getName(); cfg.rootUrl = root.getUrl();
   cfg.ecriture = peutEcrire_(root);
+  cfg.snMap = getSnMap_(); cfg.kcmLinks = getKcmLinks_();
   var sheetId = props_().getProperty(APP.PROP_SHEET);
   if (sheetId) { try { cfg.sheetUrl = SpreadsheetApp.openById(sheetId).getUrl(); } catch (e) { cfg.sheetUrl = null; } }
   return cfg;
@@ -618,6 +621,8 @@ function setKcmLinks(map) {
 }
 
 function setSnMapping(sn, tubeId) {
+  if (!peutEcrire_(getRootFolder_())) throw new Error('Lecture seule : votre compte ne peut pas modifier les numéros de série des KCM.');
+  if (!String(sn == null ? '' : sn).trim() || String(sn).trim() === '-' || String(sn).trim().length > 40) throw new Error('N° de série invalide.');
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {

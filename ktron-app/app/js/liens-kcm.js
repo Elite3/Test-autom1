@@ -115,11 +115,12 @@ async function enregistrerLiensKcm() {
 // ---------------------------------------------------------------------
 // Pas de commentaire // dans cette fonction : son texte devient le code du favori.
 function favoriKcmSource(M, SN) {
+    var own = function (o, k) { return k && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : ''; };
     var docs = [document];
     for (var i = 0; i < window.frames.length; i++) { try { if (window.frames[i].document) docs.push(window.frames[i].document); } catch (e) { } }
     var texte = docs.map(function (d) { return d.body ? d.body.innerText : ''; }).join('\n');
     var sn = (texte.match(/Serial\s*-?\s*number\s*[:\t ]\s*([A-Za-z0-9\-]{4,})/i) || [])[1] || '';
-    var id = prompt('Machine de ce KCM (E01 à E16, E21 à E32)' + (sn ? ' - n° de série ' + sn : ''), M[location.host] || SN[sn] || '');
+    var id = prompt('Machine de ce KCM (E01 à E16, E21 à E32)' + (sn ? ' - n° de série ' + sn : ''), own(M, location.host) || own(SN, sn) || '');
     if (!id) return;
     var n0 = String(id).trim().toUpperCase().replace(/^E/, '');
     var num = parseInt(n0, 10);
@@ -134,14 +135,15 @@ function favoriKcmSource(M, SN) {
         });
     });
     if (!fichiers.length) { alert('Aucun lien vers un fichier Trace ou History sur cette page. Ouvrez la liste des fichiers du KCM (dir.cgi) puis relancez le favori.'); return; }
-    var cle = function (f) { return (f.nom.match(/\d{8}(?:T?\d{4,6})?/) || [''])[0]; };
+    var cle = function (f) { var m = f.nom.match(/(\d{8})[T_-]?(\d{6})?/); return m ? m[1] + 'T' + (m[2] || '000000') : ''; };
     fichiers.sort(function (a, b) { return cle(b).localeCompare(cle(a)) || a.nom.localeCompare(b.nom); });
     var n = parseInt(prompt(fichiers.length + ' fichiers Trace / History trouvés pour ' + id + '. Combien des plus récents télécharger ?', Math.min(fichiers.length, 10)), 10);
     if (!(n > 0)) return;
     var liste = fichiers.slice(0, n), ok = 0, ko = [];
+    if (liste.length > 1) alert('Si le navigateur demande l\'autorisation de télécharger plusieurs fichiers, cliquez sur Autoriser.');
     var suivant = function (i) {
         if (i >= liste.length) {
-            alert((ok === 0 ? 'Aucun fichier téléchargé' : ok === 1 ? '1 fichier téléchargé' : ok + ' fichiers téléchargés') + (ko.length ? ', échec : ' + ko.join(', ') : '') + '.\nDans K-Tron Diag : Importer des fichiers, puis choisir dans Téléchargements les fichiers qui commencent par ' + id + '__');
+            alert((ok === 0 ? 'Aucun téléchargement lancé' : ok === 1 ? '1 téléchargement lancé' : ok + ' téléchargements lancés') + (ko.length ? ', échec : ' + ko.join(', ') : '') + '.\nVérifiez qu\'ils sont bien dans Téléchargements, puis dans K-Tron Diag : Importer des fichiers, puis choisir dans Téléchargements les fichiers qui commencent par ' + id + '__');
             return;
         }
         var f = liste[i];

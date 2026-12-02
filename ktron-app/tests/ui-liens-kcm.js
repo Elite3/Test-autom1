@@ -86,11 +86,12 @@ function fauxKcm() {
     k.on('pageerror', x => errors.push('[kcm] ' + x.message));
     await k.goto(`http://${host}/dir.cgi#`);
     await k.evaluate(decodeURIComponent(code.slice('javascript:'.length)));
-    for (let i = 0; i < 40 && !dialogs.some(d => d.type === 'alert'); i++) await k.waitForTimeout(150);
+    for (let i = 0; i < 60 && !dialogs.some(d => d.type === 'alert' && /lancé/.test(d.msg)); i++) await k.waitForTimeout(150);
     check('Favori : machine proposée E05 (adresse connue)', dialogs[0] && dialogs[0].def === 'E05' && /212XXXXXX505/.test(dialogs[0].msg), dialogs[0]);
     check('Favori : 3 fichiers Trace/History trouvés (config.par ignoré)', dialogs[1] && /^3 fichiers/.test(dialogs[1].msg), dialogs[1]);
+    check('Favori : prévient de l\'autorisation des téléchargements multiples', dialogs[2] && /plusieurs fichiers/.test(dialogs[2].msg), dialogs[2]);
     check('Favori : téléchargés avec le préfixe machine, plus récents d\'abord', JSON.stringify(dls) === JSON.stringify(['E05__History_20260112.txt', 'E05__Trace_20260112_LWF.txt', 'E05__Trace_20260110_LWF.txt']), dls);
-    check('Favori : bilan affiché', dialogs.some(d => d.type === 'alert' && /^3 fichiers téléchargés/.test(d.msg)), dialogs.map(d => d.msg));
+    check('Favori : bilan affiché', dialogs.some(d => d.type === 'alert' && /^3 téléchargements lancés/.test(d.msg)), dialogs.map(d => d.msg));
 
     // [D] Adresse inconnue : reconnaissance par le n° de série de la page
     const k2 = await ctx.newPage();

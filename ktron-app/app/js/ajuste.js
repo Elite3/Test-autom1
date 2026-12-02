@@ -8,7 +8,9 @@
 // =====================================================================
 const Ajuste = (() => {
     const suivis = new WeakMap(); // table -> { largeur }
-    const deborde = (t) => t.offsetWidth > t.parentElement.clientWidth + 1;
+    // Zone utile du parent (padding déduit) : un tableau posé dans un tiroir à marges internes compte aussi.
+    const utile = (p) => { const cs = getComputedStyle(p); return p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); };
+    const deborde = (t) => t.offsetWidth > utile(t.parentElement) + 1;
 
     function ajuster(t) {
         const parent = t.parentElement;
