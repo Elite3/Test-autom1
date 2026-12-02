@@ -1442,22 +1442,7 @@ async function commitCandidates(files, uploadToDrive) {
                 try {
                     const res = await uploadItemToDrive(slot, item, useSub);
                     if (res.status === 'duplicate') dup++; else if (res.status === 'updated') maj++; else up++;
-                    // Même nom, contenu différent : Drive garde les deux versions, la précédente reste listée
-                    if (res.status === 'renamed' && c.replaced && c.replaced.driveId && c.replaced.driveId !== res.id) {
-                        const list = c.kind === 'trace' ? slot.traces : slot.histories;
-                        if (!list.includes(c.replaced)) { list.push(c.replaced); KCM.sortFilesNewestFirst(list); }
-                        if (c.kind === 'trace') slot.activeTraceIdx = slot.traces.indexOf(item);
-                    }
-                    // Versions plus petites remplacées (mises à la corbeille) : retirées de la liste ; une version de même
-                    // nom qui n'en fait pas partie (contenu différent) reste listée
-                    if (res.status === 'updated' && c.kind !== 'screen') {
-                        const ids = Array.isArray(res.replacedIds) ? res.replacedIds : (res.replacedId ? [res.replacedId] : []);
-                        const key = c.kind === 'trace' ? 'traces' : 'histories';
-                        slot[key] = slot[key].filter(x => x === item || !x.driveId || ids.indexOf(x.driveId) < 0);
-                        if (c.replaced && c.replaced.driveId && c.replaced.driveId !== res.id && ids.indexOf(c.replaced.driveId) < 0 && !slot[key].includes(c.replaced)) slot[key].push(c.replaced);
-                        KCM.sortFilesNewestFirst(slot[key]);
-                        if (key === 'traces') slot.activeTraceIdx = slot.traces.indexOf(item); else slot.histMerged = null;
-                    }
+                    reconcilierEnvoi(slot, item, c.replaced, res);
                 } catch (e) { upErr++; showToast(`Envoi de ${c.name} impossible : ${e.message}`, true); }
             }
         }
@@ -1484,6 +1469,44 @@ async function commitCandidates(files, uploadToDrive) {
     return { envoyes: up, maj, doublons: dup, echecs: upErr };
 }
 
+/**
+ * Met la liste des fichiers de la machine en accord avec la réponse de Drive après un envoi.
+ *  - renamed : même nom, contenu différent -> la version précédente (replaced) reste listée ;
+ *  - updated : les versions plus petites mises à la corbeille (replacedIds) sont retirées ;
+ *  - duplicate d'une version plus longue (contientPlus) : la version de Drive fait foi, la copie courte est retirée ;
+ *  - duplicate identique sous un autre nom : une seule entrée, la version remplacée par erreur est remise.
+ */
+function reconcilierEnvoi(slot, item, replaced, res) {
+    const key = item.kind === 'trace' ? 'traces' : item.kind === 'history' ? 'histories' : null;
+    if (!key || !res) return;
+    let L = slot[key];
+    const remettre = (x) => { if (x && x !== item && x.driveId && !L.includes(x)) L.push(x); };
+    if (res.status === 'renamed') {
+        if (replaced && replaced.driveId && replaced.driveId !== res.id) remettre(replaced);
+    } else if (res.status === 'updated') {
+        const ids = Array.isArray(res.replacedIds) ? res.replacedIds : (res.replacedId ? [res.replacedId] : []);
+        L = L.filter(x => x === item || !x.driveId || ids.indexOf(x.driveId) < 0);
+        if (replaced && replaced.driveId && replaced.driveId !== res.id && ids.indexOf(replaced.driveId) < 0) remettre(replaced);
+    } else if (res.status === 'duplicate') {
+        const autre = L.find(x => x !== item && x.driveId === res.id);
+        if (res.contientPlus) {
+            const vrai = autre || (replaced && replaced.driveId === res.id ? replaced : null) || (key === 'traces'
+                ? { name: res.name, path: res.name, driveId: res.id, size: res.size, lazy: true, rows: null, meta: null, summary: null, kind: 'trace' }
+                : { name: res.name, path: res.name, driveId: res.id, size: res.size, lazy: true, parsed: null, kind: 'history' });
+            L = L.filter(x => x !== item);
+            if (!L.includes(vrai)) L.push(vrai);
+            if (replaced && replaced !== vrai && replaced.driveId && replaced.driveId !== res.id) remettre(replaced);
+        } else {
+            if (autre) L = L.filter(x => x !== item);
+            if (replaced && replaced.driveId && replaced.driveId !== res.id) remettre(replaced);
+        }
+    }
+    slot[key] = L;
+    KCM.sortFilesNewestFirst(L);
+    if (key === 'traces') { const k = L.indexOf(item); slot.activeTraceIdx = k >= 0 ? k : 0; }
+    else slot.histMerged = null;
+}
+
 /** Dépose un fichier (Trace, History, capture) dans le dossier Drive de la machine. */
 async function uploadItemToDrive(slot, item, useSub) {
     const bytes = item.rawBytes;
@@ -1496,7 +1519,8 @@ async function uploadItemToDrive(slot, item, useSub) {
     item.name = res.name;
     item.rawBytes = null; // libère la mémoire : relisible depuis Drive
     if (item.sn && item.sn !== '-' && kind !== 'screen') app.snMap[item.sn] = slot.id;
-    if (kind === 'trace' && item.summary) {
+    // Doublon d'une version plus longue : le résumé local (contenu court) ne doit pas être rangé sous l'id du fichier long
+    if (kind === 'trace' && item.summary && !(res.status === 'duplicate' && res.contientPlus)) {
         const entry = { fileId: res.id, tube: slot.id, name: item.name, kind: 'trace', v: KCM.ANALYSIS_VERSION, summary: item.summary, derived: KCM.derive(item.summary) };
         GASBridge.call('saveFileSummaries', [entry]).then(() => { app.cache.files[res.id] = { v: entry.v, summary: entry.summary }; }).catch(() => { });
     }
@@ -1514,7 +1538,7 @@ async function uploadLocalOnly() {
     try {
         for (let i = 0; i < items.length; i++) {
             busy.set(`Envoi ${i + 1} sur ${items.length} : ${items[i].name} dans ${slot.id}`, ((i + 1) / items.length) * 100);
-            try { await uploadItemToDrive(slot, items[i], false); ok++; } catch (e) { ko++; showToast(`Envoi de ${items[i].name} impossible : ${e.message}`, true); }
+            try { const res = await uploadItemToDrive(slot, items[i], false); reconcilierEnvoi(slot, items[i], null, res); ok++; } catch (e) { ko++; showToast(`Envoi de ${items[i].name} impossible : ${e.message}`, true); }
         }
         stock.ecrire('ktron:snMap', JSON.stringify(app.snMap));
     } finally { busy.end(); }

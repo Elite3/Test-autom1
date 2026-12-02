@@ -978,8 +978,58 @@ test('Horloge : arrêt de 31 jours ou fichier concaténé non recalés ; History
     assert.equal(E.isoles, 1);
     assert.equal(E.files.length, 3);
     const T = K.summarizeTube('E05', sums, null, []);
-    assert.ok(T.findings.some(f => f.det === 'T1' && f.sev === 'info' && /douteuse/.test(f.title)), T.findings.map(f => f.det + ' ' + f.title).join(' | '));
+    assert.ok(T.findings.some(f => f.det === 'T1' && f.sev === 'info' && /ancienne/.test(f.title)), T.findings.map(f => f.det + ' ' + f.title).join(' | '));
     assert.equal(K.evolution(sums.slice(1)).isoles, 0);
+});
+
+test('Horloge (revue) : long arrêt réel jamais recalé, remise à l\'heure reconnue malgré un petit recul', () => {
+    const fh = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' ');
+    const J = 86400000, jan = Date.UTC(2025, 0, 10, 8), nov = Date.UTC(2025, 10, 2, 7);
+    // History : machine utilisée de janvier à mars, arrêtée 7 mois, redémarrée (StartedBy) : pas de recalage
+    const H1 = K.parseHistory(['HW: X\tSN: 1', fh(jan) + '\tStartedBy\t1\tDIO\tby DIO', fh(jan + 69 * J) + '\tNEW ALARM\t44\tx', fh(jan + 69 * J + 300000) + '\tStoppedBy\t5\tStop Input\tby DIO',
+        fh(nov) + '\tStartedBy\t1\tDIO\tby DIO'].join('\n'), 'h1');
+    assert.equal(H1.meta.horloge, undefined, 'segment de 69 jours : arrêt réel');
+    assert.equal(H1.entries[1].time.slice(0, 10), fh(jan + 69 * J).slice(0, 10));
+    // History : segment court mais nouveau démarrage après le silence (coupure de courant) : pas de recalage
+    const H2 = K.parseHistory(['HW: X\tSN: 1', fh(jan) + '\tSTART UP (SW: V1.3.1)', fh(jan + 600000) + '\tStartedBy\t1\tDIO\tby DIO', fh(nov) + '\tSTART UP (SW: V1.3.1)'].join('\n'), 'h2');
+    assert.equal(H2.meta.horloge, undefined, 'démarrage après le saut');
+    // History : démarrage à une date ancienne, 1 h d'événements, puis heure corrigée sans redémarrage : recalé
+    const H3 = K.parseHistory(['HW: X\tSN: 1', fh(jan) + '\tSTART UP (SW: V1.3.1)', fh(jan + 3600000) + '\tStartedBy\t1\tDIO\tby DIO', fh(nov) + '\tStoppedBy\t5\tStop Input\tby DIO'].join('\n'), 'h3');
+    assert.ok(H3.meta.horloge && H3.meta.horloge.sauts === 1, JSON.stringify(H3.meta.horloge));
+    // Trace : 3 jours d'enregistrement puis 200 jours plus tard (fichier resté ouvert) : pas de recalage
+    const L = [HDR];
+    for (let k = 0; k < 30; k++) L.push(row(jan + k * 3 * J / 30, {}));
+    for (let k = 0; k < 30; k++) L.push(row(jan + 203 * J + k * 1000, {}));
+    assert.equal(analyze(L).p.meta.horloge, undefined);
+    // Trace : vraie remise à l'heure + un recul d'1 s ailleurs (resynchronisation) : recalée quand même
+    const vieux = Date.UTC(2025, 2, 18, 7, 19, 14), neuf = Date.UTC(2026, 9, 8, 10, 50, 24);
+    const L2 = [HDR];
+    for (let k = 0; k < 30; k++) L2.push(row(vieux + k * 1000, {}));
+    for (let k = 0; k < 30; k++) L2.push(row(neuf + k * 1000 - (k === 10 ? 2000 : 0), {}));
+    const p2 = analyze(L2).p;
+    assert.ok(p2.stats.unsorted > 0);
+    assert.ok(p2.meta.horloge && p2.meta.horloge.sauts === 1, 'recul de 2 s toléré');
+    // Machine : 40 traces de janvier à mars puis 1 trace 7 mois plus tard : rien n'est écarté (long arrêt)
+    const tr = (t) => analyze([HDR].concat(Array.from({ length: 60 }, (_, k) => row(t + k * 1000, {})))).a.summary;
+    const sums = Array.from({ length: 40 }, (_, k) => tr(jan + k * 2 * J)).concat([tr(jan + 300 * J)]);
+    assert.equal(K.evolution(sums).isoles, 0);
+    assert.ok(!K.summarizeTube('E05', sums, null, []).findings.some(f => f.det === 'T1'));
+});
+
+test('Remplissages (revue) : sans colonne NetWeight, pas de « sans prise » ni de R4 ; départ à -10 g = 0 %', () => {
+    const H = HDR17.filter(c => c !== 'NetWeight[kg]').concat(['SW: V9.9 Test', 'SN: 1', 'DEVICE_ID: 7', 'TRACE_VER: 1.1']).join('\t');
+    const r = (t, o) => row(t, o).split('\t').filter((_, i) => i !== 6).join('\t');
+    const L = [H];
+    let t = T0;
+    for (let b = 0; b < 8; b++) { for (let k = 0; k < 30; k++) { L.push(r(t, {})); t += 1000; } for (let k = 0; k < 5; k++) { L.push(r(t, { REFIL: 1, GRAV: 0, mdu: '0247' })); t += 1000; } }
+    for (let k = 0; k < 30; k++) { L.push(r(t, {})); t += 1000; }
+    const { p, a } = analyze(L);
+    assert.equal(p.error, null);
+    assert.equal(p.meta.nw, false);
+    assert.equal(a.summary.refilsSansPrise, 0);
+    assert.equal(a.summary.refils, 8);
+    assert.ok(!K.buildFindings(a.summary, null, {}, {}).some(f => f.det === 'R4'));
+    near(K.refillStats({ runSec: 0, refills: [[0, 10, -0.01, 20, 1], [0, 10, -0.01, 20, 1], [0, 10, -0.01, 20, 1]] }).departMedPct, 0, 1e-9);
 });
 
 test('Demandes de remplissage sans prise de poids : exclues des remplissages, constat R4', () => {

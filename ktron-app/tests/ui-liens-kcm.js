@@ -191,6 +191,22 @@ const attendre = async (page, f, ms) => { for (let i = 0; i < (ms || 15000) / 15
       const toast = await q.evaluate(() => window.__toasts.join(' | '));
       check('Collecter de nouveau : page du KCM déjà ouverte réutilisée', popups === 0 && /déjà ouverte/.test(toast), { popups, toast });
 
+      // Enregistrement Drive en échec côté app : le favori reçoit quand même un bilan et télécharge un ZIP de secours
+      await attendre(k, () => k.evaluate(() => !window.__ktronCollecte));
+      await q.evaluate(() => { window.importerCollecte = async () => { throw new Error('panne simulée'); }; });
+      const dlPanne = k.waitForEvent('download', { timeout: 20000 }).catch(() => null);
+      await k.evaluate(decodeURIComponent(code2.slice('javascript:'.length)));
+      const zPanne = await dlPanne;
+      await attendre(k, () => k.evaluate(() => /enregistrement impossible/.test([...document.querySelectorAll('div')].map(d => d.textContent).filter(t => /^K-Tron Diag/.test(t)).pop() || '')));
+      const bPanne = await k.evaluate(() => [...document.querySelectorAll('div')].map(d => d.textContent).filter(t => /^K-Tron Diag/.test(t)).pop() || '');
+      check('Échec d\'enregistrement dans l\'app : bilan affiché et ZIP de secours', !!zPanne && /\.zip$/.test(zPanne.suggestedFilename()) && /panne simulée/.test(bPanne), { zip: zPanne && zPanne.suggestedFilename(), bPanne });
+
+      // Adresse du KCM corrigée alors que l'onglet est encore ouvert sur l'ancienne : l'onglet est redirigé
+      const nouvelle = `http://localhost:${srv.address().port}/dir.cgi`;
+      await q.evaluate(u => { app.config.kcmLinks = Object.assign({}, app.config.kcmLinks, { E05: u }); collecterDepuisKcm('E05'); }, nouvelle);
+      await attendre(q, async () => k.url().startsWith('http://localhost:'));
+      check('Adresse corrigée : l\'onglet KCM déjà ouvert va à la nouvelle adresse', k.url() === nouvelle, k.url());
+
       // Favori lancé dans l'app elle-même : message clair, rien d'autre
       const dlgApp = [];
       q.on('dialog', d => { dlgApp.push(d.message()); d.accept(); });
@@ -236,6 +252,9 @@ const attendre = async (page, f, ms) => { for (let i = 0; i < (ms || 15000) / 15
       const bandeauR = await kr.evaluate(() => [...document.querySelectorAll('div')].map(d => d.textContent).find(t => /^K-Tron Diag/.test(t)) || '');
       check('Lecteur : favori annonce « NON enregistrés » et fournit un ZIP', /NON enregistrés/.test(bandeauR) && /\.zip$/.test(zr.suggestedFilename()), bandeauR);
       check('Lecteur : aucun envoi vers Drive', !R.logs.serverCalls.some(c => c.fn === 'uploadFileToTube'));
+      await R.page.waitForTimeout(800);
+      const ar = await R.page.evaluate(h => fichiersARevoir('http://' + h), host);
+      check('Lecteur : fichiers en cours d\'écriture notés à revoir (repris une fois terminés)', !!ar['History_20250124T192909.txt'] || Object.keys(ar).length >= 2, ar);
       errors.push(...R.logs.pageerror);
       await R.context.close();
       env.setUser('chef@exemple.fr');

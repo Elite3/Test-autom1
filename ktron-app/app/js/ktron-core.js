@@ -10,7 +10,9 @@
     // ------------------------------------------------------------------
     const TH = {
         GAP_SEC: 25,              // au-delà : saut temporel (gap), pas d'intégration
-        HORLOGE_SAUT_JOURS: 180,  // saut en avant plus grand dans un même fichier : horloge du KCM remise à l'heure
+        HORLOGE_SAUT_JOURS: 180,  // saut en avant plus grand dans un même fichier : horloge du KCM remise à l'heure…
+        HORLOGE_SEGMENT_MAX_H: 48, // …si la partie d'avant (depuis le début du fichier ou un démarrage) est courte
+        HORLOGE_RECUL_MAX_SEC: 3600, // petits retours en arrière tolérés (resynchronisation, changement d'heure)
         SEG_MIN_SEC: 45,          // D1 : durée mini segment gravimétrique pur
         SEG_MIN_KG: 0.03,         // D1 : perte de poids mini pour calculer R²
         R2_MIN: 0.990,            // D1 : linéarité NetWeight vs ∫DriveCommand
@@ -224,7 +226,7 @@
     ];
 
     function parseTrace(text, filename) {
-        const out = { rows: [], meta: { sw: '-', sn: '-', dev: '-', ver: '-', filename: filename || 'Trace' }, stats: { lines: 0, bad: 0, unsorted: 0 }, error: null };
+        const out = { rows: [], meta: { sw: '-', sn: '-', dev: '-', ver: '-', filename: filename || 'Trace' }, stats: { lines: 0, bad: 0, unsorted: 0, reculMaxSec: 0 }, error: null };
         if (!text || text.length < 20) { out.error = 'Fichier vide'; return out; }
         const lines = text.split(/\r?\n/);
 
@@ -268,6 +270,7 @@
             }
         });
         if (idx.date < 0 || (idx.mf < 0 && idx.nw < 0)) { out.error = 'Colonnes Date / Massflow / NetWeight absentes'; return out; }
+        out.meta.nw = idx.nw >= 0;
 
         const num = (v) => {
             if (v === undefined || v === '') return 0;
@@ -290,7 +293,7 @@
             const dateStr = cols[idx.date].trim();
             const ts = parseTs(dateStr);
             if (ts !== ts) { out.stats.bad++; continue; }
-            if (ts < lastTs) out.stats.unsorted++;
+            if (ts < lastTs) { out.stats.unsorted++; out.stats.reculMaxSec = Math.max(out.stats.reculMaxSec, (lastTs - ts) / 1000); }
             lastTs = ts;
             const r = {
                 idx: rows.length, ts, dateStr,
@@ -310,8 +313,9 @@
         }
         // Horloge du KCM remise à l'heure pendant l'enregistrement (ex. démarrage au 18/03/2025 puis mise à l'heure
         // au 08/10/2026) : la partie d'avant le saut est recalée juste avant la partie à l'heure.
-        // Seulement sur un fichier chronologique : une concaténation d'exports (non triée) a des écarts légitimes.
-        if (!out.stats.unsorted) recalerHorloge(rows, out.meta, r => { const ds = fmtTsUtc(r.ts); if (ds.slice(0, 19) !== r.dateStr.slice(0, 19)) { r.dateStr = ds; r.timeShort = ds.substr(11, 8); } });
+        // Seulement sur un fichier chronologique (petits reculs tolérés) : une concaténation d'exports a des écarts légitimes.
+        // La partie mal datée part du début du fichier (créé au démarrage du KCM, date ancienne).
+        if (out.stats.reculMaxSec <= TH.HORLOGE_RECUL_MAX_SEC) recalerHorloge(rows, out.meta, () => 0, r => { const ds = fmtTsUtc(r.ts); if (ds.slice(0, 19) !== r.dateStr.slice(0, 19)) { r.dateStr = ds; r.timeShort = ds.substr(11, 8); } });
         // Fichier non trié (concaténation d'exports) : tri stable par horodatage
         if (out.stats.unsorted > 0) {
             rows.sort((a, b) => a.ts - b.ts);
@@ -327,22 +331,34 @@
         return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}.${p(d.getUTCMilliseconds(), 3)}`;
     }
     /**
-     * Sauts d'horloge en avant de plus de HORLOGE_SAUT_JOURS dans l'ordre du fichier : les lignes d'avant chaque saut
-     * sont décalées pour finir 1 s avant la première ligne d'après. Un doseur ne garde pas un fichier ouvert un mois
-     * sans écrire : un tel saut est une remise à l'heure (horloge repartie d'une date ancienne au démarrage).
+     * Remise à l'heure du KCM pendant l'enregistrement : le KCM démarre avec une date ancienne (ex. 18/03/2025),
+     * écrit quelques minutes, puis l'heure est corrigée (ex. 08/10/2026). Critère : saut en avant de plus de
+     * HORLOGE_SAUT_JOURS précédé d'un segment court (HORLOGE_SEGMENT_MAX_H) commencé à debutSegment(i) (index du début
+     * du fichier ou du dernier démarrage). Un vrai long arrêt suit des semaines d'activité ou un redémarrage : pas recalé.
+     * Les lignes d'avant chaque saut retenu sont décalées pour finir juste avant (jonction comptée comme un trou).
      */
-    function recalerHorloge(rows, meta, refaire) {
-        const seuil = TH.HORLOGE_SAUT_JOURS * 86400000, pas = (TH.GAP_SEC + 1) * 1000; // jonction comptée comme un trou
-        let C = 0, sauts = 0, joursMax = 0, decalees = 0;
-        for (let i = rows.length - 1; i >= 1; i--) {
+    function recalerHorloge(rows, meta, debutSegment, refaire, accepteSaut) {
+        const seuil = TH.HORLOGE_SAUT_JOURS * 864e5, segMax = TH.HORLOGE_SEGMENT_MAX_H * 3600e3, pas = (TH.GAP_SEC + 1) * 1000;
+        const sautsRetenus = [];
+        for (let i = 1; i < rows.length; i++) {
             const dt = rows[i].ts - rows[i - 1].ts;
-            if (C) { rows[i].ts += C; decalees++; }
-            if (dt > seuil) { C += dt - pas; sauts++; joursMax = Math.max(joursMax, dt / 86400000); }
+            if (!(dt > seuil)) continue;
+            const d0 = debutSegment(i);
+            if (rows[i - 1].ts - rows[d0].ts > segMax) continue;
+            if (accepteSaut && !accepteSaut(i)) continue;
+            sautsRetenus.push(i);
         }
-        if (!sauts) return;
+        if (!sautsRetenus.length) return;
         const debutBrut = rows[0].dateStr || rows[0].time || '';
-        rows[0].ts += C; decalees++;
-        meta.horloge = { sauts, jours: Math.round(joursMax * 10) / 10, decalageJours: Math.round(C / 864e5 * 10) / 10, lignes: decalees, debutBrut };
+        let C = 0, joursMax = 0, decalees = 0, k = sautsRetenus.length - 1;
+        for (let i = rows.length - 1; i >= 0; i--) {
+            if (C) { rows[i].ts += C; decalees++; }
+            if (k >= 0 && sautsRetenus[k] === i) {
+                const dt = rows[i].ts - (rows[i - 1].ts + C);
+                C += dt - pas; joursMax = Math.max(joursMax, dt / 864e5); k--;
+            }
+        }
+        meta.horloge = { sauts: sautsRetenus.length, jours: Math.round(joursMax * 10) / 10, decalageJours: Math.round(C / 864e5 * 10) / 10, lignes: decalees, debutBrut };
         if (refaire) rows.forEach(refaire);
     }
 
@@ -435,8 +451,11 @@
             }
             out.entries.push(e);
         }
+        // Journal cumulé : un long silence est normal (machine arrêtée). Recalé seulement si la partie d'avant est courte
+        // depuis le dernier démarrage (START UP) et que la ligne d'après le saut n'est pas un nouveau démarrage.
         const dat = out.entries.filter(e => Number.isFinite(e.ts));
-        if (dat.every((e, k) => !k || e.ts >= dat[k - 1].ts)) recalerHorloge(dat, out.meta, e => { const ds = fmtTsUtc(e.ts).slice(0, 19); if (ds !== e.time.slice(0, 19)) e.time = ds; });
+        const debutH = (i) => { for (let k = i - 1; k > 0; k--) if (dat[k].kind === 'boot') return k; return 0; };
+        if (dat.every((e, k) => !k || e.ts >= dat[k - 1].ts - TH.HORLOGE_RECUL_MAX_SEC * 1000)) recalerHorloge(dat, out.meta, debutH, e => { const ds = fmtTsUtc(e.ts).slice(0, 19); if (ds !== e.time.slice(0, 19)) e.time = ds; }, i => dat[i].kind !== 'boot');
         return out;
     }
 
@@ -529,6 +548,8 @@
         S.files = 1; S.pts = rows.length;
         S.tStart = rows[0].ts; S.tEnd = rows[rows.length - 1].ts;
         if (meta) { S.sn = meta.sn; S.sw = meta.sw; S.dev = meta.dev; S.ver = meta.ver; }
+        // Sans colonne NetWeight (ou poids toujours nul), la prise de poids d'un remplissage n'est pas mesurable
+        const poidsMesure = (!meta || meta.nw !== false) && rows.some(r => r.nw !== 0);
         if (meta && meta.horloge) { S.horlogeSauts = meta.horloge.sauts; S.horlogeJours = meta.horloge.jours; S.horlogeDecalage = meta.horloge.decalageJours; }
 
         const refs = res.refs;
@@ -818,7 +839,7 @@
             const rec = [rows[i0].ts, Math.round(dur), rd(nwStart, 3), rd(nwEnd, 3), enMarche, retour, rd(ecart, 2), rd(saut, 1), rd(montee, 3)];
             // Demande de remplissage terminée sans que le poids monte : silo vide, vanne fermée ou balance faussée.
             // Ce n'est pas un remplissage : compté à part, hors statistiques des remplissages.
-            const sansPrise = !enCours && !(nwEnd - nwStart > TH.REFILL_PRISE_MIN_KG);
+            const sansPrise = poidsMesure && !enCours && !(nwEnd - nwStart > TH.REFILL_PRISE_MIN_KG);
             res.refills.push(Object.assign({ idx: i0, time: rows[i0].timeShort }, { tStart: rec[0], durSec: rec[1], nwStart: rec[2], nwEnd: rec[3], enMarche, enCours, sansPrise: sansPrise ? 1 : 0, retourSec: retour, ecartPct: rec[6], sautPct: rec[7], monteeKg: rec[8] }));
             if (sansPrise) { S.refilsSansPrise++; if (enMarche) S.refilsSansPriseMarche++; }
             else if (!enCours) res.refillsRec.push(rec);
@@ -970,6 +991,12 @@
     // REMPLISSAGES, PRÉCISION, MARGE MOTEUR, PERTURBATIONS (recommandations Coperion)
     // ------------------------------------------------------------------
     /** Statistiques des remplissages d'une synthèse (simple ou agrégée). */
+    /** % du plein au départ ; un départ franchement négatif (zéro décalé, constat D4) n'a pas de sens : null. */
+    function departPct(dep, plein) {
+        if (!(plein > 0) || dep == null || !Number.isFinite(dep)) return null;
+        if (dep < -Math.max(0.05, plein * 0.02)) return null;
+        return Math.max(0, dep) / plein * 100;
+    }
     function refillStats(S) {
         const L = (S && Array.isArray(S.refills)) ? S.refills : [];
         // Poids : une synthèse échantillonnée porte en 10e champ le nombre de cycles que représente chaque élément
@@ -991,7 +1018,7 @@
         out.departMedKg = wq(L, r => r[2], 0.5);
         if (out.pleinKg > 0) {
             // Départ médian négatif : zéro de la balance décalé (constat D4), pas une trémie vide : pas de pourcentage
-            out.departMedPct = out.departMedKg >= 0 ? out.departMedKg / out.pleinKg * 100 : null;
+            out.departMedPct = departPct(out.departMedKg, out.pleinKg);
             out.incomplets = somme(L.filter(r => Number.isFinite(r[3]) && r[3] < out.pleinKg * TH.REFILL_INCOMPLET_PCT / 100));
             out.incompletPart = out.n ? out.incomplets / out.n * 100 : null;
         }
@@ -1024,7 +1051,7 @@
                 const seuil = out.pleinKg * FIN_RATIO * TH.REFILL_INCOMPLET_PCT / 100;
                 out.incomplets = C.finsKg.filter(x => x[0] < seuil).reduce((a, x) => a + x[1], 0);
             }
-            if (out.departMedKg != null && out.pleinKg > 0) out.departMedPct = out.departMedKg < 0 ? null : out.departMedKg / out.pleinKg * 100;
+            if (out.departMedKg != null && out.pleinKg > 0) out.departMedPct = departPct(out.departMedKg, out.pleinKg);
             out.incompletPart = out.pleinKg > 0 && C.n ? out.incomplets / C.n * 100 : null;
         }
         return out;
@@ -1373,13 +1400,16 @@
         // puis fichier fermé avant la remise à l'heure). Écartées des tendances, signalées.
         let cut = 0, finMax = -Infinity;
         sums.forEach((s, k) => { if (k && s.tStart - finMax > TH.HORLOGE_SAUT_JOURS * 864e5) cut = k; finMax = Math.max(finMax, Number.isFinite(s.tEnd) ? s.tEnd : s.tStart); });
+        // Écartées seulement si elles sont une petite minorité : sinon c'est un vrai long arrêt de la ligne
+        if (cut > Math.max(1, Math.floor(sums.length * 0.25))) cut = 0;
         const isoles = sums.slice(0, cut);
+        const horlogeVue = sums.some(s => s.horlogeSauts > 0);
         sums = sums.slice(cut);
         const wins = [];
         sums.forEach(s => (s.stopWins || []).forEach(w => { if (Array.isArray(w)) wins.push(w); }));
         wins.sort((a, b) => a[0] - b[0]);
         const files = sums.map(s => { const d = derive(s); return { t: s.tStart, tEnd: s.tEnd, noiseMedG: d.noiseMedG, noiseMaxG: d.noiseMaxG, driftMaxGmin: d.driftMaxGmin, ffMean: d.ffMean, avgDrv: d.avgDrv, gravPct: d.gravPct }; });
-        const out = { files, wins, spanDays: 0, sigma: null, derive: null, ff: ffTendance(files), isoles: isoles.length, isolesFin: isoles.length ? fin0(isoles) : NaN };
+        const out = { files, wins, spanDays: 0, sigma: null, derive: null, ff: ffTendance(files), isoles: isoles.length, isolesFin: isoles.length ? fin0(isoles) : NaN, isolesHorloge: horlogeVue };
         if (wins.length < 2) return out;
         const t0 = wins[0][0], t1 = wins[wins.length - 1][0];
         out.spanDays = (t1 - t0) / 86400000;
@@ -1632,8 +1662,8 @@
                 'Vérifier la date et l\'heure du KCM après chaque coupure de courant, et la synchronisation de l\'heure par l\'automate ; si l\'horloge repart d\'une date ancienne à chaque démarrage, faire contrôler la pile de sauvegarde par Coperion.', null, false);
         }
         if (extra.evol && extra.evol.isoles > 0) {
-            add('info', 'T1', `${nb(extra.evol.isoles, 'trace à la date douteuse écartée', 'traces aux dates douteuses écartées')} des tendances`,
-                `Trace(s) finissant le ${fmtTsUtc(extra.evol.isolesFin).slice(0, 10)}, plus de ${TH.HORLOGE_SAUT_JOURS} jours avant les autres : probablement enregistrée(s) avant une remise à l'heure du KCM. Comptées dans les totaux, pas dans les évolutions (bruit, dérive, feed factor).`,
+            add('info', 'T1', `${nb(extra.evol.isoles, 'trace très ancienne écartée', 'traces très anciennes écartées')} des tendances`,
+                `Trace(s) finissant le ${fmtTsUtc(extra.evol.isolesFin).slice(0, 10)}, plus de ${TH.HORLOGE_SAUT_JOURS} jours avant les autres : ${extra.evol.isolesHorloge ? 'le KCM a déjà été remis à l\'heure en cours d\'enregistrement, la date est probablement fausse' : 'long arrêt, ou date fausse (KCM démarré à une date ancienne)'}. Comptées dans les totaux, pas dans les évolutions (bruit, dérive, feed factor).`,
                 'Vérifier la date réelle de ces fichiers ; les supprimer du dossier Drive s\'ils sont anciens et sans intérêt.', null, false);
         }
         if (hasHist) {

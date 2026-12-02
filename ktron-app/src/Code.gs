@@ -504,7 +504,8 @@ function escapeRe_(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * @param {{enc:string, data:string}} payload  'gzip-b64' (texte compressé) ou 'b64' (brut)
  * @param {{mimeType?:string, sn?:string, kind?:string, subFolder?:string}} meta
  * @return {{status:'created'|'duplicate'|'renamed'|'updated', id, name, url, tube}}
- *   - duplicate : un fichier au contenu IDENTIQUE (même MD5) existe déjà sous ce nom ou « nom__k » : rien n'est écrit
+ *   - duplicate : un fichier au contenu IDENTIQUE (même MD5) existe déjà sous ce nom ou « nom__k » : rien n'est écrit ;
+ *                 contientPlus=true : le nouveau contenu est le début d'une version plus longue déjà présente (id renvoyé)
  *   - updated   : le fichier a grossi (History ou Trace en cours d'écriture, collecté à nouveau) : l'ancienne version,
  *                 début exact du nouveau contenu, est mise à la corbeille et remplacée sous le même nom
  *   - renamed   : même nom mais contenu différent -> enregistré sous « nom__k.ext » (première valeur libre)
@@ -569,7 +570,7 @@ function uploadFileToTube(tubeId, fileName, payload, meta) {
       var bb = lire(big);
       if (bb && isPrefix_(content, bb)) {
         if (meta.sn) saveSn_(meta.sn, tube);
-        return { status: 'duplicate', id: big.id, name: big.name, url: 'https://drive.google.com/file/d/' + big.id + '/view', tube: tube };
+        return { status: 'duplicate', id: big.id, name: big.name, url: 'https://drive.google.com/file/d/' + big.id + '/view', tube: tube, contientPlus: true, size: big.size };
       }
     }
     var prefixes = family.filter(function (o) { if (!(o.size > 0 && o.size < size)) return false; var ob = lire(o); return !!ob && isPrefix_(ob, content); });

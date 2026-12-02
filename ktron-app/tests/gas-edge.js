@@ -74,6 +74,16 @@ function check(name, cond, detail) {
       const ups2 = S1.logs.serverCalls.filter(c => c.fn === 'uploadFileToTube').map(c => c.status);
       const live2 = env.drive.listChildren(e07.id).filter(r => !r.trashed).map(r => r.name).sort();
       check('Different content (not appended) : both versions kept (renamed)', ups2[2] === 'renamed' && live2.length === 2, { ups2, live2 });
+      // Ancienne copie (début du fichier) réimportée après la version longue : doublon, la version longue reste affichée
+      const tailleLongue = fs.statSync(mod).size;
+      const avantSum = S1.logs.serverCalls.filter(c => c.fn === 'saveFileSummaries').length;
+      await importFiles(S1.page, [SAMPLES[0]], 'E07');
+      const ups3 = S1.logs.serverCalls.filter(c => c.fn === 'uploadFileToTube').map(c => c.status);
+      const ui3 = await S1.page.evaluate(() => app.fleet.E07.traces.map(t => ({ n: t.name, s: t.size, id: t.driveId })));
+      const idLong = env.drive.listChildren(e07.id).filter(r => !r.trashed && r.name === path.basename(SAMPLES[0]))[0].id;
+      const sums3 = S1.logs.serverCalls.filter(c => c.fn === 'saveFileSummaries').slice(avantSum);
+      check('Older prefix copy re-imported : duplicate, UI keeps the long version (2 traces, no short copy)', ups3[3] === 'duplicate' && ui3.length === 2 && ui3.filter(t => t.id === idLong).length === 1 && ui3.find(t => t.id === idLong).s === tailleLongue, { ups3, ui3, tailleLongue });
+      check('Older prefix copy : no summary of the short copy saved under the long file id', !sums3.some(c => JSON.stringify(c).indexOf(idLong) >= 0), sums3.length);
       // Serveur : une version plus ancienne (début du fichier) renvoyée après la grande -> doublon ; plusieurs versions
       // plus petites (nom et nom__2) -> toutes remplacées par la nouvelle
       {
