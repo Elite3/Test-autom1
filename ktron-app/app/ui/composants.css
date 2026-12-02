@@ -388,3 +388,9 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 .visite-bulle .rang{justify-content:flex-end}
 .visite-cadre{position:fixed;z-index:69;pointer-events:none;border:3px solid var(--focus);border-radius:min(var(--r-carte),12px)}
 @media print{.aide,.bulle-aide,.visite-bulle,.visite-cadre,#bandeau-visite{display:none!important}}
+
+/* Tiroir « accès et partage » */
+.etapes-partage{margin:0;padding-left:1.4em;display:grid;gap:4px;color:var(--texte)}
+#set-app-url{flex:1 1 220px;min-width:0}
+.tiroir [data-admin-only]:not([hidden]){display:grid;gap:var(--esp)}
+.tiroir h3.titre-aide{margin:var(--esp) 0 0;font-size:1em}

@@ -5,6 +5,8 @@
    Balisage : <button class="aide" type="button" data-aide="cle">?</button>
    ===================================================================== */
 const AIDE = {
+    // ---------- Accès
+    'partage': { titre: 'Plusieurs utilisateurs', texte: 'L\'app s\'exécute avec le compte Google de chaque personne : chacun ne voit que ce que Drive lui autorise. Le dossier racine du parc décide des droits. Éditeur : déposer des fichiers, enregistrer des CatchTests et les synthèses. Lecteur : consulter le parc et analyser des fichiers sur son appareil, sans rien enregistrer. La Google Sheet de synthèse, rangée dans ce dossier, suit le même partage. Les administrateurs choisissent le dossier racine et gèrent la liste des administrateurs.' },
     // ---------- Parc
     'parc': { titre: 'Synoptique du parc', texte: 'Une tuile par doseur, regroupées par zone (zone 1 : E01 à E16, zone 2 : E21 à E32). La pastille donne l\'état de la machine : Conforme, À surveiller, Critique, ou À analyser si ses fichiers n\'ont pas encore été lus. Cliquer sur une tuile ouvre son diagnostic ; une tuile en pointillés n\'a encore aucun fichier.' },
     'analyser': { titre: 'Analyser le parc', texte: '« Analyser le parc » lit seulement les machines dont les fichiers ont changé depuis la dernière fois : c\'est rapide. « Tout recalculer » relit tous les fichiers de toutes les machines : à utiliser après une mise à jour de l\'app ou en cas de doute.' },

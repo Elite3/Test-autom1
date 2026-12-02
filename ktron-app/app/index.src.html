@@ -75,6 +75,8 @@
     </header>
 
     <main class="page" id="contenu" tabindex="-1">
+      <p class="bandeau res" id="bandeau-acces" role="status" hidden><span id="bandeau-acces-texte"></span>
+        <button class="btn petit" type="button" data-gas-only hidden onclick="openSettings()">Accès et partage</button></p>
       <p class="bandeau res" id="bandeau-demo" role="status" hidden>Démonstration : parc fictif de 16 machines, chacune illustre un cas (saine, frottement, vibrations, zéro qui dérive, chocs, calibration ratée…). Toutes les valeurs sont inventées.
         <button class="btn petit" type="button" onclick="effacerDemo()">Effacer la démo</button></p>
       <p class="bandeau cours" id="bandeau-visite" role="status" hidden>Première utilisation : une visite guidée de 2 minutes présente l'app.
@@ -99,7 +101,7 @@
           <div class="outils">
             <span class="titre-aide"><h2 id="t-syno">Synoptique</h2><button class="aide" type="button" data-aide="parc">?</button></span>
             <span class="attenue" id="fleet-loaded-badge">Aucune machine avec fichiers</span>
-            <button class="btn petit" type="button" data-gas-only hidden onclick="initFolders()">Créer les 28 dossiers Drive</button>
+            <button class="btn petit" type="button" data-admin-only hidden onclick="initFolders()">Créer les 28 dossiers Drive</button>
             <button class="btn petit" type="button" onclick="document.getElementById('input-folder').click()">Importer un dossier</button>
             <button class="btn petit discret" type="button" onclick="downloadFolderTemplateZip()">Modèle d'arborescence (ZIP)</button>
           </div>
@@ -400,18 +402,31 @@
 
 <!-- Tiroir : connexion Google Drive -->
 <aside class="tiroir" id="settings-modal" aria-labelledby="t-drive" tabindex="-1" hidden>
-  <header><h2 id="t-drive">Connexion Google Drive</h2><button class="btn discret" type="button" onclick="closeSettings()">Fermer</button></header>
+  <header><h2 id="t-drive">Google Drive, accès et partage</h2><button class="btn discret" type="button" onclick="closeSettings()">Fermer</button></header>
   <dl class="valeurs">
     <dt>Compte</dt><dd id="set-user">-</dd>
+    <dt>Rôle</dt><dd id="set-role">-</dd>
+    <dt>Administrateurs</dt><dd id="set-admins">-</dd>
     <dt>Dossier racine</dt><dd><a id="set-root-link" href="#" target="_blank" rel="noopener">-</a></dd>
     <dt>Synthèse</dt><dd><a id="set-sheet-link" href="#" target="_blank" rel="noopener" hidden>Google Sheet ↗</a></dd>
   </dl>
-  <label class="champ">Autre dossier racine (URL ou ID d'un dossier contenant 01 à 16 et 21 à 32)<input id="set-root-input" type="text" placeholder="https://drive.google.com/drive/folders/…"></label>
-  <div class="rang">
-    <button class="btn" type="button" onclick="saveRootFolder()">Utiliser ce dossier</button>
-    <button class="btn" type="button" onclick="initFolders()">Créer les dossiers manquants</button>
-    <button class="btn discret" type="button" onclick="GASBridge.syncFromDrive()">Relire Drive</button>
+  <h3 class="titre-aide">Partager avec des collègues<button class="aide" type="button" data-aide="partage">?</button></h3>
+  <ol class="etapes-partage">
+    <li>Envoyez-leur le lien de l'app ci-dessous.</li>
+    <li>Partagez le <strong>dossier racine</strong> avec leur compte Google : <strong>Éditeur</strong> pour déposer des fichiers et des CatchTests, <strong>Lecteur</strong> pour consulter.</li>
+    <li>À la première ouverture, chacun autorise l'app une fois (avertissement « application non validée » : Paramètres avancés, puis Accéder).</li>
+  </ol>
+  <div class="rang"><input id="set-app-url" type="text" readonly aria-label="Lien de l'app" class="mono"><button class="btn" type="button" onclick="copierLienApp()">Copier le lien</button></div>
+  <div data-admin-only hidden>
+    <label class="champ">Administrateurs (e-mails séparés par des virgules : ils peuvent changer le dossier racine et cette liste)<input id="set-admins-input" type="text"></label>
+    <div class="rang"><button class="btn" type="button" onclick="saveAdmins()">Enregistrer les administrateurs</button></div>
+    <label class="champ">Autre dossier racine (URL ou ID d'un dossier contenant 01 à 16 et 21 à 32)<input id="set-root-input" type="text" placeholder="https://drive.google.com/drive/folders/…"></label>
+    <div class="rang">
+      <button class="btn" type="button" onclick="saveRootFolder()">Utiliser ce dossier</button>
+      <button class="btn" type="button" onclick="initFolders()">Créer les dossiers manquants</button>
+    </div>
   </div>
+  <div class="rang"><button class="btn discret" type="button" onclick="GASBridge.syncFromDrive()">Relire Drive</button></div>
   <label class="case"><input id="set-autoupload" type="checkbox" onchange="toggleAutoUpload(this.checked)"> Proposer l'envoi vers Drive à chaque import</label>
   <div class="champ">N° de série KCM associés aux machines (appris au premier dépôt)<div id="set-snmap" class="rang"></div></div>
 </aside>

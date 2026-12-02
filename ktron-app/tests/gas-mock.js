@@ -95,9 +95,11 @@ function createDrive(clock) {
   const stats = { getFolderById: 0, getFileById: 0, createFile: 0, createFolder: 0, getBlob: 0 };
 
   function wrap(rec) { return rec.type === 'folder' ? new MockFolder(rec) : new MockFile(rec); }
+  const denied = new Set(); // ids invisibles pour l'utilisateur courant (dossier non partagé)
+  const access = new Map(); // e-mail -> 'VIEW' | 'EDIT' (Folder.getAccess), défaut OWNER
   function need(id, type) {
     const rec = items.get(String(id));
-    if (!rec || rec.type !== type || rec.deleted) {
+    if (!rec || rec.type !== type || rec.deleted || denied.has(String(id))) {
       throw new Error((type === 'folder' ? 'No item with the given ID could be found. Possibly because you have not edited this item or you do not have permission to access it.' : 'No item with the given ID could be found. Possibly because you have not edited this item or you do not have permission to access it.'));
     }
     return rec;
@@ -116,6 +118,7 @@ function createDrive(clock) {
     getUrl() { return 'https://drive.google.com/drive/folders/' + this._r.id; }
     isTrashed() { return !!this._r.trashed; }
     setTrashed(t) { this._r.trashed = !!t; return this; }
+    getAccess(email) { return access.get(String(email)) || 'OWNER'; }
     getLastUpdated() { return new Date(this._r.updated); }
     getFolders() { return iter(children(this._r.id, 'folder').map(wrap)); }
     getParents() { return iter([...this._r.parents].filter(id => items.has(id)).map(id => wrap(items.get(id)))); }
@@ -189,7 +192,7 @@ function createDrive(clock) {
 
   // Test helpers (not part of the GAS API)
   const helpers = {
-    ROOT_ID, items, stats,
+    ROOT_ID, items, stats, denied, access,
     _createRaw(parentId, name, mime) {
       const id = newId(44);
       const rec = { id, type: 'file', name, parents: new Set([parentId]), trashed: false, buf: Buffer.alloc(0), mime, updated: clock() };
@@ -461,9 +464,10 @@ function createGasEnv(opts) {
   const lock = createLock();
   const logs = [];
 
+  let user = opts.userEmail !== undefined ? opts.userEmail : 'tester@example.com';
   const Session = {
-    getActiveUser: () => ({ getEmail: () => opts.userEmail || 'tester@example.com' }),
-    getEffectiveUser: () => ({ getEmail: () => opts.userEmail || 'tester@example.com' }),
+    getActiveUser: () => ({ getEmail: () => user }),
+    getEffectiveUser: () => ({ getEmail: () => user || 'owner@example.com' }),
     getScriptTimeZone: () => scriptTz,
     getTemporaryActiveUserKey: () => 'tmpkey'
   };
@@ -566,7 +570,8 @@ function createGasEnv(opts) {
   return {
     context, call, callLog, publicFns, logs,
     drive: drive.helpers, DriveApp: drive.DriveApp, sheets, props: props.store, lock: lock.state, Utilities: utils,
-    setNow(ms) { now = ms; }, scriptTz
+    setNow(ms) { now = ms; }, scriptTz,
+    setUser(email) { user = email; }
   };
 }
 

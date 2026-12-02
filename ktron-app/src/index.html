@@ -503,6 +503,12 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 .visite-bulle .rang{justify-content:flex-end}
 .visite-cadre{position:fixed;z-index:69;pointer-events:none;border:3px solid var(--focus);border-radius:min(var(--r-carte),12px)}
 @media print{.aide,.bulle-aide,.visite-bulle,.visite-cadre,#bandeau-visite{display:none!important}}
+
+/* Tiroir « accès et partage » */
+.etapes-partage{margin:0;padding-left:1.4em;display:grid;gap:4px;color:var(--texte)}
+#set-app-url{flex:1 1 220px;min-width:0}
+.tiroir [data-admin-only]:not([hidden]){display:grid;gap:var(--esp)}
+.tiroir h3.titre-aide{margin:var(--esp) 0 0;font-size:1em}
 </style>
 </head>
 <body>
@@ -569,6 +575,8 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
     </header>
 
     <main class="page" id="contenu" tabindex="-1">
+      <p class="bandeau res" id="bandeau-acces" role="status" hidden><span id="bandeau-acces-texte"></span>
+        <button class="btn petit" type="button" data-gas-only hidden onclick="openSettings()">Accès et partage</button></p>
       <p class="bandeau res" id="bandeau-demo" role="status" hidden>Démonstration : parc fictif de 16 machines, chacune illustre un cas (saine, frottement, vibrations, zéro qui dérive, chocs, calibration ratée…). Toutes les valeurs sont inventées.
         <button class="btn petit" type="button" onclick="effacerDemo()">Effacer la démo</button></p>
       <p class="bandeau cours" id="bandeau-visite" role="status" hidden>Première utilisation : une visite guidée de 2 minutes présente l'app.
@@ -593,7 +601,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
           <div class="outils">
             <span class="titre-aide"><h2 id="t-syno">Synoptique</h2><button class="aide" type="button" data-aide="parc">?</button></span>
             <span class="attenue" id="fleet-loaded-badge">Aucune machine avec fichiers</span>
-            <button class="btn petit" type="button" data-gas-only hidden onclick="initFolders()">Créer les 28 dossiers Drive</button>
+            <button class="btn petit" type="button" data-admin-only hidden onclick="initFolders()">Créer les 28 dossiers Drive</button>
             <button class="btn petit" type="button" onclick="document.getElementById('input-folder').click()">Importer un dossier</button>
             <button class="btn petit discret" type="button" onclick="downloadFolderTemplateZip()">Modèle d'arborescence (ZIP)</button>
           </div>
@@ -894,18 +902,31 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 
 <!-- Tiroir : connexion Google Drive -->
 <aside class="tiroir" id="settings-modal" aria-labelledby="t-drive" tabindex="-1" hidden>
-  <header><h2 id="t-drive">Connexion Google Drive</h2><button class="btn discret" type="button" onclick="closeSettings()">Fermer</button></header>
+  <header><h2 id="t-drive">Google Drive, accès et partage</h2><button class="btn discret" type="button" onclick="closeSettings()">Fermer</button></header>
   <dl class="valeurs">
     <dt>Compte</dt><dd id="set-user">-</dd>
+    <dt>Rôle</dt><dd id="set-role">-</dd>
+    <dt>Administrateurs</dt><dd id="set-admins">-</dd>
     <dt>Dossier racine</dt><dd><a id="set-root-link" href="#" target="_blank" rel="noopener">-</a></dd>
     <dt>Synthèse</dt><dd><a id="set-sheet-link" href="#" target="_blank" rel="noopener" hidden>Google Sheet ↗</a></dd>
   </dl>
-  <label class="champ">Autre dossier racine (URL ou ID d'un dossier contenant 01 à 16 et 21 à 32)<input id="set-root-input" type="text" placeholder="https://drive.google.com/drive/folders/…"></label>
-  <div class="rang">
-    <button class="btn" type="button" onclick="saveRootFolder()">Utiliser ce dossier</button>
-    <button class="btn" type="button" onclick="initFolders()">Créer les dossiers manquants</button>
-    <button class="btn discret" type="button" onclick="GASBridge.syncFromDrive()">Relire Drive</button>
+  <h3 class="titre-aide">Partager avec des collègues<button class="aide" type="button" data-aide="partage">?</button></h3>
+  <ol class="etapes-partage">
+    <li>Envoyez-leur le lien de l'app ci-dessous.</li>
+    <li>Partagez le <strong>dossier racine</strong> avec leur compte Google : <strong>Éditeur</strong> pour déposer des fichiers et des CatchTests, <strong>Lecteur</strong> pour consulter.</li>
+    <li>À la première ouverture, chacun autorise l'app une fois (avertissement « application non validée » : Paramètres avancés, puis Accéder).</li>
+  </ol>
+  <div class="rang"><input id="set-app-url" type="text" readonly aria-label="Lien de l'app" class="mono"><button class="btn" type="button" onclick="copierLienApp()">Copier le lien</button></div>
+  <div data-admin-only hidden>
+    <label class="champ">Administrateurs (e-mails séparés par des virgules : ils peuvent changer le dossier racine et cette liste)<input id="set-admins-input" type="text"></label>
+    <div class="rang"><button class="btn" type="button" onclick="saveAdmins()">Enregistrer les administrateurs</button></div>
+    <label class="champ">Autre dossier racine (URL ou ID d'un dossier contenant 01 à 16 et 21 à 32)<input id="set-root-input" type="text" placeholder="https://drive.google.com/drive/folders/…"></label>
+    <div class="rang">
+      <button class="btn" type="button" onclick="saveRootFolder()">Utiliser ce dossier</button>
+      <button class="btn" type="button" onclick="initFolders()">Créer les dossiers manquants</button>
+    </div>
   </div>
+  <div class="rang"><button class="btn discret" type="button" onclick="GASBridge.syncFromDrive()">Relire Drive</button></div>
   <label class="case"><input id="set-autoupload" type="checkbox" onchange="toggleAutoUpload(this.checked)"> Proposer l'envoi vers Drive à chaque import</label>
   <div class="champ">N° de série KCM associés aux machines (appris au premier dépôt)<div id="set-snmap" class="rang"></div></div>
 </aside>
@@ -2570,6 +2591,7 @@ const GASBridge = {
     initEnvBadge() {
         const gas = this.isGasEnv();
         document.querySelectorAll('[data-gas-only]').forEach(el => { el.hidden = !gas; });
+        appliquerDroits();
         majEtatSysteme();
     },
 
@@ -2608,6 +2630,8 @@ const GASBridge = {
         if (!idx || typeof idx !== 'object') { showToast('Index Drive vide ou invalide.', true); return; }
         app.erreurDrive = null;
         if (idx._config) { app.config = idx._config; app.snMap = Object.assign({}, app.snMap, idx._config.snMap || {}); }
+        appliquerDroits();
+        if (app.config && app.config.erreurAcces) { app.erreurDrive = app.config.erreurAcces; showToast(app.config.erreurAcces, true); return; }
         app.cache = idx._cache || { files: {}, tubes: {} };
         if (idx._catchTests) app.catchTests = idx._catchTests;
         for (const id of MACHINE_IDS) {
@@ -2708,10 +2732,45 @@ function majEtatSysteme() {
         el.textContent = 'Mode local : fichiers lus sur cet appareil, rien n\'est enregistré';
     } else if (app.erreurDrive) {
         el.classList.add('erreur');
-        el.textContent = 'Google Drive injoignable : ' + app.erreurDrive;
+        el.textContent = (app.config && app.config.erreurAcces ? 'Accès refusé : ' : 'Google Drive injoignable : ') + app.erreurDrive;
     } else {
-        const h = app.derniereLecture;
-        el.textContent = 'Google Drive' + (app.config ? ' : ' + app.config.rootName : '') + (h ? ', relu à ' + h.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '');
+        const h = app.derniereLecture, c = app.config;
+        el.textContent = 'Google Drive' + (c ? ' : ' + c.rootName : '') + (h ? ', relu à ' + h.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '') +
+            (c ? '. ' + (c.user || 'Compte non communiqué') + ', ' + libelleRole() : '');
+        if (c && c.ecriture === false) el.classList.add('attente');
+    }
+}
+
+// ---------------------------------------------------------------------
+// Plusieurs utilisateurs : rôle et droits (fournis par getAppConfig côté serveur)
+// ---------------------------------------------------------------------
+/** Peut-on déposer des fichiers et enregistrer (Drive, Sheet) ? Toujours vrai en mode local. */
+function droitEcriture() {
+    if (!GASBridge.isGasEnv()) return true;
+    const c = app.config;
+    return !!(c && !c.erreurAcces && c.ecriture !== false); // champ absent (Code.gs antérieur) : écriture permise
+}
+function estAdmin() { return !!(GASBridge.isGasEnv() && app.config && app.config.admin); }
+function libelleRole() {
+    const c = app.config;
+    if (!c) return '';
+    if (c.erreurAcces) return 'sans accès';
+    return (c.admin ? 'administrateur' : c.ecriture !== false ? 'contributeur' : 'lecture seule');
+}
+/** Affiche ou masque ce qui dépend du rôle (data-admin-only, data-ecriture-only). */
+function appliquerDroits() {
+    const gas = GASBridge.isGasEnv();
+    document.querySelectorAll('[data-admin-only]').forEach(el => { el.hidden = !estAdmin(); });
+    document.querySelectorAll('[data-ecriture-only]').forEach(el => { el.hidden = gas && !droitEcriture(); });
+    const b = $('bandeau-acces');
+    if (b) {
+        const c = app.config;
+        let msg = '';
+        if (gas && c && c.erreurAcces) msg = c.erreurAcces;
+        else if (gas && c && c.ecriture === false) msg = 'Lecture seule : vous consultez le parc partagé. Les fichiers importés sont analysés sur cet appareil sans être déposés dans Drive, et les CatchTests ne peuvent pas être enregistrés. Pour contribuer, demandez un partage du dossier du parc en Éditeur' + (c.admins && c.admins.length ? ' à ' + c.admins.join(', ') : '') + '.';
+        b.hidden = !msg;
+        b.className = 'bandeau ' + (c && c.erreurAcces ? 'nok' : 'res');
+        $('bandeau-acces-texte').textContent = msg;
     }
 }
 
@@ -3147,7 +3206,8 @@ function renderSuivi() {
 
 function renderCatchHistory() {
     const list = (app.catchTests[app.activeMachineId] || []).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
-    $('catch-dest').textContent = GASBridge.isGasEnv() ? 'enregistré dans la Google Sheet (onglet CatchTests)' : 'enregistré sur cet appareil';
+    $('catch-dest').textContent = !GASBridge.isGasEnv() ? 'enregistré sur cet appareil' : droitEcriture() ? 'enregistré dans la Google Sheet (onglet CatchTests)' : 'lecture seule : enregistrement réservé aux comptes Éditeur du dossier du parc';
+    $('btn-catch-save').disabled = !droitEcriture();
     const C = app.extras && app.extras.catches;
     $('catch-summary').textContent = C ? `${nb(C.n, 'CatchTest enregistré', 'CatchTests enregistrés')} pour ${app.activeMachineId} ; dernier ${sgn(C.last.errPct, 2, ' %')}${C.prev ? `, précédent ${sgn(C.prev.errPct, 2, ' %')}` : ''}.` : `Aucun CatchTest enregistré pour ${app.activeMachineId}.`;
     const verdict = (e) => Math.abs(e) <= 0.5 ? etat('ok', 'Conforme') : Math.abs(e) <= 1 ? etat('res', 'À surveiller') : etat('nok', 'Non conforme');
@@ -3167,6 +3227,7 @@ async function saveCatchTest() {
     const ref = num('catch-ref'), kcm = num('catch-kcm'), duree = num('catch-duree');
     const r = KCM.catchTest(ref, kcm);
     if (!r) { showToast('Saisir la masse pesée et le totalisateur KCM avant d\'enregistrer.', true); return; }
+    if (!droitEcriture()) { showToast('Lecture seule : votre compte ne peut pas enregistrer de CatchTest.', true); return; }
     const id = app.activeMachineId;
     const c = { tube: id, refKg: ref, kcmKg: kcm, dureeMin: Number.isFinite(duree) && duree > 0 ? duree : null, note: $('catch-note').value.trim() };
     const btn = $('btn-catch-save');
@@ -3185,7 +3246,7 @@ async function saveCatchTest() {
         refreshTubeSummary(slot);
         refreshActiveDiagnostics();
         renderFleetUI();
-        if (GASBridge.isGasEnv() && slot.tubeSummary && !slot.summaryStale) {
+        if (GASBridge.isGasEnv() && droitEcriture() && slot.tubeSummary && !slot.summaryStale) {
             const sig = tubeSignature(slot);
             GASBridge.call('saveTubeSummary', id, sig, KCM.ANALYSIS_VERSION, slot.tubeSummary).then(() => { app.cache.tubes[id] = { sig, v: KCM.ANALYSIS_VERSION, summary: slot.tubeSummary }; }).catch(() => { });
         }
@@ -3786,7 +3847,7 @@ async function handleFileList(fileList, sourceType) {
     const raison = (c) => c.name + (c.error ? ` (${c.error})` : ' (format non reconnu)');
     if (!usable.length) { showToast('Aucun fichier exploitable : ' + rejected.map(raison).join(', '), true); return; }
     if (rejected.length) showToast(`${nb(rejected.length, 'fichier ignoré', 'fichiers ignorés')} : ` + rejected.map(raison).join(', '), true);
-    const gas = GASBridge.isGasEnv();
+    const gas = GASBridge.isGasEnv() && droitEcriture();
     const needAssign = usable.some(c => !c.tube);
     if (needAssign || (gas && app.autoUpload)) openUploadModal(usable);
     else await commitCandidates(usable, false);
@@ -3810,7 +3871,7 @@ function fermerTiroir(id) {
 const TYPE_FICHIER = { trace: 'Trace', history: 'History', screen: 'Capture', other: 'Non reconnu' };
 function openUploadModal(files) {
     app.pending = files.map(c => Object.assign(c, { tube: c.tube || app.activeMachineId, upload: c.kind === 'other' ? false : (c.upload !== undefined ? c.upload : true) }));
-    const gas = GASBridge.isGasEnv();
+    const gas = GASBridge.isGasEnv() && droitEcriture();
     $('upload-modal-title').textContent = gas ? `Ranger ${nb(files.length, 'fichier')} dans Google Drive` : `Affecter ${nb(files.length, 'fichier')} aux machines`;
     $('upload-drive-opts').hidden = !gas;
     $('upload-confirm-btn').textContent = gas ? 'Envoyer vers Drive et analyser' : 'Importer et analyser';
@@ -3841,7 +3902,7 @@ async function confirmUpload() {
     const files = app.pending.slice();
     fermerTiroir('upload-modal');
     app.pending = [];
-    await commitCandidates(files, GASBridge.isGasEnv());
+    await commitCandidates(files, GASBridge.isGasEnv() && droitEcriture());
 }
 
 /** Intègre les fichiers dans les machines (+ dépôt Drive optionnel), puis relance l'analyse. */
@@ -3903,7 +3964,7 @@ async function commitCandidates(files, uploadToDrive) {
         const slot = app.fleet[id];
         await loadTubeHistories(slot);
         refreshTubeSummary(slot);
-        if (uploadToDrive && slot.tubeSummary && !slot.summaryStale) {
+        if (uploadToDrive && droitEcriture() && slot.tubeSummary && !slot.summaryStale) {
             const sig = tubeSignature(slot);
             GASBridge.call('saveTubeSummary', id, sig, KCM.ANALYSIS_VERSION, slot.tubeSummary)
                 .then(() => { app.cache.tubes[id] = { sig, v: KCM.ANALYSIS_VERSION, summary: slot.tubeSummary }; }).catch(() => { });
@@ -3942,6 +4003,7 @@ async function uploadLocalOnly() {
     const slot = curSlot();
     const items = [...slot.traces, ...slot.histories, ...slot.screens].filter(x => !x.driveId && !x.demo && x.rawBytes);
     if (!items.length) { showToast('Aucun fichier local à envoyer.'); return; }
+    if (!droitEcriture()) { showToast('Lecture seule : votre compte ne peut pas déposer dans le dossier du parc.', true); return; }
     busy.start(`Envoi de ${nb(items.length, 'fichier')} vers Drive…`);
     let ok = 0, ko = 0;
     try {
@@ -4136,7 +4198,13 @@ function renderSettings() {
     $('set-root-link').href = c ? c.rootUrl : '#';
     $('set-sheet-link').hidden = !(c && c.sheetUrl);
     if (c && c.sheetUrl) $('set-sheet-link').href = c.sheetUrl;
-    $('set-user').textContent = c && c.user ? c.user : '-';
+    $('set-user').textContent = c && c.user ? c.user : 'non communiqué par Google';
+    $('set-role').textContent = c ? libelleRole() : '-';
+    $('set-admins').textContent = c && c.admins && c.admins.length ? c.admins.join(', ') : '-';
+    $('set-admins-input').value = c && c.admins ? c.admins.join(', ') : '';
+    $('set-app-url').value = (c && c.appUrl) || '';
+    $('set-app-url').placeholder = 'Lien disponible une fois l\'app déployée (URL en /exec)';
+    appliquerDroits();
     $('set-autoupload').checked = app.autoUpload;
     const entries = Object.entries(app.snMap || {});
     $('set-snmap').innerHTML = entries.length ? entries.sort((a, b) => a[1].localeCompare(b[1])).map(([sn, t]) => `<span class="mono">${esc(sn)} → ${esc(t)}</span>`).join(' ; ') : '<span class="attenue">Aucune association pour l\'instant.</span>';
@@ -4148,6 +4216,19 @@ async function saveRootFolder() {
     busy.start('Changement du dossier racine…');
     try { app.config = await GASBridge.call('setRootFolder', v); renderSettings(); await GASBridge.syncFromDrive(true); showToast('Dossier racine mis à jour.'); }
     catch (e) { showToast(e.message, true); } finally { busy.end(); }
+}
+async function saveAdmins() {
+    const v = $('set-admins-input').value.trim();
+    if (!v) { showToast('Indiquer au moins une adresse e-mail.', true); return; }
+    busy.start('Mise à jour des administrateurs…');
+    try { app.config = await GASBridge.call('setAdmins', v); renderSettings(); majEtatSysteme(); showToast('Administrateurs : ' + app.config.admins.join(', ')); }
+    catch (e) { showToast(e.message, true); } finally { busy.end(); }
+}
+async function copierLienApp() {
+    const v = $('set-app-url').value;
+    if (!v) { showToast('Lien indisponible : ouvrez l\'app depuis son URL de déploiement (/exec).', true); return; }
+    try { await navigator.clipboard.writeText(v); showToast('Lien de l\'app copié.'); }
+    catch (e) { $('set-app-url').select(); showToast('Copie bloquée par le navigateur : le lien est sélectionné, faites Ctrl+C.', true); }
 }
 async function initFolders() {
     busy.start('Création des dossiers machines…');
@@ -4306,7 +4387,7 @@ window.addEventListener('load', async () => {
         await GASBridge.syncFromDrive(true);
         if (!MACHINE_IDS.some(id => slotHasFiles(app.fleet[id]))) {
             switchMainTab('fleet');
-            showToast('Parc vide : importez des fichiers Trace et History pour les ranger dans Drive.');
+            showToast(droitEcriture() ? 'Parc vide : importez des fichiers Trace et History pour les ranger dans Drive.' : 'Parc vide : aucun fichier n\'a encore été déposé dans le dossier partagé.');
         } else if (MACHINE_IDS.some(id => app.fleet[id].summaryStale)) {
             switchMainTab('fleet');
         }
@@ -4577,6 +4658,8 @@ function effacerDemo() {
    Balisage : <button class="aide" type="button" data-aide="cle">?</button>
    ===================================================================== */
 const AIDE = {
+    // ---------- Accès
+    'partage': { titre: 'Plusieurs utilisateurs', texte: 'L\'app s\'exécute avec le compte Google de chaque personne : chacun ne voit que ce que Drive lui autorise. Le dossier racine du parc décide des droits. Éditeur : déposer des fichiers, enregistrer des CatchTests et les synthèses. Lecteur : consulter le parc et analyser des fichiers sur son appareil, sans rien enregistrer. La Google Sheet de synthèse, rangée dans ce dossier, suit le même partage. Les administrateurs choisissent le dossier racine et gèrent la liste des administrateurs.' },
     // ---------- Parc
     'parc': { titre: 'Synoptique du parc', texte: 'Une tuile par doseur, regroupées par zone (zone 1 : E01 à E16, zone 2 : E21 à E32). La pastille donne l\'état de la machine : Conforme, À surveiller, Critique, ou À analyser si ses fichiers n\'ont pas encore été lus. Cliquer sur une tuile ouvre son diagnostic ; une tuile en pointillés n\'a encore aucun fichier.' },
     'analyser': { titre: 'Analyser le parc', texte: '« Analyser le parc » lit seulement les machines dont les fichiers ont changé depuis la dernière fois : c\'est rapide. « Tout recalculer » relit tous les fichiers de toutes les machines : à utiliser après une mise à jour de l\'app ou en cas de doute.' },

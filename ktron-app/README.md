@@ -46,9 +46,11 @@ L'éditeur Apps Script ne contient que des fichiers `.gs` et `.html`. Seuls **2 
 3. **+ → HTML**, nommer le fichier `index`, remplacer son contenu par celui de `src/index.html`.
 4. Facultatif, recommandé au-delà de quelques centaines d'exports : **Services** (colonne de gauche) **→ +** → **Drive API** → **Ajouter**. L'indexation du parc est alors bien plus rapide ; sans ce service, l'app utilise `DriveApp` automatiquement.
 5. **Déployer → Nouveau déploiement** → type **Application Web** :
-   - *Exécuter en tant que* : **Moi** ;
-   - *Qui a accès* : **Moi uniquement**, ou **Tous les utilisateurs de \<domaine\>** sur Google Workspace si l'équipe doit l'utiliser.
-6. Autoriser les accès demandés (Google Drive, Google Sheets, adresse e-mail), puis ouvrir l'URL qui se termine par `/exec`.
+   - *Exécuter en tant que* : **Utilisateur accédant à l'application Web** ;
+   - *Qui a accès* : **Tous les utilisateurs disposant d'un compte Google** (ou **Tous les utilisateurs de \<domaine\>** sur Google Workspace).
+   Pour un usage strictement personnel : **Moi** / **Moi uniquement** fonctionne aussi.
+6. Autoriser les accès demandés (Google Drive, Google Sheets, adresse e-mail), puis ouvrir l'URL qui se termine par `/exec`. Vous devenez automatiquement **administrateur** et l'app crée le dossier `KTRON_KCM_III_Parc` dans votre Drive.
+7. Pour les collègues : voir [Plusieurs utilisateurs](#plusieurs-utilisateurs).
 
 `src/appsscript.json` est le **manifeste** du projet : ce n'est pas un fichier à ajouter (il existe déjà, caché par défaut) et il n'est **pas nécessaire** avec cette méthode, car Apps Script déduit les autorisations du code. Il ne sert qu'avec `clasp` (option B), ou si l'on veut fixer les autorisations à l'avance : **Paramètres du projet → Afficher le fichier manifeste « appsscript.json »**, puis coller son contenu.
 
@@ -84,10 +86,38 @@ clasp deploy --description "v1"
 
 Les fonctions de lecture (`getDriveFilePayload`, `getDriveFileText`, `getDriveImageDataUrl`) refusent tout fichier situé hors du dossier racine du parc.
 
-### Accès « Exécuter en tant que : Moi »
+### Plusieurs utilisateurs
 
-Tous les fichiers sont écrits dans le Drive **du compte qui déploie**, ce qui donne une base de données de parc unique et partagée. Les utilisateurs n'ont pas besoin d'accès direct au dossier Drive.
-Pour que chacun utilise son propre Drive, passer `executeAs` à `USER_ACCESSING` dans `appsscript.json` (chaque utilisateur aura alors son propre dossier racine).
+L'app s'exécute **avec le compte Google de chaque personne** : chacun ne voit et ne modifie que ce que Drive lui autorise. Il n'y a qu'**un seul parc** (dossier racine et Google Sheet communs, mémorisés dans les propriétés du script).
+
+**Partager avec un collègue (2 actions) :**
+
+1. Partager le **dossier racine** `KTRON_KCM_III_Parc` avec son compte Google :
+   - **Éditeur** : il dépose des fichiers, enregistre des CatchTests et les synthèses ;
+   - **Lecteur** : il consulte le parc et peut analyser des fichiers sur son poste, sans rien enregistrer.
+   La Google Sheet de synthèse est rangée dans ce dossier et suit le même partage.
+2. Lui envoyer le lien `/exec` (bouton **Copier le lien** dans **Google Drive, accès et partage**).
+
+À sa première ouverture, il autorise l'app une fois. Avec un compte Gmail personnel, Google affiche « Cette application n'a pas été validée » : **Paramètres avancés → Accéder à K-Tron Diag Parc**. Une app non validée est limitée à 100 utilisateurs, largement suffisant pour une équipe.
+
+**Rôles :**
+
+| Rôle | Qui | Ce qu'il peut faire |
+|---|---|---|
+| Administrateur | la personne qui ouvre l'app en premier, puis la liste qu'elle définit | tout, plus : changer le dossier racine, créer les 28 dossiers, gérer la liste des administrateurs |
+| Contributeur | compte Éditeur du dossier racine | importer dans Drive, CatchTests, rapports d'audit |
+| Lecture seule | compte Lecteur du dossier racine | consulter ; les imports sont analysés localement, sans dépôt |
+| Sans accès | dossier non partagé | message explicite avec l'administrateur à contacter |
+
+Le compte et le rôle sont affichés en bas du menu latéral. Les actions sont **aussi vérifiées côté serveur** : masquer un bouton ne suffit pas à contourner un droit.
+
+**Garde-fous :**
+
+- si le dossier racine est inaccessible pour un compte, l'app ne recrée **jamais** un autre dossier (ce qui casserait la configuration de tous) : elle explique quoi demander et à qui ;
+- l'apparence (thème, police, taille) est enregistrée **par utilisateur** ;
+- les dépôts et l'ajout de lignes dans la Sheet sont protégés par un verrou : deux collègues peuvent importer en même temps.
+
+**Variante « Exécuter en tant que : Moi »** : tous les fichiers sont écrits avec le compte qui déploie et les collègues n'ont pas besoin d'accès au dossier. Mais hors Google Workspace, Google ne communique pas l'e-mail des visiteurs : l'app ne reconnaît alors que le propriétaire (administrateur) ; les visiteurs apparaissent sans e-mail et sans rôle d'administration. À réserver à un domaine Workspace ou à un usage personnel.
 
 ---
 
@@ -217,4 +247,4 @@ NODE_PATH=$(npm root -g) node ktron-app/tests/gas-e2e.js
 NODE_PATH=$(npm root -g) node ktron-app/tests/gas-edge.js
 ```
 
-Autres suites : `gas-catchtest.js` (enregistrement des CatchTests), `api-mock-gas.js` (dépôt idempotent, contrôle d'accès), `ui-local.js`, `ui-gas.js` (scénarios d'interface, courses async), `ui-idcheck.js` (cohérence des identifiants DOM).
+Autres suites : `gas-multiuser.js` et `ui-multiuser.js` (administrateurs, lecture seule, dossier non partagé), `gas-catchtest.js` (enregistrement des CatchTests), `api-mock-gas.js` (dépôt idempotent, contrôle d'accès), `ui-local.js`, `ui-gas.js` (scénarios d'interface, courses async), `ui-idcheck.js` (cohérence des identifiants DOM).

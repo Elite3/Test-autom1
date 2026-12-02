@@ -11,6 +11,11 @@
  *  Service avancé Drive facultatif (menu Services → Drive API) : indexation plus
  *  rapide ; sans lui, repli automatique sur DriveApp.
  *
+ *  Plusieurs utilisateurs : déployer « Exécuter en tant que : utilisateur accédant »
+ *  + « Tous les utilisateurs disposant d'un compte Google ». Les droits viennent du
+ *  partage du dossier racine (Éditeur = dépôt, Lecteur = consultation). Le premier
+ *  utilisateur identifié devient administrateur (propriété ADMIN_EMAILS).
+ *
  *  Arborescence Drive gérée (créée automatiquement si absente) :
  *    <Racine> (par défaut « KTRON_KCM_III_Parc » dans Mon Drive)
  *      ├── E01 … E16 (zone 1), E21 … E32 (zone 2)  (17-20 n'existent pas)
@@ -20,7 +25,7 @@
  *      └── KTRON_Synthese_Parc    (Google Sheet : cache des analyses + audits)
  *
  *  Fonctions appelées par le front (google.script.run) :
- *    getAppConfig, setRootFolder, initFleetFolders,
+ *    getAppConfig, setRootFolder, initFleetFolders, setAdmins, resetRootFolder,
  *    getFleetIndexFromDrive, getDriveFileText, getDriveFilePayload,
  *    getDriveImageDataUrl, uploadFileToTube, setSnMapping,
  *    saveFileSummaries, saveTubeSummary, saveAuditReportToDrive,
@@ -40,7 +45,8 @@ var APP = {
   MAX_CELL_CHARS: 49000,             // limite Google Sheets : 50 000 caractères / cellule
   PROP_ROOT: 'ROOT_FOLDER_ID',
   PROP_SHEET: 'SHEET_ID',
-  PROP_SNMAP: 'SN_MAP'
+  PROP_SNMAP: 'SN_MAP',
+  PROP_ADMINS: 'ADMIN_EMAILS'      // administrateurs de l'app (e-mails séparés par des virgules)
 };
 
 var TEXT_EXT = /\.(txt|tsv|csv|log)$/i;
@@ -88,49 +94,141 @@ function extractDriveId_(idOrUrl) {
   return m ? m[1] : null;
 }
 
-/** Dossier racine du parc : propriété ROOT_FOLDER_ID, sinon recherche/creation dans Mon Drive. */
+/**
+ * Dossier racine du parc (propriété ROOT_FOLDER_ID, commune à tous les utilisateurs).
+ * Plusieurs utilisateurs : si le dossier est configuré mais inaccessible pour l'utilisateur courant
+ * (pas partagé avec lui, ou supprimé), on lève une erreur explicite ; on ne recrée JAMAIS en silence
+ * un autre dossier, ce qui casserait la configuration de tous. La création n'a lieu qu'au tout premier
+ * lancement (aucun dossier configuré), par un administrateur.
+ */
 function getRootFolder_() {
   var p = props_();
   var id = p.getProperty(APP.PROP_ROOT);
   if (id) {
-    try {
-      var f = DriveApp.getFolderById(id);
-      if (!f.isTrashed()) return f;
-    } catch (e) { /* dossier supprimé ou inaccessible : on recrée */ }
+    var f = null;
+    try { f = DriveApp.getFolderById(id); } catch (e) { f = null; }
+    if (f && !f.isTrashed()) return f;
+    throw new Error(messageAcces_());
   }
+  if (!isAdmin_()) throw new Error('Le dossier du parc n\'est pas encore configuré : un administrateur de l\'app doit l\'ouvrir une première fois.');
   var it = DriveApp.getRootFolder().getFoldersByName(APP.ROOT_NAME);
   var folder = it.hasNext() ? it.next() : DriveApp.getRootFolder().createFolder(APP.ROOT_NAME);
   p.setProperty(APP.PROP_ROOT, folder.getId());
   return folder;
 }
 
+function messageAcces_() {
+  var u = activeUser_();
+  var a = admins_();
+  return 'Le dossier Google Drive du parc n\'est pas accessible' + (u ? ' avec le compte ' + u : '') +
+    ' : il n\'a pas été partagé avec ce compte, ou il a été supprimé. Demandez l\'accès' +
+    (a.length ? ' à ' + a.join(', ') : ' à l\'administrateur de l\'app') + ' (partage du dossier en Éditeur pour déposer, en Lecteur pour consulter).';
+}
+
+// ---------------------------------------------------------------------
+// Utilisateurs : identité, administrateurs, droits sur le dossier du parc
+// ---------------------------------------------------------------------
+/**
+ * E-mail de l'utilisateur qui utilise l'app. Disponible quand l'app s'exécute « en tant qu'utilisateur
+ * qui accède » ; vide pour un autre compte quand elle s'exécute « en tant que moi » hors Google Workspace.
+ * Volontairement sans repli sur le compte d'exécution : sinon tout visiteur passerait pour le propriétaire.
+ */
+function activeUser_() {
+  try { return String(Session.getActiveUser().getEmail() || '').trim().toLowerCase(); } catch (e) { return ''; }
+}
+
+function admins_() {
+  return String(props_().getProperty(APP.PROP_ADMINS) || '').split(',')
+    .map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean);
+}
+
+/** Le premier utilisateur identifié devient administrateur (en pratique : la personne qui déploie). */
+function isAdmin_() {
+  var u = activeUser_();
+  if (!u) return false;
+  var a = admins_();
+  if (!a.length) {
+    var lock = LockService.getScriptLock();
+    lock.waitLock(30000);
+    try {
+      a = admins_();
+      if (!a.length) { props_().setProperty(APP.PROP_ADMINS, u); return true; }
+    } finally { lock.releaseLock(); }
+  }
+  return a.indexOf(u) >= 0;
+}
+
+function assertAdmin_() {
+  if (!isAdmin_()) throw new Error('Action réservée aux administrateurs de l\'app' + (admins_().length ? ' (' + admins_().join(', ') + ')' : '') + '.');
+}
+
+/** Peut-on déposer dans le dossier du parc ? Service avancé Drive si présent (exact), sinon partage déclaré. */
+function peutEcrire_(folder) {
+  if (hasAdvancedDrive_()) {
+    try {
+      var r = Drive.Files.get(folder.getId(), { fields: 'capabilities(canAddChildren)', supportsAllDrives: true });
+      if (r && r.capabilities) return !!r.capabilities.canAddChildren;
+    } catch (e) { /* repli ci-dessous */ }
+  }
+  var u = activeUser_();
+  if (!u) return true; // exécution en tant que propriétaire : l'app écrit avec ses droits
+  try {
+    var acc = String(folder.getAccess(u));
+    if (/VIEW|COMMENT/.test(acc)) return false;
+  } catch (e) { /* inconnu : on laisse Drive trancher au moment de l'écriture */ }
+  return true;
+}
+
+/** Remplace la liste des administrateurs (au moins un ; l'administrateur courant ne peut pas s'en retirer seul). */
+function setAdmins(liste) {
+  assertAdmin_();
+  var a = (Array.isArray(liste) ? liste : String(liste || '').split(/[,;\s]+/))
+    .map(function (x) { return String(x).trim().toLowerCase(); })
+    .filter(function (x) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x); });
+  var u = activeUser_();
+  if (u && a.indexOf(u) < 0) a.unshift(u);
+  a = a.filter(function (x, i) { return a.indexOf(x) === i; }).slice(0, 20);
+  props_().setProperty(APP.PROP_ADMINS, a.join(','));
+  return getAppConfig();
+}
+
+/** Un administrateur repart d'un nouveau dossier racine (ancien dossier supprimé ou perdu). */
+function resetRootFolder() {
+  assertAdmin_();
+  props_().deleteProperty(APP.PROP_ROOT);
+  props_().deleteProperty(APP.PROP_SHEET);
+  return getAppConfig();
+}
+
 function getSnMap_() {
   try { return JSON.parse(props_().getProperty(APP.PROP_SNMAP) || '{}'); } catch (e) { return {}; }
 }
 
-/** E-mail de l'utilisateur ; repli sur le compte d'exécution (web app « exécuter en tant que moi »). */
-function currentUser_() {
-  var u = '';
-  try { u = Session.getActiveUser().getEmail(); } catch (e) { u = ''; }
-  if (!u) { try { u = Session.getEffectiveUser().getEmail(); } catch (e) { u = ''; } }
-  return u;
-}
+/** E-mail affiché dans les audits et CatchTests (vide si Google ne le communique pas). */
+function currentUser_() { return activeUser_(); }
 
+/**
+ * Configuration et droits de l'utilisateur courant. Ne lève pas d'erreur : un accès manquant est
+ * décrit dans erreurAcces pour que la page l'explique (au lieu d'un échec muet).
+ */
 function getAppConfig() {
-  var root = getRootFolder_();
+  var user = activeUser_();
+  var admin = isAdmin_();
+  var cfg = { user: user, admin: admin, admins: admins_(), snMap: getSnMap_(), tubes: allTubeIds_(),
+    rootId: null, rootName: null, rootUrl: null, sheetUrl: null, ecriture: false, erreurAcces: null, appUrl: null };
+  try { cfg.appUrl = ScriptApp.getService().getUrl(); } catch (e) { cfg.appUrl = null; }
+  var root;
+  try { root = getRootFolder_(); } catch (e) { cfg.erreurAcces = e.message; return cfg; }
+  cfg.rootId = root.getId(); cfg.rootName = root.getName(); cfg.rootUrl = root.getUrl();
+  cfg.ecriture = peutEcrire_(root);
   var sheetId = props_().getProperty(APP.PROP_SHEET);
-  var sheetUrl = null;
-  if (sheetId) { try { sheetUrl = SpreadsheetApp.openById(sheetId).getUrl(); } catch (e) { sheetUrl = null; } }
-  var user = '';
-  user = currentUser_();
-  return {
-    rootId: root.getId(), rootName: root.getName(), rootUrl: root.getUrl(),
-    sheetUrl: sheetUrl, user: user, snMap: getSnMap_(), tubes: allTubeIds_()
-  };
+  if (sheetId) { try { cfg.sheetUrl = SpreadsheetApp.openById(sheetId).getUrl(); } catch (e) { cfg.sheetUrl = null; } }
+  return cfg;
 }
 
 /** Change le dossier racine (ID ou URL Drive). */
 function setRootFolder(idOrUrl) {
+  assertAdmin_();
   var id = extractDriveId_(idOrUrl);
   if (!id) throw new Error('ID ou URL de dossier Drive invalide.');
   var f = DriveApp.getFolderById(id); // lève une erreur si inaccessible
@@ -161,6 +259,7 @@ function getOrCreateTubeFolder_(tubeId) {
 
 /** Crée les 28 dossiers machines manquants (zone 1 : E01-E16, zone 2 : E21-E32). */
 function initFleetFolders() {
+  assertAdmin_();
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
@@ -270,6 +369,8 @@ function scanFolder_(folderId, prefix, depth, bucket, folderKind) {
  * Les captures ne sont PAS encodées en base64 ici (chargement lazy via getDriveImageDataUrl).
  */
 function getFleetIndexFromDrive() {
+  var cfg = getAppConfig();
+  if (cfg.erreurAcces) return { _config: cfg, _cache: { files: {}, tubes: {} }, _catchTests: {} };
   var root = getRootFolder_();
   var map = mapTubeFolders_(root);
   var out = {};
@@ -285,7 +386,7 @@ function getFleetIndexFromDrive() {
     }
     out[id] = bucket;
   });
-  out._config = getAppConfig();
+  out._config = cfg;
   out._cache = readCache_(known);
   out._catchTests = readCatchTests_();
   return out;
@@ -500,10 +601,20 @@ function getSheet_() {
   var p = props_();
   var id = p.getProperty(APP.PROP_SHEET);
   var ss = null;
-  if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; } }
+  if (id) {
+    try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; }
+    if (!ss) throw new Error('La Google Sheet de synthèse n\'est pas accessible avec ce compte : elle doit être dans le dossier du parc partagé (ou partagée en Éditeur).');
+  }
   if (!ss) {
+    var root = getRootFolder_();
     ss = SpreadsheetApp.create(APP.SHEET_NAME);
-    try { DriveApp.getFileById(ss.getId()).moveTo(getRootFolder_()); } catch (e) { /* reste dans Mon Drive */ }
+    // La Sheet doit être dans le dossier du parc pour hériter de son partage : sinon on l'annule
+    // (compte en lecture seule) plutôt que de pointer tout le monde vers une Sheet privée.
+    try { DriveApp.getFileById(ss.getId()).moveTo(root); }
+    catch (e) {
+      try { DriveApp.getFileById(ss.getId()).setTrashed(true); } catch (e2) { /* ignoré */ }
+      throw new Error('Impossible de créer la Google Sheet de synthèse dans le dossier du parc : ce compte n\'a pas le droit d\'y écrire (partage en Éditeur nécessaire).');
+    }
     p.setProperty(APP.PROP_SHEET, ss.getId());
   }
   Object.keys(SHEETS).forEach(function (k) {
