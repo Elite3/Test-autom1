@@ -374,6 +374,7 @@ function createDocs(drive) {
   class Body { constructor() { this.items = [new Par('')]; }
     setMarginTop() { return this; } setMarginBottom() { return this; } setMarginLeft() { return this; } setMarginRight() { return this; }
     getParagraphs() { return this.items.filter(i => i instanceof Par); }
+    clear() { this.items = [new Par('')]; return this; }
     appendParagraph(t) { const p = new Par(t); this.items.push(p); return p; }
     appendListItem(t) { const p = new Par(t, 'li'); this.items.push(p); return p; }
     appendTable(rows) { const tb = new Table(rows); this.items.push(tb); return tb; }

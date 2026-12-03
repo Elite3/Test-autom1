@@ -44,6 +44,8 @@
     <p class="etiquette">Parc</p>
     <div class="nav">
       <a href="#parc" data-vue="fleet" id="mtab-fleet"><svg class="ico" aria-hidden="true"><use href="#i-parc"/></svg>Synoptique<span class="compte" id="badge-fleet-count" title="Machines avec fichiers">0/28</span></a>
+      <a href="#parc" id="nav-synthese" onclick="ouvrirRapport('PARC'); return false;"><svg class="ico" aria-hidden="true"><use href="#i-rapport"/></svg>Synthèse du parc</a>
+      <a href="#parc" id="nav-seuils" onclick="ouvrirSeuils(); return false;"><svg class="ico" aria-hidden="true"><use href="#i-reglage"/></svg>Seuils du site</a>
     </div>
     <p class="etiquette">Machine <span class="mono" id="nav-machine">E01</span></p>
     <div class="nav">
@@ -96,6 +98,8 @@
             <p class="resume" id="fleet-resume">Aucune machine n'a encore de fichiers.</p>
           </div>
           <div class="outils">
+            <button class="btn" type="button" id="btn-synthese-parc" onclick="ouvrirRapport('PARC')" title="Un document pour tout le parc : priorités, métrologie, plan d'intervention, réglages différents…">Synthèse du parc</button>
+            <button class="btn" type="button" onclick="ouvrirSeuils()">Seuils du site</button>
             <button class="btn" type="button" onclick="analyzeFleet(true)" title="Relit tous les fichiers de toutes les machines">Tout recalculer</button>
             <button class="btn prim" type="button" id="btn-analyze-fleet" onclick="analyzeFleet(false)">Analyser le parc</button><button class="aide" type="button" data-aide="analyser">?</button>
           </div>
@@ -110,7 +114,6 @@
             <span class="attenue" id="fleet-loaded-badge">Aucune machine avec fichiers</span>
             <button class="btn petit" type="button" data-admin-only hidden onclick="initFolders()">Créer les 28 dossiers Drive</button>
             <button class="btn petit" type="button" id="btn-comparer" onclick="ouvrirComparaison()">Comparer deux K-Tron</button>
-            <button class="btn petit" type="button" id="btn-seuils" onclick="ouvrirSeuils()">Seuils du site</button>
             <button class="btn petit" type="button" onclick="document.getElementById('input-folder').click()">Importer un dossier</button>
             <button class="btn petit discret" type="button" onclick="downloadFolderTemplateZip()">Modèle d'arborescence (ZIP)</button>
             <button class="btn petit" type="button" id="btn-liens-kcm" onclick="ouvrirLiensKcm()">Interfaces web des KCM</button>
@@ -545,7 +548,7 @@
 <!-- Tiroir : rapport d'audit -->
 <aside class="tiroir" id="rapport-modal" aria-labelledby="t-rapport" tabindex="-1" hidden>
   <header><h2 id="t-rapport" class="titre-aide">Rapport d'audit<button class="aide" type="button" data-aide="rapport">?</button></h2><button class="btn discret" type="button" onclick="fermerTiroir('rapport-modal')">Fermer</button></header>
-  <p class="attenue">Synthèse, constats, plan d'action, fiche de vie, indicateurs comparés au parc, CatchTests et configuration Modbus de la machine.</p>
+  <p class="attenue" id="rapport-intro">Synthèse, constats, plan d'action, fiche de vie, indicateurs comparés au parc, CatchTests et configuration Modbus de la machine.</p>
   <label class="champ">Machine <select id="rapport-machine"></select></label>
   <fieldset class="choix-format"><legend>Format</legend>
     <label class="case"><input type="radio" name="rapport-format" value="html" checked> Rapport interactif (HTML) : navigation par section et visite guidée, s'ouvre sans connexion</label>
@@ -555,11 +558,15 @@
     <label class="case"><input type="radio" name="rapport-format" value="json"> Données brutes (JSON)</label>
   </fieldset>
   <p class="attenue" id="rapport-dest"></p>
-  <div class="rang"><button class="btn prim" type="button" id="btn-rapport" onclick="genererRapports()">Générer</button></div>
+  <div class="rang"><button class="btn prim" type="button" id="btn-rapport" onclick="genererRapports()">Générer</button><button class="btn discret" type="button" data-gas-only hidden onclick="testerGoogleDocs()">Tester Google Docs</button></div>
   <ul class="liste-resultats" id="rapport-resultats"></ul>
 </aside>
 
 <!-- Tiroir : comparaison de deux machines -->
+<aside class="tiroir large" id="ecarts-reglages-modal" aria-labelledby="t-ecarts-reglages" tabindex="-1" hidden>
+  <header><h2 id="t-ecarts-reglages" class="titre-aide">Réglages KCM différents du parc<button class="aide" type="button" data-aide="ecarts-reglages">?</button></h2><button class="btn discret" type="button" onclick="fermerTiroir('ecarts-reglages-modal')">Fermer</button></header>
+  <div id="ecarts-reglages-corps"></div>
+</aside>
 <aside class="tiroir" id="seuils-modal" aria-labelledby="t-seuils" tabindex="-1" hidden>
   <header><h2 id="t-seuils" class="titre-aide">Seuils du site<button class="aide" type="button" data-aide="seuils">?</button></h2><button class="btn discret" type="button" onclick="fermerTiroir('seuils-modal')">Fermer</button></header>
   <p class="attenue" id="seuils-info"></p>

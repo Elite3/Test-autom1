@@ -232,6 +232,29 @@ function getAppConfig() {
   return cfg;
 }
 
+/**
+ * Test de Google Docs pour l'utilisateur connecté : crée puis met à la corbeille un document vide.
+ * Renvoie le message exact de Google en cas de refus (droit non accordé, service désactivé par l'administrateur…).
+ */
+function testerGoogleDocs() {
+  var etape = 'création';
+  try {
+    var d = DocumentApp.create('Test K-Tron Diag (à supprimer)');
+    etape = 'écriture';
+    d.getBody().appendParagraph('test'); d.saveAndClose();
+    etape = 'suppression';
+    DriveApp.getFileById(d.getId()).setTrashed(true);
+    return { ok: true };
+  } catch (e) {
+    var msg = String(e && e.message || e);
+    var conseil = /autoris|permission|scope|authori/i.test(msg)
+      ? 'Droit Google Docs non accordé à ce compte : dans l\'éditeur Apps Script, vérifiez que appsscript.json (Paramètres du projet > Afficher le fichier manifeste) contient bien le scope documents, exécutez une fonction pour accepter les autorisations, puis Déployer > Gérer les déploiements > Modifier > Nouvelle version. Si le message persiste, révoquez l\'accès de l\'app (myaccount.google.com > Sécurité > Applications tierces) et rouvrez-la.'
+      : /disabled|désactiv|admin|domain|policy/i.test(msg) ? 'Google Docs semble bloqué par l\'administrateur Google Workspace pour ce compte ou cette app : à voir avec le service informatique.'
+      : 'Erreur à l\'étape « ' + etape + ' ». Utilisez les formats HTML et PDF en attendant.';
+    return { ok: false, etape: etape, detail: msg.slice(0, 500), conseil: conseil };
+  }
+}
+
 /** Seuils du site (valeurs modifiées par rapport aux valeurs par défaut de l'app). */
 function getSeuils_() {
   try { var o = JSON.parse(props_().getProperty(APP.PROP_SEUILS) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; }
@@ -961,8 +984,8 @@ function dossierSynthese_() {
 function rapportMarkdown_(m) {
   var md = function (v) { return texteRapport_(v).replace(/\r?\n/g, ' '); };
   var cel = function (v) { return md(v).replace(/\|/g, '\\|'); };
-  var L = ['', '---', '', '## Rapport du ' + m.date + ' à ' + m.heure + ' : ' + md(m.etatLibelle || m.etat || '') + (m.score != null ? ' (score de priorité ' + m.score + ')' : ''), '',
-    '- Machine : ' + md(m.machine) + ' (zone ' + md(m.zone || '-') + ')', '- Auteur : ' + md(m.auteur || '-'), '- Constats : ' + md(m.resume || '-'), ''];
+  var L = ['', '---', '', '## ' + (m.parc ? 'Synthèse du parc du ' : 'Rapport du ') + m.date + ' à ' + m.heure + ' : ' + md(m.etatLibelle || m.etat || '') + (m.score != null ? ' (score de priorité ' + m.score + ')' : ''), '',
+    m.parc ? '- Périmètre : tout le parc' : '- Machine : ' + md(m.machine) + ' (zone ' + md(m.zone || '-') + ')', '- Auteur : ' + md(m.auteur || '-'), '- Constats : ' + md(m.resume || '-'), ''];
   (m.sections || []).forEach(function (s) {
     L.push('### ' + md(s.titre), '');
     (s.blocs || []).forEach(function (b) {
@@ -986,7 +1009,8 @@ function ajouterSyntheseTexte_(syn, id, m) {
     while (it.hasNext()) { var x = it.next(); if (!x.isTrashed()) { f = x; break; } }
     var bloc = rapportMarkdown_(m);
     if (f) f.setContent(f.getBlob().getDataAsString('UTF-8') + '\n' + bloc);
-    else f = syn.createFile(nom, '# Synthèse de vie de la machine ' + id + '\n\nDoseur K-Tron KCM-III. Rapports d\'audit successifs, du plus ancien au plus récent (voir LISEZ-MOI_IA.md).\n' + bloc, 'text/markdown');
+    else f = syn.createFile(nom, (id === 'Parc' ? '# Synthèse du parc K-Tron\n\nSynthèses successives de tout le parc, de la plus ancienne à la plus récente (voir LISEZ-MOI_IA.md).\n'
+      : '# Synthèse de vie de la machine ' + id + '\n\nDoseur K-Tron KCM-III. Rapports d\'audit successifs, du plus ancien au plus récent (voir LISEZ-MOI_IA.md).\n') + bloc, 'text/markdown');
     return f.getUrl();
   } catch (e) { return ''; }
 }
@@ -997,6 +1021,7 @@ var LISEZ_MOI_IA_ = [
   '',
   '## Contenu',
   '- `Synthese_<machine>` (Google Doc) et `Synthese_<machine>.md` (même contenu en texte) : un rapport d\'audit ajouté à la suite à chaque génération, du plus ancien au plus récent. Comparer les rapports successifs pour voir ce qui s\'améliore ou se dégrade.',
+  '- `Synthese_Parc` (Google Doc, état actuel) et `Synthese_Parc.md` (synthèses successives) : tout le parc dans un document. Classement des priorités, priorités métrologie, plan d\'intervention global, constats par occurrence, dosage, remplissages, détecteurs balance D1 à D5, dérives, perturbations, alarmes, réglages KCM différents du parc (machine déréglée), écarts à la médiane, couverture des données, seuils. Commencer par ce document, puis ouvrir les synthèses des machines prioritaires.',
   '- Chaque rapport : synthèse (état, période, temps de marche), constats classés, plan d\'action, indicateurs de dosage, balance, remplissages, History (alarmes, calibrations, tares), réglages du doseur, configuration Modbus, fiche de vie.',
   '',
   '## Lecture',
@@ -1051,13 +1076,13 @@ function noterSuiviMachine_(dossier, id, modele, format, url) {
 function texteRapport_(v) { return String(v == null ? '' : v).slice(0, 5000); }
 function verifierModeleRapport_(m) {
   if (!m || typeof m !== 'object' || !Array.isArray(m.sections)) throw new Error('Rapport invalide.');
-  var id = assertTube_(m.machine);
+  var id = m.machine === 'PARC' ? 'PARC' : assertTube_(m.machine); // PARC : synthèse de tout le parc
   if (m.sections.length > 30) throw new Error('Rapport trop long.');
   return id;
 }
 function nomRapport_(m, id) {
   var stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmm');
-  return 'Audit_KTron_' + id + '_' + stamp;
+  return (id === 'PARC' ? 'Synthese_Parc_KTron_' : 'Audit_KTron_' + id + '_') + stamp;
 }
 
 /**
@@ -1068,7 +1093,8 @@ function nomRapport_(m, id) {
  */
 function genererRapportAudit(modele, format, html) {
   var id = verifierModeleRapport_(modele);
-  var dossier = dossierAudit_(id);
+  var parc = id === 'PARC';
+  var dossier = parc ? dossierSynthese_() : dossierAudit_(id); // synthèse du parc : à la racine, dans « Synthèse machines »
   var nom = nomRapport_(modele, id);
   try { var qui = currentUser_(); if (qui) modele.auteur = qui; } catch (e) { /* anonyme */ }
   var url, fichier;
@@ -1083,16 +1109,19 @@ function genererRapportAudit(modele, format, html) {
     url = fichier.getUrl(); nom += '.pdf';
   } else if (format === 'doc') {
     // Google Doc : un seul document par machine dans « Synthèse machines » (racine du parc), chaque rapport ajouté à la suite
-    var syn = dossierSynthese_(), nomDoc = 'Synthese_' + id, itd = syn.getFilesByName(nomDoc), doc, ajout = false;
+    // Synthèse du parc : un seul document « Synthese_Parc », réécrit à chaque génération (état actuel du parc) ;
+    // l'historique des synthèses successives reste dans Synthese_Parc.md et les copies HTML / PDF.
+    var syn = dossierSynthese_(), nomDoc = parc ? 'Synthese_Parc' : 'Synthese_' + id, itd = syn.getFilesByName(nomDoc), doc, ajout = false;
     try {
       while (itd.hasNext()) { var fd = itd.next(); if (!fd.isTrashed()) { doc = DocumentApp.openById(fd.getId()); ajout = true; break; } }
       if (!doc) { doc = DocumentApp.create(nomDoc); DriveApp.getFileById(doc.getId()).moveTo(syn); }
     } catch (e) { throw new Error('Création du Google Doc refusée : ajoutez l\'autorisation Google Docs (fichier appsscript.json, scope documents) puis redéployez. Détail : ' + e.message); }
+    if (parc && ajout) { doc.getBody().clear(); ajout = false; }
     remplirDocRapport_(doc, modele, ajout);
     doc.saveAndClose();
     fichier = DriveApp.getFileById(doc.getId());
     url = doc.getUrl(); nom = nomDoc;
-    var texteIa = ajouterSyntheseTexte_(syn, id, modele);
+    var texteIa = ajouterSyntheseTexte_(syn, parc ? 'Parc' : id, modele);
   } else if (format === 'sheet') {
     var ss = SpreadsheetApp.create(nom);
     remplirSheetRapport_(ss, modele);
@@ -1109,7 +1138,7 @@ function genererRapportAudit(modele, format, html) {
         currentUser_(), id, String(format).toUpperCase(), url
       ]);
     } catch (e) { /* journal facultatif */ }
-    suivi = noterSuiviMachine_(dossier, id, modele, format, url); // sous verrou : un seul fichier de suivi même si deux rapports partent ensemble
+    suivi = noterSuiviMachine_(dossier, parc ? 'Parc' : id, modele, format, url); // sous verrou : un seul fichier de suivi même si deux rapports partent ensemble
   } finally { lock.releaseLock(); }
   var res = { url: url, name: nom, format: format, machine: id, suivi: suivi, dossier: dossier.getUrl() };
   if (format === 'doc') { res.dossier = dossierSynthese_().getUrl(); res.texteIa = texteIa || ''; }
@@ -1124,8 +1153,9 @@ function remplirDocRapport_(doc, m, ajout) {
   var body = doc.getBody();
   if (!ajout) {
     body.setMarginTop(42).setMarginBottom(42).setMarginLeft(48).setMarginRight(48);
-    body.getParagraphs()[0].setText(texteRapport_('Synthèse de vie ' + m.machine)).setHeading(DocumentApp.ParagraphHeading.TITLE);
-    body.appendParagraph(texteRapport_(m.sousTitre + '. Un rapport d\'audit est ajouté à la fin de ce document à chaque génération : du plus ancien au plus récent.'));
+    body.getParagraphs()[0].setText(texteRapport_(m.titreDoc || ('Synthèse de vie ' + m.machine))).setHeading(DocumentApp.ParagraphHeading.TITLE);
+    body.appendParagraph(texteRapport_(m.parc ? m.sousTitre + '. Document réécrit à chaque génération : état actuel du parc. Les synthèses précédentes restent dans Synthese_Parc.md et les copies HTML / PDF de ce dossier.'
+      : m.sousTitre + '. Un rapport d\'audit est ajouté à la fin de ce document à chaque génération : du plus ancien au plus récent.'));
   } else body.appendPageBreak();
   body.appendParagraph(texteRapport_('Rapport du ' + m.date + ' à ' + m.heure + ' : ' + (m.etatLibelle || m.etat || '') + (m.score != null ? ', score ' + m.score : ''))).setHeading(DocumentApp.ParagraphHeading.HEADING1);
   body.appendParagraph(texteRapport_(m.titre + ' - édité le ' + m.date + ' à ' + m.heure + (m.auteur ? ' par ' + m.auteur : ''))).setHeading(DocumentApp.ParagraphHeading.SUBTITLE);
@@ -1162,8 +1192,9 @@ function remplirDocRapport_(doc, m, ajout) {
 
 function remplirSheetRapport_(ss, m) {
   var sh = ss.getSheets()[0];
-  sh.setName('Rapport ' + m.machine);
+  sh.setName(m.parc ? 'Synthèse du parc' : 'Rapport ' + m.machine);
   var L = 5, rows = [], fmt = [];
+  m.sections.forEach(function (s) { (s.blocs || []).forEach(function (b) { if (b.t === 'table') L = Math.max(L, b.entetes.length); }); }); // synthèse du parc : jusqu'à 10 colonnes
   var push = function (vals, style) {
     var r = [];
     for (var i = 0; i < L; i++) { var v = i < vals.length ? texteRapport_(vals[i]) : ''; r.push(/^[=+@]/.test(v) ? "'" + v : v); }
@@ -1199,7 +1230,8 @@ function remplirSheetRapport_(ss, m) {
     else if (f === 'cle') sh.getRange(r + 1, 1).setFontWeight('bold');
     else if (f.indexOf('ton:') === 0) ligne.setBackground(RAPPORT_TONS_[f.slice(4)]);
   }
-  sh.setColumnWidth(1, 200); sh.setColumnWidth(2, 260); sh.setColumnWidth(3, 300); sh.setColumnWidth(4, 130); sh.setColumnWidth(5, 130);
+  sh.setColumnWidth(1, 200); sh.setColumnWidth(2, 260); sh.setColumnWidth(3, 300);
+  for (var c = 4; c <= L; c++) sh.setColumnWidth(c, 130);
   sh.setFrozenRows(2);
 }
 

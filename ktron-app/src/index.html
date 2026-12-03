@@ -590,6 +590,8 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
     <p class="etiquette">Parc</p>
     <div class="nav">
       <a href="#parc" data-vue="fleet" id="mtab-fleet"><svg class="ico" aria-hidden="true"><use href="#i-parc"/></svg>Synoptique<span class="compte" id="badge-fleet-count" title="Machines avec fichiers">0/28</span></a>
+      <a href="#parc" id="nav-synthese" onclick="ouvrirRapport('PARC'); return false;"><svg class="ico" aria-hidden="true"><use href="#i-rapport"/></svg>Synthèse du parc</a>
+      <a href="#parc" id="nav-seuils" onclick="ouvrirSeuils(); return false;"><svg class="ico" aria-hidden="true"><use href="#i-reglage"/></svg>Seuils du site</a>
     </div>
     <p class="etiquette">Machine <span class="mono" id="nav-machine">E01</span></p>
     <div class="nav">
@@ -642,6 +644,8 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             <p class="resume" id="fleet-resume">Aucune machine n'a encore de fichiers.</p>
           </div>
           <div class="outils">
+            <button class="btn" type="button" id="btn-synthese-parc" onclick="ouvrirRapport('PARC')" title="Un document pour tout le parc : priorités, métrologie, plan d'intervention, réglages différents…">Synthèse du parc</button>
+            <button class="btn" type="button" onclick="ouvrirSeuils()">Seuils du site</button>
             <button class="btn" type="button" onclick="analyzeFleet(true)" title="Relit tous les fichiers de toutes les machines">Tout recalculer</button>
             <button class="btn prim" type="button" id="btn-analyze-fleet" onclick="analyzeFleet(false)">Analyser le parc</button><button class="aide" type="button" data-aide="analyser">?</button>
           </div>
@@ -656,7 +660,6 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             <span class="attenue" id="fleet-loaded-badge">Aucune machine avec fichiers</span>
             <button class="btn petit" type="button" data-admin-only hidden onclick="initFolders()">Créer les 28 dossiers Drive</button>
             <button class="btn petit" type="button" id="btn-comparer" onclick="ouvrirComparaison()">Comparer deux K-Tron</button>
-            <button class="btn petit" type="button" id="btn-seuils" onclick="ouvrirSeuils()">Seuils du site</button>
             <button class="btn petit" type="button" onclick="document.getElementById('input-folder').click()">Importer un dossier</button>
             <button class="btn petit discret" type="button" onclick="downloadFolderTemplateZip()">Modèle d'arborescence (ZIP)</button>
             <button class="btn petit" type="button" id="btn-liens-kcm" onclick="ouvrirLiensKcm()">Interfaces web des KCM</button>
@@ -1091,7 +1094,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 <!-- Tiroir : rapport d'audit -->
 <aside class="tiroir" id="rapport-modal" aria-labelledby="t-rapport" tabindex="-1" hidden>
   <header><h2 id="t-rapport" class="titre-aide">Rapport d'audit<button class="aide" type="button" data-aide="rapport">?</button></h2><button class="btn discret" type="button" onclick="fermerTiroir('rapport-modal')">Fermer</button></header>
-  <p class="attenue">Synthèse, constats, plan d'action, fiche de vie, indicateurs comparés au parc, CatchTests et configuration Modbus de la machine.</p>
+  <p class="attenue" id="rapport-intro">Synthèse, constats, plan d'action, fiche de vie, indicateurs comparés au parc, CatchTests et configuration Modbus de la machine.</p>
   <label class="champ">Machine <select id="rapport-machine"></select></label>
   <fieldset class="choix-format"><legend>Format</legend>
     <label class="case"><input type="radio" name="rapport-format" value="html" checked> Rapport interactif (HTML) : navigation par section et visite guidée, s'ouvre sans connexion</label>
@@ -1101,11 +1104,15 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
     <label class="case"><input type="radio" name="rapport-format" value="json"> Données brutes (JSON)</label>
   </fieldset>
   <p class="attenue" id="rapport-dest"></p>
-  <div class="rang"><button class="btn prim" type="button" id="btn-rapport" onclick="genererRapports()">Générer</button></div>
+  <div class="rang"><button class="btn prim" type="button" id="btn-rapport" onclick="genererRapports()">Générer</button><button class="btn discret" type="button" data-gas-only hidden onclick="testerGoogleDocs()">Tester Google Docs</button></div>
   <ul class="liste-resultats" id="rapport-resultats"></ul>
 </aside>
 
 <!-- Tiroir : comparaison de deux machines -->
+<aside class="tiroir large" id="ecarts-reglages-modal" aria-labelledby="t-ecarts-reglages" tabindex="-1" hidden>
+  <header><h2 id="t-ecarts-reglages" class="titre-aide">Réglages KCM différents du parc<button class="aide" type="button" data-aide="ecarts-reglages">?</button></h2><button class="btn discret" type="button" onclick="fermerTiroir('ecarts-reglages-modal')">Fermer</button></header>
+  <div id="ecarts-reglages-corps"></div>
+</aside>
 <aside class="tiroir" id="seuils-modal" aria-labelledby="t-seuils" tabindex="-1" hidden>
   <header><h2 id="t-seuils" class="titre-aide">Seuils du site<button class="aide" type="button" data-aide="seuils">?</button></h2><button class="btn discret" type="button" onclick="fermerTiroir('seuils-modal')">Fermer</button></header>
   <p class="attenue" id="seuils-info"></p>
@@ -1988,6 +1995,52 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         return { n: ids.length, ipDoublons: dbl('IP'), nomDoublons: dbl('FeederName') };
     }
 
+    /**
+     * Réglages KCM qui s'écartent de la valeur commune du parc (machine « déréglée »).
+     * Pour chaque paramètre présent sur au moins 3 machines, la valeur majoritaire (plus de la moitié des machines)
+     * est la référence du parc ; les machines qui en diffèrent sont listées. Un paramètre sans valeur majoritaire
+     * (tare, span, IFF : propres à chaque doseur) n'est pas jugé. Les tableaux sont comparés case par case.
+     * regs = { E01: parseReglages, ... }
+     * @returns { n, compares, standards, specifiques, ecarts: [{cle, libelle, groupe, important, unite, majorite, nMaj, n, machines:[{id, valeur}]}],
+     *            parMachine: { E05: [{cle, libelle, valeur, majorite, important}] } }
+     */
+    const REGLAGES_UNIQUES = { FeederName: 1, FeederAddress: 1, IP: 1, HostIP: 1, SerialNumber: 1, SerNo: 1, MAC: 1 };
+    function ecartsReglagesParc(regs) {
+        const ids = Object.keys(regs || {}).filter(id => regs[id] && regs[id].valeurs).sort();
+        const out = { n: ids.length, compares: 0, standards: 0, specifiques: 0, ecarts: [], parMachine: {} };
+        if (ids.length < 3) return out;
+        const plat = {}; // 'Cle' ou 'Cle[i]' -> { cle, i, vals: {id: valeur} }
+        ids.forEach(id => Object.keys(regs[id].valeurs).forEach(k => {
+            if (REGLAGES_UNIQUES[k]) return;
+            const v = regs[id].valeurs[k];
+            (Array.isArray(v) ? v : [v]).forEach((x, i) => {
+                const c = Array.isArray(v) ? `${k}[${i}]` : k;
+                (plat[c] = plat[c] || { cle: k, i: Array.isArray(v) ? i : null, vals: {} }).vals[id] = x;
+            });
+        }));
+        const norm = (v) => { const t = String(v == null ? '' : v).trim(); const x = Number(t); return t !== '' && Number.isFinite(x) ? String(x) : t; };
+        Object.keys(plat).forEach(c => {
+            const P = plat[c], pres = Object.keys(P.vals);
+            if (pres.length < 3) return;
+            out.compares++;
+            const cpt = {};
+            pres.forEach(id => { const k = norm(P.vals[id]); cpt[k] = (cpt[k] || 0) + 1; });
+            const maj = Object.keys(cpt).sort((a, b) => cpt[b] - cpt[a])[0];
+            if (Object.keys(cpt).length === 1) { out.standards++; return; }
+            if (!(cpt[maj] > pres.length / 2)) { out.specifiques++; return; }
+            out.standards++;
+            const I = infoReglage(P.cle);
+            const libelle = (P.i == null ? I.libelle : `${I.libelle} [${P.i}]`) + (I.libelle.indexOf(P.cle) < 0 ? ` (${P.cle})` : '');
+            const machines = pres.filter(id => norm(P.vals[id]) !== maj).map(id => ({ id, valeur: P.vals[id] }));
+            const majorite = pres.map(id => P.vals[id]).find(v => norm(v) === maj);
+            out.ecarts.push({ cle: c, libelle, groupe: I.groupe, important: I.important, unite: I.unite, majorite, nMaj: cpt[maj], n: pres.length, machines });
+            machines.forEach(m => (out.parMachine[m.id] = out.parMachine[m.id] || []).push({ cle: c, libelle, valeur: m.valeur, majorite, important: I.important, unite: I.unite }));
+        });
+        out.ecarts.sort((a, b) => (b.important - a.important) || (a.machines.length - b.machines.length) || a.libelle.localeCompare(b.libelle));
+        Object.values(out.parMachine).forEach(l => l.sort((a, b) => b.important - a.important));
+        return out;
+    }
+
     // ------------------------------------------------------------------
     // Seuils du site : valeurs modifiables (Paramètres > Seuils), enregistrées dans le script Apps Script
     // ------------------------------------------------------------------
@@ -2032,26 +2085,26 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
      * @returns { indicateurs: [{libelle, mediane, n}], parMachine: { E01: [{libelle, valeur, mediane, z, unite, dec}] } }
      */
     const INDICATEURS_PARC = [
-        ['Bruit à l\'arrêt σ max', t => t.noiseMaxG, +1, 'g', 0],
-        ['Dérive à l\'arrêt max', t => Number.isFinite(t.driftMaxGmin) ? Math.abs(t.driftMaxGmin) : null, +1, 'g/min', 1],
-        ['R² min', t => t.r2Min, -1, '', 3],
-        ['Précision 2σ', t => t.prec2s, +1, '%', 2],
-        ['Bilan masse (écart absolu)', t => Number.isFinite(t.depErrPct) ? Math.abs(t.depErrPct) : null, +1, '%', 2],
-        ['Taux gravimétrique', t => t.gravPct, -1, '%', 1],
-        ['DriveCommand P95', t => t.drvP95, +1, '%', 0],
-        ['Durée médiane des remplissages', t => t.refill && t.refill.durMed, +1, 's', 0],
-        ['Pics PertValue > 200 %', t => t.pert200, +1, '', 0],
-        ['Micro-arrêts', t => t.microStops, +1, '', 0]
+        ['Bruit à l\'arrêt σ max', t => t.noiseMaxG, +1, 'g', 0, 10],
+        ['Dérive à l\'arrêt max', t => Number.isFinite(t.driftMaxGmin) ? Math.abs(t.driftMaxGmin) : null, +1, 'g/min', 1, 3],
+        ['R² min', t => t.r2Min, -1, '', 3, 0.01],
+        ['Précision 2σ', t => t.prec2s, +1, '%', 2, 0.5],
+        ['Bilan masse (écart absolu)', t => Number.isFinite(t.depErrPct) ? Math.abs(t.depErrPct) : null, +1, '%', 2, 0.5],
+        ['Taux gravimétrique', t => t.gravPct, -1, '%', 1, 2],
+        ['DriveCommand P95', t => t.drvP95, +1, '%', 0, 5],
+        ['Durée médiane des remplissages', t => t.refill && t.refill.durMed, +1, 's', 0, 3],
+        ['Pics PertValue > 200 %', t => t.pert200, +1, '', 0, 2],
+        ['Micro-arrêts', t => t.microStops, +1, '', 0, 3]
     ];
     function ecartsParc(parc) {
         const L = (parc || []).filter(t => t && t.tube && t.health !== 'none');
         const out = { indicateurs: [], parMachine: {} };
-        INDICATEURS_PARC.forEach(([libelle, f, sens, unite, dec]) => {
+        INDICATEURS_PARC.forEach(([libelle, f, sens, unite, dec, plancher]) => {
             const vals = L.map(t => { let v = null; try { v = f(t); } catch (e) { v = null; } return [t.tube, v]; }).filter(x => Number.isFinite(x[1]));
             if (vals.length < 5) return;
             const med = median(vals.map(x => x[1]));
-            // Dispersion plancher à 5 % de la médiane : un parc très homogène ne fait pas d'un écart minime une anomalie.
-            const mad = Math.max(1.4826 * median(vals.map(x => Math.abs(x[1] - med))), Math.abs(med) * 0.05);
+            // Dispersion plancher (5 % de la médiane, et un écart minimal par indicateur) : un parc très homogène ne fait pas d'un écart minime une anomalie.
+            const mad = Math.max(1.4826 * median(vals.map(x => Math.abs(x[1] - med))), Math.abs(med) * 0.05, plancher || 0); // + écart minimal propre à l'indicateur
             out.indicateurs.push({ libelle, mediane: med, n: vals.length, unite, dec });
             if (!(mad > 0)) return;
             vals.forEach(([id, v]) => {
@@ -4043,7 +4096,9 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             gravPct: D.gravPct, depErrPct: D.depErrPct, r2Min: D.r2Min, avgDrv: D.avgDrv, ffMean: D.ffMean,
             noiseMaxG: D.noiseMaxG, driftMaxGmin: D.driftMaxGmin,
             stops: S ? S.stops : 0, microStops: S ? S.microStops : 0, pertEdges: S ? S.pertEdges : 0, pert200: S ? S.pert200 : 0, maxPert: S ? S.maxPert : 0,
-            ffDropMaxPct: S ? S.ffDropMaxPct : 0,
+            ffDropMaxPct: S ? S.ffDropMaxPct : 0, ffDropCount: S ? S.ffDropCount || 0 : 0, refils: S ? S.refils || 0 : 0,
+            segCount: S ? S.segCount || 0 : 0, stopWinCount: S ? S.stopWinCount || 0 : 0, nwNegEpisodes: S ? S.nwNegEpisodes || 0 : 0,
+            drvMin: S && S.drvCnt && Number.isFinite(S.drvMin) ? S.drvMin : null, drvMax: S && S.drvCnt && Number.isFinite(S.drvMax) ? S.drvMax : null,
             spMax: S && Number.isFinite(S.spMax) ? S.spMax : null, spMin: S && Number.isFinite(S.spMin) ? S.spMin : null,
             hist: H ? {
                 n: H.n, a53: alarmOcc(H, 53), a54: alarmOcc(H, 54), a52: alarmOcc(H, 52), a61: alarmOcc(H, 61), a16: alarmOcc(H, 16), a49: H.powerCuts,
@@ -4335,6 +4390,248 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         };
     }
 
+    /**
+     * Synthèse du parc : toutes les machines dans un seul document (priorités, métrologie, plan d'intervention global,
+     * constats par occurrence, indicateurs par machine, dérives, perturbations, alarmes, réglages KCM différents du parc).
+     * Même modèle que rapportAudit (rendu HTML, PDF, Google Doc, Google Sheet, Markdown pour une IA).
+     * @param parc  synthèses machine (summarizeTube)
+     * @param ctx   { regs: {E01: parseReglages}, cfgs: {E01: parseKgr}, croisees: fleetCrossDisturbances, catchTests: {E01: [...]},
+     *                avecFichiers: ['E01', ...], aCollecter: [{id, jours}], auteur, genereLe }
+     */
+    function rapportParc(parc, ctx) {
+        ctx = ctx || {};
+        const date = new Date(Number.isFinite(ctx.genereLe) ? ctx.genereLe : Date.now());
+        const jour = date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate());
+        const heure = pad2(date.getHours()) + ':' + pad2(date.getMinutes());
+        const T = (parc || []).filter(t => t && t.tube).sort((a, b) => a.tube.localeCompare(b.tube));
+        const A = T.filter(t => t.health && t.health !== 'none');
+        const parScore = A.slice().sort((a, b) => (b.score || 0) - (a.score || 0));
+        const n = (v, d) => nombreFr(v, d);
+        const pct = (v, d) => (v == null || !Number.isFinite(v) ? '-' : nombreFr(v, d) + ' %');
+        const sg = (v, d) => (v == null || !Number.isFinite(v) ? '-' : (v > 0 ? '+' : '') + nombreFr(v, d));
+        const etatDe = (t) => ETAT_RAPPORT[t.health] || ETAT_RAPPORT.none;
+        const pire = (fs) => fs.some(f => f.sev === 'crit') ? 'crit' : fs.some(f => f.sev === 'warn') ? 'warn' : fs.some(f => f.sev === 'info') ? 'info' : 'ok';
+        const actifs = (t) => (t.findings || []).filter(f => f.sev === 'crit' || f.sev === 'warn');
+        const sections = [];
+        const compte = (h) => T.filter(t => (t.health || 'none') === h).length;
+        const nonRep = T.filter(t => (t.findings || []).some(f => f.det === 'C2'));
+        const tS = T.map(t => t.tStart).filter(Number.isFinite), tE = T.map(t => t.tEnd).filter(Number.isFinite);
+        const seuilsModifies = SEUILS_SITE.filter(d => TH[d.cle] !== TH_DEFAUT[d.cle]);
+        const ER = ecartsReglagesParc(ctx.regs || {});
+        const kgrP = fleetKgrChecks(ctx.cfgs || {});
+        const regP = fleetReglagesChecks(ctx.regs || {});
+        const EP = ecartsParc(T);
+
+        // 1. Synthèse
+        const nCrit = compte('crit'), nWarn = compte('warn'), nOk = compte('ok');
+        const dereglees = Object.keys(ER.parMachine).sort();
+        const verdict = !A.length ? 'Aucune machine analysée : importez ou collectez les fichiers Trace et History, puis lancez « Analyser le parc ».'
+            : `${nb(nCrit, 'machine critique', 'machines critiques', 'aucune machine critique')}, ${nb(nWarn, 'à surveiller', 'à surveiller', 'aucune à surveiller')} et ${nb(nOk, 'conforme', 'conformes', 'aucune conforme')} sur ${nb(A.length, 'machine analysée', 'machines analysées')}.`
+              + (dereglees.length ? ` Réglages différents du reste du parc sur ${dereglees.join(', ')}.` : '');
+        sections.push({ titre: 'Synthèse du parc', blocs: [
+            { t: 'etat', code: nCrit ? 'crit' : nWarn ? 'warn' : A.length ? 'ok' : 'none', libelle: nCrit ? 'Critique' : nWarn ? 'À surveiller' : A.length ? 'Conforme' : 'Non analysé', texte: verdict },
+            { t: 'kv', lignes: [
+                ['Machines avec fichiers', `${(ctx.avecFichiers || T.map(t => t.tube)).length} sur ${MACHINE_IDS.length}`],
+                ['Machines analysées', `${A.length} (critiques ${nCrit}, à surveiller ${nWarn}, conformes ${nOk})`],
+                ['Non représentatives', nonRep.length ? `${nonRep.map(t => t.tube).join(', ')} (moins de ${n(TH.MIN_PROD_H, 1)} h de marche)` : 'aucune'],
+                ['Période couverte', tS.length ? `${fmtTs(Math.min(...tS)).slice(0, 10)} au ${fmtTs(Math.max(...tE)).slice(0, 10)}` : '-'],
+                ['Temps de marche cumulé', `${n(A.reduce((a, t) => a + (t.runH || 0), 0), 0)} h`],
+                ['Réglages KCM comparés', ER.n >= 3 ? `${ER.n} machines, ${nb(dereglees.length, 'machine déréglée', 'machines déréglées', 'aucune machine déréglée')}` : `${ER.n} machine(s) avec LWF_Settings : il en faut 3 pour comparer`],
+                ['Seuils du site', seuilsModifies.length ? seuilsModifies.map(d => `${d.libelle} = ${n(TH[d.cle], 3).replace(/,?0+$/, '')}`).join(' ; ') : 'valeurs par défaut de l\'app']
+            ] }
+        ] });
+
+        // 2. Classement des priorités
+        sections.push({ titre: 'Classement des priorités', blocs: parScore.length ? [
+            { t: 'table', entetes: ['Rang', 'Machine', 'État', 'Score', 'Prioritaires', 'À surveiller', 'Métrologie'], tons: parScore.map(t => t.health),
+                lignes: parScore.map((t, i) => { const f = actifs(t); return [String(i + 1), t.tube, etatDe(t), n(t.score, 1), [...new Set(f.filter(x => x.sev === 'crit').map(x => x.det))].join(', ') || '-', [...new Set(f.filter(x => x.sev === 'warn').map(x => x.det))].join(', ') || '-', String(f.filter(x => x.metro).length)]; }) }
+        ] : [{ t: 'p', texte: 'Aucune machine analysée.' }] });
+
+        // 3. Priorités métrologie
+        const metro = [];
+        parScore.forEach(t => actifs(t).filter(f => f.metro).forEach(f => {
+            const a = (t.plan || []).find(p => (p.dets || []).includes(f.det));
+            metro.push({ t, f, action: a ? a.action : '' });
+        }));
+        metro.sort((a, b) => (a.f.sev === b.f.sev ? (b.t.score || 0) - (a.t.score || 0) : a.f.sev === 'crit' ? -1 : 1));
+        sections.push({ titre: 'Priorités métrologie', blocs: metro.length ? [
+            { t: 'p', texte: `${nb(metro.length, 'constat', 'constats')} de métrologie (balance, justesse, calibration) sur ${nb(new Set(metro.map(x => x.t.tube)).size, 'machine')}. À confirmer par un CatchTest avant toute correction du réglage.` },
+            { t: 'table', entetes: ['Priorité', 'Machine', 'Code', 'Constat', 'Action'], tons: metro.map(x => x.f.sev), lignes: metro.map(x => [PRIO_RAPPORT[x.f.sev], x.t.tube, x.f.det, x.f.title, x.action || '-']) }
+        ] : [{ t: 'p', texte: 'Aucun constat de métrologie à traiter.' }] });
+
+        // 4. Plan d'intervention global (actions regroupées sur tout le parc)
+        const actions = new Map();
+        parScore.forEach(t => (t.plan || []).forEach(p => {
+            const k = String(p.action || '').trim().toLowerCase();
+            if (!k) return;
+            const v = actions.get(k) || { action: p.action, crit: [], warn: [], dets: new Set() };
+            (p.sev === 'crit' ? v.crit : v.warn).push(t.tube);
+            (p.dets || []).forEach(d => v.dets.add(d));
+            actions.set(k, v);
+        }));
+        const plan = [...actions.values()].sort((a, b) => (b.crit.length - a.crit.length) || (b.crit.length + b.warn.length - a.crit.length - a.warn.length));
+        sections.push({ titre: 'Plan d\'intervention global', blocs: plan.length ? [
+            { t: 'p', texte: `${nb(plan.length, 'action', 'actions')} regroupées : une même action utile sur plusieurs machines n'apparaît qu'une fois. Les machines sont classées par score (la plus prioritaire d'abord).` },
+            { t: 'table', entetes: ['N°', 'Priorité', 'Action', 'Machines prioritaires', 'Machines à surveiller', 'Codes'], tons: plan.map(p => p.crit.length ? 'crit' : 'warn'),
+                lignes: plan.map((p, i) => [String(i + 1), p.crit.length ? 'Prioritaire' : 'À surveiller', p.action, p.crit.join(', ') || '-', p.warn.join(', ') || '-', [...p.dets].join(', ')]) }
+        ] : [{ t: 'p', texte: 'Aucune action requise.' }] });
+
+        // 5. Constats par occurrence
+        const occ = new Map();
+        A.forEach(t => actifs(t).forEach(f => {
+            const v = occ.get(f.det) || { det: f.det, titres: [], crit: [], warn: [], metro: f.metro };
+            v.titres.push(String(f.title).split(/ ?[:(]/)[0].trim());
+            const l = f.sev === 'crit' ? v.crit : v.warn;
+            if (!l.includes(t.tube)) l.push(t.tube);
+            occ.set(f.det, v);
+        }));
+        const occL = [...occ.values()].map(v => {
+            const freq = {}; v.titres.forEach(x => { freq[x] = (freq[x] || 0) + 1; });
+            const warn = v.warn.filter(m => !v.crit.includes(m));
+            return Object.assign(v, { warn, libelle: Object.keys(freq).sort((a, b) => freq[b] - freq[a])[0], total: v.crit.length + warn.length });
+        }).sort((a, b) => (b.total - a.total) || (b.crit.length - a.crit.length));
+        sections.push({ titre: 'Constats par occurrence', blocs: occL.length ? [
+            { t: 'p', texte: 'Chaque type de constat avec le nombre de machines touchées : un constat présent sur beaucoup de machines oriente vers une cause commune (produit, réglage type, environnement, seuil inadapté au site).' },
+            { t: 'table', entetes: ['Code', 'Constat', 'Machines', 'Critiques', 'À surveiller'], tons: occL.map(v => v.crit.length ? 'crit' : 'warn'),
+                lignes: occL.map(v => [v.det, v.libelle + (v.metro ? ' (métrologie)' : ''), `${v.total} sur ${A.length}`, v.crit.join(', ') || '-', v.warn.join(', ') || '-']) }
+        ] : [{ t: 'p', texte: 'Aucun constat à traiter sur le parc.' }] });
+
+        // 6. Indicateurs de dosage par machine
+        const ton = (t) => t.health === 'none' ? 'none' : t.health;
+        sections.push({ titre: 'Dosage par machine', blocs: A.length ? [
+            { t: 'p', texte: `Repères : gravimétrique ≥ ${n(TH.GRAV_WARN_PCT, 0)} % ; bilan masse ±${n(TH.MASS_ERR_OK_PCT, 1)} % ; R² ≥ ${n(TH.R2_WARN, 3)} (critique sous ${n(TH.R2_MIN, 3)}) ; DriveCommand optimal 20 à 80 %.` },
+            { t: 'table', entetes: ['Machine', 'État', 'Marche (h)', 'Gravimétrique', 'Bilan masse', 'R² min', 'DriveCommand moy. (plage)', 'Micro-arrêts / chutes FF', 'Pics PERT > 200 % / recharges', 'PertValue max'], tons: A.map(ton),
+                lignes: A.map(t => [t.tube, etatDe(t), n(t.runH, 1), pct(t.gravPct, 1), t.depErrPct == null ? '-' : sg(t.depErrPct, 2) + ' %', n(t.r2Min, 4),
+                    t.avgDrv == null ? '-' : `${n(t.avgDrv, 1)} %${t.drvMin != null ? ` (${n(t.drvMin, 1)} à ${n(t.drvMax, 1)})` : ''}`, `${n(t.microStops, 0)} / ${n(t.ffDropCount, 0)}`, `${n(t.pert200, 0)} / ${n(t.refils, 0)}`, pct(t.maxPert, 0)]) }
+        ] : [{ t: 'p', texte: 'Aucune machine analysée.' }] });
+
+        // 7. Remplissages et régulation
+        const AR = A.filter(t => t.refill || t.prec2s != null || t.drvP95 != null);
+        sections.push({ titre: 'Remplissages et régulation', blocs: AR.length ? [
+            { t: 'p', texte: `Repères : remplissage de 6 à 10 s (alerte au-delà de 20 s) ; départ vers 20 à 30 % du plein ; précision 2σ ≤ ${n(TH.PREC_2S_WARN, 1)} % ; marge moteur P95 sous 80 %.` },
+            { t: 'table', entetes: ['Machine', 'Remplissages / h', 'Durée médiane', 'Niveau au départ', 'Incomplets', 'Retour à la consigne', 'Volumétrique', 'Précision 2σ', 'Marge moteur P95'], tons: AR.map(ton),
+                lignes: AR.map(t => { const R = t.refill || {}; return [t.tube, n(R.perH, 1), R.durMed == null ? '-' : n(R.durMed, 0) + ' s', pct(R.departMedPct, 0), pct(R.incompletPart, 0), R.retourMed == null ? '-' : n(R.retourMed, 0) + ' s', pct(R.volPct, 1), pct(t.prec2s, 2), pct(t.drvP95, 0)]; }) }
+        ] : [{ t: 'p', texte: 'Aucune donnée de remplissage.' }] });
+
+        // 8. Métrologie balance : les 5 détecteurs par machine
+        const cellD = (t, det, txt) => { const fs = (t.findings || []).filter(f => f.det === det); const s = pire(fs); return `${s === 'crit' ? 'Critique' : s === 'warn' ? 'À surveiller' : 'OK'} · ${txt}`; };
+        sections.push({ titre: 'Métrologie balance (D1 à D5)', blocs: A.length ? [
+            { t: 'p', texte: `D1 point dur / frottement (R², CalibCorr) ; D2 bruit et dérive à l'arrêt (σ ≤ ${n(TH.NOISE_G, 0)} g, dérive ≤ ${n(TH.DRIFT_G_MIN, 0)} g/min) ; D3 justesse (AveFF contre IFF, alarmes 52) ; D4 tare et sous-charge (alarmes 54) ; D5 fatigue et surcharges (pics > 200 %, alarmes 53).` },
+            { t: 'table', entetes: ['Machine', 'D1 frottement', 'D2 bruit / dérive', 'D3 justesse', 'D4 tare', 'D5 surcharges'],
+                tons: A.map(t => pire((t.findings || []).filter(f => /^D[1-5]$/.test(f.det)))),
+                lignes: A.map(t => { const H = t.hist || {};
+                    const ecartIff = t.ffMean && H.iffLast ? (t.ffMean - H.iffLast) / H.iffLast * 100 : null;
+                    return [t.tube,
+                        cellD(t, 'D1', `R² ${n(t.r2Min, 4)} ; CalibCorr ${H.calibCorrLast == null ? '-' : pct(H.calibCorrLast, 1)}`),
+                        cellD(t, 'D2', t.noiseMaxG == null ? 'pas d\'arrêt mesuré' : `σ ${n(t.noiseMaxG, 0)} g ; ${t.driftMaxGmin == null ? '-' : n(t.driftMaxGmin, 1) + ' g/min'}`),
+                        cellD(t, 'D3', `FF ${n(t.ffMean, 1)} / IFF ${n(H.iffLast, 1)}${ecartIff == null ? '' : ` (${sg(ecartIff, 1)} %)`} ; ${n(H.a52 || 0, 0)} × 52`),
+                        cellD(t, 'D4', `tare ${H.tareLast == null ? '-' : n(H.tareLast, 3) + ' kg'} ; ${n(H.a54 || 0, 0)} × 54`),
+                        cellD(t, 'D5', `${n(t.pert200, 0)} pics ; ${n(H.a53 || 0, 0)} × 53`)]; }) }
+        ] : [{ t: 'p', texte: 'Aucune machine analysée.' }] });
+
+        // 9. Dérives et évolutions dans le temps
+        const AD = A.filter(t => (t.evol && t.evol.files > 1) || t.ffTendance || (t.hist && Number.isFinite(t.hist.tareDriftKg30d)) || (t.zero && Number.isFinite(t.zero.trendKg30d)) || t.catchTest);
+        sections.push({ titre: 'Dérives et évolutions', blocs: AD.length ? [
+            { t: 'p', texte: `Comparaison début / fin de la période et pentes ramenées à 30 jours. Repères : tare ou résidu qui dérive de plus de ${n(TH.TARE_DRIFT_KG_30D, 2)} kg / 30 j ; bruit ou dérive à l'arrêt multipliés par ${n(TH.TENDANCE_RATIO, 0)} ou plus.` },
+            { t: 'table', entetes: ['Machine', 'Jours couverts', 'σ à l\'arrêt début → fin (g)', 'Dérive à l\'arrêt début → fin (g/min)', 'Tendance FeedFactor', 'Dérive de tare (kg / 30 j)', 'Sauts de tare', 'Résidu après vidange (kg / 30 j)', 'Dernier CatchTest'],
+                tons: AD.map(t => pire((t.findings || []).filter(f => ['D2', 'D4'].includes(f.det) && /hausse|dérive|saut/i.test(f.title)))),
+                lignes: AD.map(t => { const E = t.evol || {}, H = t.hist || {};
+                    return [t.tube, n(E.spanDays, 0), E.sigmaDebut == null ? '-' : `${n(E.sigmaDebut, 1)} → ${n(E.sigmaFin, 1)}`, E.deriveDebut == null ? '-' : `${n(E.deriveDebut, 1)} → ${n(E.deriveFin, 1)}`,
+                        t.ffTendance ? `${sg(t.ffTendance.pct, 1)} % sur ${n(t.ffTendance.jours, 0)} j` : '-', Number.isFinite(H.tareDriftKg30d) ? sg(H.tareDriftKg30d, 3) : '-', n(H.tareJumps || 0, 0),
+                        t.zero && Number.isFinite(t.zero.trendKg30d) ? sg(t.zero.trendKg30d, 3) : '-', t.catchTest ? `${sg(t.catchTest.errPct, 2)} % (${String(t.catchTest.date).slice(0, 10)})` : '-']; }) }
+        ] : [{ t: 'p', texte: 'Pas assez d\'historique pour suivre une évolution : il faut plusieurs traces espacées dans le temps, des History ou des CatchTests.' }] });
+
+        // 10. Perturbations
+        const cr = (ctx.croisees || []);
+        const AP = A.filter(t => t.pert200 || t.pertEdges || (t.hist && t.hist.a53) || t.blocEpisodes);
+        const blocsP = [];
+        blocsP.push(cr.length ? { t: 'table', entetes: ['Remplissage de', 'Perturbe', 'Coïncidences', 'Attendu par hasard', 'Part des perturbations'], tons: cr.map(() => 'warn'),
+            lignes: cr.map(c => [c.source, c.cible, n(c.coincidences, 0), n(c.attendu, 1), pct(c.partPct, 0)]) }
+            : { t: 'p', texte: 'Aucune perturbation croisée détectée entre doseurs (remplissage d\'une machine suivi de perturbations sur une autre plus souvent que le hasard).' });
+        if (AP.length) blocsP.push({ t: 'table', entetes: ['Machine', 'Perturbations (PERT)', 'Pics > 200 %', 'PertValue max', 'Alarmes 53 OVERRANGE', 'Voûte / blocage'], tons: AP.map(t => pire((t.findings || []).filter(f => ['D5', 'P7', 'P9'].includes(f.det)))),
+            lignes: AP.map(t => [t.tube, n(t.pertEdges, 0), n(t.pert200, 0), pct(t.maxPert, 0), n(t.hist ? t.hist.a53 : 0, 0), n(t.blocEpisodes || 0, 0)]) });
+        sections.push({ titre: 'Perturbations', blocs: blocsP });
+
+        // 11. Alarmes et calibrations (History)
+        const AH = T.filter(t => t.hist);
+        sections.push({ titre: 'Alarmes et calibrations (History)', blocs: AH.length ? [
+            { t: 'p', texte: `Nombre d'occurrences dans les History chargés. Les alarmes de plus de ${n(TH.HIST_RECENT_DAYS, 0)} jours sont des antécédents (comptées à 10 % dans le score).` },
+            { t: 'table', entetes: ['Machine', '53 OVERRANGE', '54 UNDERRANGE', '52 FF TOLERANCE', '61', '16 MDU', 'Coupures (49)', 'Calibrations (échecs)', 'Dernière calibration'],
+                lignes: AH.map(t => { const H = t.hist; return [t.tube, n(H.a53, 0), n(H.a54, 0), n(H.a52, 0), n(H.a61, 0), n(H.a16, 0), n(H.a49, 0), `${n(H.calibs, 0)} (${n(H.calibFails, 0)})`, H.lastCalibTs ? fmtTs(H.lastCalibTs).slice(0, 10) : '-']; }) }
+        ] : [{ t: 'p', texte: 'Aucun History chargé.' }] });
+
+        // 12. Configurations KCM : réglages différents du parc
+        const blocsC = [];
+        if (ER.n >= 3) {
+            blocsC.push({ t: 'p', texte: `${ER.n} machines avec LWF_Settings. ${nb(ER.compares, 'paramètre comparé', 'paramètres comparés')} : ${ER.standards} ont une valeur commune au parc, ${ER.specifiques} sont propres à chaque doseur (tare, span, IFF…) et ne sont pas jugés. Une machine qui s'écarte de la valeur commune est peut-être déréglée : à vérifier, pas forcément une erreur (doseur ou produit différent).` });
+            blocsC.push(dereglees.length ? { t: 'table', entetes: ['Machine', 'Écarts', 'dont importants', 'Principaux réglages différents (valeur machine / valeur du parc)'],
+                tons: dereglees.map(id => ER.parMachine[id].some(x => x.important) ? 'warn' : 'none'),
+                lignes: dereglees.sort((a, b) => ER.parMachine[b].length - ER.parMachine[a].length).map(id => { const L = ER.parMachine[id]; return [id, String(L.length), String(L.filter(x => x.important).length), L.slice(0, 6).map(x => `${x.libelle} : ${x.valeur} / ${x.majorite}`).join(' ; ') + (L.length > 6 ? ` (+${L.length - 6})` : '')]; }) }
+                : { t: 'etat', code: 'ok', libelle: 'Homogène', texte: 'Toutes les machines ont les mêmes réglages communs.' });
+            if (ER.ecarts.length) blocsC.push({ t: 'table', entetes: ['Groupe', 'Réglage', 'Valeur du parc', 'Machines différentes (valeur)'], tons: ER.ecarts.map(e => e.important ? 'warn' : 'none'),
+                lignes: ER.ecarts.slice(0, 80).map(e => [e.groupe, e.libelle, `${e.majorite}${e.unite ? ' ' + e.unite : ''} (${e.nMaj} sur ${e.n})`, e.machines.map(m => `${m.id} : ${m.valeur}`).join(', ')]) });
+        } else blocsC.push({ t: 'p', texte: `${ER.n} machine(s) avec LWF_Settings.json : il en faut au moins 3 pour dégager une valeur commune. Le fichier est récupéré à chaque collecte depuis le KCM.` });
+        const remC = kgrP.ipDoublons.map(d => `Adresse IP Modbus ${d.ip} déclarée sur ${d.machines.join(', ')}.`)
+            .concat(kgrP.atypiques.length ? [`Table de registres Modbus différente de la majorité : ${kgrP.atypiques.join(', ')}.`] : [])
+            .concat(regP.ipDoublons.map(d => `Adresse IP de KCM ${d.valeur} réglée sur ${d.machines.join(', ')}.`))
+            .concat(regP.nomDoublons.map(d => `Nom de doseur « ${d.valeur} » utilisé sur ${d.machines.join(', ')}.`));
+        blocsC.push(remC.length ? { t: 'liste', items: remC } : { t: 'p', texte: `Réseau et Modbus : pas d'adresse IP en double ni de table de registres atypique (${kgrP.n} KGR_BuiltIn, ${regP.n} LWF_Settings).` });
+        sections.push({ titre: 'Configurations KCM', blocs: blocsC });
+
+        // 13. Écart à la médiane du parc
+        const aty = Object.keys(EP.parMachine).sort();
+        sections.push({ titre: 'Écarts à la médiane du parc', blocs: EP.indicateurs.length ? [
+            { t: 'table', entetes: ['Indicateur', 'Médiane du parc', 'Machines', 'Atypiques'], tons: EP.indicateurs.map(i => aty.some(id => EP.parMachine[id].some(x => x.libelle === i.libelle)) ? 'warn' : 'none'),
+                lignes: EP.indicateurs.map(i => [i.libelle + (i.unite ? ` (${i.unite})` : ''), n(i.mediane, i.dec), String(i.n), aty.filter(id => EP.parMachine[id].some(x => x.libelle === i.libelle)).map(id => { const x = EP.parMachine[id].find(y => y.libelle === i.libelle); return `${id} (${n(x.valeur, i.dec)})`; }).join(', ') || '-']) }
+        ] : [{ t: 'p', texte: 'Il faut au moins 5 machines analysées pour comparer au parc.' }] });
+
+        // 14. Couverture des données
+        const sans = MACHINE_IDS.filter(id => !(ctx.avecFichiers || T.map(t => t.tube)).includes(id));
+        const cov = [];
+        if (sans.length) cov.push(`Sans fichier : ${sans.join(', ')}.`);
+        if (nonRep.length) cov.push(`Non représentatives (moins de ${n(TH.MIN_PROD_H, 1)} h de marche) : ${nonRep.map(t => t.tube).join(', ')}.`);
+        (ctx.aCollecter || []).length && cov.push(`Dernier fichier ancien, à collecter avant perte des traces (environ 7 jours gardés sur le KCM) : ${ctx.aCollecter.map(x => typeof x === 'string' ? x : x.id).join(', ')}.`);
+        const sansH = A.filter(t => !t.hist).map(t => t.tube);
+        if (sansH.length) cov.push(`Sans History (alarmes, calibrations et tare non suivies) : ${sansH.join(', ')}.`);
+        const sansCt = A.filter(t => !t.catchTest).map(t => t.tube);
+        if (sansCt.length) cov.push(`Sans CatchTest enregistré : ${sansCt.join(', ')}.`);
+        sections.push({ titre: 'Couverture des données', blocs: [cov.length ? { t: 'liste', items: cov } : { t: 'p', texte: 'Toutes les machines ont des fichiers récents, des History et des CatchTests.' }] });
+
+        // 15. Méthode et seuils
+        sections.push({ titre: 'Méthode et seuils', blocs: [
+            { t: 'p', petit: true, texte: `Analyse automatique K-Tron Diag (version d'analyse ${ANALYSIS_VERSION}). Seules les périodes de production sont prises en compte pour les indicateurs de dosage. Score de priorité sans maximum : il sert à classer les machines entre elles. Un constat de métrologie doit être confirmé par un CatchTest.` },
+            { t: 'table', entetes: ['Groupe', 'Seuil', 'Valeur', 'Par défaut'], tons: SEUILS_SITE.map(d => TH[d.cle] !== TH_DEFAUT[d.cle] ? 'warn' : 'none'),
+                lignes: SEUILS_SITE.map(d => [d.groupe, d.libelle + (d.unite ? ` (${d.unite})` : ''), String(TH[d.cle]).replace('.', ','), String(TH_DEFAUT[d.cle]).replace('.', ',')]) }
+        ] });
+
+        const AIDES = {
+            'Synthèse du parc': 'État global des machines analysées, période couverte, machines déréglées et seuils utilisés.',
+            'Classement des priorités': 'Machines classées par score de priorité (sans maximum) : traiter d\'abord le haut du tableau. Les codes renvoient aux détecteurs.',
+            'Priorités métrologie': 'Constats sur la pesée et la justesse (balance, calibration, CatchTest), du plus grave au moins grave, avec l\'action recommandée.',
+            'Plan d\'intervention global': 'Les actions de toutes les machines regroupées : une action commune à plusieurs machines n\'apparaît qu\'une fois, avec la liste des machines concernées.',
+            'Constats par occurrence': 'Chaque type de constat et les machines touchées. Un constat très répandu oriente vers une cause commune ou un seuil à adapter au site.',
+            'Dosage par machine': 'Les indicateurs de dosage de chaque machine : gravimétrique, bilan masse, R², commande vis, arrêts, perturbations.',
+            'Remplissages et régulation': 'Fréquence, durée et niveau des remplissages, retour à la consigne, précision et marge moteur.',
+            'Métrologie balance (D1 à D5)': 'Les 5 détecteurs de santé balance pour chaque machine, avec l\'état et la mesure principale.',
+            'Dérives et évolutions': 'Évolution dans le temps : bruit et dérive à l\'arrêt, FeedFactor, tare, résidu après vidange, dernier CatchTest.',
+            'Perturbations': 'Perturbations croisées entre doseurs (le remplissage de l\'un perturbe l\'autre) et perturbations propres à chaque machine.',
+            'Alarmes et calibrations (History)': 'Nombre d\'alarmes principales et de calibrations lus dans les History de chaque machine.',
+            'Configurations KCM': 'Réglages LWF_Settings comparés entre machines : une machine qui s\'écarte de la valeur commune du parc est peut-être déréglée. Plus les contrôles réseau et Modbus.',
+            'Écarts à la médiane du parc': 'Pour chaque indicateur, la médiane des machines du site et celles nettement à l\'écart (écart robuste).',
+            'Couverture des données': 'Ce qui manque pour une analyse complète : machines sans fichier, sans History, sans CatchTest ou à collecter.',
+            'Méthode et seuils': 'Principes de l\'analyse et seuils utilisés (modifiés sur le site : surlignés).'
+        };
+        sections.forEach((sc, i) => { sc.id = 's' + (i + 1); sc.aide = AIDES[sc.titre] || ''; });
+        return {
+            machine: 'PARC', zone: '', parc: true, etat: nCrit ? 'crit' : nWarn ? 'warn' : A.length ? 'ok' : 'none',
+            etatLibelle: `${nCrit} critiques, ${nWarn} à surveiller, ${nOk} conformes`, score: null,
+            resume: `${A.length} machines analysées ; ${nCrit} critiques, ${nWarn} à surveiller` + (dereglees.length ? ` ; réglages différents : ${dereglees.join(', ')}` : ''),
+            titre: 'Synthèse du parc K-Tron', titreDoc: 'Synthèse du parc K-Tron', sousTitre: `${MACHINE_IDS.length} doseurs KCM-III (zone 1 : E01 à E16, zone 2 : E21 à E32)`,
+            date: jour, heure, auteur: ctx.auteur || '', nomFichier: `Synthese_Parc_KTron_${jour.replace(/-/g, '')}`,
+            sections
+        };
+    }
+
     /** Rendu HTML autonome (impression navigateur, conversion PDF par Drive). */
     function rapportHtml(m, opts) {
         if (opts && opts.interactif) return rapportHtmlInteractif(m);
@@ -4421,7 +4718,7 @@ main{padding:24px 32px;max-width:1100px}
 @media (max-width:800px){.cadre{grid-template-columns:1fr}nav{position:static;height:auto}main{padding:14px}}
 @media print{nav,.bulle{display:none!important}.cadre{display:block}main{padding:0}.sec{border:0;padding:0}body{background:#fff}}
 </style></head><body><div class="cadre">
-<nav aria-label="Sections du rapport"><div class="tete"><b>${e(m.machine)}</b><small>${e(m.sousTitre)}<br>Édité le ${e(m.date)} à ${e(m.heure)}</small></div>${nav}
+<nav aria-label="Sections du rapport"><div class="tete"><b>${e(m.parc ? 'Parc' : m.machine)}</b><small>${e(m.sousTitre)}<br>Édité le ${e(m.date)} à ${e(m.heure)}</small></div>${nav}
 <button type="button" onclick="visite(0)">Visite guidée</button><button type="button" class="sec2" onclick="window.print()">Imprimer / PDF</button></nav>
 <main>${sectionne}</main></div>
 <div class="bulle" id="bulle" hidden role="dialog" aria-live="polite"><div class="pas" id="b-pas"></div><h3 id="b-titre"></h3><p id="b-texte"></p>
@@ -4478,7 +4775,7 @@ if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es
     const KCM = {
         ANALYSIS_VERSION, TH, TUBE_NUMBERS, MACHINE_IDS, MDU_STATUS, ALARM_NAMES,
         isValidTubeNum, zoneOf, extractMachineIdFromPath, decodeBytes, parseTs, fmtTs, fmtDuration, normMdu,
-        classifyText, parseKgr, compareKgr, parseReglages, compareReglages, decalageHorloge, debitsLigne, appliquerSeuils, seuilsActuels, seuilsDefaut, seuilsSignature, SEUILS_SITE, ecartsParc, reglagesPrincipaux, controlesReglages, fleetReglagesChecks, ipDeEntier, REGLAGES, compareTubes, fleetKgrChecks, rapportAudit, rapportHtml, ficheDeVie, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
+        classifyText, parseKgr, compareKgr, parseReglages, compareReglages, ecartsReglagesParc, rapportParc, decalageHorloge, debitsLigne, appliquerSeuils, seuilsActuels, seuilsDefaut, seuilsSignature, SEUILS_SITE, ecartsParc, reglagesPrincipaux, controlesReglages, fleetReglagesChecks, ipDeEntier, REGLAGES, compareTubes, fleetKgrChecks, rapportAudit, rapportHtml, ficheDeVie, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
         analyzeHistory, alarmOcc, buildFindings, priorityScore, healthOf, summarizeTube,
         fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, zeroChecks, evolution, catchSummary, tubeExtras, fileDateKey, sortFilesNewestFirst,
         encTs, decTs, refillStats, precisionStats, drvCentile, pertStats, ffTendance, fleetCrossDisturbances, actionPlan
@@ -4977,6 +5274,21 @@ function refreshTubeSummary(slot) {
     slot.tubeSummary = KCM.summarizeTube(slot.id, sums, slot.histAnalysis, app.catchTests[slot.id] || []);
 }
 
+/** Tiroir : réglages KCM qui s'écartent de la valeur commune du parc. */
+async function ouvrirEcartsReglages() {
+    busy.start('Lecture des réglages des machines…');
+    try { await chargerConfigsParc(); } finally { busy.end(); }
+    const er = KCM.ecartsReglagesParc(reglagesParc());
+    const der = Object.keys(er.parMachine).sort((a, b) => er.parMachine[b].length - er.parMachine[a].length);
+    $('ecarts-reglages-corps').innerHTML = er.n < 3
+        ? `<p class="vide">${er.n} machine(s) avec LWF_Settings.json : il en faut au moins 3 pour dégager une valeur commune. Le fichier est récupéré à chaque collecte depuis le KCM.</p>`
+        : `<p class="attenue">${er.n} machines comparées, ${nb(er.compares, 'paramètre', 'paramètres')} : ${er.standards} ont une valeur commune au parc, ${er.specifiques} sont propres à chaque doseur (tare, span, IFF…) et ne sont pas jugés.</p>
+        ${der.length ? `<h3>Par machine</h3><table class="tableau"><thead><tr><th>Machine</th><th>Écarts</th><th>Réglages différents (machine / parc)</th></tr></thead><tbody>${der.map(id => { const L = er.parMachine[id]; return `<tr><td data-l="Machine"><button class="lien mono" type="button" onclick="fermerTiroir('ecarts-reglages-modal'); ouvrirConfig('${id}')">${id}</button></td><td data-l="Écarts" class="num">${L.length}${L.some(x => x.important) ? ` <span class="attenue">(${nb(L.filter(x => x.important).length, 'important', 'importants')})</span>` : ''}</td><td data-l="Réglages">${L.map(x => `${x.important ? '<b>' : ''}${esc(x.libelle)}${x.important ? '</b>' : ''} : ${esc(String(x.valeur))} / ${esc(String(x.majorite))}`).join(' ; ')}</td></tr>`; }).join('')}</tbody></table>
+        <h3>Par réglage</h3><table class="tableau"><thead><tr><th>Réglage</th><th>Valeur du parc</th><th>Machines différentes</th></tr></thead><tbody>${er.ecarts.map(e => `<tr><td data-l="Réglage">${e.important ? '<b>' : ''}${esc(e.libelle)}${e.important ? '</b>' : ''}<br><small class="attenue">${esc(e.groupe)}</small></td><td data-l="Parc">${esc(String(e.majorite))}${e.unite ? ' ' + esc(e.unite) : ''} <small class="attenue">(${e.nMaj} sur ${e.n})</small></td><td data-l="Machines">${e.machines.map(m => `${m.id} : ${esc(String(m.valeur))}`).join(', ')}</td></tr>`).join('')}</tbody></table>`
+        : '<p class="vide">Toutes les machines ont les mêmes réglages communs.</p>'}`;
+    ouvrirTiroir('ecarts-reglages-modal');
+}
+
 // =====================================================================
 // Seuils du site
 // =====================================================================
@@ -5057,6 +5369,7 @@ async function analyzeFleet(force) {
             done++;
             renderFleetUI();
         }
+        chargerConfigsParc().then(renderFleetUI).catch(() => {}); // écarts de réglages du parc sur le synoptique
         showToast(`Analyse terminée : ${nb(ids.length, 'machine')}${errors ? `, ${nb(errors, 'erreur', 'erreurs', 'aucune erreur')}` : ''}.`, errors > 0);
     } finally {
         app.analyzing = false;
@@ -5097,8 +5410,8 @@ function refreshActiveDiagnostics() {
             D.depErrPct == null ? '' : Math.abs(D.depErrPct) <= TH.MASS_ERR_OK_PCT ? 'Conforme' : 'Hors tolérance',
             S.segCount ? `${fx(S.intKg, 2)} contre ${fx(S.lostKg, 2)} kg sur ${nb(S.segCount, 'segment')}` : 'aucun segment pur ≥ 45 s');
         mesure('kpi-r2-val', fx(D.r2Min, 4), 'kpi-r2-sub',
-            D.r2Min == null ? null : D.r2Min >= TH.R2_MIN ? 'ok' : 'nok', D.r2Min == null ? '' : D.r2Min >= TH.R2_MIN ? 'Conforme' : 'Frottement probable',
-            D.r2Min == null ? 'pas de segment exploitable' : `seuil ${NB_FR(TH.R2_MIN, 3)}`);
+            D.r2Min == null ? null : D.r2Min >= TH.R2_WARN ? 'ok' : D.r2Min >= TH.R2_MIN ? 'res' : 'nok', D.r2Min == null ? '' : D.r2Min >= TH.R2_WARN ? 'Conforme' : D.r2Min >= TH.R2_MIN ? 'À surveiller' : 'Frottement probable',
+            D.r2Min == null ? 'pas de segment exploitable' : `conforme ≥ ${NB_FR(TH.R2_WARN, 3)}, critique < ${NB_FR(TH.R2_MIN, 3)}`);
         mesure('kpi-drv-avg', fx(D.avgDrv, 1) + (D.avgDrv == null ? '' : unite('%')), 'kpi-drv-sub',
             D.avgDrv == null ? null : (D.avgDrv >= 20 && D.avgDrv <= 80) ? 'ok' : 'res', (D.avgDrv >= 20 && D.avgDrv <= 80) ? 'Dans la plage' : 'Hors plage',
             S.drvCnt ? `de ${fx(S.drvMin, 1)} à ${fx(S.drvMax, 1)} %, optimum 20 à 80 %` : 'optimum 20 à 80 %');
@@ -5184,7 +5497,7 @@ function renderDetectors() {
         <td data-l="Complément">${complement}</td>
         <td data-l="État">${st(det)}</td></tr>`;
     tb.innerHTML = [
-        ligne('D1', 'Point dur, frottement (§ 6.4.5)', `R² min ${fx(D.r2Min, 4)}`, `R² ≥ ${NB_FR(TH.R2_MIN, 3)} ; CalibCorr ≥ ${TH.CALIB_CORR_MIN} %`,
+        ligne('D1', 'Point dur, frottement (§ 6.4.5)', `R² min ${fx(D.r2Min, 4)}`, `R² ≥ ${NB_FR(TH.R2_WARN, 3)} (critique < ${NB_FR(TH.R2_MIN, 3)}) ; CalibCorr ≥ ${TH.CALIB_CORR_MIN} %`,
             `${S ? nb(S.segCount, 'segment pur', 'segments purs') : 'pas de trace'} ; CalibCorr ${H && H.calibCorrLast != null ? fx(H.calibCorrLast, 1, ' %') : 'inconnu'}`),
         ligne('D2', 'Bruit et dérive à l\'arrêt', `σ ${fx(D.noiseMaxG, 1, ' g')} ; ${fx(D.driftMaxGmin, 1, ' g/min')}`, `σ ≤ ${TH.NOISE_G} g ; dérive ≤ ${TH.DRIFT_G_MIN} g/min`,
             (S ? nb(S.stopWinCount, 'fenêtre d\'arrêt analysée', 'fenêtres d\'arrêt analysées', 'aucune fenêtre d\'arrêt ≥ 10 s') : 'pas de trace') +
@@ -6498,12 +6811,14 @@ function renderFleetUI() {
         const regs = {};
         MACHINE_IDS.forEach(id => { const c = (app.fleet[id].reglages || [])[0]; if (c && c.parsed) regs[id] = c.parsed; });
         const kr = KCM.fleetReglagesChecks(regs);
-        const msgs = k.ipDoublons.map(d => `adresse IP Modbus ${d.ip} déclarée sur ${d.machines.join(', ')}`)
+        const er = KCM.ecartsReglagesParc(regs);
+        const der = Object.keys(er.parMachine).sort((a, b) => er.parMachine[b].length - er.parMachine[a].length);
+        const msgs = (der.length ? [`réglages différents du reste du parc : ${der.map(id => `${id} (${er.parMachine[id].length})`).join(', ')}`] : []).concat(k.ipDoublons.map(d => `adresse IP Modbus ${d.ip} déclarée sur ${d.machines.join(', ')}`)
             .concat(k.atypiques.length ? [`table de registres Modbus différente de la majorité : ${k.atypiques.join(', ')}`] : [])
             .concat(kr.ipDoublons.map(d => `adresse IP de KCM ${d.valeur} réglée sur ${d.machines.join(', ')}`))
-            .concat(kr.nomDoublons.map(d => `nom de doseur « ${d.valeur} » sur ${d.machines.join(', ')}`));
+            .concat(kr.nomDoublons.map(d => `nom de doseur « ${d.valeur} » sur ${d.machines.join(', ')}`)));
         bk.hidden = !msgs.length;
-        bk.innerHTML = msgs.length ? `Configurations KCM : ${esc(msgs.join(' ; '))}. <button class="btn petit" type="button" onclick="ouvrirComparaison('${(k.atypiques[0] || (k.ipDoublons[0] && k.ipDoublons[0].machines[0]) || (kr.ipDoublons[0] && kr.ipDoublons[0].machines[0]) || (kr.nomDoublons[0] && kr.nomDoublons[0].machines[0]) || '')}')">Comparer</button>` : '';
+        bk.innerHTML = msgs.length ? `Configurations KCM : ${esc(msgs.join(' ; '))}. <button class="btn petit" type="button" onclick="ouvrirComparaison('${(k.atypiques[0] || (k.ipDoublons[0] && k.ipDoublons[0].machines[0]) || (kr.ipDoublons[0] && kr.ipDoublons[0].machines[0]) || (kr.nomDoublons[0] && kr.nomDoublons[0].machines[0]) || '')}')">Comparer</button>${der.length ? ' <button class="btn petit" type="button" onclick="ouvrirEcartsReglages()">Voir les écarts de réglages</button>' : ''}` : '';
     }
     const band = $('fleet-bandeau');
     band.hidden = !stale;
@@ -6528,18 +6843,21 @@ function renderFleetUI() {
 
     const grid = $('fleet-24-grid');
     const ecartsP = KCM.ecartsParc(MACHINE_IDS.map(m => app.fleet[m].tubeSummary).filter(Boolean));
+    const ecartsR = KCM.ecartsReglagesParc(reglagesParc());
     if (grid) grid.innerHTML = [1, 2].map(z => {
         const ids = MACHINE_IDS.filter(id => KCM.zoneOf(id) === z);
         const avec = ids.filter(id => slotHasFiles(app.fleet[id])).length;
         return `<div class="zone-titre"><h2>Zone ${z}</h2><span class="attenue mono">${z === 1 ? 'E01 à E16' : 'E21 à E32'}</span><span class="attenue">${nb(avec, 'machine avec fichiers', 'machines avec fichiers', 'aucune machine avec fichiers')}</span></div>
         <div class="synoptique">${ids.map(id => {
             const aty = (ecartsP.parMachine[id] || []);
+            const der = (ecartsR.parMachine[id] || []);
             const m = app.fleet[id], s = m.tubeSummary;
             const cur = id === app.activeMachineId ? ' aria-current="true"' : '';
             if (!slotHasFiles(m)) return `<button class="poste vide-poste" type="button"${cur} onclick="promptImportForMachine('${id}')" aria-label="${id} : aucun fichier, importer"><span class="tete"><span class="code">${id}</span></span><span>Aucun fichier</span><span class="fichiers">Importer</span></button>`;
             return `<button class="poste" type="button"${cur} onclick="selectMachine('${id}'); switchMainTab('diag');">
                 <span class="tete"><span class="code">${id}</span>${s ? santeEtat(s.health) : etat('cours', 'À analyser')}</span>
                 ${s ? `<dl><dt>GRAV</dt><dd>${fx(s.gravPct, 1, ' %')}</dd><dt>R² min</dt><dd>${fx(s.r2Min, 3)}</dd><dt>Score</dt><dd>${NB_FR(s.score, 1)}</dd></dl>` : ''}
+                ${der.length ? `<span class="fichiers" title="${esc(der.slice(0, 8).map(x => `${x.libelle} : ${x.valeur} (parc ${x.majorite})`).join(' ; '))}">Réglages ≠ parc : ${nb(der.length, 'écart')}${der.some(x => x.important) ? ` (dont ${nb(der.filter(x => x.important).length, 'important', 'importants')})` : ''}</span>` : ''}
                 ${aty.length ? `<span class="fichiers" title="${esc(aty.map(a => `${a.libelle} : ${NB_FR(a.valeur, a.dec)} (médiane ${NB_FR(a.mediane, a.dec)})`).join(' ; '))}">Atypique vs parc : ${esc(aty.slice(0, 2).map(a => a.libelle).join(', '))}${aty.length > 2 ? '…' : ''}</span>` : ''}
                 ${app.demoCas && app.demoCas[id] && m.traces.concat(m.histories).some(f => f.demo) ? `<span class="fichiers">Démo : ${esc(app.demoCas[id])}</span>` : ''}
                 <span class="fichiers">${nb(m.traces.length, 'trace')}, ${nb(m.histories.length, 'History', 'History')}${m.screens.length ? ', ' + nb(m.screens.length, 'capture') : ''}${m.summaryStale && s ? ' ; synthèse partielle' : ''}</span>
@@ -6823,13 +7141,15 @@ async function downloadFolderTemplateZip() {
 // ---------------------------------------------------------------------
 // Rapport d'audit par machine (HTML interactif, PDF, Google Doc, Google Sheet, JSON)
 // ---------------------------------------------------------------------
-function ouvrirRapport() {
+function ouvrirRapport(pre) {
     const gas = GASBridge.isGasEnv();
     const analysees = MACHINE_IDS.filter(id => app.fleet[id].tubeSummary);
     const opts = [1, 2].map(z => `<optgroup label="Zone ${z}">` + MACHINE_IDS.filter(id => KCM.zoneOf(id) === z)
         .map(id => `<option value="${id}" ${id === app.activeMachineId ? 'selected' : ''}>${id}${app.fleet[id].tubeSummary ? ' · ' + (SANTE[app.fleet[id].tubeSummary.health] || SANTE.none)[1] : slotHasFiles(app.fleet[id]) ? ' · à analyser' : ' · sans données'}</option>`).join('') + '</optgroup>').join('');
-    $('rapport-machine').innerHTML = `<option value="*">Toutes les machines analysées (${analysees.length})</option>` + opts;
-    $('rapport-machine').value = app.activeMachineId;
+    $('rapport-machine').innerHTML = `<option value="PARC">Synthèse du parc : un document pour tout le parc (HTML + PDF)</option><option value="*">Rapport de chaque machine analysée (${analysees.length})</option>` + opts;
+    $('rapport-machine').value = pre === 'PARC' ? 'PARC' : app.activeMachineId;
+    $('rapport-machine').onchange = majChoixRapport;
+    majChoixRapport();
     const ecrit = gas && droitEcriture();
     document.querySelectorAll('[data-rapport-gas]').forEach(l => { const i = l.querySelector('input'); i.disabled = !ecrit; l.classList.toggle('attenue', !ecrit); });
     $('rapport-pdf-note').textContent = ecrit ? '(rangé dans Drive)' : '(fenêtre d\'impression du navigateur : « Enregistrer au format PDF »)';
@@ -6837,6 +7157,85 @@ function ouvrirRapport() {
         : gas ? 'Lecture seule : Google Doc et Google Sheet réservés aux comptes Éditeur du dossier du parc.' : 'Mode local : Google Doc et Google Sheet disponibles dans l\'app déployée sur Google Apps Script.';
     $('rapport-resultats').innerHTML = '';
     ouvrirTiroir('rapport-modal');
+}
+
+/** Test de création d'un Google Doc : affiche le message exact de Google en cas de refus. */
+async function testerGoogleDocs() {
+    const out = $('rapport-resultats');
+    busy.start('Test de création d\'un Google Doc…');
+    try {
+        const r = await GASBridge.call('testerGoogleDocs');
+        out.innerHTML = `<li>${r.ok ? etat('ok', 'Google Docs OK') + ' Création et suppression d\'un document de test réussies : le format Google Doc doit fonctionner.' : etat('nok', 'Google Docs refusé') + ' Message de Google : <span class="mono">' + esc(r.detail) + '</span>. ' + esc(r.conseil || '')}</li>`;
+    } catch (e) { out.innerHTML = `<li>${etat('nok', 'Échec du test')} ${esc(e.message)}</li>`; }
+    finally { busy.end(); }
+}
+
+/** Synthèse du parc : formats imposés (HTML + PDF), texte adapté. */
+function majChoixRapport() {
+    const parc = $('rapport-machine').value === 'PARC';
+    document.querySelector('.choix-format').hidden = parc;
+    $('rapport-intro').textContent = parc
+        ? 'Tout le parc dans un document : classement des priorités, priorités métrologie, plan d\'intervention global, constats par occurrence, dosage, remplissages, détecteurs balance D1 à D5, dérives, perturbations, alarmes, réglages KCM différents du parc, écarts à la médiane, couverture des données et seuils.'
+        : 'Synthèse, constats, plan d\'action, fiche de vie, indicateurs comparés au parc, CatchTests et configuration Modbus de la machine.';
+    if (parc) $('rapport-dest').textContent = GASBridge.isGasEnv() && droitEcriture()
+        ? 'Rapport HTML (téléchargé, et copié dans Drive) et PDF, rangés dans le dossier « Synthèse machines » à la racine du parc, avec le fichier de suivi Suivi_Parc et une version texte pour une IA (Synthese_Parc.md, synthèses successives).'
+        : 'Rapport HTML téléchargé ; PDF par la fenêtre d\'impression du navigateur (« Enregistrer au format PDF »).';
+}
+
+/** Charge les réglages (LWF_Settings) et configurations Modbus (KGR) de toutes les machines : comparaison du parc. */
+async function chargerConfigsParc() {
+    for (const id of MACHINE_IDS) {
+        const sl = app.fleet[id];
+        if ((sl.reglages || []).length) await ensureReglagesLoaded(sl);
+        if ((sl.configs || []).length) await ensureKgrLoaded(sl);
+    }
+}
+function reglagesParc() {
+    const regs = {};
+    MACHINE_IDS.forEach(m => { const c = (app.fleet[m].reglages || [])[0]; if (c && c.parsed) regs[m] = c.parsed; });
+    return regs;
+}
+
+/** Contexte de la synthèse du parc. */
+async function contexteParc() {
+    await chargerConfigsParc();
+    for (const id of MACHINE_IDS) { const sl = app.fleet[id]; if (!sl.tubeSummary && slotHasFiles(sl)) refreshTubeSummary(sl); }
+    const parc = MACHINE_IDS.map(m => app.fleet[m].tubeSummary).filter(Boolean);
+    const cfgs = {};
+    MACHINE_IDS.forEach(m => { const c = (app.fleet[m].configs || [])[0]; if (c && c.parsed) cfgs[m] = c.parsed; });
+    return {
+        regs: reglagesParc(), cfgs,
+        croisees: KCM.fleetCrossDisturbances(parc.map(s => ({ tube: s.tube, refillTs: s.refillTs || '', pertTs: s.pertTs || '', refillSpans: s.refillSpans, pertSpans: s.pertSpans, tStart: s.tStart, tEnd: s.tEnd }))),
+        avecFichiers: MACHINE_IDS.filter(id => slotHasFiles(app.fleet[id])), aCollecter: machinesACollecter(7), genereLe: Date.now()
+    };
+}
+
+/** Synthèse du parc : HTML interactif (téléchargé + copie Drive) et PDF (Drive, ou impression en local). */
+async function genererSyntheseParc() {
+    const sortie = $('rapport-resultats');
+    sortie.innerHTML = '';
+    const drive = GASBridge.isGasEnv() && droitEcriture();
+    const lienDe = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`;
+    $('btn-rapport').disabled = true;
+    busy.start('Synthèse du parc : lecture des réglages des machines…');
+    try {
+        const m = KCM.rapportParc(MACHINE_IDS.map(id => app.fleet[id].tubeSummary).filter(Boolean), await contexteParc());
+        busy.set('Synthèse du parc : rapport HTML…', 40);
+        const html = KCM.rapportHtml(m, { interactif: true });
+        const liens = [];
+        if (await enregistrerFichier(m.nomFichier + '.html', new Blob([html], { type: 'text/html' }))) liens.push(esc(m.nomFichier + '.html') + ' téléchargé');
+        if (drive) {
+            try { const r = await GASBridge.call('genererRapportAudit', m, 'html', html); liens.push(lienDe(r.url, 'copie HTML dans Drive')); if (r.suivi) liens.push(lienDe(r.suivi, 'fichier de suivi')); }
+            catch (e) { liens.push('copie HTML dans Drive impossible : ' + esc(e.message)); }
+            busy.set('Synthèse du parc : PDF…', 70);
+            try { const r = await GASBridge.call('genererRapportAudit', m, 'pdf', KCM.rapportHtml(m)); liens.push(lienDe(r.url, 'PDF dans Drive')); if (r.texteIa) liens.push(lienDe(r.texteIa, 'version texte pour IA')); if (r.dossier) liens.push(lienDe(r.dossier, 'dossier Synthèse machines')); }
+            catch (e) { liens.push('PDF impossible : ' + esc(e.message)); }
+        } else imprimerHtml(KCM.rapportHtml(m));
+        sortie.insertAdjacentHTML('beforeend', `<li>${santeEtat(m.etat)} <b>Synthèse du parc</b> ${esc(m.resume)}<br>${liens.join(' ; ')}${drive ? '' : ' ; PDF : fenêtre d\'impression ouverte'}</li>`);
+        showToast('Synthèse du parc générée.');
+    } catch (e) {
+        sortie.insertAdjacentHTML('beforeend', `<li>${etat('nok', 'Échec')} <b>Synthèse du parc</b> ${esc(e.message)}</li>`);
+    } finally { busy.end(); $('btn-rapport').disabled = false; }
 }
 
 /** Contexte d'une machine pour le rapport (History, KGR, fiche de vie), lu sur Drive au besoin. */
@@ -6874,6 +7273,7 @@ function imprimerHtml(html) {
 
 async function genererRapports() {
     const choix = $('rapport-machine').value;
+    if (choix === 'PARC') return genererSyntheseParc();
     const format = (document.querySelector('input[name="rapport-format"]:checked') || {}).value || 'html';
     const ids = choix === '*' ? MACHINE_IDS.filter(id => app.fleet[id].tubeSummary) : [choix];
     if (!ids.length) { showToast('Aucune machine analysée : lancez « Analyser le parc » d\'abord.', true); return; }
@@ -8200,6 +8600,14 @@ async function chargerDemoParc() {
         for (const id of KCM.MACHINE_IDS) {
             const slot = app.fleet[id];
             if (!slotHasFiles(slot)) continue;
+            // Réglages LWF_Settings fictifs : valeurs communes au parc, quelques machines déréglées (E12, E16, E22)
+            const n = +id.slice(1), v = (x) => ({ Value: [String(x)] });
+            const R = { FeederName: v('Doseur ' + id), IP: v(((192 << 24) >>> 0) + (168 << 16) + (1 << 8) + 100 + n), NM: v(4294967040),
+                TareWeight: v((6 + n * 0.031).toFixed(3)), ScaleSpan: v((1.02 + n * 0.0013).toFixed(4)), InitialFeedFact: v(299 + n % 5),
+                MassflowFiltLen: v(id === 'E12' ? 32 : 8), ControlType: v(id === 'E22' ? 2 : 1), AdaptTuning: v(1), AdaptGain: v(id === 'E12' ? 20 : 50),
+                MassflowLowLim: v(10), MassflowHiLim: v(id === 'E16' ? 25 : 10), DrvCmdHiLimit: v(100), FeedFactAlrmLim: v(10), SampleTime: v(100) };
+            const texte = JSON.stringify(R);
+            slot.reglages = [{ name: 'LWF_Settings.json', path: `${id}/LWF_Settings.json`, demo: true, size: texte.length, parsed: KCM.parseReglages(texte, 'LWF_Settings.json') }];
             KCM.sortFilesNewestFirst(slot.traces);
             await loadTubeHistories(slot);
             refreshTubeSummary(slot);
@@ -8216,6 +8624,7 @@ function effacerDemo() {
         const slot = app.fleet[id];
         const avant = slot.traces.length + slot.histories.length;
         slot.traces = slot.traces.filter(t => !t.demo);
+        slot.reglages = (slot.reglages || []).filter(r => !r.demo);
         slot.histories = slot.histories.filter(h => !h.demo);
         if (avant !== slot.traces.length + slot.histories.length) {
             slot.histMerged = null; slot.histAnalysis = null; slot.tubeSummary = null; slot.activeTraceIdx = 0;
@@ -8241,7 +8650,7 @@ const AIDE = {
     // ---------- Accès
     'liens-kcm': { titre: 'Interfaces web des KCM', texte: 'Chaque KCM-III a une page web sur le réseau de l\'usine (liste des fichiers dir.cgi, page About avec n° de série, version logicielle et options). Enregistrez son adresse une fois : le bouton de la barre du haut ouvre celle de la machine affichée, dans un nouvel onglet. Le lien ne fonctionne que depuis un poste branché sur le réseau des machines. L\'app elle-même ne peut pas lire ces pages : elle est servie en HTTPS par Google et le KCM en http local, ce que les navigateurs bloquent.' },
     'favori-kcm': { titre: 'Collecter les fichiers du KCM', texte: 'Un favori est un petit programme lancé sur la page affichée. « Collecter » ouvre la page des fichiers du KCM (List Directory) depuis l\'app ; le favori, cliqué dans cette page, lit les dossiers Log et Log/Trace/AAAAMMJJ (il ouvre lui-même les dossiers fermés), télécharge les fichiers que l\'app n\'a pas encore et ceux en cours d\'écriture (en gras dans la liste), et les envoie à l\'app qui les range dans Drive : un fichier identique est ignoré, un fichier qui a grossi remplace l\'ancien. Les traces sont nommées Trace_AAAAMMJJTHHMMSS_LWF.txt, comme un téléchargement manuel. La configuration Modbus KGR_BuiltIn.txt est reprise à chaque collecte et remplacée dans Drive si elle a changé. Un fichier reçu pendant son écriture est repris à la collecte suivante, jusqu\'à ce qu\'il soit terminé. Compte lecteur ou mode local : les fichiers sont affichés mais pas enregistrés, le favori télécharge aussi un ZIP. Page du KCM ouverte à la main : un seul ZIP à importer. Le favori contient une clé propre à cette app : recréez-le après une mise à jour. Il ne modifie rien sur le KCM et n\'envoie rien ailleurs qu\'à l\'app. S\'il ne trouve aucun fichier, il télécharge kcm-diagnostic.txt (adresses et code de la page) pour adapter le favori.' },
-    'rapport': { titre: 'Rapport d\'audit', texte: 'Un rapport par machine, ou un par machine analysée du parc. Le rapport interactif (HTML) se télécharge et s\'ouvre dans n\'importe quel navigateur, même sans connexion : menu des sections, fiche de vie de l\'équipement et visite guidée qui explique chaque partie. Google Doc : un seul document par machine (Synthese_<machine>) dans le dossier « Synthèse machines » à la racine du parc ; chaque nouveau rapport s\'ajoute à la suite, avec une copie texte Synthese_<machine>.md et un LISEZ-MOI_IA.md : le dossier peut être confié tel quel à une IA pour analyse. Avec un compte Éditeur, les rapports HTML, PDF et Google Sheet sont rangés dans le dossier Drive de la machine, sous-dossier Rapports, avec un fichier de suivi Suivi_<machine> qui garde une ligne par rapport (date, auteur, état, score, constats, lien) : la vie de la machine d\'un audit à l\'autre. Les rapports sont aussi journalisés dans l\'onglet Audits de la Google Sheet de synthèse. En mode local, le PDF passe par la fenêtre d\'impression du navigateur (« Enregistrer au format PDF »). Les indicateurs sont ceux de la dernière analyse : lancez « Analyser le parc » avant si des fichiers ont été ajoutés.' },
+    'rapport': { titre: 'Rapport d\'audit', texte: 'Un rapport par machine, ou un par machine analysée du parc. Le rapport interactif (HTML) se télécharge et s\'ouvre dans n\'importe quel navigateur, même sans connexion : menu des sections, fiche de vie de l\'équipement et visite guidée qui explique chaque partie. Google Doc : un seul document par machine (Synthese_<machine>) dans le dossier « Synthèse machines » à la racine du parc ; chaque nouveau rapport s\'ajoute à la suite, avec une copie texte Synthese_<machine>.md et un LISEZ-MOI_IA.md : le dossier peut être confié tel quel à une IA pour analyse. Avec un compte Éditeur, les rapports HTML, PDF et Google Sheet sont rangés dans le dossier Drive de la machine, sous-dossier Rapports, avec un fichier de suivi Suivi_<machine> qui garde une ligne par rapport (date, auteur, état, score, constats, lien) : la vie de la machine d\'un audit à l\'autre. Les rapports sont aussi journalisés dans l\'onglet Audits de la Google Sheet de synthèse. En mode local, le PDF passe par la fenêtre d\'impression du navigateur (« Enregistrer au format PDF »). Les indicateurs sont ceux de la dernière analyse : lancez « Analyser le parc » avant si des fichiers ont été ajoutés. Synthèse du parc (premier choix de la liste, ou bouton « Synthèse du parc ») : tout le parc dans un document HTML + PDF, rangé dans « Synthèse machines » : priorités, métrologie, plan d\'intervention global, constats par occurrence, indicateurs par machine, dérives, perturbations, réglages différents du parc.' },
     'comparer': { titre: 'Comparer deux K-Tron', texte: 'Choisissez deux machines : leurs indicateurs de la dernière analyse (dosage, bruit, dérive, remplissages, alarmes, réglages du History) sont affichés côte à côte avec l\'écart. Un écart au-delà du seuil indiqué est marqué en ambre ; « Écarts seulement » masque le reste. En dessous, la configuration Modbus (fichier KGR_BuiltIn du KCM) est comparée : liaison série, adresse IP, masque, passerelle, n° de nœud, registres ajoutés, retirés ou modifiés. Le KGR_BuiltIn est récupéré à chaque collecte depuis le KCM et remplacé dans Drive (dossier Config) s\'il a changé. Le synoptique signale une même adresse IP sur deux machines et une table de registres différente de celle de la majorité du parc.' },
     'partage': { titre: 'Plusieurs utilisateurs', texte: 'L\'app s\'exécute avec le compte Google de chaque personne : chacun ne voit que ce que Drive lui autorise. Le dossier racine du parc décide des droits. Éditeur : déposer des fichiers, enregistrer des CatchTests et les synthèses. Lecteur : consulter le parc et analyser des fichiers sur son appareil, sans rien enregistrer. La Google Sheet de synthèse, rangée dans ce dossier, suit le même partage. Les administrateurs choisissent le dossier racine et gèrent la liste des administrateurs.' },
     // ---------- Parc
@@ -8260,6 +8669,7 @@ const AIDE = {
     'constats': { titre: 'Constats', texte: 'Ce que l\'app a repéré, du plus grave au moins grave, avec l\'action conseillée. Le code à gauche indique d\'où vient le constat : D1 à D5 pour la santé de la balance, P1 à P4 pour le fonctionnement du doseur, H pour une alarme du History, C1 pour ce qui a été écarté hors production. « Voir sur la courbe » montre le moment concerné.' },
     'apercu': { titre: 'Vue d\'ensemble de la trace', texte: 'Toute la trace en une courbe : consigne (pointillés), débit mesuré et poids de la trémie. Les zones colorées marquent les arrêts et les passages en volumétrique ; un trait gris marque un trou dans l\'enregistrement ; les hachures marquent les périodes hors production (machine arrêtée loin de toute marche : préventif, manutention, essais de vis), non prises en compte dans l\'analyse. Cliquer place le curseur ; l\'onglet Oscilloscope permet de zoomer.' },
     'fichiers': { titre: 'Fichiers de la machine', texte: 'Trace : enregistrement seconde par seconde du doseur (débit, poids, vitesse de vis…). History : journal des événements (démarrages, arrêts, alarmes, tarages, calibrations). Le plus récent est en tête ; cliquer sur une trace l\'affiche, cliquer sur un History ouvre le journal.' },
+    'ecarts-reglages': { titre: 'Réglages KCM différents du parc', texte: 'Les réglages LWF_Settings des machines sont comparés entre eux. Pour chaque paramètre, la valeur portée par plus de la moitié des machines est la valeur du parc ; une machine qui s\'en écarte est peut-être déréglée. Les paramètres propres à chaque doseur (tare, span, IFF…) n\'ont pas de valeur commune et ne sont pas jugés. Un écart n\'est pas forcément une erreur (doseur ou produit différent) : à vérifier.' },
     'seuils': { titre: 'Seuils du site', texte: 'Les seuils fixent quand un constat passe À surveiller ou Critique : bruit de pesée au repos (σ), dérive, R² de la courbe moteur, précision, gravimétrie, consigne moteur, fenêtre des alarmes récentes, temps de marche minimal pour juger une machine (en dessous : Non représentatif, score 0) et écart toléré à la médiane du parc. En ligne, ils sont communs à tous et modifiables par les administrateurs ; en local, ils restent sur l\'appareil. Un changement recalcule états et scores de toutes les machines.' },
     'ratio': { titre: 'Débit ligne déduit', texte: 'Déduit du débit du doseur (arôme) et du taux d\'aromatisation. Taux recette = arôme ÷ (produit + arôme) : pour 6 %, 6 kg d\'arôme dans 100 kg de produit fini, donc 6 kg pour 94 kg de produit nu. Taux absolu = arôme ÷ produit : 6 kg pour 100 kg de produit nu. Quand le KCM reçoit en consigne analogique le poids de produit passant, un taux recette t correspond à un rapport t ÷ (1 − t) : 6 % recette = 6,38 % du poids produit. Envoyer 6 % du poids produit ne donne que 5,66 % en recette. Débit produit = débit doseur × (1 − t) ÷ t en recette, débit doseur ÷ t en absolu ; débit total = produit + arôme.' },
     // ---------- Oscilloscope

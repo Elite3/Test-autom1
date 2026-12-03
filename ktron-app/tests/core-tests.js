@@ -1461,6 +1461,46 @@ test('Écart à la médiane du parc : machine atypique signalée, parc homogène
     assert.equal(K.ecartsParc(P.map(t => t.tube === 'E06' ? Object.assign({}, t, { health: 'none' }) : t)).parMachine.E06, undefined);
 });
 
+test('Réglages du parc : valeur commune, machine déréglée, paramètres propres à chaque doseur ignorés', () => {
+    const mk = (o) => K.parseReglages(JSON.stringify(Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { Value: Array.isArray(v) ? v.map(String) : [String(v)] }]))), 'LWF_Settings.json');
+    const base = (i, o) => mk(Object.assign({ FeederName: 'D' + i, IP: 3232235776 + i, MassflowFiltLen: 8, ControlType: '1', TareWeight: 6 + i / 10, AlmBitMode: [0, 1, 1] }, o || {}));
+    const regs = { E01: base(1), E02: base(2), E03: base(3, { MassflowFiltLen: 32 }), E04: base(4, { AlmBitMode: [0, 1, 0] }), E05: base(5, { ControlType: '1.0' }) };
+    const r = K.ecartsReglagesParc(regs);
+    assert.equal(r.n, 5);
+    assert.deepEqual(Object.keys(r.parMachine).sort(), ['E03', 'E04']);
+    assert.equal(r.parMachine.E03[0].cle, 'MassflowFiltLen'); assert.equal(String(r.parMachine.E03[0].majorite), '8');
+    assert.equal(r.parMachine.E04[0].cle, 'AlmBitMode[2]');
+    assert.ok(!r.ecarts.some(e => /TareWeight|FeederName|^IP/.test(e.cle)), 'tare propre à chaque doseur, nom et IP exclus');
+    assert.ok(r.specifiques >= 1);
+    assert.equal(Object.keys(K.ecartsReglagesParc({ E01: regs.E01, E03: regs.E03 }).parMachine).length, 0, 'moins de 3 machines');
+});
+
+test('Synthèse du parc : sections, classement, plan global regroupé, constats par occurrence, réglages', () => {
+    const mk = (id, health, score, findings, plan) => ({ tube: id, health, score, runH: 5, gravPct: 96, findings, plan, hist: { a53: 1, a54: 0, a52: 0, a61: 0, a16: 0, a49: 0, calibs: 1, calibFails: 0 }, refill: { perH: 4, durMed: 9 } });
+    const parc = [
+        mk('E01', 'crit', 20, [{ sev: 'crit', det: 'D1', title: 'R² min 0,85 : frottement', metro: true }, { sev: 'crit', det: 'D1', title: 'CalibCorr bas', metro: true }], [{ action: 'Contrôler la mécanique', sev: 'crit', dets: ['D1'] }]),
+        mk('E02', 'warn', 5, [{ sev: 'warn', det: 'D1', title: 'R² min 0,95 : à surveiller', metro: true }], [{ action: 'Contrôler la mécanique', sev: 'warn', dets: ['D1'] }]),
+        mk('E03', 'ok', 0, [{ sev: 'ok', det: 'OK', title: 'RAS' }], [])
+    ];
+    const mkR = (o) => K.parseReglages(JSON.stringify(Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { Value: [String(v)] }]))), 'x.json');
+    const m = K.rapportParc(parc, { regs: { E01: mkR({ AdaptGain: 50 }), E02: mkR({ AdaptGain: 50 }), E03: mkR({ AdaptGain: 20 }) }, genereLe: Date.UTC(2026, 11, 3, 10) });
+    assert.equal(m.machine, 'PARC'); assert.ok(m.parc);
+    const sec = (t) => m.sections.find(s => s.titre === t);
+    ['Synthèse du parc', 'Classement des priorités', 'Priorités métrologie', 'Plan d\'intervention global', 'Constats par occurrence', 'Dosage par machine', 'Remplissages et régulation',
+        'Métrologie balance (D1 à D5)', 'Dérives et évolutions', 'Perturbations', 'Alarmes et calibrations (History)', 'Configurations KCM', 'Écarts à la médiane du parc', 'Couverture des données', 'Méthode et seuils']
+        .forEach(t => assert.ok(sec(t), 'section ' + t));
+    const cl = sec('Classement des priorités').blocs[0];
+    assert.deepEqual(cl.lignes.map(l => l[1]), ['E01', 'E02', 'E03']);
+    assert.equal(cl.lignes[0][4], 'D1', 'codes sans doublon');
+    const plan = sec('Plan d\'intervention global').blocs[1];
+    assert.equal(plan.lignes.length, 1); assert.equal(plan.lignes[0][3], 'E01'); assert.equal(plan.lignes[0][4], 'E02');
+    const occ = sec('Constats par occurrence').blocs[1];
+    assert.equal(occ.lignes[0][0], 'D1'); assert.equal(occ.lignes[0][2], '2 sur 3');
+    assert.ok(/E03/.test(JSON.stringify(sec('Configurations KCM').blocs)), 'machine déréglée signalée');
+    assert.ok(/E03/.test(m.resume));
+    assert.ok(K.rapportHtml(m).includes('Synthèse du parc K-Tron'));
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {

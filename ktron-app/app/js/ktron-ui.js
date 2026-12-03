@@ -487,6 +487,21 @@ function refreshTubeSummary(slot) {
     slot.tubeSummary = KCM.summarizeTube(slot.id, sums, slot.histAnalysis, app.catchTests[slot.id] || []);
 }
 
+/** Tiroir : réglages KCM qui s'écartent de la valeur commune du parc. */
+async function ouvrirEcartsReglages() {
+    busy.start('Lecture des réglages des machines…');
+    try { await chargerConfigsParc(); } finally { busy.end(); }
+    const er = KCM.ecartsReglagesParc(reglagesParc());
+    const der = Object.keys(er.parMachine).sort((a, b) => er.parMachine[b].length - er.parMachine[a].length);
+    $('ecarts-reglages-corps').innerHTML = er.n < 3
+        ? `<p class="vide">${er.n} machine(s) avec LWF_Settings.json : il en faut au moins 3 pour dégager une valeur commune. Le fichier est récupéré à chaque collecte depuis le KCM.</p>`
+        : `<p class="attenue">${er.n} machines comparées, ${nb(er.compares, 'paramètre', 'paramètres')} : ${er.standards} ont une valeur commune au parc, ${er.specifiques} sont propres à chaque doseur (tare, span, IFF…) et ne sont pas jugés.</p>
+        ${der.length ? `<h3>Par machine</h3><table class="tableau"><thead><tr><th>Machine</th><th>Écarts</th><th>Réglages différents (machine / parc)</th></tr></thead><tbody>${der.map(id => { const L = er.parMachine[id]; return `<tr><td data-l="Machine"><button class="lien mono" type="button" onclick="fermerTiroir('ecarts-reglages-modal'); ouvrirConfig('${id}')">${id}</button></td><td data-l="Écarts" class="num">${L.length}${L.some(x => x.important) ? ` <span class="attenue">(${nb(L.filter(x => x.important).length, 'important', 'importants')})</span>` : ''}</td><td data-l="Réglages">${L.map(x => `${x.important ? '<b>' : ''}${esc(x.libelle)}${x.important ? '</b>' : ''} : ${esc(String(x.valeur))} / ${esc(String(x.majorite))}`).join(' ; ')}</td></tr>`; }).join('')}</tbody></table>
+        <h3>Par réglage</h3><table class="tableau"><thead><tr><th>Réglage</th><th>Valeur du parc</th><th>Machines différentes</th></tr></thead><tbody>${er.ecarts.map(e => `<tr><td data-l="Réglage">${e.important ? '<b>' : ''}${esc(e.libelle)}${e.important ? '</b>' : ''}<br><small class="attenue">${esc(e.groupe)}</small></td><td data-l="Parc">${esc(String(e.majorite))}${e.unite ? ' ' + esc(e.unite) : ''} <small class="attenue">(${e.nMaj} sur ${e.n})</small></td><td data-l="Machines">${e.machines.map(m => `${m.id} : ${esc(String(m.valeur))}`).join(', ')}</td></tr>`).join('')}</tbody></table>`
+        : '<p class="vide">Toutes les machines ont les mêmes réglages communs.</p>'}`;
+    ouvrirTiroir('ecarts-reglages-modal');
+}
+
 // =====================================================================
 // Seuils du site
 // =====================================================================
@@ -567,6 +582,7 @@ async function analyzeFleet(force) {
             done++;
             renderFleetUI();
         }
+        chargerConfigsParc().then(renderFleetUI).catch(() => {}); // écarts de réglages du parc sur le synoptique
         showToast(`Analyse terminée : ${nb(ids.length, 'machine')}${errors ? `, ${nb(errors, 'erreur', 'erreurs', 'aucune erreur')}` : ''}.`, errors > 0);
     } finally {
         app.analyzing = false;
@@ -607,8 +623,8 @@ function refreshActiveDiagnostics() {
             D.depErrPct == null ? '' : Math.abs(D.depErrPct) <= TH.MASS_ERR_OK_PCT ? 'Conforme' : 'Hors tolérance',
             S.segCount ? `${fx(S.intKg, 2)} contre ${fx(S.lostKg, 2)} kg sur ${nb(S.segCount, 'segment')}` : 'aucun segment pur ≥ 45 s');
         mesure('kpi-r2-val', fx(D.r2Min, 4), 'kpi-r2-sub',
-            D.r2Min == null ? null : D.r2Min >= TH.R2_MIN ? 'ok' : 'nok', D.r2Min == null ? '' : D.r2Min >= TH.R2_MIN ? 'Conforme' : 'Frottement probable',
-            D.r2Min == null ? 'pas de segment exploitable' : `seuil ${NB_FR(TH.R2_MIN, 3)}`);
+            D.r2Min == null ? null : D.r2Min >= TH.R2_WARN ? 'ok' : D.r2Min >= TH.R2_MIN ? 'res' : 'nok', D.r2Min == null ? '' : D.r2Min >= TH.R2_WARN ? 'Conforme' : D.r2Min >= TH.R2_MIN ? 'À surveiller' : 'Frottement probable',
+            D.r2Min == null ? 'pas de segment exploitable' : `conforme ≥ ${NB_FR(TH.R2_WARN, 3)}, critique < ${NB_FR(TH.R2_MIN, 3)}`);
         mesure('kpi-drv-avg', fx(D.avgDrv, 1) + (D.avgDrv == null ? '' : unite('%')), 'kpi-drv-sub',
             D.avgDrv == null ? null : (D.avgDrv >= 20 && D.avgDrv <= 80) ? 'ok' : 'res', (D.avgDrv >= 20 && D.avgDrv <= 80) ? 'Dans la plage' : 'Hors plage',
             S.drvCnt ? `de ${fx(S.drvMin, 1)} à ${fx(S.drvMax, 1)} %, optimum 20 à 80 %` : 'optimum 20 à 80 %');
@@ -694,7 +710,7 @@ function renderDetectors() {
         <td data-l="Complément">${complement}</td>
         <td data-l="État">${st(det)}</td></tr>`;
     tb.innerHTML = [
-        ligne('D1', 'Point dur, frottement (§ 6.4.5)', `R² min ${fx(D.r2Min, 4)}`, `R² ≥ ${NB_FR(TH.R2_MIN, 3)} ; CalibCorr ≥ ${TH.CALIB_CORR_MIN} %`,
+        ligne('D1', 'Point dur, frottement (§ 6.4.5)', `R² min ${fx(D.r2Min, 4)}`, `R² ≥ ${NB_FR(TH.R2_WARN, 3)} (critique < ${NB_FR(TH.R2_MIN, 3)}) ; CalibCorr ≥ ${TH.CALIB_CORR_MIN} %`,
             `${S ? nb(S.segCount, 'segment pur', 'segments purs') : 'pas de trace'} ; CalibCorr ${H && H.calibCorrLast != null ? fx(H.calibCorrLast, 1, ' %') : 'inconnu'}`),
         ligne('D2', 'Bruit et dérive à l\'arrêt', `σ ${fx(D.noiseMaxG, 1, ' g')} ; ${fx(D.driftMaxGmin, 1, ' g/min')}`, `σ ≤ ${TH.NOISE_G} g ; dérive ≤ ${TH.DRIFT_G_MIN} g/min`,
             (S ? nb(S.stopWinCount, 'fenêtre d\'arrêt analysée', 'fenêtres d\'arrêt analysées', 'aucune fenêtre d\'arrêt ≥ 10 s') : 'pas de trace') +
@@ -2008,12 +2024,14 @@ function renderFleetUI() {
         const regs = {};
         MACHINE_IDS.forEach(id => { const c = (app.fleet[id].reglages || [])[0]; if (c && c.parsed) regs[id] = c.parsed; });
         const kr = KCM.fleetReglagesChecks(regs);
-        const msgs = k.ipDoublons.map(d => `adresse IP Modbus ${d.ip} déclarée sur ${d.machines.join(', ')}`)
+        const er = KCM.ecartsReglagesParc(regs);
+        const der = Object.keys(er.parMachine).sort((a, b) => er.parMachine[b].length - er.parMachine[a].length);
+        const msgs = (der.length ? [`réglages différents du reste du parc : ${der.map(id => `${id} (${er.parMachine[id].length})`).join(', ')}`] : []).concat(k.ipDoublons.map(d => `adresse IP Modbus ${d.ip} déclarée sur ${d.machines.join(', ')}`)
             .concat(k.atypiques.length ? [`table de registres Modbus différente de la majorité : ${k.atypiques.join(', ')}`] : [])
             .concat(kr.ipDoublons.map(d => `adresse IP de KCM ${d.valeur} réglée sur ${d.machines.join(', ')}`))
-            .concat(kr.nomDoublons.map(d => `nom de doseur « ${d.valeur} » sur ${d.machines.join(', ')}`));
+            .concat(kr.nomDoublons.map(d => `nom de doseur « ${d.valeur} » sur ${d.machines.join(', ')}`)));
         bk.hidden = !msgs.length;
-        bk.innerHTML = msgs.length ? `Configurations KCM : ${esc(msgs.join(' ; '))}. <button class="btn petit" type="button" onclick="ouvrirComparaison('${(k.atypiques[0] || (k.ipDoublons[0] && k.ipDoublons[0].machines[0]) || (kr.ipDoublons[0] && kr.ipDoublons[0].machines[0]) || (kr.nomDoublons[0] && kr.nomDoublons[0].machines[0]) || '')}')">Comparer</button>` : '';
+        bk.innerHTML = msgs.length ? `Configurations KCM : ${esc(msgs.join(' ; '))}. <button class="btn petit" type="button" onclick="ouvrirComparaison('${(k.atypiques[0] || (k.ipDoublons[0] && k.ipDoublons[0].machines[0]) || (kr.ipDoublons[0] && kr.ipDoublons[0].machines[0]) || (kr.nomDoublons[0] && kr.nomDoublons[0].machines[0]) || '')}')">Comparer</button>${der.length ? ' <button class="btn petit" type="button" onclick="ouvrirEcartsReglages()">Voir les écarts de réglages</button>' : ''}` : '';
     }
     const band = $('fleet-bandeau');
     band.hidden = !stale;
@@ -2038,18 +2056,21 @@ function renderFleetUI() {
 
     const grid = $('fleet-24-grid');
     const ecartsP = KCM.ecartsParc(MACHINE_IDS.map(m => app.fleet[m].tubeSummary).filter(Boolean));
+    const ecartsR = KCM.ecartsReglagesParc(reglagesParc());
     if (grid) grid.innerHTML = [1, 2].map(z => {
         const ids = MACHINE_IDS.filter(id => KCM.zoneOf(id) === z);
         const avec = ids.filter(id => slotHasFiles(app.fleet[id])).length;
         return `<div class="zone-titre"><h2>Zone ${z}</h2><span class="attenue mono">${z === 1 ? 'E01 à E16' : 'E21 à E32'}</span><span class="attenue">${nb(avec, 'machine avec fichiers', 'machines avec fichiers', 'aucune machine avec fichiers')}</span></div>
         <div class="synoptique">${ids.map(id => {
             const aty = (ecartsP.parMachine[id] || []);
+            const der = (ecartsR.parMachine[id] || []);
             const m = app.fleet[id], s = m.tubeSummary;
             const cur = id === app.activeMachineId ? ' aria-current="true"' : '';
             if (!slotHasFiles(m)) return `<button class="poste vide-poste" type="button"${cur} onclick="promptImportForMachine('${id}')" aria-label="${id} : aucun fichier, importer"><span class="tete"><span class="code">${id}</span></span><span>Aucun fichier</span><span class="fichiers">Importer</span></button>`;
             return `<button class="poste" type="button"${cur} onclick="selectMachine('${id}'); switchMainTab('diag');">
                 <span class="tete"><span class="code">${id}</span>${s ? santeEtat(s.health) : etat('cours', 'À analyser')}</span>
                 ${s ? `<dl><dt>GRAV</dt><dd>${fx(s.gravPct, 1, ' %')}</dd><dt>R² min</dt><dd>${fx(s.r2Min, 3)}</dd><dt>Score</dt><dd>${NB_FR(s.score, 1)}</dd></dl>` : ''}
+                ${der.length ? `<span class="fichiers" title="${esc(der.slice(0, 8).map(x => `${x.libelle} : ${x.valeur} (parc ${x.majorite})`).join(' ; '))}">Réglages ≠ parc : ${nb(der.length, 'écart')}${der.some(x => x.important) ? ` (dont ${nb(der.filter(x => x.important).length, 'important', 'importants')})` : ''}</span>` : ''}
                 ${aty.length ? `<span class="fichiers" title="${esc(aty.map(a => `${a.libelle} : ${NB_FR(a.valeur, a.dec)} (médiane ${NB_FR(a.mediane, a.dec)})`).join(' ; '))}">Atypique vs parc : ${esc(aty.slice(0, 2).map(a => a.libelle).join(', '))}${aty.length > 2 ? '…' : ''}</span>` : ''}
                 ${app.demoCas && app.demoCas[id] && m.traces.concat(m.histories).some(f => f.demo) ? `<span class="fichiers">Démo : ${esc(app.demoCas[id])}</span>` : ''}
                 <span class="fichiers">${nb(m.traces.length, 'trace')}, ${nb(m.histories.length, 'History', 'History')}${m.screens.length ? ', ' + nb(m.screens.length, 'capture') : ''}${m.summaryStale && s ? ' ; synthèse partielle' : ''}</span>
@@ -2333,13 +2354,15 @@ async function downloadFolderTemplateZip() {
 // ---------------------------------------------------------------------
 // Rapport d'audit par machine (HTML interactif, PDF, Google Doc, Google Sheet, JSON)
 // ---------------------------------------------------------------------
-function ouvrirRapport() {
+function ouvrirRapport(pre) {
     const gas = GASBridge.isGasEnv();
     const analysees = MACHINE_IDS.filter(id => app.fleet[id].tubeSummary);
     const opts = [1, 2].map(z => `<optgroup label="Zone ${z}">` + MACHINE_IDS.filter(id => KCM.zoneOf(id) === z)
         .map(id => `<option value="${id}" ${id === app.activeMachineId ? 'selected' : ''}>${id}${app.fleet[id].tubeSummary ? ' · ' + (SANTE[app.fleet[id].tubeSummary.health] || SANTE.none)[1] : slotHasFiles(app.fleet[id]) ? ' · à analyser' : ' · sans données'}</option>`).join('') + '</optgroup>').join('');
-    $('rapport-machine').innerHTML = `<option value="*">Toutes les machines analysées (${analysees.length})</option>` + opts;
-    $('rapport-machine').value = app.activeMachineId;
+    $('rapport-machine').innerHTML = `<option value="PARC">Synthèse du parc : un document pour tout le parc (HTML + PDF)</option><option value="*">Rapport de chaque machine analysée (${analysees.length})</option>` + opts;
+    $('rapport-machine').value = pre === 'PARC' ? 'PARC' : app.activeMachineId;
+    $('rapport-machine').onchange = majChoixRapport;
+    majChoixRapport();
     const ecrit = gas && droitEcriture();
     document.querySelectorAll('[data-rapport-gas]').forEach(l => { const i = l.querySelector('input'); i.disabled = !ecrit; l.classList.toggle('attenue', !ecrit); });
     $('rapport-pdf-note').textContent = ecrit ? '(rangé dans Drive)' : '(fenêtre d\'impression du navigateur : « Enregistrer au format PDF »)';
@@ -2347,6 +2370,85 @@ function ouvrirRapport() {
         : gas ? 'Lecture seule : Google Doc et Google Sheet réservés aux comptes Éditeur du dossier du parc.' : 'Mode local : Google Doc et Google Sheet disponibles dans l\'app déployée sur Google Apps Script.';
     $('rapport-resultats').innerHTML = '';
     ouvrirTiroir('rapport-modal');
+}
+
+/** Test de création d'un Google Doc : affiche le message exact de Google en cas de refus. */
+async function testerGoogleDocs() {
+    const out = $('rapport-resultats');
+    busy.start('Test de création d\'un Google Doc…');
+    try {
+        const r = await GASBridge.call('testerGoogleDocs');
+        out.innerHTML = `<li>${r.ok ? etat('ok', 'Google Docs OK') + ' Création et suppression d\'un document de test réussies : le format Google Doc doit fonctionner.' : etat('nok', 'Google Docs refusé') + ' Message de Google : <span class="mono">' + esc(r.detail) + '</span>. ' + esc(r.conseil || '')}</li>`;
+    } catch (e) { out.innerHTML = `<li>${etat('nok', 'Échec du test')} ${esc(e.message)}</li>`; }
+    finally { busy.end(); }
+}
+
+/** Synthèse du parc : formats imposés (HTML + PDF), texte adapté. */
+function majChoixRapport() {
+    const parc = $('rapport-machine').value === 'PARC';
+    document.querySelector('.choix-format').hidden = parc;
+    $('rapport-intro').textContent = parc
+        ? 'Tout le parc dans un document : classement des priorités, priorités métrologie, plan d\'intervention global, constats par occurrence, dosage, remplissages, détecteurs balance D1 à D5, dérives, perturbations, alarmes, réglages KCM différents du parc, écarts à la médiane, couverture des données et seuils.'
+        : 'Synthèse, constats, plan d\'action, fiche de vie, indicateurs comparés au parc, CatchTests et configuration Modbus de la machine.';
+    if (parc) $('rapport-dest').textContent = GASBridge.isGasEnv() && droitEcriture()
+        ? 'Rapport HTML (téléchargé, et copié dans Drive) et PDF, rangés dans le dossier « Synthèse machines » à la racine du parc, avec le fichier de suivi Suivi_Parc et une version texte pour une IA (Synthese_Parc.md, synthèses successives).'
+        : 'Rapport HTML téléchargé ; PDF par la fenêtre d\'impression du navigateur (« Enregistrer au format PDF »).';
+}
+
+/** Charge les réglages (LWF_Settings) et configurations Modbus (KGR) de toutes les machines : comparaison du parc. */
+async function chargerConfigsParc() {
+    for (const id of MACHINE_IDS) {
+        const sl = app.fleet[id];
+        if ((sl.reglages || []).length) await ensureReglagesLoaded(sl);
+        if ((sl.configs || []).length) await ensureKgrLoaded(sl);
+    }
+}
+function reglagesParc() {
+    const regs = {};
+    MACHINE_IDS.forEach(m => { const c = (app.fleet[m].reglages || [])[0]; if (c && c.parsed) regs[m] = c.parsed; });
+    return regs;
+}
+
+/** Contexte de la synthèse du parc. */
+async function contexteParc() {
+    await chargerConfigsParc();
+    for (const id of MACHINE_IDS) { const sl = app.fleet[id]; if (!sl.tubeSummary && slotHasFiles(sl)) refreshTubeSummary(sl); }
+    const parc = MACHINE_IDS.map(m => app.fleet[m].tubeSummary).filter(Boolean);
+    const cfgs = {};
+    MACHINE_IDS.forEach(m => { const c = (app.fleet[m].configs || [])[0]; if (c && c.parsed) cfgs[m] = c.parsed; });
+    return {
+        regs: reglagesParc(), cfgs,
+        croisees: KCM.fleetCrossDisturbances(parc.map(s => ({ tube: s.tube, refillTs: s.refillTs || '', pertTs: s.pertTs || '', refillSpans: s.refillSpans, pertSpans: s.pertSpans, tStart: s.tStart, tEnd: s.tEnd }))),
+        avecFichiers: MACHINE_IDS.filter(id => slotHasFiles(app.fleet[id])), aCollecter: machinesACollecter(7), genereLe: Date.now()
+    };
+}
+
+/** Synthèse du parc : HTML interactif (téléchargé + copie Drive) et PDF (Drive, ou impression en local). */
+async function genererSyntheseParc() {
+    const sortie = $('rapport-resultats');
+    sortie.innerHTML = '';
+    const drive = GASBridge.isGasEnv() && droitEcriture();
+    const lienDe = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`;
+    $('btn-rapport').disabled = true;
+    busy.start('Synthèse du parc : lecture des réglages des machines…');
+    try {
+        const m = KCM.rapportParc(MACHINE_IDS.map(id => app.fleet[id].tubeSummary).filter(Boolean), await contexteParc());
+        busy.set('Synthèse du parc : rapport HTML…', 40);
+        const html = KCM.rapportHtml(m, { interactif: true });
+        const liens = [];
+        if (await enregistrerFichier(m.nomFichier + '.html', new Blob([html], { type: 'text/html' }))) liens.push(esc(m.nomFichier + '.html') + ' téléchargé');
+        if (drive) {
+            try { const r = await GASBridge.call('genererRapportAudit', m, 'html', html); liens.push(lienDe(r.url, 'copie HTML dans Drive')); if (r.suivi) liens.push(lienDe(r.suivi, 'fichier de suivi')); }
+            catch (e) { liens.push('copie HTML dans Drive impossible : ' + esc(e.message)); }
+            busy.set('Synthèse du parc : PDF…', 70);
+            try { const r = await GASBridge.call('genererRapportAudit', m, 'pdf', KCM.rapportHtml(m)); liens.push(lienDe(r.url, 'PDF dans Drive')); if (r.texteIa) liens.push(lienDe(r.texteIa, 'version texte pour IA')); if (r.dossier) liens.push(lienDe(r.dossier, 'dossier Synthèse machines')); }
+            catch (e) { liens.push('PDF impossible : ' + esc(e.message)); }
+        } else imprimerHtml(KCM.rapportHtml(m));
+        sortie.insertAdjacentHTML('beforeend', `<li>${santeEtat(m.etat)} <b>Synthèse du parc</b> ${esc(m.resume)}<br>${liens.join(' ; ')}${drive ? '' : ' ; PDF : fenêtre d\'impression ouverte'}</li>`);
+        showToast('Synthèse du parc générée.');
+    } catch (e) {
+        sortie.insertAdjacentHTML('beforeend', `<li>${etat('nok', 'Échec')} <b>Synthèse du parc</b> ${esc(e.message)}</li>`);
+    } finally { busy.end(); $('btn-rapport').disabled = false; }
 }
 
 /** Contexte d'une machine pour le rapport (History, KGR, fiche de vie), lu sur Drive au besoin. */
@@ -2384,6 +2486,7 @@ function imprimerHtml(html) {
 
 async function genererRapports() {
     const choix = $('rapport-machine').value;
+    if (choix === 'PARC') return genererSyntheseParc();
     const format = (document.querySelector('input[name="rapport-format"]:checked') || {}).value || 'html';
     const ids = choix === '*' ? MACHINE_IDS.filter(id => app.fleet[id].tubeSummary) : [choix];
     if (!ids.length) { showToast('Aucune machine analysée : lancez « Analyser le parc » d\'abord.', true); return; }

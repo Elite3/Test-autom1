@@ -200,6 +200,27 @@ function check(name, cond, detail) {
             && docSyn.body.items.some(i => i.kind === 'pagebreak') && docSyn.body.items.filter(i => i.heading === 'H1').length === 2
             && (mdTxt.match(/^## Rapport du /gm) || []).length === 2 && /\| Priorité \| Code \| Constat \|/.test(mdTxt) && /Remplissages lents/.test(mdTxt)
             && !Object.keys(idxS).some(k => /Synth/.test(k)) && !!rd2.texteIa, { rd: rd.url, rd2, synNoms, md: mdTxt.slice(0, 400) });
+        // Synthèse du parc : HTML + PDF (+ Doc réécrit) dans « Synthèse machines », Suivi_Parc, Synthese_Parc.md cumulatif
+        const mp = { machine: 'PARC', parc: true, titre: 'Synthèse du parc K-Tron', titreDoc: 'Synthèse du parc K-Tron', sousTitre: '28 doseurs', date: '2026-12-03', heure: '11:00', etatLibelle: '1 critique', resume: '1 critique', sections: [
+            { titre: 'Dosage par machine', blocs: [{ t: 'table', entetes: ['Machine', 'État', 'Marche', 'GRAV', 'Bilan', 'R²', 'Drv', 'Arrêts', 'PERT', 'Max'], tons: ['crit'], lignes: [['E09', 'Critique', '5', '96 %', '0 %', '0,99', '30 %', '1 / 0', '0 / 3', '100 %']] }] }] };
+        const ph = env2.call('genererRapportAudit', [mp, 'html', '<!DOCTYPE html><html><body>PARC</body></html>']);
+        const pp = env2.call('genererRapportAudit', [mp, 'pdf', '<!DOCTYPE html><html><body>PARC</body></html>']);
+        const pd1 = env2.call('genererRapportAudit', [mp, 'doc', '']);
+        const pd2 = env2.call('genererRapportAudit', [Object.assign({}, mp, { date: '2026-12-10' }), 'doc', '']);
+        const ps = env2.call('genererRapportAudit', [mp, 'sheet', '']);
+        const synP = env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'Synthèse machines']);
+        const nomsP = env2.drive.listChildren(synP.id).filter(r => !r.trashed).map(r => r.name);
+        const docP = env2.docs.get(pd2.url.split('/d/')[1].split('/')[0]);
+        const mdP = (env2.drive.listChildren(synP.id).find(r => r.name === 'Synthese_Parc.md') || { buf: Buffer.from('') }).buf.toString('utf8');
+        const shP = env2.sheets.SpreadsheetApp.openById(ps.url.split('/d/')[1].split('/')[0]).getSheets()[0];
+        check('Server: fleet synthesis (PARC) HTML + PDF + Sheet in « Synthèse machines » with Suivi_Parc, Synthese_Parc doc rewritten (not appended), Markdown history kept, 10-column table intact',
+            /^Synthese_Parc_KTron_.*\.html$/.test(ph.name) && /\.pdf$/.test(pp.name) && nomsP.includes('Suivi_Parc') && pd1.url === pd2.url && pd2.name === 'Synthese_Parc'
+            && docP.body.items.filter(i => i.heading === 'H1').length === 1 && !docP.body.items.some(i => i.kind === 'pagebreak') && docP.body.items[0].t === 'Synthèse du parc K-Tron'
+            && (mdP.match(/^## Synthèse du parc du /gm) || []).length === 2 && !env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'PARC'])
+            && shP.getRange(1, 1, shP.getLastRow(), 10).getValues().some(r => r[9] === '100 %') && shP.getName() === 'Synthèse du parc',
+            { ph: ph.name, nomsP, h1: docP.body.items.filter(i => i.heading === 'H1').length, md: mdP.slice(0, 200) });
+        const td = env2.call('testerGoogleDocs');
+        check('Server: testerGoogleDocs creates then trashes a test document', td.ok === true && ![...env2.drive.items.values()].some(r => !r.trashed && /Test K-Tron Diag/.test(r.name)), td);
         // Collecte (sans sous-dossier demandé) : le History va dans le dossier Histories existant, la trace reste à la racine
         const e10 = env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'E10']);
         env2.DriveApp.getFolderById(e10.id).createFolder('Histories');

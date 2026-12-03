@@ -459,6 +459,52 @@
         return { n: ids.length, ipDoublons: dbl('IP'), nomDoublons: dbl('FeederName') };
     }
 
+    /**
+     * Réglages KCM qui s'écartent de la valeur commune du parc (machine « déréglée »).
+     * Pour chaque paramètre présent sur au moins 3 machines, la valeur majoritaire (plus de la moitié des machines)
+     * est la référence du parc ; les machines qui en diffèrent sont listées. Un paramètre sans valeur majoritaire
+     * (tare, span, IFF : propres à chaque doseur) n'est pas jugé. Les tableaux sont comparés case par case.
+     * regs = { E01: parseReglages, ... }
+     * @returns { n, compares, standards, specifiques, ecarts: [{cle, libelle, groupe, important, unite, majorite, nMaj, n, machines:[{id, valeur}]}],
+     *            parMachine: { E05: [{cle, libelle, valeur, majorite, important}] } }
+     */
+    const REGLAGES_UNIQUES = { FeederName: 1, FeederAddress: 1, IP: 1, HostIP: 1, SerialNumber: 1, SerNo: 1, MAC: 1 };
+    function ecartsReglagesParc(regs) {
+        const ids = Object.keys(regs || {}).filter(id => regs[id] && regs[id].valeurs).sort();
+        const out = { n: ids.length, compares: 0, standards: 0, specifiques: 0, ecarts: [], parMachine: {} };
+        if (ids.length < 3) return out;
+        const plat = {}; // 'Cle' ou 'Cle[i]' -> { cle, i, vals: {id: valeur} }
+        ids.forEach(id => Object.keys(regs[id].valeurs).forEach(k => {
+            if (REGLAGES_UNIQUES[k]) return;
+            const v = regs[id].valeurs[k];
+            (Array.isArray(v) ? v : [v]).forEach((x, i) => {
+                const c = Array.isArray(v) ? `${k}[${i}]` : k;
+                (plat[c] = plat[c] || { cle: k, i: Array.isArray(v) ? i : null, vals: {} }).vals[id] = x;
+            });
+        }));
+        const norm = (v) => { const t = String(v == null ? '' : v).trim(); const x = Number(t); return t !== '' && Number.isFinite(x) ? String(x) : t; };
+        Object.keys(plat).forEach(c => {
+            const P = plat[c], pres = Object.keys(P.vals);
+            if (pres.length < 3) return;
+            out.compares++;
+            const cpt = {};
+            pres.forEach(id => { const k = norm(P.vals[id]); cpt[k] = (cpt[k] || 0) + 1; });
+            const maj = Object.keys(cpt).sort((a, b) => cpt[b] - cpt[a])[0];
+            if (Object.keys(cpt).length === 1) { out.standards++; return; }
+            if (!(cpt[maj] > pres.length / 2)) { out.specifiques++; return; }
+            out.standards++;
+            const I = infoReglage(P.cle);
+            const libelle = (P.i == null ? I.libelle : `${I.libelle} [${P.i}]`) + (I.libelle.indexOf(P.cle) < 0 ? ` (${P.cle})` : '');
+            const machines = pres.filter(id => norm(P.vals[id]) !== maj).map(id => ({ id, valeur: P.vals[id] }));
+            const majorite = pres.map(id => P.vals[id]).find(v => norm(v) === maj);
+            out.ecarts.push({ cle: c, libelle, groupe: I.groupe, important: I.important, unite: I.unite, majorite, nMaj: cpt[maj], n: pres.length, machines });
+            machines.forEach(m => (out.parMachine[m.id] = out.parMachine[m.id] || []).push({ cle: c, libelle, valeur: m.valeur, majorite, important: I.important, unite: I.unite }));
+        });
+        out.ecarts.sort((a, b) => (b.important - a.important) || (a.machines.length - b.machines.length) || a.libelle.localeCompare(b.libelle));
+        Object.values(out.parMachine).forEach(l => l.sort((a, b) => b.important - a.important));
+        return out;
+    }
+
     // ------------------------------------------------------------------
     // Seuils du site : valeurs modifiables (Paramètres > Seuils), enregistrées dans le script Apps Script
     // ------------------------------------------------------------------
@@ -503,26 +549,26 @@
      * @returns { indicateurs: [{libelle, mediane, n}], parMachine: { E01: [{libelle, valeur, mediane, z, unite, dec}] } }
      */
     const INDICATEURS_PARC = [
-        ['Bruit à l\'arrêt σ max', t => t.noiseMaxG, +1, 'g', 0],
-        ['Dérive à l\'arrêt max', t => Number.isFinite(t.driftMaxGmin) ? Math.abs(t.driftMaxGmin) : null, +1, 'g/min', 1],
-        ['R² min', t => t.r2Min, -1, '', 3],
-        ['Précision 2σ', t => t.prec2s, +1, '%', 2],
-        ['Bilan masse (écart absolu)', t => Number.isFinite(t.depErrPct) ? Math.abs(t.depErrPct) : null, +1, '%', 2],
-        ['Taux gravimétrique', t => t.gravPct, -1, '%', 1],
-        ['DriveCommand P95', t => t.drvP95, +1, '%', 0],
-        ['Durée médiane des remplissages', t => t.refill && t.refill.durMed, +1, 's', 0],
-        ['Pics PertValue > 200 %', t => t.pert200, +1, '', 0],
-        ['Micro-arrêts', t => t.microStops, +1, '', 0]
+        ['Bruit à l\'arrêt σ max', t => t.noiseMaxG, +1, 'g', 0, 10],
+        ['Dérive à l\'arrêt max', t => Number.isFinite(t.driftMaxGmin) ? Math.abs(t.driftMaxGmin) : null, +1, 'g/min', 1, 3],
+        ['R² min', t => t.r2Min, -1, '', 3, 0.01],
+        ['Précision 2σ', t => t.prec2s, +1, '%', 2, 0.5],
+        ['Bilan masse (écart absolu)', t => Number.isFinite(t.depErrPct) ? Math.abs(t.depErrPct) : null, +1, '%', 2, 0.5],
+        ['Taux gravimétrique', t => t.gravPct, -1, '%', 1, 2],
+        ['DriveCommand P95', t => t.drvP95, +1, '%', 0, 5],
+        ['Durée médiane des remplissages', t => t.refill && t.refill.durMed, +1, 's', 0, 3],
+        ['Pics PertValue > 200 %', t => t.pert200, +1, '', 0, 2],
+        ['Micro-arrêts', t => t.microStops, +1, '', 0, 3]
     ];
     function ecartsParc(parc) {
         const L = (parc || []).filter(t => t && t.tube && t.health !== 'none');
         const out = { indicateurs: [], parMachine: {} };
-        INDICATEURS_PARC.forEach(([libelle, f, sens, unite, dec]) => {
+        INDICATEURS_PARC.forEach(([libelle, f, sens, unite, dec, plancher]) => {
             const vals = L.map(t => { let v = null; try { v = f(t); } catch (e) { v = null; } return [t.tube, v]; }).filter(x => Number.isFinite(x[1]));
             if (vals.length < 5) return;
             const med = median(vals.map(x => x[1]));
-            // Dispersion plancher à 5 % de la médiane : un parc très homogène ne fait pas d'un écart minime une anomalie.
-            const mad = Math.max(1.4826 * median(vals.map(x => Math.abs(x[1] - med))), Math.abs(med) * 0.05);
+            // Dispersion plancher (5 % de la médiane, et un écart minimal par indicateur) : un parc très homogène ne fait pas d'un écart minime une anomalie.
+            const mad = Math.max(1.4826 * median(vals.map(x => Math.abs(x[1] - med))), Math.abs(med) * 0.05, plancher || 0); // + écart minimal propre à l'indicateur
             out.indicateurs.push({ libelle, mediane: med, n: vals.length, unite, dec });
             if (!(mad > 0)) return;
             vals.forEach(([id, v]) => {
@@ -2514,7 +2560,9 @@
             gravPct: D.gravPct, depErrPct: D.depErrPct, r2Min: D.r2Min, avgDrv: D.avgDrv, ffMean: D.ffMean,
             noiseMaxG: D.noiseMaxG, driftMaxGmin: D.driftMaxGmin,
             stops: S ? S.stops : 0, microStops: S ? S.microStops : 0, pertEdges: S ? S.pertEdges : 0, pert200: S ? S.pert200 : 0, maxPert: S ? S.maxPert : 0,
-            ffDropMaxPct: S ? S.ffDropMaxPct : 0,
+            ffDropMaxPct: S ? S.ffDropMaxPct : 0, ffDropCount: S ? S.ffDropCount || 0 : 0, refils: S ? S.refils || 0 : 0,
+            segCount: S ? S.segCount || 0 : 0, stopWinCount: S ? S.stopWinCount || 0 : 0, nwNegEpisodes: S ? S.nwNegEpisodes || 0 : 0,
+            drvMin: S && S.drvCnt && Number.isFinite(S.drvMin) ? S.drvMin : null, drvMax: S && S.drvCnt && Number.isFinite(S.drvMax) ? S.drvMax : null,
             spMax: S && Number.isFinite(S.spMax) ? S.spMax : null, spMin: S && Number.isFinite(S.spMin) ? S.spMin : null,
             hist: H ? {
                 n: H.n, a53: alarmOcc(H, 53), a54: alarmOcc(H, 54), a52: alarmOcc(H, 52), a61: alarmOcc(H, 61), a16: alarmOcc(H, 16), a49: H.powerCuts,
@@ -2806,6 +2854,248 @@
         };
     }
 
+    /**
+     * Synthèse du parc : toutes les machines dans un seul document (priorités, métrologie, plan d'intervention global,
+     * constats par occurrence, indicateurs par machine, dérives, perturbations, alarmes, réglages KCM différents du parc).
+     * Même modèle que rapportAudit (rendu HTML, PDF, Google Doc, Google Sheet, Markdown pour une IA).
+     * @param parc  synthèses machine (summarizeTube)
+     * @param ctx   { regs: {E01: parseReglages}, cfgs: {E01: parseKgr}, croisees: fleetCrossDisturbances, catchTests: {E01: [...]},
+     *                avecFichiers: ['E01', ...], aCollecter: [{id, jours}], auteur, genereLe }
+     */
+    function rapportParc(parc, ctx) {
+        ctx = ctx || {};
+        const date = new Date(Number.isFinite(ctx.genereLe) ? ctx.genereLe : Date.now());
+        const jour = date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate());
+        const heure = pad2(date.getHours()) + ':' + pad2(date.getMinutes());
+        const T = (parc || []).filter(t => t && t.tube).sort((a, b) => a.tube.localeCompare(b.tube));
+        const A = T.filter(t => t.health && t.health !== 'none');
+        const parScore = A.slice().sort((a, b) => (b.score || 0) - (a.score || 0));
+        const n = (v, d) => nombreFr(v, d);
+        const pct = (v, d) => (v == null || !Number.isFinite(v) ? '-' : nombreFr(v, d) + ' %');
+        const sg = (v, d) => (v == null || !Number.isFinite(v) ? '-' : (v > 0 ? '+' : '') + nombreFr(v, d));
+        const etatDe = (t) => ETAT_RAPPORT[t.health] || ETAT_RAPPORT.none;
+        const pire = (fs) => fs.some(f => f.sev === 'crit') ? 'crit' : fs.some(f => f.sev === 'warn') ? 'warn' : fs.some(f => f.sev === 'info') ? 'info' : 'ok';
+        const actifs = (t) => (t.findings || []).filter(f => f.sev === 'crit' || f.sev === 'warn');
+        const sections = [];
+        const compte = (h) => T.filter(t => (t.health || 'none') === h).length;
+        const nonRep = T.filter(t => (t.findings || []).some(f => f.det === 'C2'));
+        const tS = T.map(t => t.tStart).filter(Number.isFinite), tE = T.map(t => t.tEnd).filter(Number.isFinite);
+        const seuilsModifies = SEUILS_SITE.filter(d => TH[d.cle] !== TH_DEFAUT[d.cle]);
+        const ER = ecartsReglagesParc(ctx.regs || {});
+        const kgrP = fleetKgrChecks(ctx.cfgs || {});
+        const regP = fleetReglagesChecks(ctx.regs || {});
+        const EP = ecartsParc(T);
+
+        // 1. Synthèse
+        const nCrit = compte('crit'), nWarn = compte('warn'), nOk = compte('ok');
+        const dereglees = Object.keys(ER.parMachine).sort();
+        const verdict = !A.length ? 'Aucune machine analysée : importez ou collectez les fichiers Trace et History, puis lancez « Analyser le parc ».'
+            : `${nb(nCrit, 'machine critique', 'machines critiques', 'aucune machine critique')}, ${nb(nWarn, 'à surveiller', 'à surveiller', 'aucune à surveiller')} et ${nb(nOk, 'conforme', 'conformes', 'aucune conforme')} sur ${nb(A.length, 'machine analysée', 'machines analysées')}.`
+              + (dereglees.length ? ` Réglages différents du reste du parc sur ${dereglees.join(', ')}.` : '');
+        sections.push({ titre: 'Synthèse du parc', blocs: [
+            { t: 'etat', code: nCrit ? 'crit' : nWarn ? 'warn' : A.length ? 'ok' : 'none', libelle: nCrit ? 'Critique' : nWarn ? 'À surveiller' : A.length ? 'Conforme' : 'Non analysé', texte: verdict },
+            { t: 'kv', lignes: [
+                ['Machines avec fichiers', `${(ctx.avecFichiers || T.map(t => t.tube)).length} sur ${MACHINE_IDS.length}`],
+                ['Machines analysées', `${A.length} (critiques ${nCrit}, à surveiller ${nWarn}, conformes ${nOk})`],
+                ['Non représentatives', nonRep.length ? `${nonRep.map(t => t.tube).join(', ')} (moins de ${n(TH.MIN_PROD_H, 1)} h de marche)` : 'aucune'],
+                ['Période couverte', tS.length ? `${fmtTs(Math.min(...tS)).slice(0, 10)} au ${fmtTs(Math.max(...tE)).slice(0, 10)}` : '-'],
+                ['Temps de marche cumulé', `${n(A.reduce((a, t) => a + (t.runH || 0), 0), 0)} h`],
+                ['Réglages KCM comparés', ER.n >= 3 ? `${ER.n} machines, ${nb(dereglees.length, 'machine déréglée', 'machines déréglées', 'aucune machine déréglée')}` : `${ER.n} machine(s) avec LWF_Settings : il en faut 3 pour comparer`],
+                ['Seuils du site', seuilsModifies.length ? seuilsModifies.map(d => `${d.libelle} = ${n(TH[d.cle], 3).replace(/,?0+$/, '')}`).join(' ; ') : 'valeurs par défaut de l\'app']
+            ] }
+        ] });
+
+        // 2. Classement des priorités
+        sections.push({ titre: 'Classement des priorités', blocs: parScore.length ? [
+            { t: 'table', entetes: ['Rang', 'Machine', 'État', 'Score', 'Prioritaires', 'À surveiller', 'Métrologie'], tons: parScore.map(t => t.health),
+                lignes: parScore.map((t, i) => { const f = actifs(t); return [String(i + 1), t.tube, etatDe(t), n(t.score, 1), [...new Set(f.filter(x => x.sev === 'crit').map(x => x.det))].join(', ') || '-', [...new Set(f.filter(x => x.sev === 'warn').map(x => x.det))].join(', ') || '-', String(f.filter(x => x.metro).length)]; }) }
+        ] : [{ t: 'p', texte: 'Aucune machine analysée.' }] });
+
+        // 3. Priorités métrologie
+        const metro = [];
+        parScore.forEach(t => actifs(t).filter(f => f.metro).forEach(f => {
+            const a = (t.plan || []).find(p => (p.dets || []).includes(f.det));
+            metro.push({ t, f, action: a ? a.action : '' });
+        }));
+        metro.sort((a, b) => (a.f.sev === b.f.sev ? (b.t.score || 0) - (a.t.score || 0) : a.f.sev === 'crit' ? -1 : 1));
+        sections.push({ titre: 'Priorités métrologie', blocs: metro.length ? [
+            { t: 'p', texte: `${nb(metro.length, 'constat', 'constats')} de métrologie (balance, justesse, calibration) sur ${nb(new Set(metro.map(x => x.t.tube)).size, 'machine')}. À confirmer par un CatchTest avant toute correction du réglage.` },
+            { t: 'table', entetes: ['Priorité', 'Machine', 'Code', 'Constat', 'Action'], tons: metro.map(x => x.f.sev), lignes: metro.map(x => [PRIO_RAPPORT[x.f.sev], x.t.tube, x.f.det, x.f.title, x.action || '-']) }
+        ] : [{ t: 'p', texte: 'Aucun constat de métrologie à traiter.' }] });
+
+        // 4. Plan d'intervention global (actions regroupées sur tout le parc)
+        const actions = new Map();
+        parScore.forEach(t => (t.plan || []).forEach(p => {
+            const k = String(p.action || '').trim().toLowerCase();
+            if (!k) return;
+            const v = actions.get(k) || { action: p.action, crit: [], warn: [], dets: new Set() };
+            (p.sev === 'crit' ? v.crit : v.warn).push(t.tube);
+            (p.dets || []).forEach(d => v.dets.add(d));
+            actions.set(k, v);
+        }));
+        const plan = [...actions.values()].sort((a, b) => (b.crit.length - a.crit.length) || (b.crit.length + b.warn.length - a.crit.length - a.warn.length));
+        sections.push({ titre: 'Plan d\'intervention global', blocs: plan.length ? [
+            { t: 'p', texte: `${nb(plan.length, 'action', 'actions')} regroupées : une même action utile sur plusieurs machines n'apparaît qu'une fois. Les machines sont classées par score (la plus prioritaire d'abord).` },
+            { t: 'table', entetes: ['N°', 'Priorité', 'Action', 'Machines prioritaires', 'Machines à surveiller', 'Codes'], tons: plan.map(p => p.crit.length ? 'crit' : 'warn'),
+                lignes: plan.map((p, i) => [String(i + 1), p.crit.length ? 'Prioritaire' : 'À surveiller', p.action, p.crit.join(', ') || '-', p.warn.join(', ') || '-', [...p.dets].join(', ')]) }
+        ] : [{ t: 'p', texte: 'Aucune action requise.' }] });
+
+        // 5. Constats par occurrence
+        const occ = new Map();
+        A.forEach(t => actifs(t).forEach(f => {
+            const v = occ.get(f.det) || { det: f.det, titres: [], crit: [], warn: [], metro: f.metro };
+            v.titres.push(String(f.title).split(/ ?[:(]/)[0].trim());
+            const l = f.sev === 'crit' ? v.crit : v.warn;
+            if (!l.includes(t.tube)) l.push(t.tube);
+            occ.set(f.det, v);
+        }));
+        const occL = [...occ.values()].map(v => {
+            const freq = {}; v.titres.forEach(x => { freq[x] = (freq[x] || 0) + 1; });
+            const warn = v.warn.filter(m => !v.crit.includes(m));
+            return Object.assign(v, { warn, libelle: Object.keys(freq).sort((a, b) => freq[b] - freq[a])[0], total: v.crit.length + warn.length });
+        }).sort((a, b) => (b.total - a.total) || (b.crit.length - a.crit.length));
+        sections.push({ titre: 'Constats par occurrence', blocs: occL.length ? [
+            { t: 'p', texte: 'Chaque type de constat avec le nombre de machines touchées : un constat présent sur beaucoup de machines oriente vers une cause commune (produit, réglage type, environnement, seuil inadapté au site).' },
+            { t: 'table', entetes: ['Code', 'Constat', 'Machines', 'Critiques', 'À surveiller'], tons: occL.map(v => v.crit.length ? 'crit' : 'warn'),
+                lignes: occL.map(v => [v.det, v.libelle + (v.metro ? ' (métrologie)' : ''), `${v.total} sur ${A.length}`, v.crit.join(', ') || '-', v.warn.join(', ') || '-']) }
+        ] : [{ t: 'p', texte: 'Aucun constat à traiter sur le parc.' }] });
+
+        // 6. Indicateurs de dosage par machine
+        const ton = (t) => t.health === 'none' ? 'none' : t.health;
+        sections.push({ titre: 'Dosage par machine', blocs: A.length ? [
+            { t: 'p', texte: `Repères : gravimétrique ≥ ${n(TH.GRAV_WARN_PCT, 0)} % ; bilan masse ±${n(TH.MASS_ERR_OK_PCT, 1)} % ; R² ≥ ${n(TH.R2_WARN, 3)} (critique sous ${n(TH.R2_MIN, 3)}) ; DriveCommand optimal 20 à 80 %.` },
+            { t: 'table', entetes: ['Machine', 'État', 'Marche (h)', 'Gravimétrique', 'Bilan masse', 'R² min', 'DriveCommand moy. (plage)', 'Micro-arrêts / chutes FF', 'Pics PERT > 200 % / recharges', 'PertValue max'], tons: A.map(ton),
+                lignes: A.map(t => [t.tube, etatDe(t), n(t.runH, 1), pct(t.gravPct, 1), t.depErrPct == null ? '-' : sg(t.depErrPct, 2) + ' %', n(t.r2Min, 4),
+                    t.avgDrv == null ? '-' : `${n(t.avgDrv, 1)} %${t.drvMin != null ? ` (${n(t.drvMin, 1)} à ${n(t.drvMax, 1)})` : ''}`, `${n(t.microStops, 0)} / ${n(t.ffDropCount, 0)}`, `${n(t.pert200, 0)} / ${n(t.refils, 0)}`, pct(t.maxPert, 0)]) }
+        ] : [{ t: 'p', texte: 'Aucune machine analysée.' }] });
+
+        // 7. Remplissages et régulation
+        const AR = A.filter(t => t.refill || t.prec2s != null || t.drvP95 != null);
+        sections.push({ titre: 'Remplissages et régulation', blocs: AR.length ? [
+            { t: 'p', texte: `Repères : remplissage de 6 à 10 s (alerte au-delà de 20 s) ; départ vers 20 à 30 % du plein ; précision 2σ ≤ ${n(TH.PREC_2S_WARN, 1)} % ; marge moteur P95 sous 80 %.` },
+            { t: 'table', entetes: ['Machine', 'Remplissages / h', 'Durée médiane', 'Niveau au départ', 'Incomplets', 'Retour à la consigne', 'Volumétrique', 'Précision 2σ', 'Marge moteur P95'], tons: AR.map(ton),
+                lignes: AR.map(t => { const R = t.refill || {}; return [t.tube, n(R.perH, 1), R.durMed == null ? '-' : n(R.durMed, 0) + ' s', pct(R.departMedPct, 0), pct(R.incompletPart, 0), R.retourMed == null ? '-' : n(R.retourMed, 0) + ' s', pct(R.volPct, 1), pct(t.prec2s, 2), pct(t.drvP95, 0)]; }) }
+        ] : [{ t: 'p', texte: 'Aucune donnée de remplissage.' }] });
+
+        // 8. Métrologie balance : les 5 détecteurs par machine
+        const cellD = (t, det, txt) => { const fs = (t.findings || []).filter(f => f.det === det); const s = pire(fs); return `${s === 'crit' ? 'Critique' : s === 'warn' ? 'À surveiller' : 'OK'} · ${txt}`; };
+        sections.push({ titre: 'Métrologie balance (D1 à D5)', blocs: A.length ? [
+            { t: 'p', texte: `D1 point dur / frottement (R², CalibCorr) ; D2 bruit et dérive à l'arrêt (σ ≤ ${n(TH.NOISE_G, 0)} g, dérive ≤ ${n(TH.DRIFT_G_MIN, 0)} g/min) ; D3 justesse (AveFF contre IFF, alarmes 52) ; D4 tare et sous-charge (alarmes 54) ; D5 fatigue et surcharges (pics > 200 %, alarmes 53).` },
+            { t: 'table', entetes: ['Machine', 'D1 frottement', 'D2 bruit / dérive', 'D3 justesse', 'D4 tare', 'D5 surcharges'],
+                tons: A.map(t => pire((t.findings || []).filter(f => /^D[1-5]$/.test(f.det)))),
+                lignes: A.map(t => { const H = t.hist || {};
+                    const ecartIff = t.ffMean && H.iffLast ? (t.ffMean - H.iffLast) / H.iffLast * 100 : null;
+                    return [t.tube,
+                        cellD(t, 'D1', `R² ${n(t.r2Min, 4)} ; CalibCorr ${H.calibCorrLast == null ? '-' : pct(H.calibCorrLast, 1)}`),
+                        cellD(t, 'D2', t.noiseMaxG == null ? 'pas d\'arrêt mesuré' : `σ ${n(t.noiseMaxG, 0)} g ; ${t.driftMaxGmin == null ? '-' : n(t.driftMaxGmin, 1) + ' g/min'}`),
+                        cellD(t, 'D3', `FF ${n(t.ffMean, 1)} / IFF ${n(H.iffLast, 1)}${ecartIff == null ? '' : ` (${sg(ecartIff, 1)} %)`} ; ${n(H.a52 || 0, 0)} × 52`),
+                        cellD(t, 'D4', `tare ${H.tareLast == null ? '-' : n(H.tareLast, 3) + ' kg'} ; ${n(H.a54 || 0, 0)} × 54`),
+                        cellD(t, 'D5', `${n(t.pert200, 0)} pics ; ${n(H.a53 || 0, 0)} × 53`)]; }) }
+        ] : [{ t: 'p', texte: 'Aucune machine analysée.' }] });
+
+        // 9. Dérives et évolutions dans le temps
+        const AD = A.filter(t => (t.evol && t.evol.files > 1) || t.ffTendance || (t.hist && Number.isFinite(t.hist.tareDriftKg30d)) || (t.zero && Number.isFinite(t.zero.trendKg30d)) || t.catchTest);
+        sections.push({ titre: 'Dérives et évolutions', blocs: AD.length ? [
+            { t: 'p', texte: `Comparaison début / fin de la période et pentes ramenées à 30 jours. Repères : tare ou résidu qui dérive de plus de ${n(TH.TARE_DRIFT_KG_30D, 2)} kg / 30 j ; bruit ou dérive à l'arrêt multipliés par ${n(TH.TENDANCE_RATIO, 0)} ou plus.` },
+            { t: 'table', entetes: ['Machine', 'Jours couverts', 'σ à l\'arrêt début → fin (g)', 'Dérive à l\'arrêt début → fin (g/min)', 'Tendance FeedFactor', 'Dérive de tare (kg / 30 j)', 'Sauts de tare', 'Résidu après vidange (kg / 30 j)', 'Dernier CatchTest'],
+                tons: AD.map(t => pire((t.findings || []).filter(f => ['D2', 'D4'].includes(f.det) && /hausse|dérive|saut/i.test(f.title)))),
+                lignes: AD.map(t => { const E = t.evol || {}, H = t.hist || {};
+                    return [t.tube, n(E.spanDays, 0), E.sigmaDebut == null ? '-' : `${n(E.sigmaDebut, 1)} → ${n(E.sigmaFin, 1)}`, E.deriveDebut == null ? '-' : `${n(E.deriveDebut, 1)} → ${n(E.deriveFin, 1)}`,
+                        t.ffTendance ? `${sg(t.ffTendance.pct, 1)} % sur ${n(t.ffTendance.jours, 0)} j` : '-', Number.isFinite(H.tareDriftKg30d) ? sg(H.tareDriftKg30d, 3) : '-', n(H.tareJumps || 0, 0),
+                        t.zero && Number.isFinite(t.zero.trendKg30d) ? sg(t.zero.trendKg30d, 3) : '-', t.catchTest ? `${sg(t.catchTest.errPct, 2)} % (${String(t.catchTest.date).slice(0, 10)})` : '-']; }) }
+        ] : [{ t: 'p', texte: 'Pas assez d\'historique pour suivre une évolution : il faut plusieurs traces espacées dans le temps, des History ou des CatchTests.' }] });
+
+        // 10. Perturbations
+        const cr = (ctx.croisees || []);
+        const AP = A.filter(t => t.pert200 || t.pertEdges || (t.hist && t.hist.a53) || t.blocEpisodes);
+        const blocsP = [];
+        blocsP.push(cr.length ? { t: 'table', entetes: ['Remplissage de', 'Perturbe', 'Coïncidences', 'Attendu par hasard', 'Part des perturbations'], tons: cr.map(() => 'warn'),
+            lignes: cr.map(c => [c.source, c.cible, n(c.coincidences, 0), n(c.attendu, 1), pct(c.partPct, 0)]) }
+            : { t: 'p', texte: 'Aucune perturbation croisée détectée entre doseurs (remplissage d\'une machine suivi de perturbations sur une autre plus souvent que le hasard).' });
+        if (AP.length) blocsP.push({ t: 'table', entetes: ['Machine', 'Perturbations (PERT)', 'Pics > 200 %', 'PertValue max', 'Alarmes 53 OVERRANGE', 'Voûte / blocage'], tons: AP.map(t => pire((t.findings || []).filter(f => ['D5', 'P7', 'P9'].includes(f.det)))),
+            lignes: AP.map(t => [t.tube, n(t.pertEdges, 0), n(t.pert200, 0), pct(t.maxPert, 0), n(t.hist ? t.hist.a53 : 0, 0), n(t.blocEpisodes || 0, 0)]) });
+        sections.push({ titre: 'Perturbations', blocs: blocsP });
+
+        // 11. Alarmes et calibrations (History)
+        const AH = T.filter(t => t.hist);
+        sections.push({ titre: 'Alarmes et calibrations (History)', blocs: AH.length ? [
+            { t: 'p', texte: `Nombre d'occurrences dans les History chargés. Les alarmes de plus de ${n(TH.HIST_RECENT_DAYS, 0)} jours sont des antécédents (comptées à 10 % dans le score).` },
+            { t: 'table', entetes: ['Machine', '53 OVERRANGE', '54 UNDERRANGE', '52 FF TOLERANCE', '61', '16 MDU', 'Coupures (49)', 'Calibrations (échecs)', 'Dernière calibration'],
+                lignes: AH.map(t => { const H = t.hist; return [t.tube, n(H.a53, 0), n(H.a54, 0), n(H.a52, 0), n(H.a61, 0), n(H.a16, 0), n(H.a49, 0), `${n(H.calibs, 0)} (${n(H.calibFails, 0)})`, H.lastCalibTs ? fmtTs(H.lastCalibTs).slice(0, 10) : '-']; }) }
+        ] : [{ t: 'p', texte: 'Aucun History chargé.' }] });
+
+        // 12. Configurations KCM : réglages différents du parc
+        const blocsC = [];
+        if (ER.n >= 3) {
+            blocsC.push({ t: 'p', texte: `${ER.n} machines avec LWF_Settings. ${nb(ER.compares, 'paramètre comparé', 'paramètres comparés')} : ${ER.standards} ont une valeur commune au parc, ${ER.specifiques} sont propres à chaque doseur (tare, span, IFF…) et ne sont pas jugés. Une machine qui s'écarte de la valeur commune est peut-être déréglée : à vérifier, pas forcément une erreur (doseur ou produit différent).` });
+            blocsC.push(dereglees.length ? { t: 'table', entetes: ['Machine', 'Écarts', 'dont importants', 'Principaux réglages différents (valeur machine / valeur du parc)'],
+                tons: dereglees.map(id => ER.parMachine[id].some(x => x.important) ? 'warn' : 'none'),
+                lignes: dereglees.sort((a, b) => ER.parMachine[b].length - ER.parMachine[a].length).map(id => { const L = ER.parMachine[id]; return [id, String(L.length), String(L.filter(x => x.important).length), L.slice(0, 6).map(x => `${x.libelle} : ${x.valeur} / ${x.majorite}`).join(' ; ') + (L.length > 6 ? ` (+${L.length - 6})` : '')]; }) }
+                : { t: 'etat', code: 'ok', libelle: 'Homogène', texte: 'Toutes les machines ont les mêmes réglages communs.' });
+            if (ER.ecarts.length) blocsC.push({ t: 'table', entetes: ['Groupe', 'Réglage', 'Valeur du parc', 'Machines différentes (valeur)'], tons: ER.ecarts.map(e => e.important ? 'warn' : 'none'),
+                lignes: ER.ecarts.slice(0, 80).map(e => [e.groupe, e.libelle, `${e.majorite}${e.unite ? ' ' + e.unite : ''} (${e.nMaj} sur ${e.n})`, e.machines.map(m => `${m.id} : ${m.valeur}`).join(', ')]) });
+        } else blocsC.push({ t: 'p', texte: `${ER.n} machine(s) avec LWF_Settings.json : il en faut au moins 3 pour dégager une valeur commune. Le fichier est récupéré à chaque collecte depuis le KCM.` });
+        const remC = kgrP.ipDoublons.map(d => `Adresse IP Modbus ${d.ip} déclarée sur ${d.machines.join(', ')}.`)
+            .concat(kgrP.atypiques.length ? [`Table de registres Modbus différente de la majorité : ${kgrP.atypiques.join(', ')}.`] : [])
+            .concat(regP.ipDoublons.map(d => `Adresse IP de KCM ${d.valeur} réglée sur ${d.machines.join(', ')}.`))
+            .concat(regP.nomDoublons.map(d => `Nom de doseur « ${d.valeur} » utilisé sur ${d.machines.join(', ')}.`));
+        blocsC.push(remC.length ? { t: 'liste', items: remC } : { t: 'p', texte: `Réseau et Modbus : pas d'adresse IP en double ni de table de registres atypique (${kgrP.n} KGR_BuiltIn, ${regP.n} LWF_Settings).` });
+        sections.push({ titre: 'Configurations KCM', blocs: blocsC });
+
+        // 13. Écart à la médiane du parc
+        const aty = Object.keys(EP.parMachine).sort();
+        sections.push({ titre: 'Écarts à la médiane du parc', blocs: EP.indicateurs.length ? [
+            { t: 'table', entetes: ['Indicateur', 'Médiane du parc', 'Machines', 'Atypiques'], tons: EP.indicateurs.map(i => aty.some(id => EP.parMachine[id].some(x => x.libelle === i.libelle)) ? 'warn' : 'none'),
+                lignes: EP.indicateurs.map(i => [i.libelle + (i.unite ? ` (${i.unite})` : ''), n(i.mediane, i.dec), String(i.n), aty.filter(id => EP.parMachine[id].some(x => x.libelle === i.libelle)).map(id => { const x = EP.parMachine[id].find(y => y.libelle === i.libelle); return `${id} (${n(x.valeur, i.dec)})`; }).join(', ') || '-']) }
+        ] : [{ t: 'p', texte: 'Il faut au moins 5 machines analysées pour comparer au parc.' }] });
+
+        // 14. Couverture des données
+        const sans = MACHINE_IDS.filter(id => !(ctx.avecFichiers || T.map(t => t.tube)).includes(id));
+        const cov = [];
+        if (sans.length) cov.push(`Sans fichier : ${sans.join(', ')}.`);
+        if (nonRep.length) cov.push(`Non représentatives (moins de ${n(TH.MIN_PROD_H, 1)} h de marche) : ${nonRep.map(t => t.tube).join(', ')}.`);
+        (ctx.aCollecter || []).length && cov.push(`Dernier fichier ancien, à collecter avant perte des traces (environ 7 jours gardés sur le KCM) : ${ctx.aCollecter.map(x => typeof x === 'string' ? x : x.id).join(', ')}.`);
+        const sansH = A.filter(t => !t.hist).map(t => t.tube);
+        if (sansH.length) cov.push(`Sans History (alarmes, calibrations et tare non suivies) : ${sansH.join(', ')}.`);
+        const sansCt = A.filter(t => !t.catchTest).map(t => t.tube);
+        if (sansCt.length) cov.push(`Sans CatchTest enregistré : ${sansCt.join(', ')}.`);
+        sections.push({ titre: 'Couverture des données', blocs: [cov.length ? { t: 'liste', items: cov } : { t: 'p', texte: 'Toutes les machines ont des fichiers récents, des History et des CatchTests.' }] });
+
+        // 15. Méthode et seuils
+        sections.push({ titre: 'Méthode et seuils', blocs: [
+            { t: 'p', petit: true, texte: `Analyse automatique K-Tron Diag (version d'analyse ${ANALYSIS_VERSION}). Seules les périodes de production sont prises en compte pour les indicateurs de dosage. Score de priorité sans maximum : il sert à classer les machines entre elles. Un constat de métrologie doit être confirmé par un CatchTest.` },
+            { t: 'table', entetes: ['Groupe', 'Seuil', 'Valeur', 'Par défaut'], tons: SEUILS_SITE.map(d => TH[d.cle] !== TH_DEFAUT[d.cle] ? 'warn' : 'none'),
+                lignes: SEUILS_SITE.map(d => [d.groupe, d.libelle + (d.unite ? ` (${d.unite})` : ''), String(TH[d.cle]).replace('.', ','), String(TH_DEFAUT[d.cle]).replace('.', ',')]) }
+        ] });
+
+        const AIDES = {
+            'Synthèse du parc': 'État global des machines analysées, période couverte, machines déréglées et seuils utilisés.',
+            'Classement des priorités': 'Machines classées par score de priorité (sans maximum) : traiter d\'abord le haut du tableau. Les codes renvoient aux détecteurs.',
+            'Priorités métrologie': 'Constats sur la pesée et la justesse (balance, calibration, CatchTest), du plus grave au moins grave, avec l\'action recommandée.',
+            'Plan d\'intervention global': 'Les actions de toutes les machines regroupées : une action commune à plusieurs machines n\'apparaît qu\'une fois, avec la liste des machines concernées.',
+            'Constats par occurrence': 'Chaque type de constat et les machines touchées. Un constat très répandu oriente vers une cause commune ou un seuil à adapter au site.',
+            'Dosage par machine': 'Les indicateurs de dosage de chaque machine : gravimétrique, bilan masse, R², commande vis, arrêts, perturbations.',
+            'Remplissages et régulation': 'Fréquence, durée et niveau des remplissages, retour à la consigne, précision et marge moteur.',
+            'Métrologie balance (D1 à D5)': 'Les 5 détecteurs de santé balance pour chaque machine, avec l\'état et la mesure principale.',
+            'Dérives et évolutions': 'Évolution dans le temps : bruit et dérive à l\'arrêt, FeedFactor, tare, résidu après vidange, dernier CatchTest.',
+            'Perturbations': 'Perturbations croisées entre doseurs (le remplissage de l\'un perturbe l\'autre) et perturbations propres à chaque machine.',
+            'Alarmes et calibrations (History)': 'Nombre d\'alarmes principales et de calibrations lus dans les History de chaque machine.',
+            'Configurations KCM': 'Réglages LWF_Settings comparés entre machines : une machine qui s\'écarte de la valeur commune du parc est peut-être déréglée. Plus les contrôles réseau et Modbus.',
+            'Écarts à la médiane du parc': 'Pour chaque indicateur, la médiane des machines du site et celles nettement à l\'écart (écart robuste).',
+            'Couverture des données': 'Ce qui manque pour une analyse complète : machines sans fichier, sans History, sans CatchTest ou à collecter.',
+            'Méthode et seuils': 'Principes de l\'analyse et seuils utilisés (modifiés sur le site : surlignés).'
+        };
+        sections.forEach((sc, i) => { sc.id = 's' + (i + 1); sc.aide = AIDES[sc.titre] || ''; });
+        return {
+            machine: 'PARC', zone: '', parc: true, etat: nCrit ? 'crit' : nWarn ? 'warn' : A.length ? 'ok' : 'none',
+            etatLibelle: `${nCrit} critiques, ${nWarn} à surveiller, ${nOk} conformes`, score: null,
+            resume: `${A.length} machines analysées ; ${nCrit} critiques, ${nWarn} à surveiller` + (dereglees.length ? ` ; réglages différents : ${dereglees.join(', ')}` : ''),
+            titre: 'Synthèse du parc K-Tron', titreDoc: 'Synthèse du parc K-Tron', sousTitre: `${MACHINE_IDS.length} doseurs KCM-III (zone 1 : E01 à E16, zone 2 : E21 à E32)`,
+            date: jour, heure, auteur: ctx.auteur || '', nomFichier: `Synthese_Parc_KTron_${jour.replace(/-/g, '')}`,
+            sections
+        };
+    }
+
     /** Rendu HTML autonome (impression navigateur, conversion PDF par Drive). */
     function rapportHtml(m, opts) {
         if (opts && opts.interactif) return rapportHtmlInteractif(m);
@@ -2892,7 +3182,7 @@ main{padding:24px 32px;max-width:1100px}
 @media (max-width:800px){.cadre{grid-template-columns:1fr}nav{position:static;height:auto}main{padding:14px}}
 @media print{nav,.bulle{display:none!important}.cadre{display:block}main{padding:0}.sec{border:0;padding:0}body{background:#fff}}
 </style></head><body><div class="cadre">
-<nav aria-label="Sections du rapport"><div class="tete"><b>${e(m.machine)}</b><small>${e(m.sousTitre)}<br>Édité le ${e(m.date)} à ${e(m.heure)}</small></div>${nav}
+<nav aria-label="Sections du rapport"><div class="tete"><b>${e(m.parc ? 'Parc' : m.machine)}</b><small>${e(m.sousTitre)}<br>Édité le ${e(m.date)} à ${e(m.heure)}</small></div>${nav}
 <button type="button" onclick="visite(0)">Visite guidée</button><button type="button" class="sec2" onclick="window.print()">Imprimer / PDF</button></nav>
 <main>${sectionne}</main></div>
 <div class="bulle" id="bulle" hidden role="dialog" aria-live="polite"><div class="pas" id="b-pas"></div><h3 id="b-titre"></h3><p id="b-texte"></p>
@@ -2949,7 +3239,7 @@ if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es
     const KCM = {
         ANALYSIS_VERSION, TH, TUBE_NUMBERS, MACHINE_IDS, MDU_STATUS, ALARM_NAMES,
         isValidTubeNum, zoneOf, extractMachineIdFromPath, decodeBytes, parseTs, fmtTs, fmtDuration, normMdu,
-        classifyText, parseKgr, compareKgr, parseReglages, compareReglages, decalageHorloge, debitsLigne, appliquerSeuils, seuilsActuels, seuilsDefaut, seuilsSignature, SEUILS_SITE, ecartsParc, reglagesPrincipaux, controlesReglages, fleetReglagesChecks, ipDeEntier, REGLAGES, compareTubes, fleetKgrChecks, rapportAudit, rapportHtml, ficheDeVie, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
+        classifyText, parseKgr, compareKgr, parseReglages, compareReglages, ecartsReglagesParc, rapportParc, decalageHorloge, debitsLigne, appliquerSeuils, seuilsActuels, seuilsDefaut, seuilsSignature, SEUILS_SITE, ecartsParc, reglagesPrincipaux, controlesReglages, fleetReglagesChecks, ipDeEntier, REGLAGES, compareTubes, fleetKgrChecks, rapportAudit, rapportHtml, ficheDeVie, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
         analyzeHistory, alarmOcc, buildFindings, priorityScore, healthOf, summarizeTube,
         fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, zeroChecks, evolution, catchSummary, tubeExtras, fileDateKey, sortFilesNewestFirst,
         encTs, decTs, refillStats, precisionStats, drvCentile, pertStats, ffTendance, fleetCrossDisturbances, actionPlan

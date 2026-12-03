@@ -267,6 +267,14 @@ async function chargerDemoParc() {
         for (const id of KCM.MACHINE_IDS) {
             const slot = app.fleet[id];
             if (!slotHasFiles(slot)) continue;
+            // Réglages LWF_Settings fictifs : valeurs communes au parc, quelques machines déréglées (E12, E16, E22)
+            const n = +id.slice(1), v = (x) => ({ Value: [String(x)] });
+            const R = { FeederName: v('Doseur ' + id), IP: v(((192 << 24) >>> 0) + (168 << 16) + (1 << 8) + 100 + n), NM: v(4294967040),
+                TareWeight: v((6 + n * 0.031).toFixed(3)), ScaleSpan: v((1.02 + n * 0.0013).toFixed(4)), InitialFeedFact: v(299 + n % 5),
+                MassflowFiltLen: v(id === 'E12' ? 32 : 8), ControlType: v(id === 'E22' ? 2 : 1), AdaptTuning: v(1), AdaptGain: v(id === 'E12' ? 20 : 50),
+                MassflowLowLim: v(10), MassflowHiLim: v(id === 'E16' ? 25 : 10), DrvCmdHiLimit: v(100), FeedFactAlrmLim: v(10), SampleTime: v(100) };
+            const texte = JSON.stringify(R);
+            slot.reglages = [{ name: 'LWF_Settings.json', path: `${id}/LWF_Settings.json`, demo: true, size: texte.length, parsed: KCM.parseReglages(texte, 'LWF_Settings.json') }];
             KCM.sortFilesNewestFirst(slot.traces);
             await loadTubeHistories(slot);
             refreshTubeSummary(slot);
@@ -283,6 +291,7 @@ function effacerDemo() {
         const slot = app.fleet[id];
         const avant = slot.traces.length + slot.histories.length;
         slot.traces = slot.traces.filter(t => !t.demo);
+        slot.reglages = (slot.reglages || []).filter(r => !r.demo);
         slot.histories = slot.histories.filter(h => !h.demo);
         if (avant !== slot.traces.length + slot.histories.length) {
             slot.histMerged = null; slot.histAnalysis = null; slot.tubeSummary = null; slot.activeTraceIdx = 0;
