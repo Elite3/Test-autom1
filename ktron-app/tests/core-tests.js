@@ -573,6 +573,25 @@ test('analyzeHistory : tares - saut brutal et dérive lente', () => {
     assert.ok(K.buildFindings(null, H).some(f => /Dérive lente de la tare/.test(f.title)));
 });
 
+test('analyzeHistory : tares - trémie simple / double hauteur : changements de trémie, pas des sauts', () => {
+    const day = 86400000; const base = Date.UTC(2026, 0, 1);
+    const mk = (ts, v) => ({ ts, kind: 'param', cat: 'TareWeight', value: v, origin: 'System' });
+    // Alternance 4,7 kg / 8,4 kg (deux trémies), dérive nulle dans chaque palier, un vrai saut dans la trémie simple
+    const v = [4.70, 8.40, 4.72, 8.42, 4.69, 8.41, 4.71, 4.70, 5.30, 8.40];
+    const H = K.analyzeHistory(v.map((x, i) => mk(base + i * day, x)));
+    assert.equal(H.tarePaliers.length, 2, JSON.stringify(H.tarePaliers));
+    assert.deepEqual(H.tarePaliers.map(p => p.libelle), ['trémie simple', 'trémie double']);
+    assert.equal(H.tareChangements.length, 7, JSON.stringify(H.tareChangements.map(c => c.from + '>' + c.to)));
+    assert.equal(H.tareJumps.length, 1, JSON.stringify(H.tareJumps));
+    near(H.tareJumps[0].to, 5.30, 1e-9);
+    assert.equal(H.tarePalierLast, 'trémie double');
+    assert.ok(Math.abs(H.tareDriftKg30d) < 0.25, String(H.tareDriftKg30d));
+    assert.ok(!K.buildFindings(null, H).some(f => /Dérive lente/.test(f.title)));
+    const vie = K.ficheDeVie(H, [], [], null);
+    assert.equal(vie.filter(e => e.type === 'Trémie').length, 7);
+    assert.equal(vie.filter(e => e.type === 'Balance').length, 1);
+});
+
 // =====================================================================
 // 7. buildFindings / summarizeTube / mergeSummaries / priorityScore / flotte
 // =====================================================================

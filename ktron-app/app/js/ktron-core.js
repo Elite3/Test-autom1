@@ -29,7 +29,9 @@
         MASS_ERR_CRIT_PCT: 3.0,
         TARE_JUMP_PCT: 5,         // D4 : variation brutale entre deux tares
         TARE_JUMP_KG: 0.3,
-        TARE_DRIFT_KG_30D: 0.25,  // D4 : dérive lente de la tare (kg / 30 j)
+        TARE_DRIFT_KG_30D: 0.25,  // D4 : dérive lente de la tare (kg / 30 j), calculée dans une même configuration de trémie
+        TARE_PALIER_ECART_KG: 1.5,// paliers de tare : trémie simple / double hauteur… (écart entre paliers > 1,5 kg)
+        TARE_PALIER_MIN_N: 3,     // un palier (configuration de trémie) compte au moins 3 tarages  // D4 : dérive lente de la tare (kg / 30 j)
         PERT_PEAK: 200,           // D5 : pic PertValue (%)
         DRV_MIN_AVG: 15,          // Process : vis surdimensionnée
         DRV_MAX_AVG: 85,          // Process : vis sous-dimensionnée
@@ -1604,21 +1606,50 @@
             c.ok = (c.corr != null && c.corr >= TH.CALIB_CORR_MIN) && (c.iff != null && c.iff > 0) && !c.ffTol && !c.ignored;
             c.iffZero = c.iff === 0;
         });
-        // Tares : sauts et dérive
+        // Tares : paliers (configurations de trémie : hauteur simple, double…), sauts et dérive.
+        // Passer d'un palier à l'autre est un changement de trémie (normal) ; seul un écart DANS un palier,
+        // ou vers une valeur isolée, est un saut de tare.
         const t = H.tares;
-        H.tareJumps = [];
+        const P = paliersTare(t);
+        H.tarePaliers = P.paliers;
+        H.tareJumps = []; H.tareChangements = [];
         for (let k = 1; k < t.length; k++) {
             const d = t[k].value - t[k - 1].value;
             const pct = t[k - 1].value !== 0 ? Math.abs(d / t[k - 1].value) * 100 : 100;
-            if (Math.abs(d) >= TH.TARE_JUMP_KG && pct >= TH.TARE_JUMP_PCT) H.tareJumps.push({ ts: t[k].ts, from: t[k - 1].value, to: t[k].value, delta: d, pct });
+            const pa = P.de[k - 1], pb = P.de[k];
+            if (pa && pb && pa !== pb) { H.tareChangements.push({ ts: t[k].ts, from: t[k - 1].value, to: t[k].value, de: pa.libelle, vers: pb.libelle }); continue; }
+            if (Math.abs(d) >= TH.TARE_JUMP_KG && pct >= TH.TARE_JUMP_PCT) H.tareJumps.push({ ts: t[k].ts, from: t[k - 1].value, to: t[k].value, delta: d, pct, palier: pb ? pb.libelle : (pa ? pa.libelle : null) });
         }
         H.tareDriftKg30d = null;
-        if (t.length >= 3 && (t[t.length - 1].ts - t[0].ts) > 86400000) {
-            const reg = linReg(t.map(x => (x.ts - t[0].ts) / (86400000 * 30)), t.map(x => x.value));
+        // Dérive : dans le palier du dernier tarage (mélanger les trémies n'a pas de sens)
+        const pl = t.length ? P.de[t.length - 1] : null;
+        const tp = pl ? t.filter((x, k) => P.de[k] === pl) : t;
+        if (tp.length >= 3 && (tp[tp.length - 1].ts - tp[0].ts) > 86400000) {
+            const reg = linReg(tp.map(x => (x.ts - tp[0].ts) / (86400000 * 30)), tp.map(x => x.value));
             H.tareDriftKg30d = reg.slope;
         }
+        H.tarePalierLast = pl ? pl.libelle : null;
         H.tareLast = t.length ? t[t.length - 1].value : null;
         return H;
+    }
+
+    /**
+     * Regroupe les tares en paliers (écart > TARE_PALIER_ECART_KG entre valeurs triées). Paliers d'au moins
+     * TARE_PALIER_MIN_N tarages = configurations de trémie ; deux paliers : « trémie simple » (bas) et « trémie double » (haut).
+     * de[k] : palier du tarage k (null pour une valeur isolée).
+     */
+    function paliersTare(t) {
+        const idx = t.map((x, k) => k).filter(k => Number.isFinite(t[k].value)).sort((a, b) => t[a].value - t[b].value);
+        const groupes = [];
+        idx.forEach(k => { const g = groupes[groupes.length - 1]; if (g && t[k].value - t[g[g.length - 1]].value <= TH.TARE_PALIER_ECART_KG) g.push(k); else groupes.push([k]); });
+        const paliers = groupes.filter(g => g.length >= TH.TARE_PALIER_MIN_N).map(g => {
+            const v = g.map(k => t[k].value);
+            return { centre: median(v), min: v[0], max: v[v.length - 1], n: g.length, ks: g };
+        });
+        paliers.forEach((p, i) => { p.libelle = paliers.length === 2 ? (i === 0 ? 'trémie simple' : 'trémie double') : paliers.length > 2 ? `configuration ${i + 1}` : 'trémie'; });
+        const de = t.map(() => null);
+        paliers.forEach(p => { p.ks.forEach(k => { de[k] = p; }); delete p.ks; });
+        return { paliers, de };
     }
 
     // Occurrences = PENDING + NEW ALARM ; un « NEW ALARM (TIMED) » est l'escalade d'un PENDING (non recompté)
@@ -1790,8 +1821,9 @@
             if (und > 0) add('warn', 'D4', `Alarme 54 SCALE UNDERRANGE (${und}×)`, 'Sous-charge balance K-SFT : capteur déchargé, mauvaise tare ou trémie soulevée.', 'Vérifier la tare (§ 6.4.4), l\'absence de butée mécanique et le câblage capteur.', null, true);
             if (H.tareJumps && H.tareJumps.length) {
                 const j = H.tareJumps[H.tareJumps.length - 1];
+                const multi = (H.tarePaliers || []).length > 1;
                 add('warn', 'D4', `Variation brutale de tare (${H.tareJumps.length}×, dernière ${f(j.from, 3)} → ${f(j.to, 3)} kg)`,
-                    'Écart important entre deux tarages successifs : tarage réalisé trémie non vide ou intervention mécanique.', 'Refaire la tare trémie vide et propre ; tracer l\'intervention.', null, true);
+                    `Écart important entre deux tarages successifs${multi ? ` dans la même configuration de trémie (${j.palier || 'valeur isolée'}) ; les ${nb((H.tareChangements || []).length, 'changement', 'changements')} entre ${H.tarePaliers.map(p => p.libelle + ' ≈ ' + f(p.centre, 2) + ' kg').join(' et ')} ne sont pas comptés` : ''} : tarage réalisé trémie non vide ou intervention mécanique.`, 'Refaire la tare trémie vide et propre ; tracer l\'intervention.', null, true);
             }
             if (H.tareDriftKg30d != null && Math.abs(H.tareDriftKg30d) > TH.TARE_DRIFT_KG_30D) {
                 add('warn', 'D4', `Dérive lente de la tare : ${H.tareDriftKg30d >= 0 ? '+' : ''}${f(H.tareDriftKg30d, 3)} kg / 30 j`,
@@ -2136,6 +2168,7 @@
                 calibs: H.calibs.length, calibFails: H.calibs.filter(c => !c.ok).length,
                 calibCorrLast: H.calibCorrLast, iffLast: H.iffLast, tareLast: H.tareLast, tareDriftKg30d: H.tareDriftKg30d,
                 tareJumps: (H.tareJumps || []).length, boots: H.boots,
+                tarePaliers: (H.tarePaliers || []).map(p => ({ libelle: p.libelle, centre: p.centre, n: p.n })), tareChangements: (H.tareChangements || []).length, tarePalierLast: H.tarePalierLast || null,
                 lastCalibTs: lastCalib ? lastCalib.ts : null
             } : null,
             zero: X.zero.list.length ? { n: X.zero.list.length, nValid: X.zero.valid.length, last: X.zero.last ? X.zero.last.residuKg : null,
@@ -2321,6 +2354,7 @@
         if (t.ffTendance) det.push(['Tendance FeedFactor', `${nombreFr(t.ffTendance.pct, 1)} % sur ${nombreFr(t.ffTendance.jours, 0)} j (DriveCommand ${nombreFr(t.ffTendance.drvPct, 1)} %)`]);
         if (H) {
             det.push(['Calibrations (History)', `${nb(H.calibs, 'calibration')}${H.calibFails ? `, dont ${nb(H.calibFails, 'échec')}` : ''}${H.lastCalibTs ? `, dernière le ${fmtTs(H.lastCalibTs).slice(0, 10)}` : ''}`]);
+            if ((H.tarePaliers || []).length > 1) det.push(['Configurations de trémie', `${H.tarePaliers.map(p => `${p.libelle} ≈ ${nombreFr(p.centre, 2)} kg (${nb(p.n, 'tarage')})`).join(', ')} ; ${nb(H.tareChangements || 0, 'changement')} de trémie, dernière : ${H.tarePalierLast || '-'}`]);
             det.push(['Tare', `${nombreFr(H.tareLast, 3)} kg${Number.isFinite(H.tareDriftKg30d) ? `, dérive ${nombreFr(H.tareDriftKg30d, 3)} kg / 30 j` : ''}${H.tareJumps ? `, ${nb(H.tareJumps, 'saut')}` : ''}`]);
             det.push(['Alarmes', `53 OVERRANGE : ${H.a53 || 0}, 54 UNDERRANGE : ${H.a54 || 0}, 52 FF TOLERANCE : ${H.a52 || 0}, 61 : ${H.a61 || 0}, 16 : ${H.a16 || 0}`]);
             det.push(['Coupures et redémarrages', `${nb(H.a49 || 0, 'coupure secteur', 'coupures secteur', 'aucune coupure secteur')}, ${nb(H.boots || 0, 'démarrage')}`]);
@@ -2413,7 +2447,8 @@ ${m.sections.map(s => `<h2>${e(s.titre)}</h2>${s.blocs.map(bloc).join('')}`).joi
         if (H) {
             (H.calibs || []).forEach(c => L.push({ ts: c.ts, type: 'Calibration', ton: c.ok ? '' : 'warn', texte: `${c.ok ? 'Réussie' : 'Échec ou ignorée'}${Number.isFinite(c.corr) ? `, correction ${nombreFr(c.corr, 1)} %` : ''}${Number.isFinite(c.iff) ? `, InitialFeedFact ${nombreFr(c.iff, 1)} kg/h` : ''}${c.origin ? ` (${c.origin})` : ''}` }));
             (H.tares || []).forEach(x => L.push({ ts: x.ts, type: 'Tare', texte: `${nombreFr(x.value, 3)} kg${x.origin ? ` (${x.origin})` : ''}` }));
-            (H.tareJumps || []).forEach(j => L.push({ ts: j.ts, type: 'Balance', ton: 'warn', texte: `Saut de tare ${nombreFr(j.from, 3)} → ${nombreFr(j.to, 3)} kg (${j.delta > 0 ? '+' : ''}${nombreFr(j.delta, 3)} kg) : intervention sur la balance probable (peson changé ou remonté, trémie modifiée, recalibrage)` }));
+            (H.tareChangements || []).forEach(c => L.push({ ts: c.ts, type: 'Trémie', texte: `Changement de trémie : ${c.de} → ${c.vers} (tare ${nombreFr(c.from, 3)} → ${nombreFr(c.to, 3)} kg)` }));
+            (H.tareJumps || []).forEach(j => L.push({ ts: j.ts, type: 'Balance', ton: 'warn', texte: `Saut de tare${j.palier ? ` (${j.palier})` : ''} ${nombreFr(j.from, 3)} → ${nombreFr(j.to, 3)} kg (${j.delta > 0 ? '+' : ''}${nombreFr(j.delta, 3)} kg) : intervention sur la balance probable (peson changé ou remonté, trémie modifiée, recalibrage)` }));
             Object.values(H.alarms || {}).forEach(a => {
                 const n = Math.max(a.occ || 0, a.timed || 0);
                 if (!n) return;

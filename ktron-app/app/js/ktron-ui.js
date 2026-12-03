@@ -707,7 +707,7 @@ function renderCalibAndTares() {
     }
     const sum = $('tare-summary');
     if (sum) sum.textContent = H && H.tares.length
-        ? `${nb(H.tares.length, 'tarage')}, dernière tare ${fx(H.tareLast, 3, ' kg')}, dérive ${H.tareDriftKg30d != null ? sgn(H.tareDriftKg30d, 3, ' kg par 30 jours') : 'non calculable (moins de 3 tarages sur plus d\'un jour)'}, ${nb((H.tareJumps || []).length, 'saut', 'sauts', 'aucun saut')}.`
+        ? `${nb(H.tares.length, 'tarage')}, dernière tare ${fx(H.tareLast, 3, ' kg')}, dérive ${H.tareDriftKg30d != null ? sgn(H.tareDriftKg30d, 3, ' kg par 30 jours') + ((H.tarePaliers || []).length > 1 ? ` (${H.tarePalierLast || 'palier du dernier tarage'})` : '') : 'non calculable (moins de 3 tarages sur plus d\'un jour)'}, ${nb((H.tareJumps || []).length, 'saut', 'sauts', 'aucun saut')}${(H.tarePaliers || []).length > 1 ? `, ${nb((H.tareChangements || []).length, 'changement de trémie', 'changements de trémie')} (${H.tarePaliers.map(p => p.libelle + ' ≈ ' + NB_FR(p.centre, 2) + ' kg').join(', ')})` : ''}.`
         : 'Aucun événement TareWeight dans les History de la machine.';
     drawTareChart();
 }
@@ -1230,8 +1230,13 @@ function drawTareChart() {
     ctx.strokeStyle = T.cours; ctx.lineWidth = 1.6 * T.trait; ctx.beginPath();
     t.forEach((p, k) => { if (k) ctx.lineTo(X(p.ts), Y(p.value)); else ctx.moveTo(X(p.ts), Y(p.value)); });
     ctx.stroke();
+    // Paliers (trémie simple / double…) : bande pointillée au niveau de chaque palier
+    ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = T.axe; ctx.lineWidth = 1;
+    (H.tarePaliers || []).forEach(p => { if ((H.tarePaliers || []).length < 2) return; const y = Math.round(Y(p.centre)) + 0.5; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke(); ctx.fillStyle = T.axe; ctx.textAlign = 'left'; ctx.fillText(p.libelle, padL + 4, y - 4); });
+    ctx.restore();
     const jumps = new Set((H.tareJumps || []).map(j => j.ts));
-    t.forEach(p => { ctx.fillStyle = jumps.has(p.ts) ? T.nok : T.cours; ctx.beginPath(); ctx.arc(X(p.ts), Y(p.value), 3.5, 0, Math.PI * 2); ctx.fill(); });
+    const chg = new Set((H.tareChangements || []).map(j => j.ts));
+    t.forEach(p => { ctx.fillStyle = jumps.has(p.ts) ? T.nok : chg.has(p.ts) ? T.ok : T.cours; ctx.beginPath(); ctx.arc(X(p.ts), Y(p.value), 3.5, 0, Math.PI * 2); ctx.fill(); });
     ctx.fillStyle = T.axe; ctx.textAlign = 'right';
     ctx.fillText(NB_FR(y1, 3), padL - 6, padT + 10); ctx.fillText(NB_FR(y0, 3), padL - 6, Hh - padB);
     ctx.textAlign = 'left'; ctx.fillText(KCM.fmtTs(x0).slice(0, 16), padL, Hh - 6);
