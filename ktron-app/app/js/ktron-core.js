@@ -3,7 +3,7 @@
 
     // Version de l'algorithme : toute modification des calculs DOIT l'incrémenter
     // (invalide les synthèses mises en cache dans la Google Sheet).
-    const ANALYSIS_VERSION = 18;
+    const ANALYSIS_VERSION = 19;
 
     // ------------------------------------------------------------------
     // Seuils (spec §4) - centralisés pour réglage terrain
@@ -15,15 +15,17 @@
         HORLOGE_RECUL_MAX_SEC: 3600, // petits retours en arrière tolérés (resynchronisation, changement d'heure)
         SEG_MIN_SEC: 45,          // D1 : durée mini segment gravimétrique pur
         SEG_MIN_KG: 0.03,         // D1 : perte de poids mini pour calculer R²
-        R2_MIN: 0.990,            // D1 : linéarité NetWeight vs ∫DriveCommand
+        R2_MIN: 0.900,            // D1 : linéarité NetWeight vs ∫DriveCommand, Critique en dessous (seuils du site)
+        R2_WARN: 0.970,           // D1 : À surveiller en dessous
         CALIB_CORR_MIN: 85,       // D1 : CalibCorrLimit mini (%)
         STOPWIN_MIN_SEC: 10,      // D2 : fenêtre d'arrêt mini analysée
         STOPWIN_SETTLE_SEC: 2,    // D2 : temps de stabilisation ignoré après l'arrêt
         STOPWIN_DRIFT_MIN_SEC: 30,// D2 : durée mini pour estimer une dérive fiable
-        NOISE_G: 5,               // D2 : σ(NetWeight) à l'arrêt (g)
-        NOISE_CRIT_G: 15,
-        NOISE_INTERV_G: 250,      // D2 : σ au-delà = intervention (produit ajouté / retiré, trémie changée), pas du bruit
-        HIST_RECENT_DAYS: 90,     // History : alarmes et calibrations plus anciennes = antécédents (pas d'état Critique)
+        NOISE_G: 100,             // D2 : σ(NetWeight) à l'arrêt (g), À surveiller au-dessus (seuils du site : vibrations de ligne)
+        NOISE_CRIT_G: 1000,       // D2 : Critique au-dessus, si durable
+        INTERV_STEP_KG: 0.3,      // D2 : marche de poids durable dans une fenêtre d'arrêt = intervention (produit ajouté / retiré), pas du bruit
+        HIST_RECENT_DAYS: 30,     // History : alarmes et calibrations plus anciennes = antécédents (pas d'état Critique)
+        MIN_PROD_H: 1.0,          // traces : moins d'1 h de marche = non représentatif (état « À analyser », score 0)
         DRIFT_G_MIN: 20,          // D2 : |dNetWeight/dt| à l'arrêt (g/min)
         FF_DEV_PCT: 10,           // D3 : écart AveFeedFactor vs dernier InitialFeedFact
         FLEET_FF_Z: 2.5,          // D3 : écart inter-machines (z-score robuste)
@@ -35,7 +37,8 @@
         TARE_PALIER_ECART_KG: 1.5,// paliers de tare : trémie simple / double hauteur… (écart entre paliers > 1,5 kg)
         TARE_PALIER_MIN_N: 3,     // un palier (configuration de trémie) compte au moins 3 tarages  // D4 : dérive lente de la tare (kg / 30 j)
         PERT_PEAK: 200,           // D5 : pic PertValue (%)
-        DRV_MIN_AVG: 15,          // Process : vis surdimensionnée
+        DRV_MIN_AVG: 15,          // Process : vis surdimensionnée (information)
+        DRV_LOW_WARN: 3,          // Process : À surveiller seulement sous 3 % de DriveCommand moyen
         DRV_MAX_AVG: 85,          // Process : vis sous-dimensionnée
         GRAV_WARN_PCT: 94,
         GRAV_CRIT_PCT: 80,
@@ -454,6 +457,81 @@
             return Object.keys(m).filter(v => m[v].length > 1).map(v => ({ valeur: v, machines: m[v].sort() }));
         };
         return { n: ids.length, ipDoublons: dbl('IP'), nomDoublons: dbl('FeederName') };
+    }
+
+    // ------------------------------------------------------------------
+    // Seuils du site : valeurs modifiables (Paramètres > Seuils), enregistrées dans le script Apps Script
+    // ------------------------------------------------------------------
+    const SEUILS_SITE = [
+        ['NOISE_G', 'Balance', 'Bruit à l\'arrêt σ : À surveiller au-dessus de', 'g', 1, 100000],
+        ['NOISE_CRIT_G', 'Balance', 'Bruit à l\'arrêt σ : Critique au-dessus de (si durable)', 'g', 1, 100000],
+        ['DRIFT_G_MIN', 'Balance', 'Dérive à l\'arrêt : signalée au-delà de', 'g/min', 1, 100000],
+        ['R2_WARN', 'Balance', 'Linéarité R² min : À surveiller en dessous de', '', 0.5, 1],
+        ['R2_MIN', 'Balance', 'Linéarité R² min : Critique en dessous de', '', 0.5, 1],
+        ['CALIB_CORR_MIN', 'Balance', 'CalibCorrLimit de la dernière calibration : Critique en dessous de', '%', 0, 100],
+        ['PREC_2S_WARN', 'Dosage', 'Précision 2σ : À surveiller au-dessus de', '%', 0.1, 100],
+        ['PREC_2S_CRIT', 'Dosage', 'Précision 2σ : Critique au-dessus de', '%', 0.1, 100],
+        ['GRAV_WARN_PCT', 'Dosage', 'Taux gravimétrique : À surveiller en dessous de', '%', 0, 100],
+        ['GRAV_CRIT_PCT', 'Dosage', 'Taux gravimétrique : Critique en dessous de', '%', 0, 100],
+        ['MASS_ERR_CRIT_PCT', 'Dosage', 'Bilan masse : Critique au-delà de', '%', 0.1, 100],
+        ['DRV_MIN_AVG', 'Dosage', 'DriveCommand moyen : information « vis surdimensionnée » en dessous de', '%', 0, 100],
+        ['DRV_LOW_WARN', 'Dosage', 'DriveCommand moyen : À surveiller en dessous de', '%', 0, 100],
+        ['HIST_RECENT_DAYS', 'Période', 'History : alarmes plus anciennes = antécédents (jours)', 'j', 1, 3650],
+        ['MIN_PROD_H', 'Période', 'Temps de marche minimal pour juger une machine', 'h', 0, 1000],
+        ['PARC_Z', 'Parc', 'Écart à la médiane du parc : signalé au-delà de (écarts robustes)', '', 1, 20]
+    ].filter(x => x[0] === 'PARC_Z' || x[0] in TH).map(([cle, groupe, libelle, unite, min, max]) => ({ cle, groupe, libelle, unite, min, max }));
+    if (!('PARC_Z' in TH)) TH.PARC_Z = 3.5;
+    const TH_DEFAUT = Object.assign({}, TH);
+    /** Applique les seuils du site (valeurs hors liste ou hors bornes ignorées). Renvoie les valeurs retenues. */
+    function appliquerSeuils(o) {
+        SEUILS_SITE.forEach(d => { TH[d.cle] = TH_DEFAUT[d.cle]; });
+        const retenus = {};
+        Object.keys(o || {}).forEach(k => {
+            const d = SEUILS_SITE.find(x => x.cle === k), v = Number(o[k]);
+            if (d && Number.isFinite(v) && v >= d.min && v <= d.max) { TH[k] = v; retenus[k] = v; }
+        });
+        return retenus;
+    }
+    function seuilsActuels() { const o = {}; SEUILS_SITE.forEach(d => { o[d.cle] = TH[d.cle]; }); return o; }
+    function seuilsDefaut() { const o = {}; SEUILS_SITE.forEach(d => { o[d.cle] = TH_DEFAUT[d.cle]; }); return o; }
+    /** Signature des seuils modifiés (vide si tout est par défaut) : invalide les synthèses en cache. */
+    function seuilsSignature() { return SEUILS_SITE.filter(d => TH[d.cle] !== TH_DEFAUT[d.cle]).map(d => d.cle + '=' + TH[d.cle]).join(';'); }
+
+    /**
+     * Écart à la médiane du parc : pour chaque indicateur, médiane et dispersion robuste (MAD) des machines analysées,
+     * machines au-delà de PARC_Z écarts dans le mauvais sens. Compare les machines du site entre elles, sans seuil absolu.
+     * @returns { indicateurs: [{libelle, mediane, n}], parMachine: { E01: [{libelle, valeur, mediane, z, unite, dec}] } }
+     */
+    const INDICATEURS_PARC = [
+        ['Bruit à l\'arrêt σ max', t => t.noiseMaxG, +1, 'g', 0],
+        ['Dérive à l\'arrêt max', t => Number.isFinite(t.driftMaxGmin) ? Math.abs(t.driftMaxGmin) : null, +1, 'g/min', 1],
+        ['R² min', t => t.r2Min, -1, '', 3],
+        ['Précision 2σ', t => t.prec2s, +1, '%', 2],
+        ['Bilan masse (écart absolu)', t => Number.isFinite(t.depErrPct) ? Math.abs(t.depErrPct) : null, +1, '%', 2],
+        ['Taux gravimétrique', t => t.gravPct, -1, '%', 1],
+        ['DriveCommand P95', t => t.drvP95, +1, '%', 0],
+        ['Durée médiane des remplissages', t => t.refill && t.refill.durMed, +1, 's', 0],
+        ['Pics PertValue > 200 %', t => t.pert200, +1, '', 0],
+        ['Micro-arrêts', t => t.microStops, +1, '', 0]
+    ];
+    function ecartsParc(parc) {
+        const L = (parc || []).filter(t => t && t.tube && t.health !== 'none');
+        const out = { indicateurs: [], parMachine: {} };
+        INDICATEURS_PARC.forEach(([libelle, f, sens, unite, dec]) => {
+            const vals = L.map(t => { let v = null; try { v = f(t); } catch (e) { v = null; } return [t.tube, v]; }).filter(x => Number.isFinite(x[1]));
+            if (vals.length < 5) return;
+            const med = median(vals.map(x => x[1]));
+            // Dispersion plancher à 5 % de la médiane : un parc très homogène ne fait pas d'un écart minime une anomalie.
+            const mad = Math.max(1.4826 * median(vals.map(x => Math.abs(x[1] - med))), Math.abs(med) * 0.05);
+            out.indicateurs.push({ libelle, mediane: med, n: vals.length, unite, dec });
+            if (!(mad > 0)) return;
+            vals.forEach(([id, v]) => {
+                const z = (v - med) / mad;
+                if (z * sens > TH.PARC_Z) (out.parMachine[id] = out.parMachine[id] || []).push({ libelle, valeur: v, mediane: med, z, unite, dec });
+            });
+        });
+        Object.values(out.parMachine).forEach(l => l.sort((a, b) => Math.abs(b.z) - Math.abs(a.z)));
+        return out;
     }
 
     /**
@@ -1022,7 +1100,22 @@
             let rv = 0;
             for (let k = 0; k < n; k++) { const d = ys[k] - (reg.intercept + reg.slope * xs[k]); rv += d * d; }
             const sigmaG = Math.sqrt(rv / Math.max(1, n - 2));
+            // Intervention : marche de poids durable (produit ajouté ou retiré à la main) = niveau différent avant / après
+            // le plus grand saut, bien au-delà de la dispersion de chaque côté. Une vibration, même forte, ne change pas le niveau.
+            let intervention = false;
+            if (n >= 8) {
+                let kMax = 1, dMax = -1;
+                for (let k = 1; k < n; k++) { const d = Math.abs(ys[k] - ys[k - 1]); if (d > dMax) { dMax = d; kMax = k; } }
+                const A = ys.slice(0, kMax), B = ys.slice(kMax);
+                if (A.length >= 3 && B.length >= 3) {
+                    const mA = median(A), mB = median(B);
+                    const dev = A.map(y => Math.abs(y - mA)).concat(B.map(y => Math.abs(y - mB)));
+                    const sr = 1.4826 * median(dev);
+                    intervention = Math.abs(mB - mA) > Math.max(TH.INTERV_STEP_KG * 1000, 6 * sr);
+                }
+            }
             const w = {
+                intervention,
                 iStart: a, iEnd: i1, tStart: rows[a].timeShort, tEnd: rows[i1].timeShort, durSec, n,
                 sigmaG, sigmaRawG: Math.sqrt(v / Math.max(1, n - 1)),
                 slopeGmin: durSec >= TH.STOPWIN_DRIFT_MIN_SEC ? reg.slope : NaN,
@@ -1037,8 +1130,8 @@
             if (!w) return;
             const a = w.iStart, sigmaG = w.sigmaG;
             res.stopWindows.push(w);
-            // σ de plusieurs centaines de grammes à l'arrêt : poids modifié à la main (intervention), pas une vibration ni une dérive
-            if (sigmaG > TH.NOISE_INTERV_G) { w.intervention = true; S.stopInterv++; return; }
+            // Poids modifié à la main pendant l'arrêt (intervention) : ni bruit ni dérive
+            if (w.intervention) { S.stopInterv++; return; }
             noiseList.push(sigmaG);
             if (S.stopWins.length < TH.STOPWINS_MAX) {
                 S.stopWins.push(ligneArret(w));
@@ -1382,7 +1475,7 @@
         res.segments.forEach(sg => {
             S.segCount++; S.lostKg += sg.lostRealKg; S.intKg += sg.intMfKg;
             if (!(S.r2Min <= sg.r2)) { S.r2Min = sg.r2; refs.r2BadIdx = sg.iStart; }
-            if (sg.r2 < TH.R2_MIN) S.r2Bad++;
+            if (sg.r2 < TH.R2_WARN) S.r2Bad++;
         });
         S.noiseMedG = median(noiseList);
         return res;
@@ -2001,9 +2094,9 @@
         const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d).replace('.', ',') : '-');
 
         // ---- D1 : point dur / frottement
-        if (hasTrace && S.segCount > 0 && D.r2Min < TH.R2_MIN) {
-            add('crit', 'D1', `Point dur / frottement balance (R² min = ${f(D.r2Min, 4)})`,
-                `${nb(S.r2Bad, 'segment gravimétrique pur', 'segments gravimétriques purs')} sur ${S.segCount} : décroissance de NetWeight non linéaire vis-à-vis de ∫DriveCommand (seuil ${f(TH.R2_MIN, 3)}).`,
+        if (hasTrace && S.segCount > 0 && D.r2Min < TH.R2_WARN) {
+            add(D.r2Min < TH.R2_MIN ? 'crit' : 'warn', 'D1', `Point dur / frottement balance (R² min = ${f(D.r2Min, 4)})`,
+                `${nb(S.r2Bad, 'segment gravimétrique pur', 'segments gravimétriques purs')} sur ${S.segCount} : décroissance de NetWeight non linéaire vis-à-vis de ∫DriveCommand (À surveiller sous ${f(TH.R2_WARN, 3)}, Critique sous ${f(TH.R2_MIN, 3)}).`,
                 'Test de frottement § 6.4.5 : vérifier contacts mécaniques (manchettes, câbles, capots), dépôt sous plateau, puis contrôle Zéro/Span.', refs.r2BadIdx, true);
         }
         if (hasHist && H.calibCorrLast != null && H.calibCorrLast < TH.CALIB_CORR_MIN) {
@@ -2019,7 +2112,7 @@
         // ---- D2 : bruit / dérive capteur à l'arrêt
         if (hasTrace && Number.isFinite(S.noiseMaxG) && S.noiseMaxG > TH.NOISE_G) {
             // Critique seulement si le bruit est durable (médiane des fenêtres au-dessus du seuil), pas sur une fenêtre isolée
-            add(S.noiseMaxG > TH.NOISE_CRIT_G && S.noiseMedG > TH.NOISE_G ? 'crit' : 'warn', 'D2', `Bruit balance à l'arrêt σ = ${f(S.noiseMaxG, 1)} g (> ${TH.NOISE_G} g)`,
+            add(S.noiseMaxG > TH.NOISE_CRIT_G && S.noiseMedG > TH.NOISE_G ? 'crit' : 'warn', 'D2', `Bruit balance à l'arrêt σ = ${f(S.noiseMaxG, 1)} g (> ${TH.NOISE_G} g${S.stopInterv ? ` ; ${nb(S.stopInterv, 'intervention écartée', 'interventions écartées')}` : ''})`,
                 `Sur ${nb(S.stopWinCount, 'fenêtre', 'fenêtres', 'aucune fenêtre')} DENA=0 & REFIL=0 (≥ ${TH.STOPWIN_MIN_SEC} s), l'écart-type détendancé du NetWeight atteint ${f(S.noiseMaxG, 1)} g (médiane ${f(S.noiseMedG, 1)} g).`,
                 'Rechercher les sources vibratoires (machines voisines, agitateur, ventilation), vérifier les silent-blocs et la fixation du châssis.', refs.noiseIdx, true);
         }
@@ -2094,7 +2187,7 @@
 
         // ---- Process : dimensionnement vis
         if (hasTrace && D.avgDrv != null) {
-            if (D.avgDrv < TH.DRV_MIN_AVG) add('warn', 'P1', `Vis surdimensionnée (DriveCommand moyen ${f(D.avgDrv, 1)} %)`, `Commande entre ${f(S.drvMin, 1)} et ${f(S.drvMax, 1)} %, sous la plage optimale 20-80 %.`, 'Revoir le dimensionnement vis/réducteur (cible 35-60 %).', null, false);
+            if (D.avgDrv < TH.DRV_MIN_AVG) add(D.avgDrv < TH.DRV_LOW_WARN ? 'warn' : 'info', 'P1', `Vis surdimensionnée (DriveCommand moyen ${f(D.avgDrv, 1)} %)`, `Commande entre ${f(S.drvMin, 1)} et ${f(S.drvMax, 1)} %, sous la plage optimale 20-80 %.`, 'Revoir le dimensionnement vis/réducteur (cible 35-60 %).', null, false);
             else if (D.avgDrv > TH.DRV_MAX_AVG) add('warn', 'P1', `Vis sous-dimensionnée (DriveCommand moyen ${f(D.avgDrv, 1)} %)`, 'Réserve de vitesse insuffisante pour corriger les écarts de débit.', 'Augmenter le pas de vis ou le rapport de réduction.', null, false);
         }
         // ---- Process : taux gravimétrique
@@ -2209,6 +2302,10 @@
                 `${nb(S.horlogeSauts, 'saut', 'sauts')} d'horloge dans les traces (décalage corrigé : ${f(S.horlogeDecalage || S.horlogeJours, 0)} jours) : le KCM a démarré avec une date ancienne puis a été remis à l'heure. Les lignes d'avant le saut ont été recalées juste avant la remise à l'heure (heure approchée). Les noms de fichiers créés avant la remise à l'heure portent une date fausse.`,
                 'Vérifier la date et l\'heure du KCM après chaque coupure de courant, et la synchronisation de l\'heure par l\'automate ; si l\'horloge repart d\'une date ancienne à chaque démarrage, faire contrôler la pile de sauvegarde par Coperion.', null, false);
         }
+        // ---- C2 : trop peu de marche pour juger
+        if (nonRepresentatif(S)) add('info', 'C2', `Temps de marche ${f(S.runSec / 3600, 1)} h < ${f(TH.MIN_PROD_H, 1)} h : non représentatif`,
+            `Moins de ${f(TH.MIN_PROD_H, 1)} h de marche dans les traces : les constats ci-dessous sont indicatifs, la machine reste « À analyser » et son score vaut 0.`,
+            'Collecter des traces couvrant de la production.', null, false);
         // ---- C1 : périodes hors production écartées (machine arrêtée : préventif, manutention, essais de vis)
         if (hasTrace && S.horsPts > 0) {
             const det = [S.horsEssais ? nb(S.horsEssais, 'essai de vis', 'essais de vis') + ' < ' + TH.PROD_MARCHE_MIN_SEC + ' s' : '',
@@ -2318,11 +2415,15 @@
         br.overrange = 2 * poids(53);
         br.underrange = 1.5 * poids(54);
         br.ffTol = 2 * poids(52);
+        if (nonRepresentatif(S)) return { score: 0, breakdown: { nonRepresentatif: 0 } };
         const score = Object.values(br).reduce((a, b) => a + b, 0);
         return { score: Math.round(score * 10) / 10, breakdown: br };
     }
 
+    /** Traces présentes mais moins de MIN_PROD_H heures de marche : indicateurs non représentatifs. */
+    function nonRepresentatif(S) { return !!(S && S.pts > 0 && S.runSec > 0 && S.runSec < TH.MIN_PROD_H * 3600); } // sans aucune marche : C1 suffit
     function healthOf(findings, S, H) {
+        if (nonRepresentatif(S)) return 'none';
         if ((findings || []).some(f => f.sev === 'crit')) return 'crit';
         if ((findings || []).some(f => f.sev === 'warn')) return 'warn';
         // Traces sans aucune production et pas de History : rien n'a été analysé, ce n'est pas « conforme »
@@ -2641,6 +2742,19 @@
             ] });
         } else sections.push({ titre: 'Configuration Modbus (KGR_BuiltIn)', blocs: [{ t: 'p', texte: 'Fichier KGR_BuiltIn non disponible : il est récupéré à chaque collecte depuis le KCM.' }] });
 
+        // 7 ter. Écart à la médiane du parc (comparaison entre machines du site, sans seuil absolu)
+        const EP = ecartsParc(ctx.parc || []);
+        if (EP.indicateurs.length) {
+            const mine = EP.parMachine[id] || [];
+            sections.push({ titre: 'Comparaison au parc', blocs: [
+                mine.length ? { t: 'etat', code: 'warn', libelle: 'Atypique', texte: `${nb(mine.length, 'indicateur', 'indicateurs')} nettement moins bon${mine.length > 1 ? 's' : ''} que le reste du parc (au-delà de ${nombreFr(TH.PARC_Z, 1)} écarts robustes de la médiane).` }
+                    : { t: 'p', texte: `Aucun indicateur nettement à l'écart du reste du parc (${nb(EP.indicateurs[0].n, 'machine analysée', 'machines analysées')}).` },
+                { t: 'table', entetes: ['Indicateur', id, 'Médiane du parc', 'Écart'], tons: EP.indicateurs.map(i => mine.some(m => m.libelle === i.libelle) ? 'warn' : 'none'),
+                    lignes: EP.indicateurs.map(i => { const m = mine.find(x => x.libelle === i.libelle); let v = null; try { v = INDICATEURS_PARC.find(x => x[0] === i.libelle)[1](t); } catch (e) { v = null; }
+                        return [i.libelle + (i.unite ? ` (${i.unite})` : ''), nombreFr(v, i.dec), nombreFr(i.mediane, i.dec), m ? `${m.z > 0 ? '+' : ''}${nombreFr(m.z, 1)} écarts` : '-']; }) }
+            ] });
+        }
+
         // 7 bis. Réglages du doseur (LWF_Settings.json)
         const RG = ctx.reglages;
         if (RG) {
@@ -2677,6 +2791,7 @@
             'Indicateurs': 'Valeurs mesurées sur la machine comparées à la médiane des autres machines analysées. Une ligne surlignée s\'écarte du parc au-delà du seuil de comparaison.',
             'Balance, remplissages et History': 'Détails de la pesée (résidu, bruit, dérive), des remplissages de la trémie et des réglages lus dans le History (calibrations, tare, alarmes).',
             'CatchTests (pesée de contrôle)': 'Comparaison entre une masse pesée sur une balance étalon et le totalisateur du KCM. Au-delà de ±0,5 % : à surveiller ; au-delà de ±1 % : hors tolérance.',
+            'Comparaison au parc': 'Chaque indicateur comparé à la médiane des machines du site : repère les machines nettement à l\'écart, quels que soient les seuils.',
             'Réglages du doseur (LWF_Settings)': 'Paramètres du KCM (étalonnage, régulation, remplissage, alarmes) comparés aux données mesurées, et leurs modifications successives.',
             'Configuration Modbus (KGR_BuiltIn)': 'Configuration de communication du KCM (adresse IP, liaison série, table des registres) et cohérence avec le reste du parc.',
             'Fichiers et méthode': 'Liste des fichiers utilisés et principes de l\'analyse, pour la traçabilité du rapport.'
@@ -2834,7 +2949,7 @@ if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es
     const KCM = {
         ANALYSIS_VERSION, TH, TUBE_NUMBERS, MACHINE_IDS, MDU_STATUS, ALARM_NAMES,
         isValidTubeNum, zoneOf, extractMachineIdFromPath, decodeBytes, parseTs, fmtTs, fmtDuration, normMdu,
-        classifyText, parseKgr, compareKgr, parseReglages, compareReglages, decalageHorloge, debitsLigne, reglagesPrincipaux, controlesReglages, fleetReglagesChecks, ipDeEntier, REGLAGES, compareTubes, fleetKgrChecks, rapportAudit, rapportHtml, ficheDeVie, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
+        classifyText, parseKgr, compareKgr, parseReglages, compareReglages, decalageHorloge, debitsLigne, appliquerSeuils, seuilsActuels, seuilsDefaut, seuilsSignature, SEUILS_SITE, ecartsParc, reglagesPrincipaux, controlesReglages, fleetReglagesChecks, ipDeEntier, REGLAGES, compareTubes, fleetKgrChecks, rapportAudit, rapportHtml, ficheDeVie, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
         analyzeHistory, alarmOcc, buildFindings, priorityScore, healthOf, summarizeTube,
         fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, zeroChecks, evolution, catchSummary, tubeExtras, fileDateKey, sortFilesNewestFirst,
         encTs, decTs, refillStats, precisionStats, drvCentile, pertStats, ffTendance, fleetCrossDisturbances, actionPlan

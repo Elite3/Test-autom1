@@ -28,12 +28,20 @@ function throws(fn) { try { fn(); return null; } catch (e) { return e.message ||
   check('Collègue : setRootFolder refusé', /réservée aux administrateurs/.test(throws(() => env.call('setRootFolder', [cfg.rootId])) || ''));
   check('Collègue : initFleetFolders refusé', /réservée aux administrateurs/.test(throws(() => env.call('initFleetFolders')) || ''));
   check('Collègue : setAdmins refusé', /réservée aux administrateurs/.test(throws(() => env.call('setAdmins', ['collegue@exemple.fr'])) || ''));
+  check('Collègue : saveSeuils refusé', /réservée aux administrateurs/.test(throws(() => env.call('saveSeuils', [{ NOISE_G: 1 }])) || ''));
   check('Collègue : resetRootFolder refusé', /réservée aux administrateurs/.test(throws(() => env.call('resetRootFolder')) || ''));
   const idx = env.call('getFleetIndexFromDrive');
   check('Collègue : index du parc lisible (28 machines)', Object.keys(idx).filter(k => /^E\d\d$/.test(k)).length === 28);
 
   // [C] Dossier non partagé : erreur explicite, aucun dossier recréé
   env.setUser('chef@exemple.fr');
+  const sv = env.call('saveSeuils', [{ NOISE_G: 150, R2_MIN: '0.85', bad: 2, 'X Y': 1, MIN_PROD_H: 'abc' }]);
+  check('Administrateur : saveSeuils garde les nombres aux clés valides', JSON.stringify(sv) === '{"NOISE_G":150,"R2_MIN":0.85}', sv);
+  env.setUser('collegue@exemple.fr');
+  check('Seuils du site lus par tous via getAppConfig', env.call('getAppConfig').seuils.NOISE_G === 150);
+  env.setUser('chef@exemple.fr');
+  env.call('saveSeuils', [{}]);
+  check('Seuils remis par défaut', JSON.stringify(env.call('getAppConfig').seuils) === '{}');
   env.call('setKcmLinks', [{ E05: '192.168.1.20' }]);
   env.call('setSnMapping', ['212XXX505', 'E05']);
   check('Éditeur : setSnMapping et setKcmLinks acceptés', env.call('getAppConfig').snMap['212XXX505'] === 'E05' && env.call('getAppConfig').kcmLinks.E05 === 'http://192.168.1.20/dir.cgi');

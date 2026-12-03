@@ -137,28 +137,28 @@ const DEMO_PARC = (function () {
     /** Les 23 machines : [id, cas, construction]. */
     const SCENARIOS = [
         ['E01', 'Machine saine (référence)', (m) => {
-            const T = [trace(m, 24, 6, 3600, { sp: 85, stops: [[1700, 40]] }), trace(m, 26, 6, 3600, { sp: 82, stops: [[2100, 35]], graine: 2 })];
+            const T = [trace(m, 24, 6, 5400, { sp: 85, stops: [[1700, 40]] }), trace(m, 26, 6, 5400, { sp: 82, stops: [[2100, 35]], graine: 2 })];
             return { T, H: history(m, T, [...tare(2, 6, 6.402), ...calib(2, 6, 93.4, 299)]), catch: [[20, 10.0, 10.02, 'contrôle annuel']] };
         }],
-        ['E02', 'Machine saine', (m) => { const T = [trace(m, 25, 7, 3600, { sp: 60, ffReel: 240, ffDepart: 238, stops: [[2500, 50]] })]; return { T, H: history(m, T, [...tare(3, 6, 5.981), ...calib(3, 6, 91.2, 239)]) }; }],
-        ['E05', 'Machine saine', (m) => { const T = [trace(m, 25, 8, 3600, { sp: 110, ffReel: 380, ffDepart: 377, stops: [[900, 30]] })]; return { T, H: history(m, T, [...tare(5, 6, 7.214), ...calib(5, 6, 95.0, 379)]) }; }],
-        ['E09', 'Machine saine', (m) => { const T = [trace(m, 26, 9, 3600, { sp: 45, ffReel: 160, ffDepart: 159, haut: 18, bas: 6 })]; return { T, H: history(m, T, [...tare(6, 6, 4.530), ...calib(6, 6, 92.1, 159)]) }; }],
-        ['E21', 'Machine saine (zone 2)', (m) => { const T = [trace(m, 26, 10, 3600, { sp: 95, ffReel: 320, ffDepart: 318, stops: [[1200, 45]] })]; return { T, H: history(m, T, [...tare(7, 6, 6.880), ...calib(7, 6, 94.3, 319)]) }; }],
-        ['E24', 'Machine saine (zone 2)', (m) => { const T = [trace(m, 27, 6, 3600, { sp: 70, ffReel: 250, ffDepart: 249 })]; return { T, H: history(m, T, [...tare(8, 6, 6.112), ...calib(8, 6, 90.6, 249)]) }; }],
+        ['E02', 'Machine saine', (m) => { const T = [trace(m, 25, 7, 5400, { sp: 60, ffReel: 240, ffDepart: 238, stops: [[2500, 50]] })]; return { T, H: history(m, T, [...tare(3, 6, 5.981), ...calib(3, 6, 91.2, 239)]) }; }],
+        ['E05', 'Machine saine', (m) => { const T = [trace(m, 25, 8, 5400, { sp: 110, ffReel: 380, ffDepart: 377, stops: [[900, 30]] })]; return { T, H: history(m, T, [...tare(5, 6, 7.214), ...calib(5, 6, 95.0, 379)]) }; }],
+        ['E09', 'Machine saine', (m) => { const T = [trace(m, 26, 9, 5400, { sp: 45, ffReel: 160, ffDepart: 159, haut: 18, bas: 6 })]; return { T, H: history(m, T, [...tare(6, 6, 4.530), ...calib(6, 6, 92.1, 159)]) }; }],
+        ['E21', 'Machine saine (zone 2)', (m) => { const T = [trace(m, 26, 10, 5400, { sp: 95, ffReel: 320, ffDepart: 318, stops: [[1200, 45]] })]; return { T, H: history(m, T, [...tare(7, 6, 6.880), ...calib(7, 6, 94.3, 319)]) }; }],
+        ['E24', 'Machine saine (zone 2)', (m) => { const T = [trace(m, 27, 6, 5400, { sp: 70, ffReel: 250, ffDepart: 249 })]; return { T, H: history(m, T, [...tare(8, 6, 6.112), ...calib(8, 6, 90.6, 249)]) }; }],
         ['E03', 'Frottement / point dur sur la balance (D1)', (m) => {
             const o = { sp: 75, haut: 16, bas: 8, frottement: { de: 300, amp: 0.9, periode: 80 }, stops: [[2000, 40]] };
-            const T = [trace(m, 23, 6, 3600, o), trace(m, 27, 6, 3600, Object.assign({}, o, { graine: 3 }))];
+            const T = [trace(m, 23, 6, 5400, o), trace(m, 27, 6, 5400, Object.assign({}, o, { graine: 3 }))];
             return { T, H: history(m, T, [...tare(4, 6, 6.330), ...calib(22, 6, 81.2, 296)]) };
         }],
         ['E07', 'Vibrations à l\'arrêt qui augmentent depuis 2 semaines (D2)', (m) => {
             const T = [];
             // Arrêts opérateur de plus de 5 min (relevés à l'arrêt), le bruit augmente de jour en jour
-            [3, 4, 6, 7, 9, 10, 12, 13, 15, 16].forEach((j, k) => T.push(trace(m, j, 7, 2400, { sp: 65, stops: [[300, 310], [1000, 310], [1700, 310]], bruitArretG: 1.4 + k * 0.62, graine: k + 1 })));
+            [3, 4, 6, 7, 9, 10, 12, 13, 15, 16].forEach((j, k) => T.push(trace(m, j, 7, 2400, { sp: 65, stops: [[300, 310], [1000, 310], [1700, 310]], bruitArretG: 14 + k * 13, graine: k + 1 })));
             return { T, H: history(m, T, [...tare(2, 6, 6.051), ...calib(2, 6, 92.8, 299)]) };
         }],
         ['E10', 'Dérive du capteur à l\'arrêt (D2)', (m) => {
             const o = { sp: 80, stops: [[1000, 320], [2400, 320]], deriveArretGmin: -34 };
-            const T = [trace(m, 25, 6, 3600, o), trace(m, 27, 6, 3600, Object.assign({}, o, { graine: 4 }))];
+            const T = [trace(m, 25, 6, 5400, o), trace(m, 27, 6, 5400, Object.assign({}, o, { graine: 4 }))];
             return { T, H: history(m, T, [...tare(10, 6, 6.505), ...calib(10, 6, 91.0, 299)]) };
         }],
         ['E12', 'Zéro après vidange qui dérive, puis tare ratée (D4)', (m) => {
@@ -169,37 +169,37 @@ const DEMO_PARC = (function () {
         }],
         ['E15', 'Chocs au rechargement et surcharges de balance (D5)', (m) => {
             const o = { sp: 95, picRecharge: 285, chocsParHeure: 8, haut: 24, bas: 10 };
-            const T = [trace(m, 24, 6, 3600, o), trace(m, 27, 6, 3600, Object.assign({}, o, { graine: 5 }))];
+            const T = [trace(m, 24, 6, 5400, o), trace(m, 27, 6, 5400, Object.assign({}, o, { graine: 5 }))];
             return { T, H: history(m, T, [...tare(11, 6, 6.990), ...calib(11, 6, 90.2, 299), ...alarme(24, 6, 12, 53, 'SCALE OVERRANGE'), ...alarme(24, 6, 41, 53, 'SCALE OVERRANGE'), ...alarme(27, 6, 18, 53, 'SCALE OVERRANGE'), ...alarme(27, 6, 50, 53, 'SCALE OVERRANGE', true)]) };
         }],
         ['E22', 'Calibration ratée et justesse hors tolérance (D3)', (m) => {
-            const T = [trace(m, 26, 6, 3600, { sp: 88, ffReel: 345, ffDepart: 312, stops: [[2200, 40]] })];
+            const T = [trace(m, 26, 6, 5400, { sp: 88, ffReel: 345, ffDepart: 312, stops: [[2200, 40]] })];
             return { T, H: history(m, T, [...tare(12, 6, 6.640), ...calib(12, 6, 90.4, 306), ...calib(25, 8, 72.6, 0, { ffTol: true, ignore: true, forceIff: 310 }), ...alarme(26, 6, 25, 52, 'FF TOLERANCE', true), ...alarme(26, 6, 48, 52, 'FF TOLERANCE')]),
                 catch: [[10, 10.0, 10.04, 'contrôle mensuel'], [26, 11.5, 11.66, 'après calibration ratée']] };
         }],
         ['E25', 'Micro-arrêts de la ligne aval, réglage perdu au redémarrage (P2)', (m) => {
             const stops = []; for (let t = 200; t < 3400; t += 260) stops.push([t, 20 + (t % 3) * 15]);
-            const T = [trace(m, 27, 6, 3600, { sp: 70, stops, resetFF: true })];
+            const T = [trace(m, 27, 6, 5400, { sp: 70, stops, resetFF: true })];
             return { T, H: history(m, T, [...tare(13, 6, 6.210), ...calib(13, 6, 92.5, 299)]) };
         }],
-        ['E27', 'Vis surdimensionnée pour le débit demandé (P1)', (m) => { const T = [trace(m, 26, 7, 3600, { sp: 55, ffReel: 880, ffDepart: 875, haut: 30, bas: 10 })]; return { T, H: history(m, T, [...tare(14, 6, 9.120), ...calib(14, 6, 93.0, 878)]) }; }],
-        ['E28', 'Taux gravimétrique faible : recharges trop fréquentes (P3, R1)', (m) => { const T = [trace(m, 27, 7, 3600, { sp: 110, haut: 12, bas: 8, stabilisation: 50 })]; return { T, H: history(m, T, [...tare(15, 6, 6.330), ...calib(15, 6, 91.7, 299)]) }; }],
+        ['E27', 'Vis surdimensionnée pour le débit demandé (P1)', (m) => { const T = [trace(m, 26, 7, 5400, { sp: 20, ffReel: 880, ffDepart: 875, haut: 30, bas: 10 })]; return { T, H: history(m, T, [...tare(14, 6, 9.120), ...calib(14, 6, 93.0, 878)]) }; }],
+        ['E28', 'Taux gravimétrique faible : recharges trop fréquentes (P3, R1)', (m) => { const T = [trace(m, 27, 7, 5400, { sp: 110, haut: 12, bas: 8, stabilisation: 50 })]; return { T, H: history(m, T, [...tare(15, 6, 6.330), ...calib(15, 6, 91.7, 299)]) }; }],
         ['E04', 'Remplissages lents et incomplets (R1)', (m) => {
             const o = { sp: 90, refilKgS: 0.35, refilIncomplet: 0.45, graine: 6 };
-            const T = [trace(m, 25, 6, 3600, o), trace(m, 27, 6, 3600, Object.assign({}, o, { graine: 7 }))];
+            const T = [trace(m, 25, 6, 5400, o), trace(m, 27, 6, 5400, Object.assign({}, o, { graine: 7 }))];
             return { T, H: history(m, T, [...tare(17, 6, 6.280), ...calib(17, 6, 92.6, 299), [debut(27, 6) + 1800000, 'NEW ALARM\t57\tREFILL EXPIRED']]) };
         }],
         ['E06', 'Produit qui continue d\'entrer après le remplissage (R2, R3)', (m) => {
             const o = { sp: 80, fuite: { kgS: 0.06, dureeS: 25 }, graine: 8 };
-            const T = [trace(m, 26, 6, 3600, o), trace(m, 27, 8, 3600, Object.assign({}, o, { graine: 9 }))];
+            const T = [trace(m, 26, 6, 5400, o), trace(m, 27, 8, 5400, Object.assign({}, o, { graine: 9 }))];
             return { T, H: history(m, T, [...tare(18, 6, 6.150), ...calib(18, 6, 93.1, 299)]) };
         }],
         ['E08', 'Voûte : la vis tourne sans débiter (P6)', (m) => {
-            const T = [trace(m, 26, 7, 3600, { sp: 75, blocages: [[600, 45], [1500, 70], [2700, 95]], graine: 10 })];
+            const T = [trace(m, 26, 7, 5400, { sp: 75, blocages: [[600, 45], [1500, 70], [2700, 95]], graine: 10 })];
             return { T, H: history(m, T, [...tare(19, 6, 6.090), ...calib(19, 6, 92.0, 299), ...alarme(26, 7, 26, 44, 'MASSFLOW LOW'), ...alarme(26, 7, 46, 44, 'MASSFLOW LOW')]) };
         }],
         ['E11', 'Vis qui s\'encrasse : feed factor en baisse, moteur près du maximum (P5, P7)', (m) => {
-            const T = [[2, 300], [9, 288], [16, 274], [23, 255]].map(([j, ff], k) => trace(m, j, 6, 3600, { sp: 235, ffReel: ff, ffDepart: ff, graine: 11 + k }));
+            const T = [[2, 300], [9, 288], [16, 274], [23, 255]].map(([j, ff], k) => trace(m, j, 6, 5400, { sp: 235, ffReel: ff, ffDepart: ff, graine: 11 + k }));
             return { T, H: history(m, T, [...tare(1, 5, 6.360), ...calib(1, 5, 93.8, 300)]) };
         }],
         ['E13', 'Ses remplissages perturbent la machine voisine E14', (m) => {
@@ -215,7 +215,7 @@ const DEMO_PARC = (function () {
         }],
         ['E16', 'Vibrations périodiques d\'une machine voisine, précision dégradée (P4, P8)', (m) => {
             const o = { sp: 85, periodiqueS: 240, chocPv: 170, oscPct: 6, oscPeriode: 90, graine: 16 };
-            const T = [trace(m, 25, 9, 3600, o), trace(m, 27, 9, 3600, Object.assign({}, o, { graine: 17 }))];
+            const T = [trace(m, 25, 9, 5400, o), trace(m, 27, 9, 5400, Object.assign({}, o, { graine: 17 }))];
             return { T, H: history(m, T, [...tare(21, 7, 6.560), ...calib(21, 7, 92.2, 299)]) };
         }],
         ['E30', 'History seul : défaut codeur moteur et coupures secteur', (m) => {

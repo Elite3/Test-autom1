@@ -34,6 +34,9 @@ function test(name, fn) {
     try { fn(); results.push({ name, ok: true }); }
     catch (e) { results.push({ name, ok: false, err: e }); }
 }
+// Seuils d'origine des détecteurs (bruit 5/15 g, R² 0,990, pas de temps de marche minimal) pour les tests unitaires de détection.
+const SEUILS_STRICTS = { NOISE_G: 5, NOISE_CRIT_G: 15, R2_WARN: 0.99, R2_MIN: 0.99, MIN_PROD_H: 0 };
+const avecSeuils = (o, fn) => () => { K.appliquerSeuils(o); try { fn(); } finally { K.appliquerSeuils({}); } };
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg || ''} attendu ≈${b} ±${eps}, obtenu ${a}`);
 const readSample = (n) => fs.readFileSync(path.join(SAMPLES, n), 'utf8');
 
@@ -290,7 +293,7 @@ test('D1 : segment pur 120 s linéaire -> R² ≈ 1, aucun constat D1', () => {
     assert.ok(!K.buildFindings(a.summary, null, a.refs).some(f => f.det === 'D1'));
 });
 
-test('D1 : point dur (NetWeight bloqué 30 s) -> R² < 0.990 sur segment ≥ 45 s -> constat crit', () => {
+test('D1 : point dur (NetWeight bloqué 30 s) -> R² < 0.990 sur segment ≥ 45 s -> constat crit', avecSeuils(SEUILS_STRICTS, () => {
     const L = [HDR]; let nw = 10;
     for (let i = 0; i < 120; i++) { L.push(row(T0 + i * 1000, { nw })); if (!(i >= 40 && i < 70)) nw -= 0.02; }
     const { a } = analyze(L);
@@ -300,7 +303,7 @@ test('D1 : point dur (NetWeight bloqué 30 s) -> R² < 0.990 sur segment ≥ 45 
     assert.equal(a.summary.r2Bad, 1);
     const f = K.buildFindings(a.summary, null, a.refs).find(x => x.det === 'D1');
     assert.ok(f && f.sev === 'crit');
-});
+}));
 
 test('D1 : segment non linéaire de 40 s (< 45 s) ignoré ; segment coupé par PERT/REFIL/gap', () => {
     let L = [HDR]; let nw = 10;
@@ -320,7 +323,7 @@ test('D1 : segment non linéaire de 40 s (< 45 s) ignoré ; segment coupé par P
     assert.ok(a.segments.every(s => s.durSec < 60));
 });
 
-test('D2 : arrêt 120 s, bruit σ≈8 g + dérive 30 g/min -> constats bruit et dérive', () => {
+test('D2 : arrêt 120 s, bruit σ≈8 g + dérive 30 g/min -> constats bruit et dérive', avecSeuils(SEUILS_STRICTS, () => {
     seed = 7; const L = [HDR];
     for (let i = 0; i < 10; i++) L.push(row(T0 + i * 1000, { nw: 10 - i * 0.01 }));
     for (let i = 10; i < 130; i++) L.push(row(T0 + i * 1000, Object.assign({}, STOP, { nw: 9.9 + gauss() * 0.008 + (i - 10) * (0.030 / 60) })));
@@ -331,7 +334,7 @@ test('D2 : arrêt 120 s, bruit σ≈8 g + dérive 30 g/min -> constats bruit et 
     near(w.slopeGmin, 30, 8, 'dérive g/min');
     const F = K.buildFindings(a.summary, null, a.refs).filter(f => f.det === 'D2');
     assert.equal(F.length, 2);
-});
+}));
 
 test('D2 : arrêt stable (σ 1 g, pas de dérive) -> aucun constat ; fenêtre DENA=0 & REFIL=1 exclue', () => {
     seed = 3; let L = [HDR];
@@ -481,7 +484,7 @@ test('Frontières : remplissage, épisodes, reprise après un trou, FF recalibr�
     const evH = a.events.find(e => e.type === 'hors'); assert.ok(/enregistrés/.test(evH.desc), evH.desc);
 });
 
-test('Arrêts calmes hors production gardés pour D2 ; trace sans production « À analyser », pas « Conforme »', () => {
+test('Arrêts calmes hors production gardés pour D2 ; trace sans production « À analyser », pas « Conforme »', avecSeuils(SEUILS_STRICTS, () => {
     // Trace d'arrêt seul, balance bruitée σ≈10 g mais calme (PertValue normale) : D2 mesuré
     seed = 9; let a = analyze(gen([[600, ST({ nw: 0 })]].map(([d]) => [d, () => ST({ nw: 5 + gauss() * 0.010 })]))).a;
     assert.equal(a.summary.prodMarches, 0); assert.equal(a.summary.stopWinsCalmesHors, 1);
@@ -497,7 +500,7 @@ test('Arrêts calmes hors production gardés pour D2 ; trace sans production « 
     a = analyze(gen([[1800, i => ({ nw: 20 - i * 0.01 })], [3600, ST({ nw: 2, pv: 150 })]])).a;
     const F = K.buildFindings(a.summary, null, a.refs);
     assert.ok(F.some(f => f.det === 'C1') && F.some(f => f.det === 'OK'), F.map(f => f.det).join(','));
-});
+}));
 
 test('D4 : NetWeight < 0 compté par épisode', () => {
     const L = [HDR];
@@ -652,7 +655,7 @@ test('summarizeTube : trace en double ou incluse ignorée ; chevauchement partie
     assert.ok(t2.findings.some(f => f.det === 'DATA'), 'constat DATA attendu');
 });
 
-test('priorityScore : décomposition conforme à la formule', () => {
+test('priorityScore : décomposition conforme à la formule', avecSeuils(SEUILS_STRICTS, () => {
     const p = K.parseTrace(TRACE_TXT); const a = K.analyzeTrace(p.rows, p.meta);
     const H = K.analyzeHistory(K.mergeHistories([K.parseHistory(H1_TXT)]));
     const F = K.buildFindings(a.summary, H, a.refs);
@@ -663,7 +666,7 @@ test('priorityScore : décomposition conforme à la formule', () => {
     assert.equal(r.breakdown.constats, constats);
     assert.equal(r.score, Math.round((constats + 6) * 10) / 10);
     assert.equal(K.priorityScore(null, null, []).score, 0);
-});
+}));
 
 test('fleetFeedFactorOutliers : z-score robuste, < 4 machines -> pas de classement', () => {
     const mk = (n, ff) => ({ tube: 'E' + String(n).padStart(2, '0'), ffMean: ff, hist: { iffLast: 300 } });
@@ -798,7 +801,7 @@ test('zéro après vidange : résidu, saut entre vidanges, dérive, constats D4'
     assert.equal(Xv.zero.list.length, 1); assert.equal(Xv.zero.valid.length, 0);
 });
 
-test('évolution à l\'arrêt : bruit ×4 entre début et fin de période -> constat D2', () => {
+test('évolution à l\'arrêt : bruit ×4 entre début et fin de période -> constat D2', avecSeuils(SEUILS_STRICTS, () => {
     const ev = [];
     for (let d = 1; d <= 21; d++) { const sig = d < 8 ? 0.001 : d > 14 ? 0.004 : 0.002; ev.push(traceArret(d, 3600, 400, s => 10 + (s % 2 ? sig : -sig), 'prod')); }
     const E = K.evolution(ev);
@@ -807,7 +810,7 @@ test('évolution à l\'arrêt : bruit ×4 entre début et fin de période -> con
     assert.ok(K.summarizeTube('E05', ev, null, []).findings.some(f => f.det === 'D2' && /hausse/.test(f.title)));
     // Moins de 7 jours : pas de conclusion
     assert.equal(K.evolution(ev.slice(0, 3)).sigma, null);
-});
+}));
 
 test('CatchTests : dernier verdict, constat D3 et synthèse machine', () => {
     const c = [{ ts: 1, date: '10/03', errPct: 0.3 }, { ts: 2, date: '20/03', errPct: 1.4 }];
@@ -1410,12 +1413,52 @@ test('Faux positifs : alarme 16 ancienne = antécédent (À surveiller), récent
         '2025-09-01 08:00:00\tStartedBy\t5\tStart Input\tby System', '2025-09-01 09:00:00\tStoppedBy\t5\tStop Input\tby System']);
     let F = K.buildFindings(null, vieux);
     assert.equal(F.find(f => f.det === 'H16').sev, 'warn');
-    assert.ok(/dont 0 sur les 90 derniers jours/.test(F.find(f => f.det === 'H16').title));
+    assert.ok(/dont 0 sur les 30 derniers jours/.test(F.find(f => f.det === 'H16').title));
     assert.equal(F.find(f => f.det === 'D3' && /52/.test(f.title)).sev, 'warn');
     const recent = hist(['2025-08-20 08:00:00\tNEW ALARM\t16\tMDU NO ENCODER', '2025-09-01 08:00:00\tStartedBy\t5\tStart Input\tby System']);
     F = K.buildFindings(null, recent);
     assert.equal(F.find(f => f.det === 'H16').sev, 'crit');
     assert.ok(K.priorityScore(null, vieux, []).breakdown.ffTol < 1); // 3 alarmes 52 anciennes : 3 × 0,1 × 2 = 0,6
+});
+
+test('Seuils du site : bornes, retour aux valeurs par défaut, signature', () => {
+    const D = K.seuilsDefaut();
+    assert.equal(D.NOISE_G, 100); assert.equal(D.NOISE_CRIT_G, 1000); assert.equal(D.R2_WARN, 0.97); assert.equal(D.R2_MIN, 0.9);
+    assert.equal(D.HIST_RECENT_DAYS, 30); assert.equal(D.MIN_PROD_H, 1); assert.equal(D.DRV_LOW_WARN, 3);
+    assert.equal(K.seuilsSignature(), '');
+    const r = K.appliquerSeuils({ NOISE_G: 50, R2_MIN: 7, INCONNU: 3, MIN_PROD_H: 'x' });
+    assert.deepEqual(r, { NOISE_G: 50 });
+    assert.equal(K.seuilsActuels().NOISE_G, 50); assert.equal(K.seuilsActuels().R2_MIN, 0.9);
+    assert.equal(K.seuilsSignature(), 'NOISE_G=50');
+    K.appliquerSeuils({ HIST_RECENT_DAYS: 90 });
+    assert.equal(K.seuilsActuels().NOISE_G, 100, 'chaque application repart des valeurs par défaut');
+    K.appliquerSeuils({});
+    assert.equal(K.seuilsSignature(), '');
+});
+
+test('Non représentatif : moins de 1 h de marche -> état « none », score 0 ; aucune marche -> C1 seul', () => {
+    const S = { pts: 500, runSec: 1800 };
+    assert.equal(K.healthOf([{ sev: 'crit', det: 'D2' }], S, null), 'none');
+    assert.equal(K.priorityScore(S, null, [{ sev: 'crit', det: 'D2' }]).score, 0);
+    assert.equal(K.healthOf([{ sev: 'crit', det: 'D2' }], { pts: 500, runSec: 7200 }, null), 'crit');
+    K.appliquerSeuils({ MIN_PROD_H: 0.25 });
+    assert.equal(K.healthOf([{ sev: 'crit', det: 'D2' }], S, null), 'crit');
+    K.appliquerSeuils({});
+});
+
+test('Écart à la médiane du parc : machine atypique signalée, parc homogène ou < 5 machines ignoré', () => {
+    const mk = (n, noise, r2) => ({ tube: 'E0' + n, health: 'ok', noiseMaxG: noise, r2Min: r2 });
+    const P = [mk(1, 40, 0.995), mk(2, 45, 0.994), mk(3, 38, 0.996), mk(4, 50, 0.993), mk(5, 42, 0.995), mk(6, 400, 0.991)];
+    const r = K.ecartsParc(P);
+    assert.deepEqual(Object.keys(r.parMachine), ['E06']);
+    assert.equal(r.parMachine.E06[0].libelle, 'Bruit à l\'arrêt σ max');
+    assert.ok(r.indicateurs.some(i => i.libelle === 'R² min' && i.n === 6));
+    assert.equal(Object.keys(K.ecartsParc(P.slice(0, 4).concat([mk(6, 400, 0.9)])).parMachine).length, 1);
+    assert.equal(Object.keys(K.ecartsParc(P.slice(0, 4)).parMachine).length, 0, 'moins de 5 machines');
+    // R² 0,991 au milieu de 0,995 : écart minime, pas atypique (dispersion plancher 5 %)
+    assert.ok(!(r.parMachine.E06 || []).some(a => a.libelle === 'R² min'));
+    // Machine non représentative exclue du calcul
+    assert.equal(K.ecartsParc(P.map(t => t.tube === 'E06' ? Object.assign({}, t, { health: 'none' }) : t)).parMachine.E06, undefined);
 });
 
 // ---------------------------------------------------------------- rapport

@@ -110,6 +110,7 @@
             <span class="attenue" id="fleet-loaded-badge">Aucune machine avec fichiers</span>
             <button class="btn petit" type="button" data-admin-only hidden onclick="initFolders()">Créer les 28 dossiers Drive</button>
             <button class="btn petit" type="button" id="btn-comparer" onclick="ouvrirComparaison()">Comparer deux K-Tron</button>
+            <button class="btn petit" type="button" id="btn-seuils" onclick="ouvrirSeuils()">Seuils du site</button>
             <button class="btn petit" type="button" onclick="document.getElementById('input-folder').click()">Importer un dossier</button>
             <button class="btn petit discret" type="button" onclick="downloadFolderTemplateZip()">Modèle d'arborescence (ZIP)</button>
             <button class="btn petit" type="button" id="btn-liens-kcm" onclick="ouvrirLiensKcm()">Interfaces web des KCM</button>
@@ -559,6 +560,11 @@
 </aside>
 
 <!-- Tiroir : comparaison de deux machines -->
+<aside class="tiroir" id="seuils-modal" aria-labelledby="t-seuils" tabindex="-1" hidden>
+  <header><h2 id="t-seuils" class="titre-aide">Seuils du site<button class="aide" type="button" data-aide="seuils">?</button></h2><button class="btn discret" type="button" onclick="fermerTiroir('seuils-modal')">Fermer</button></header>
+  <p class="attenue" id="seuils-info"></p>
+  <form id="seuils-form" onsubmit="event.preventDefault(); enregistrerSeuils()"></form>
+</aside>
 <aside class="tiroir large" id="compare-modal" aria-labelledby="t-compare" tabindex="-1" hidden>
   <header><h2 id="t-compare" class="titre-aide">Comparer deux K-Tron<button class="aide" type="button" data-aide="comparer">?</button></h2><button class="btn discret" type="button" onclick="fermerTiroir('compare-modal')">Fermer</button></header>
   <p class="attenue">Indicateurs de la dernière analyse et configuration Modbus (KGR_BuiltIn) côte à côte. Les écarts au-delà du seuil sont marqués en ambre.</p>

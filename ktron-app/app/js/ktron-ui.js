@@ -116,7 +116,7 @@ const GASBridge = {
     onDriveIndexReceived(idx) {
         if (!idx || typeof idx !== 'object') { showToast('Index Drive vide ou invalide.', true); return; }
         app.erreurDrive = null;
-        if (idx._config) { app.config = idx._config; app.snMap = Object.assign({}, app.snMap, idx._config.snMap || {}); }
+        if (idx._config) { app.config = idx._config; app.snMap = Object.assign({}, app.snMap, idx._config.snMap || {}); KCM.appliquerSeuils(idx._config.seuils || {}); }
         appliquerDroits();
         if (app.config && app.config.erreurAcces) { app.erreurDrive = app.config.erreurAcces; showToast(app.config.erreurAcces, true); return; }
         app.cache = idx._cache || { files: {}, tubes: {} };
@@ -223,6 +223,8 @@ function tubeSignature(slot) {
     const parts = [...slot.traces, ...slot.histories].filter(f => !f.demo).map(f => (f.driveId || ('local:' + f.name)) + ':' + (f.size || 0)).sort();
     const ct = (app.catchTests[slot.id] || []).length;
     if (ct) parts.push('catch:' + ct);
+    const sg = KCM.seuilsSignature();
+    if (sg && parts.length) parts.push('seuils:' + sg); // seuils du site modifiés : synthèses recalculées
     return parts.length ? hashStr(parts.join('|')) : '';
 }
 
@@ -483,6 +485,38 @@ function refreshTubeSummary(slot) {
     if (!sums.length && !slot.histAnalysis) return;
     slot.summaryStale = (slot.traces.length && sums.length < slot.traces.length) || !histReady;
     slot.tubeSummary = KCM.summarizeTube(slot.id, sums, slot.histAnalysis, app.catchTests[slot.id] || []);
+}
+
+// =====================================================================
+// Seuils du site
+// =====================================================================
+function peutModifierSeuils() { return GASBridge.isGasEnv() ? estAdmin() : true; }
+function ouvrirSeuils() {
+    const D = KCM.seuilsDefaut(), A = KCM.seuilsActuels(), ok = peutModifierSeuils();
+    $('seuils-info').textContent = (GASBridge.isGasEnv() ? 'Seuils communs à tous les utilisateurs de l\'app. ' + (ok ? '' : 'Modification réservée aux administrateurs. ') : 'Mode local : seuils gardés sur cet appareil. ')
+        + 'Ils décident des états À surveiller et Critique ; la valeur par défaut est rappelée à droite.';
+    const groupes = [...new Set(KCM.SEUILS_SITE.map(d => d.groupe))];
+    $('seuils-form').innerHTML = groupes.map(g => `<fieldset><legend>${esc(g)}</legend>${KCM.SEUILS_SITE.filter(d => d.groupe === g).map(d => `
+        <label class="champ">${esc(d.libelle)}${d.unite ? ` (${esc(d.unite)})` : ''}
+          <span class="rang"><input type="number" name="${d.cle}" step="any" min="${d.min}" max="${d.max}" value="${A[d.cle]}" ${ok ? '' : 'disabled'} inputmode="decimal">
+          <small class="attenue">défaut ${esc(String(D[d.cle]))}${A[d.cle] !== D[d.cle] ? ' · modifié' : ''}</small></span></label>`).join('')}</fieldset>`).join('')
+        + (ok ? `<div class="rang"><button class="btn prim" type="submit">Enregistrer et recalculer</button><button class="btn" type="button" onclick="enregistrerSeuils(true)">Revenir aux valeurs par défaut</button></div>` : '');
+    ouvrirTiroir('seuils-modal');
+}
+async function enregistrerSeuils(defaut) {
+    const D = KCM.seuilsDefaut(), o = {};
+    if (!defaut) $('seuils-form').querySelectorAll('input[name]').forEach(i => { const v = Number(String(i.value).replace(',', '.')); if (Number.isFinite(v) && v !== D[i.name]) o[i.name] = v; });
+    const retenus = KCM.appliquerSeuils(o);
+    const refuses = Object.keys(o).filter(k => !(k in retenus));
+    try {
+        if (GASBridge.isGasEnv()) { await GASBridge.call('saveSeuils', retenus); if (app.config) app.config.seuils = retenus; }
+        else stock.ecrire('ktron:seuils', JSON.stringify(retenus));
+    } catch (e) { showToast('Enregistrement des seuils impossible : ' + e.message, true); return; }
+    MACHINE_IDS.forEach(id => { const sl = app.fleet[id]; if (slotHasFiles(sl)) refreshTubeSummary(sl); });
+    renderFleetUI();
+    if (curSlot().tubeSummary) await selectMachine(app.activeMachineId);
+    fermerTiroir('seuils-modal');
+    showToast(`Seuils ${defaut ? 'remis par défaut' : 'enregistrés'} : états et scores recalculés.${refuses.length ? ` Valeurs hors bornes ignorées : ${refuses.join(', ')}.` : ''}`, refuses.length > 0);
 }
 
 /** Analyse du parc : machines dont les fichiers ont changé (ou toutes si force). */
@@ -2003,17 +2037,20 @@ function renderFleetUI() {
     }).join('') + '</optgroup>').join('');
 
     const grid = $('fleet-24-grid');
+    const ecartsP = KCM.ecartsParc(MACHINE_IDS.map(m => app.fleet[m].tubeSummary).filter(Boolean));
     if (grid) grid.innerHTML = [1, 2].map(z => {
         const ids = MACHINE_IDS.filter(id => KCM.zoneOf(id) === z);
         const avec = ids.filter(id => slotHasFiles(app.fleet[id])).length;
         return `<div class="zone-titre"><h2>Zone ${z}</h2><span class="attenue mono">${z === 1 ? 'E01 à E16' : 'E21 à E32'}</span><span class="attenue">${nb(avec, 'machine avec fichiers', 'machines avec fichiers', 'aucune machine avec fichiers')}</span></div>
         <div class="synoptique">${ids.map(id => {
+            const aty = (ecartsP.parMachine[id] || []);
             const m = app.fleet[id], s = m.tubeSummary;
             const cur = id === app.activeMachineId ? ' aria-current="true"' : '';
             if (!slotHasFiles(m)) return `<button class="poste vide-poste" type="button"${cur} onclick="promptImportForMachine('${id}')" aria-label="${id} : aucun fichier, importer"><span class="tete"><span class="code">${id}</span></span><span>Aucun fichier</span><span class="fichiers">Importer</span></button>`;
             return `<button class="poste" type="button"${cur} onclick="selectMachine('${id}'); switchMainTab('diag');">
                 <span class="tete"><span class="code">${id}</span>${s ? santeEtat(s.health) : etat('cours', 'À analyser')}</span>
                 ${s ? `<dl><dt>GRAV</dt><dd>${fx(s.gravPct, 1, ' %')}</dd><dt>R² min</dt><dd>${fx(s.r2Min, 3)}</dd><dt>Score</dt><dd>${NB_FR(s.score, 1)}</dd></dl>` : ''}
+                ${aty.length ? `<span class="fichiers" title="${esc(aty.map(a => `${a.libelle} : ${NB_FR(a.valeur, a.dec)} (médiane ${NB_FR(a.mediane, a.dec)})`).join(' ; '))}">Atypique vs parc : ${esc(aty.slice(0, 2).map(a => a.libelle).join(', '))}${aty.length > 2 ? '…' : ''}</span>` : ''}
                 ${app.demoCas && app.demoCas[id] && m.traces.concat(m.histories).some(f => f.demo) ? `<span class="fichiers">Démo : ${esc(app.demoCas[id])}</span>` : ''}
                 <span class="fichiers">${nb(m.traces.length, 'trace')}, ${nb(m.histories.length, 'History', 'History')}${m.screens.length ? ', ' + nb(m.screens.length, 'capture') : ''}${m.summaryStale && s ? ' ; synthèse partielle' : ''}</span>
             </button>`;
@@ -2487,7 +2524,7 @@ function loadDemo() {
 
 window.addEventListener('load', async () => {
     app.snMap = lireJson('ktron:snMap', {});
-    if (!GASBridge.isGasEnv()) app.catchTests = lireJson('ktron:catchtests', {});
+    if (!GASBridge.isGasEnv()) { app.catchTests = lireJson('ktron:catchtests', {}); KCM.appliquerSeuils(lireJson('ktron:seuils', {})); }
     app.autoUpload = stock.lire('ktron:autoUpload') !== '0';
     demarrerApparence();
     capaciteTelechargement(); // résolue en arrière-plan (artefact Claude), prête au premier clic

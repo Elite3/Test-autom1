@@ -47,6 +47,7 @@ var APP = {
   PROP_ROOT: 'ROOT_FOLDER_ID',
   PROP_SHEET: 'SHEET_ID',
   PROP_SNMAP: 'SN_MAP',
+  PROP_SEUILS: 'SEUILS_SITE',
   PROP_ADMINS: 'ADMIN_EMAILS',     // administrateurs de l'app (e-mails séparés par des virgules)
   PROP_KCMLINKS: 'KCM_LINKS'       // { E05: 'http://192.168.x.x/dir.cgi' } : interface web de chaque KCM
 };
@@ -225,10 +226,26 @@ function getAppConfig() {
   try { root = getRootFolder_(); } catch (e) { cfg.erreurAcces = e.message; return cfg; }
   cfg.rootId = root.getId(); cfg.rootName = root.getName(); cfg.rootUrl = root.getUrl();
   cfg.ecriture = peutEcrire_(root);
-  cfg.snMap = getSnMap_(); cfg.kcmLinks = getKcmLinks_();
+  cfg.snMap = getSnMap_(); cfg.kcmLinks = getKcmLinks_(); cfg.seuils = getSeuils_();
   var sheetId = props_().getProperty(APP.PROP_SHEET);
   if (sheetId) { try { cfg.sheetUrl = SpreadsheetApp.openById(sheetId).getUrl(); } catch (e) { cfg.sheetUrl = null; } }
   return cfg;
+}
+
+/** Seuils du site (valeurs modifiées par rapport aux valeurs par défaut de l'app). */
+function getSeuils_() {
+  try { var o = JSON.parse(props_().getProperty(APP.PROP_SEUILS) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; }
+}
+/** Enregistre les seuils du site (administrateurs) : nombres seulement, clés en majuscules ; {} = valeurs par défaut. */
+function saveSeuils(seuils) {
+  assertAdmin_();
+  var out = {};
+  Object.keys(seuils || {}).slice(0, 60).forEach(function (k) {
+    var v = Number(seuils[k]);
+    if (/^[A-Z][A-Z0-9_]{1,40}$/.test(k) && isFinite(v)) out[k] = v;
+  });
+  props_().setProperty(APP.PROP_SEUILS, JSON.stringify(out));
+  return out;
 }
 
 /** Change le dossier racine (ID ou URL Drive). */
@@ -984,7 +1001,9 @@ var LISEZ_MOI_IA_ = [
   '',
   '## Lecture',
   '- État : Conforme, À surveiller, Critique, Non analysée. Critique = au moins un constat critique.',
-  '- Score de priorité : sans maximum, sert à classer les machines entre elles. Les alarmes de plus de 90 jours ne comptent que pour 10 %.',
+  '- Score de priorité : sans maximum, sert à classer les machines entre elles. Les alarmes plus anciennes que la fenêtre récente (30 jours par défaut, réglable dans Seuils du site) ne comptent que pour 10 %.',
+  '- Non représentatif : moins de 1 h de marche dans les fichiers (réglable) ; machine non jugée, score 0.',
+  '- Atypique vs parc : indicateur loin de la médiane des autres doseurs (écart robuste, au moins 5 machines).',
   '- Codes des constats : D = balance (D1 frottement / calibration, D2 bruit ou dérive à l\'arrêt, D3 feed factor, D4 zéro / tare, D5 surcharges), P = dosage et process, R = remplissages, H = alarmes du History, C = contexte (C1 aucune production), T = horloge.',
   '- Les seuils sont indicatifs : ils ne remplacent pas un CatchTest (pesée de contrôle), seule preuve de la justesse réelle du débit.',
   '- Heures : celles du KCM. Un décalage d\'horloge mesuré à la collecte est indiqué dans la synthèse (« Horloge du KCM »).',
