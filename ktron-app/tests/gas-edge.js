@@ -182,11 +182,24 @@ function check(name, cond, detail) {
         const sh = env2.sheets.SpreadsheetApp.openById(rs.url.split('/d/')[1].split('/')[0]).getSheets()[0];
         const vals = sh.getRange(1, 1, sh.getLastRow(), 5).getValues().map(r => r.join('|')).join('\n');
         const ja = book.getSheetByName('Audits'); const la = ja.getRange(1, 1, ja.getLastRow(), 5).getValues();
-        check('Server: audit report as PDF, Google Doc and Google Sheet in E09/Rapports, formula text neutralised, journaled',
-            /\.pdf$/.test(rp.name) && aud.length === 3 && aud.includes('application/pdf') && aud.includes('application/vnd.google-apps.document') && aud.includes('application/vnd.google-apps.spreadsheet')
+        check('Server: audit report as PDF and Google Sheet in E09/Rapports, Google Doc rendered, formula text neutralised, journaled',
+            /\.pdf$/.test(rp.name) && aud.length === 2 && aud.includes('application/pdf') && aud.includes('application/vnd.google-apps.spreadsheet')
             && d.closed && d.body.items.some(i => i.kind === 'table') && d.body.items.some(i => i.kind === 'li')
             && /Remplissages lents/.test(vals) && /'=1\+1/.test(vals) && sh.getName() === 'Rapport E09' && la.filter(r => r[2] === 'E09').length === 4,
             { rp, rd, rs, aud, vals: vals.slice(0, 300), la });
+        // Google Doc : un seul document cumulatif par machine dans « Synthèse machines » (racine), + texte Markdown pour une IA
+        const rd2 = env2.call('genererRapportAudit', [Object.assign({}, modele, { date: '2026-12-10' }), 'doc', '']);
+        const syn = env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'Synthèse machines']);
+        const synNoms = syn ? env2.drive.listChildren(syn.id).filter(r => !r.trashed).map(r => r.name).sort() : [];
+        const docSyn = env2.docs.get(rd2.url.split('/d/')[1].split('/')[0]);
+        const mdRec = syn && env2.drive.listChildren(syn.id).find(r => r.name === 'Synthese_E09.md');
+        const mdTxt = mdRec ? mdRec.buf.toString('utf8') : '';
+        const idxS = env2.call('getFleetIndexFromDrive');
+        check('Server: Google Doc reports appended to one Synthese_E09 doc in « Synthèse machines » (page break between reports), Markdown copy + LISEZ-MOI_IA for an AI, folder not a machine',
+            rd.url === rd2.url && rd2.name === 'Synthese_E09' && synNoms.join() === 'LISEZ-MOI_IA.md,Synthese_E09,Synthese_E09.md'
+            && docSyn.body.items.some(i => i.kind === 'pagebreak') && docSyn.body.items.filter(i => i.heading === 'H1').length === 2
+            && (mdTxt.match(/^## Rapport du /gm) || []).length === 2 && /\| Priorité \| Code \| Constat \|/.test(mdTxt) && /Remplissages lents/.test(mdTxt)
+            && !Object.keys(idxS).some(k => /Synth/.test(k)) && !!rd2.texteIa, { rd: rd.url, rd2, synNoms, md: mdTxt.slice(0, 400) });
         // Collecte (sans sous-dossier demandé) : le History va dans le dossier Histories existant, la trace reste à la racine
         const e10 = env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'E10']);
         env2.DriveApp.getFolderById(e10.id).createFolder('Histories');

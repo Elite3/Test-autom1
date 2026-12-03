@@ -38,6 +38,7 @@ var APP = {
   ROOT_NAME: 'KTRON_KCM_III_Parc',
   SHEET_NAME: 'KTRON_Synthese_Parc',
   AUDIT_FOLDER: '_Audits',
+  SYNTHESE_FOLDER: 'Synthèse machines', // Google Doc cumulatif par machine + version texte pour une IA
   TUBES: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32],
   MAX_SCAN_DEPTH: 2,                 // dossier machine + 2 niveaux de sous-dossiers
   MAX_UPLOAD_B64_CHARS: 45 * 1024 * 1024,
@@ -931,6 +932,70 @@ function saveAuditReportToDrive(reportJsonString) {
 // (modèle neutre construit par l'app : sections de paragraphes, tableaux et listes)
 // ---------------------------------------------------------------------
 var RAPPORT_TONS_ = { crit: '#FEE4E2', warn: '#FEF0C7' };
+/** Dossier « Synthèse machines » à la racine du parc (Google Doc cumulatif par machine, textes pour une IA). */
+function dossierSynthese_() {
+  var root = getRootFolder_(), it = root.getFoldersByName(APP.SYNTHESE_FOLDER);
+  while (it.hasNext()) { var d = it.next(); if (!d.isTrashed()) return d; }
+  var nd = root.createFolder(APP.SYNTHESE_FOLDER);
+  nd.createFile('LISEZ-MOI_IA.md', LISEZ_MOI_IA_, 'text/markdown');
+  return nd;
+}
+/** Rapport en Markdown (même contenu que le Google Doc), pour une lecture par une IA ou un humain. */
+function rapportMarkdown_(m) {
+  var md = function (v) { return texteRapport_(v).replace(/\r?\n/g, ' '); };
+  var cel = function (v) { return md(v).replace(/\|/g, '\\|'); };
+  var L = ['', '---', '', '## Rapport du ' + m.date + ' à ' + m.heure + ' : ' + md(m.etatLibelle || m.etat || '') + (m.score != null ? ' (score de priorité ' + m.score + ')' : ''), '',
+    '- Machine : ' + md(m.machine) + ' (zone ' + md(m.zone || '-') + ')', '- Auteur : ' + md(m.auteur || '-'), '- Constats : ' + md(m.resume || '-'), ''];
+  (m.sections || []).forEach(function (s) {
+    L.push('### ' + md(s.titre), '');
+    (s.blocs || []).forEach(function (b) {
+      if (b.t === 'p') L.push(md(b.texte), '');
+      else if (b.t === 'etat') L.push('**[' + md(b.libelle) + ']** ' + md(b.texte), '');
+      else if (b.t === 'liste') { (b.items || []).forEach(function (it, i) { L.push((b.ordonnee ? (i + 1) + '. ' : '- ') + md(it)); }); L.push(''); }
+      else if (b.t === 'kv') { (b.lignes || []).forEach(function (l) { L.push('- **' + md(l[0]) + '** : ' + md(l[1])); }); L.push(''); }
+      else if (b.t === 'table' && (b.entetes || []).length) {
+        L.push('| ' + b.entetes.map(cel).join(' | ') + ' |', '|' + b.entetes.map(function () { return ' --- '; }).join('|') + '|');
+        (b.lignes || []).forEach(function (l) { L.push('| ' + l.map(cel).join(' | ') + ' |'); });
+        L.push('');
+      }
+    });
+  });
+  return L.join('\n');
+}
+/** Ajoute le rapport à « Synthese_<machine>.md » (créé au premier rapport). Renvoie l'URL, ou '' en cas d'échec. */
+function ajouterSyntheseTexte_(syn, id, m) {
+  try {
+    var nom = 'Synthese_' + id + '.md', it = syn.getFilesByName(nom), f = null;
+    while (it.hasNext()) { var x = it.next(); if (!x.isTrashed()) { f = x; break; } }
+    var bloc = rapportMarkdown_(m);
+    if (f) f.setContent(f.getBlob().getDataAsString('UTF-8') + '\n' + bloc);
+    else f = syn.createFile(nom, '# Synthèse de vie de la machine ' + id + '\n\nDoseur K-Tron KCM-III. Rapports d\'audit successifs, du plus ancien au plus récent (voir LISEZ-MOI_IA.md).\n' + bloc, 'text/markdown');
+    return f.getUrl();
+  } catch (e) { return ''; }
+}
+var LISEZ_MOI_IA_ = [
+  '# Dossier « Synthèse machines » : mode d\'emploi pour une analyse (humaine ou IA)',
+  '',
+  'Parc de 28 doseurs K-Tron KCM-III (machines E01 à E16 en zone 1, E21 à E32 en zone 2), analysés par l\'application K-Tron Diag.',
+  '',
+  '## Contenu',
+  '- `Synthese_<machine>` (Google Doc) et `Synthese_<machine>.md` (même contenu en texte) : un rapport d\'audit ajouté à la suite à chaque génération, du plus ancien au plus récent. Comparer les rapports successifs pour voir ce qui s\'améliore ou se dégrade.',
+  '- Chaque rapport : synthèse (état, période, temps de marche), constats classés, plan d\'action, indicateurs de dosage, balance, remplissages, History (alarmes, calibrations, tares), réglages du doseur, configuration Modbus, fiche de vie.',
+  '',
+  '## Lecture',
+  '- État : Conforme, À surveiller, Critique, Non analysée. Critique = au moins un constat critique.',
+  '- Score de priorité : sans maximum, sert à classer les machines entre elles. Les alarmes de plus de 90 jours ne comptent que pour 10 %.',
+  '- Codes des constats : D = balance (D1 frottement / calibration, D2 bruit ou dérive à l\'arrêt, D3 feed factor, D4 zéro / tare, D5 surcharges), P = dosage et process, R = remplissages, H = alarmes du History, C = contexte (C1 aucune production), T = horloge.',
+  '- Les seuils sont indicatifs : ils ne remplacent pas un CatchTest (pesée de contrôle), seule preuve de la justesse réelle du débit.',
+  '- Heures : celles du KCM. Un décalage d\'horloge mesuré à la collecte est indiqué dans la synthèse (« Horloge du KCM »).',
+  '- Taux d\'arôme : taux recette = arôme ÷ (produit + arôme). Si le KCM reçoit le poids de produit en consigne, son rapport doit valoir t ÷ (1 − t).',
+  '',
+  '## Précautions',
+  '- Un temps de marche nul ou très faible rend les indicateurs de dosage non représentatifs.',
+  '- Une alarme ancienne (antécédent) ne signifie pas une panne en cours : regarder la date de la dernière occurrence.',
+  '- Ne pas conclure sur une seule machine sans la comparer au reste du parc et aux rapports précédents.'
+].join('\n');
+
 /** Dossier « Rapports » de la machine (dans son dossier Drive) : rapports et fichier de suivi au même endroit que ses fichiers. */
 function dossierAudit_(machine) {
   var tf = getOrCreateTubeFolder_(machine);
@@ -998,13 +1063,17 @@ function genererRapportAudit(modele, format, html) {
     fichier = dossier.createFile(pdf);
     url = fichier.getUrl(); nom += '.pdf';
   } else if (format === 'doc') {
-    var doc;
-    try { doc = DocumentApp.create(nom); }
-    catch (e) { throw new Error('Création du Google Doc refusée : ajoutez l\'autorisation Google Docs (fichier appsscript.json, scope documents) puis redéployez. Détail : ' + e.message); }
-    remplirDocRapport_(doc, modele);
+    // Google Doc : un seul document par machine dans « Synthèse machines » (racine du parc), chaque rapport ajouté à la suite
+    var syn = dossierSynthese_(), nomDoc = 'Synthese_' + id, itd = syn.getFilesByName(nomDoc), doc, ajout = false;
+    try {
+      while (itd.hasNext()) { var fd = itd.next(); if (!fd.isTrashed()) { doc = DocumentApp.openById(fd.getId()); ajout = true; break; } }
+      if (!doc) { doc = DocumentApp.create(nomDoc); DriveApp.getFileById(doc.getId()).moveTo(syn); }
+    } catch (e) { throw new Error('Création du Google Doc refusée : ajoutez l\'autorisation Google Docs (fichier appsscript.json, scope documents) puis redéployez. Détail : ' + e.message); }
+    remplirDocRapport_(doc, modele, ajout);
     doc.saveAndClose();
-    fichier = DriveApp.getFileById(doc.getId()); fichier.moveTo(dossier);
-    url = doc.getUrl();
+    fichier = DriveApp.getFileById(doc.getId());
+    url = doc.getUrl(); nom = nomDoc;
+    var texteIa = ajouterSyntheseTexte_(syn, id, modele);
   } else if (format === 'sheet') {
     var ss = SpreadsheetApp.create(nom);
     remplirSheetRapport_(ss, modele);
@@ -1023,15 +1092,24 @@ function genererRapportAudit(modele, format, html) {
     } catch (e) { /* journal facultatif */ }
     suivi = noterSuiviMachine_(dossier, id, modele, format, url); // sous verrou : un seul fichier de suivi même si deux rapports partent ensemble
   } finally { lock.releaseLock(); }
-  return { url: url, name: nom, format: format, machine: id, suivi: suivi, dossier: dossier.getUrl() };
+  var res = { url: url, name: nom, format: format, machine: id, suivi: suivi, dossier: dossier.getUrl() };
+  if (format === 'doc') { res.dossier = dossierSynthese_().getUrl(); res.texteIa = texteIa || ''; }
+  return res;
 }
 
-function remplirDocRapport_(doc, m) {
+/**
+ * Écrit un rapport dans un Google Doc. ajout = false : document neuf (titre « Synthèse de vie »), ajout = true :
+ * rapport ajouté à la fin d'un document existant, après un saut de page (la vie de la machine se lit de haut en bas).
+ */
+function remplirDocRapport_(doc, m, ajout) {
   var body = doc.getBody();
-  body.setMarginTop(42).setMarginBottom(42).setMarginLeft(48).setMarginRight(48);
-  var t = body.getParagraphs()[0];
-  t.setText(texteRapport_(m.titre)).setHeading(DocumentApp.ParagraphHeading.TITLE);
-  body.appendParagraph(texteRapport_(m.sousTitre + ' - édité le ' + m.date + ' à ' + m.heure + (m.auteur ? ' par ' + m.auteur : ''))).setHeading(DocumentApp.ParagraphHeading.SUBTITLE);
+  if (!ajout) {
+    body.setMarginTop(42).setMarginBottom(42).setMarginLeft(48).setMarginRight(48);
+    body.getParagraphs()[0].setText(texteRapport_('Synthèse de vie ' + m.machine)).setHeading(DocumentApp.ParagraphHeading.TITLE);
+    body.appendParagraph(texteRapport_(m.sousTitre + '. Un rapport d\'audit est ajouté à la fin de ce document à chaque génération : du plus ancien au plus récent.'));
+  } else body.appendPageBreak();
+  body.appendParagraph(texteRapport_('Rapport du ' + m.date + ' à ' + m.heure + ' : ' + (m.etatLibelle || m.etat || '') + (m.score != null ? ', score ' + m.score : ''))).setHeading(DocumentApp.ParagraphHeading.HEADING1);
+  body.appendParagraph(texteRapport_(m.titre + ' - édité le ' + m.date + ' à ' + m.heure + (m.auteur ? ' par ' + m.auteur : ''))).setHeading(DocumentApp.ParagraphHeading.SUBTITLE);
   m.sections.forEach(function (s) {
     body.appendParagraph(texteRapport_(s.titre)).setHeading(DocumentApp.ParagraphHeading.HEADING2);
     (s.blocs || []).forEach(function (b) {

@@ -26,7 +26,7 @@ small{color:#475467}
 
 <h2>1. Dans quel ordre lire</h2>
 <ol>
-<li><b>État de la machine</b> : <i>Conforme</i>, <i>À surveiller</i>, <i>Critique</i>, ou <i>À analyser</i> (fichiers pas encore analysés). Le <b>score de priorité</b> (0 à 100) sert à classer les machines du parc : traiter d'abord les scores élevés.</li>
+<li><b>État de la machine</b> : <i>Conforme</i>, <i>À surveiller</i>, <i>Critique</i>, ou <i>À analyser</i> (fichiers pas encore analysés). Le <b>score de priorité</b> (sans maximum) sert à classer les machines du parc : traiter d'abord les scores élevés. Les alarmes de plus de 90 jours sont des antécédents : jamais critiques, comptées à 10 % dans le score.</li>
 <li><b>Période et temps de marche</b> : vérifier que les fichiers couvrent bien de la production. Les indicateurs de dosage ne sont calculés que sur les marches de production. Le constat <b class="code">C1</b> « Aucune production » indique un fichier pris à l'arrêt ou pendant des essais : il ne permet pas de juger le dosage.</li>
 <li><b>Constats prioritaires</b>, puis <b>plan d'action</b> : les actions sont regroupées et triées. Le code (D, P, R, H…) indique le domaine.</li>
 <li><b>Indicateurs</b> détaillés, à comparer au parc (rapport d'audit, colonne « Médiane parc ») ou à une machine identique (bouton « Comparer deux K-Tron »).</li>

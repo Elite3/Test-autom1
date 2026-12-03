@@ -1394,6 +1394,30 @@ test('Débit ligne : taux recette (arôme ÷ (produit + arôme)) et taux absolu 
     assert.equal(K.debitsLigne(6, 100, 'recette'), null);
 });
 
+test('Faux positifs : fenêtre d\'arrêt avec intervention (σ en kg) écartée du bruit et de la dérive', () => {
+    seed = 5; const L = [HDR];
+    for (let i = 0; i < 10; i++) L.push(row(T0 + i * 1000, { nw: 10 - i * 0.01 }));
+    // à l'arrêt, quelqu'un ajoute 4 kg de produit à la main au milieu de la fenêtre
+    for (let i = 10; i < 130; i++) L.push(row(T0 + i * 1000, Object.assign({}, STOP, { nw: 9.9 + (i > 70 ? 4 : 0) + gauss() * 0.001 })));
+    const { a } = analyze(L);
+    assert.equal(a.summary.stopInterv, 1);
+    assert.ok(!Number.isFinite(a.summary.noiseMaxG) || a.summary.noiseMaxG < 5, 'σ=' + a.summary.noiseMaxG);
+    assert.ok(!K.buildFindings(a.summary, null, a.refs).some(f => f.det === 'D2'));
+});
+test('Faux positifs : alarme 16 ancienne = antécédent (À surveiller), récente = Critique ; score amorti', () => {
+    const hist = (lignes) => K.analyzeHistory(K.mergeHistories([K.parseHistory(['HW: KCM-III', ...lignes].join('\n'))]));
+    const vieux = hist(['2025-01-02 08:00:00\tNEW ALARM\t16\tMDU NO ENCODER', '2025-01-02 08:00:10\tNEW ALARM\t52\tFF TOLERANCE', '2025-01-03 08:00:10\tNEW ALARM\t52\tFF TOLERANCE', '2025-01-04 08:00:10\tNEW ALARM\t52\tFF TOLERANCE',
+        '2025-09-01 08:00:00\tStartedBy\t5\tStart Input\tby System', '2025-09-01 09:00:00\tStoppedBy\t5\tStop Input\tby System']);
+    let F = K.buildFindings(null, vieux);
+    assert.equal(F.find(f => f.det === 'H16').sev, 'warn');
+    assert.ok(/dont 0 sur les 90 derniers jours/.test(F.find(f => f.det === 'H16').title));
+    assert.equal(F.find(f => f.det === 'D3' && /52/.test(f.title)).sev, 'warn');
+    const recent = hist(['2025-08-20 08:00:00\tNEW ALARM\t16\tMDU NO ENCODER', '2025-09-01 08:00:00\tStartedBy\t5\tStart Input\tby System']);
+    F = K.buildFindings(null, recent);
+    assert.equal(F.find(f => f.det === 'H16').sev, 'crit');
+    assert.ok(K.priorityScore(null, vieux, []).breakdown.ffTol < 1); // 3 alarmes 52 anciennes : 3 × 0,1 × 2 = 0,6
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {

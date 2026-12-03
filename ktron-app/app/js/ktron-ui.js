@@ -2306,7 +2306,7 @@ function ouvrirRapport() {
     const ecrit = gas && droitEcriture();
     document.querySelectorAll('[data-rapport-gas]').forEach(l => { const i = l.querySelector('input'); i.disabled = !ecrit; l.classList.toggle('attenue', !ecrit); });
     $('rapport-pdf-note').textContent = ecrit ? '(rangé dans Drive)' : '(fenêtre d\'impression du navigateur : « Enregistrer au format PDF »)';
-    $('rapport-dest').textContent = ecrit ? 'Chaque rapport est rangé dans le dossier Drive de la machine (sous-dossier Rapports) avec son fichier de suivi Suivi_<machine>. Le HTML est aussi téléchargé sur cet appareil ; le JSON reste local.'
+    $('rapport-dest').textContent = ecrit ? 'HTML, PDF et Google Sheet : dossier Drive de la machine (sous-dossier Rapports), avec le fichier de suivi Suivi_<machine>. Google Doc : un document par machine dans le dossier « Synthèse machines » à la racine du parc, chaque rapport ajouté à la suite, avec une version texte pour une IA. Le HTML est aussi téléchargé ; le JSON reste local.'
         : gas ? 'Lecture seule : Google Doc et Google Sheet réservés aux comptes Éditeur du dossier du parc.' : 'Mode local : Google Doc et Google Sheet disponibles dans l\'app déployée sur Google Apps Script.';
     $('rapport-resultats').innerHTML = '';
     ouvrirTiroir('rapport-modal');
@@ -2378,10 +2378,11 @@ async function genererRapports() {
                 } else {
                     const r = await GASBridge.call('genererRapportAudit', m, format, format === 'pdf' ? KCM.rapportHtml(m) : '');
                     lien = r.url; nom = r.name; suivi = r.suivi || '';
+                    if (format === 'doc') { archive = ''; lien = r.url; nom = `${r.name} (Synthèse machines, rapport ajouté à la suite)`; if (r.texteIa) suivi = ''; m.texteIa = r.texteIa || ''; }
                 }
                 ok++;
                 const lienDe = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`;
-                sortie.insertAdjacentHTML('beforeend', `<li>${santeEtat(m.etat)} <b>${id}</b> ${lien ? lienDe(lien, nom) : esc(format === 'pdf' ? 'envoyé à l\'impression' : nom + '.html' + (zipHtml ? ' (dans le ZIP)' : ' téléchargé'))}${archive ? ` ; ${lienDe(archive, 'copie dans Drive')} (${id}/Rapports)` : lien ? ` (dans ${id}/Rapports)` : ''}${suivi ? ` ; ${lienDe(suivi, 'fichier de suivi')}` : ''}</li>`);
+                sortie.insertAdjacentHTML('beforeend', `<li>${santeEtat(m.etat)} <b>${id}</b> ${lien ? lienDe(lien, nom) : esc(format === 'pdf' ? 'envoyé à l\'impression' : nom + '.html' + (zipHtml ? ' (dans le ZIP)' : ' téléchargé'))}${archive ? ` ; ${lienDe(archive, 'copie dans Drive')} (${id}/Rapports)` : lien && format !== 'doc' ? ` (dans ${id}/Rapports)` : ''}${m.texteIa ? ` ; ${lienDe(m.texteIa, 'version texte pour IA')}` : ''}${suivi ? ` ; ${lienDe(suivi, 'fichier de suivi')}` : ''}</li>`);
             } catch (e) {
                 ko++;
                 sortie.insertAdjacentHTML('beforeend', `<li>${etat('nok', 'Échec')} <b>${id}</b> ${esc(e.message)}</li>`);

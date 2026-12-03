@@ -1526,7 +1526,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 
     // Version de l'algorithme : toute modification des calculs DOIT l'incrémenter
     // (invalide les synthèses mises en cache dans la Google Sheet).
-    const ANALYSIS_VERSION = 17;
+    const ANALYSIS_VERSION = 18;
 
     // ------------------------------------------------------------------
     // Seuils (spec §4) - centralisés pour réglage terrain
@@ -1545,6 +1545,8 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         STOPWIN_DRIFT_MIN_SEC: 30,// D2 : durée mini pour estimer une dérive fiable
         NOISE_G: 5,               // D2 : σ(NetWeight) à l'arrêt (g)
         NOISE_CRIT_G: 15,
+        NOISE_INTERV_G: 250,      // D2 : σ au-delà = intervention (produit ajouté / retiré, trémie changée), pas du bruit
+        HIST_RECENT_DAYS: 90,     // History : alarmes et calibrations plus anciennes = antécédents (pas d'état Critique)
         DRIFT_G_MIN: 20,          // D2 : |dNetWeight/dt| à l'arrêt (g/min)
         FF_DEV_PCT: 10,           // D3 : écart AveFeedFactor vs dernier InitialFeedFact
         FLEET_FF_Z: 2.5,          // D3 : écart inter-machines (z-score robuste)
@@ -2348,7 +2350,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             pertEdges: 0, pert200: 0, maxPert: 0, refils: 0, refilKgSum: 0, salrEdges: 0,
             nwNegEpisodes: 0, nwMin: Infinity, horlogeSauts: 0, horlogeJours: 0, horlogeDecalage: 0,
             segCount: 0, lostKg: 0, intKg: 0, r2Min: NaN, r2Bad: 0,
-            stopWinCount: 0, noiseMaxG: NaN, noiseMedG: NaN, driftMaxGmin: NaN, driftWinCount: 0,
+            stopWinCount: 0, stopInterv: 0, noiseMaxG: NaN, noiseMedG: NaN, driftMaxGmin: NaN, driftWinCount: 0,
             stopWins: [], stopWinsTrunc: false, // [début (ms), durée (s), poids moyen (kg), σ (g), pente (g/min) | null]
             stopWinsHors: [],    // même format : arrêts hors production juste après une rotation de vis (vidange), pour le seul zéro après vidange
             // Remplissages : [début (ms), durée (s), poids départ (kg), poids arrivée (kg), en marche 0/1,
@@ -2558,6 +2560,8 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             if (!w) return;
             const a = w.iStart, sigmaG = w.sigmaG;
             res.stopWindows.push(w);
+            // σ de plusieurs centaines de grammes à l'arrêt : poids modifié à la main (intervention), pas une vibration ni une dérive
+            if (sigmaG > TH.NOISE_INTERV_G) { w.intervention = true; S.stopInterv++; return; }
             noiseList.push(sigmaG);
             if (S.stopWins.length < TH.STOPWINS_MAX) {
                 S.stopWins.push(ligneArret(w));
@@ -2914,7 +2918,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         if (!valid.length) return null;
         valid.sort((a, b) => (a.tStart || 0) - (b.tStart || 0));
         const sumKeys = ['files', 'pts', 'runSec', 'gravSec', 'stopSec', 'gapCount', 'gapSec', 'drvSum', 'drvCnt', 'drvLowSec', 'drvHighSec', 'spSum', 'spCnt', 'ffSum', 'ffCnt',
-            'stops', 'microStops', 'restarts', 'ffDropCount', 'pertEdges', 'pert200', 'refils', 'refilKgSum', 'salrEdges', 'nwNegEpisodes', 'segCount', 'lostKg', 'intKg', 'r2Bad', 'stopWinCount', 'driftWinCount',
+            'stops', 'microStops', 'restarts', 'ffDropCount', 'pertEdges', 'pert200', 'refils', 'refilKgSum', 'salrEdges', 'nwNegEpisodes', 'segCount', 'lostKg', 'intKg', 'r2Bad', 'stopWinCount', 'stopInterv', 'driftWinCount',
             'refilSec', 'precN', 'precSum', 'precSq', 'blocEpisodes', 'blocSec', 'refilsMarche', 'apresCouvSec', 'horlogeSauts', 'refilsSansPrise', 'refilsSansPriseMarche',
             'prodMarches', 'horsSec', 'horsSpanSec', 'horsPts', 'horsPeriodes', 'horsEssais', 'horsPert200', 'horsNwNeg', 'horsRefils', 'stopWinsCalmesHors'];
         const minKeys = ['tStart', 'drvMin', 'spMin', 'ffMin', 'gainMinAfterRestart', 'nwMin', 'r2Min'];
@@ -3272,6 +3276,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
                 else if (e.state === 'NEW ALARM (TIMED)') a.timed++;
                 else a.occ++;
                 a.last = e.ts;
+                if (e.state !== 'RESET PENDING ALARM' && Number.isFinite(e.ts)) (a.ts = a.ts || []).push(e.ts);
                 if (e.code === 49 && e.state !== 'RESET PENDING ALARM') H.powerCuts++;
                 if (openCalib && e.state !== 'RESET PENDING ALARM') {
                     if (e.code === 52) openCalib.ffTol = true;
@@ -3351,6 +3356,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
                 if (!dansArret(e.ts, fins.has(e) ? fins.get(e) : H.tEnd)) continue;
                 const a = H.alarms[e.code];
                 if (e.state === 'NEW ALARM (TIMED)') a.timedHors = (a.timedHors || 0) + 1; else a.occHors = (a.occHors || 0) + 1;
+                (a.tsHors = a.tsHors || []).push(e.ts);
             }
             [53, 54].forEach(c => { const a = H.alarms[c]; const d = a ? Math.max(a.occ, a.timed) - alarmOcc(H, c) : 0; if (d > 0) H.alarmsHors[c] = d; });
         }
@@ -3407,6 +3413,18 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
     // Occurrences = PENDING + NEW ALARM ; un « NEW ALARM (TIMED) » est l'escalade d'un PENDING (non recompté)
     // Les occurrences hors production (alarmes 53 / 54 machine arrêtée) ne comptent pas
     function alarmOcc(H, code) { const a = H && H.alarms && H.alarms[code]; return a ? Math.max(a.occ - (a.occHors || 0), a.timed - (a.timedHors || 0)) : 0; }
+    /** Début de la fenêtre « récente » du History : HIST_RECENT_DAYS avant sa dernière ligne (pas l'horloge du PC). */
+    function debutRecent(H) { return H && Number.isFinite(H.tEnd) ? H.tEnd - TH.HIST_RECENT_DAYS * 86400000 : -Infinity; }
+    /** Occurrences en production des HIST_RECENT_DAYS derniers jours (alarmes plus anciennes : antécédents). */
+    function alarmOccRecent(H, code) {
+        const a = H && H.alarms && H.alarms[code];
+        if (!a) return 0;
+        if (!Array.isArray(a.ts)) return alarmOcc(H, code); // synthèse sans horodatage détaillé
+        const t0 = debutRecent(H);
+        const n = a.ts.filter(t => t >= t0).length - (a.tsHors || []).filter(t => t >= t0).length;
+        return Math.max(0, Math.min(n, alarmOcc(H, code)));
+    }
+    const dateCourte = (ts) => Number.isFinite(ts) ? fmtTsUtc(ts).slice(0, 10) : '?';
 
     // ------------------------------------------------------------------
     // SUIVI DANS LE TEMPS : zéro après vidange, évolution à l'arrêt, CatchTests
@@ -3523,27 +3541,29 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 
         // ---- D2 : bruit / dérive capteur à l'arrêt
         if (hasTrace && Number.isFinite(S.noiseMaxG) && S.noiseMaxG > TH.NOISE_G) {
-            add(S.noiseMaxG > TH.NOISE_CRIT_G ? 'crit' : 'warn', 'D2', `Bruit balance à l'arrêt σ = ${f(S.noiseMaxG, 1)} g (> ${TH.NOISE_G} g)`,
+            // Critique seulement si le bruit est durable (médiane des fenêtres au-dessus du seuil), pas sur une fenêtre isolée
+            add(S.noiseMaxG > TH.NOISE_CRIT_G && S.noiseMedG > TH.NOISE_G ? 'crit' : 'warn', 'D2', `Bruit balance à l'arrêt σ = ${f(S.noiseMaxG, 1)} g (> ${TH.NOISE_G} g)`,
                 `Sur ${nb(S.stopWinCount, 'fenêtre', 'fenêtres', 'aucune fenêtre')} DENA=0 & REFIL=0 (≥ ${TH.STOPWIN_MIN_SEC} s), l'écart-type détendancé du NetWeight atteint ${f(S.noiseMaxG, 1)} g (médiane ${f(S.noiseMedG, 1)} g).`,
                 'Rechercher les sources vibratoires (machines voisines, agitateur, ventilation), vérifier les silent-blocs et la fixation du châssis.', refs.noiseIdx, true);
         }
         if (hasTrace && Number.isFinite(S.driftMaxGmin) && Math.abs(S.driftMaxGmin) > TH.DRIFT_G_MIN) {
-            add('crit', 'D2', `Dérive capteur K-SFT à l'arrêt : ${f(S.driftMaxGmin, 1)} g/min`,
+            add(S.driftWinCount >= 3 ? 'crit' : 'warn', 'D2', `Dérive capteur K-SFT à l'arrêt : ${f(S.driftMaxGmin, 1)} g/min`,
                 `Le poids évolue de façon continue alors que la vis est arrêtée (seuil ±${TH.DRIFT_G_MIN} g/min) : fuite produit, dérive thermique du capteur ou contrainte mécanique.`,
                 'Vérifier l\'étanchéité trémie/vis, les manchettes souples et la stabilité thermique ; contrôler le capteur K-SFT.', refs.driftIdx, true);
         }
 
         // ---- D3 : justesse (SPAN) & FeedFactor
         if (hasHist) {
-            const ffTol = alarmOcc(H, 52);
+            const ffTol = alarmOcc(H, 52), ffTolR = alarmOccRecent(H, 52);
             const iffZero = H.calibs.filter(c => c.iffZero).length;
+            const iffZeroR = H.calibs.filter(c => c.iffZero && c.ts >= debutRecent(H)).length;
             if (iffZero > 0) {
-                add('crit', 'D3', `Échec de calibration FF : InitialFeedFact = 0 (${iffZero}×)`,
+                add(iffZeroR > 0 ? 'crit' : 'warn', 'D3', `Échec de calibration FF : InitialFeedFact = 0 (${iffZero}×${iffZeroR < iffZero ? `, dont ${iffZeroR} sur les ${TH.HIST_RECENT_DAYS} derniers jours` : ''})`,
                     `${nb(iffZero, 'calibration a', 'calibrations ont')} renvoyé un FeedFactor nul${H.calibs.some(c => c.manualIff) ? ' puis une valeur forcée manuellement (HPORT1/Local)' : ''}.`,
                     'Contrôler la vis (bourrage, usure), le produit et l\'étalonnage balance avant de recalibrer ; éviter de forcer l\'IFF à la main.', null, true);
             }
             if (ffTol > 0) {
-                add(ffTol >= 3 ? 'crit' : 'warn', 'D3', `Alarme 52 FF TOLERANCE (${ffTol}×)`,
+                add(ffTolR >= 3 ? 'crit' : 'warn', 'D3', `Alarme 52 FF TOLERANCE (${ffTol}×${ffTolR < ffTol ? `, dont ${ffTolR} sur les ${TH.HIST_RECENT_DAYS} derniers jours` : ''})`,
                     'Le FeedFactor sort de sa tolérance : dérive de justesse, variation de densité produit ou calibration échouée.',
                     'Réaliser un CatchTest (balance étalon vs totalisateur) et vérifier le SPAN.', null, true);
             }
@@ -3587,9 +3607,9 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         }
 
         // ---- D5 : fatigue mécanique / surcharges
-        const ovr = hasHist ? alarmOcc(H, 53) : 0;
+        const ovr = hasHist ? alarmOcc(H, 53) : 0, ovrR = hasHist ? alarmOccRecent(H, 53) : 0;
         if ((hasTrace && S.pert200 > 0) || ovr > 0) {
-            const sev = (ovr >= 3 || (hasTrace && S.runSec >= 3600 && D.pert200PerDay > 20)) ? 'crit' : 'warn';
+            const sev = (ovrR >= 3 || (hasTrace && S.runSec >= 3600 && D.pert200PerDay > 20)) ? 'crit' : 'warn';
             add(sev, 'D5', `Surcharges balance : ${nb(hasTrace ? S.pert200 : 0, 'pic')} PertValue > ${TH.PERT_PEAK} %, ${nb(ovr, 'alarme', 'alarmes', 'aucune alarme')} 53 OVERRANGE`,
                 `${hasTrace ? `PertValue max ${f(S.maxPert, 0)} % (≈ ${f(D.pert200PerDay, 1)} pics / jour de marche). ` : ''}Les chocs répétés (rechargement, coups sur la trémie) fatiguent le capteur K-SFT.`,
                 'Amortir le rechargement (clapet, vitesse de remplissage), interdire les appuis sur la trémie, contrôler la butée de surcharge.', refs.firstPert200Idx != null ? refs.firstPert200Idx : refs.maxPertIdx, true);
@@ -3743,8 +3763,9 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             const zeroSp = Object.entries(H.stoppedBy).filter(([k]) => /^7\b|zero sp/i.test(k)).reduce((a, [, v]) => a + v, 0);
             if (zeroSp > 0) add('warn', 'P2', `Consigne tombée à 0 en marche (StoppedBy 7 Zero SP : ${zeroSp}×)`, 'Le doseur s\'arrête car la consigne reçue passe à 0 kg/h.', 'Vérifier la consigne envoyée par l\'automate (DIO/HPORT1).', null, false);
             if (stopIn >= 5) add('warn', 'P2', `Arrêts automate amont fréquents (StoppedBy 5 Stop Input : ${stopIn}×)`, 'Nombreux arrêts commandés par l\'entrée Stop (DIO).', 'Analyser la séquence de ligne amont.', null, false);
-            const mdu = alarmOcc(H, 16);
-            if (mdu > 0) add('crit', 'H16', `Défaut codeur variateur : alarme 16 MDU NO ENCODER (${mdu}×)`, 'Perte du retour codeur moteur (StoppedBy 20 MDU Alarm).', 'Contrôler câble/connecteur codeur, moteur et variateur MDU.', null, false);
+            const mdu = alarmOcc(H, 16), mduR = alarmOccRecent(H, 16);
+            const a16 = H.alarms[16];
+            if (mdu > 0) add(mduR > 0 ? 'crit' : 'warn', 'H16', `Défaut codeur variateur : alarme 16 MDU NO ENCODER (${mdu}×${mduR < mdu ? `, dont ${mduR} sur les ${TH.HIST_RECENT_DAYS} derniers jours ; dernière le ${dateCourte(a16 && a16.last)}` : ''})`, 'Perte du retour codeur moteur (StoppedBy 20 MDU Alarm).' + (mduR ? '' : ' Aucune occurrence récente : antécédent à garder en tête, pas une panne en cours.'), 'Contrôler câble/connecteur codeur, moteur et variateur MDU.', null, false);
             if (H.powerCuts > 0) add('warn', 'H49', `Coupure électrique en marche : alarme 49 RESETWHILERUNNING (${H.powerCuts}×)`, `${nb(H.boots, 'redémarrage KCM-III', 'redémarrages KCM-III')} au total.`, 'Vérifier l\'alimentation (onduleur, disjoncteur, arrêt d\'urgence).', null, false);
             const low = alarmOcc(H, 61);
             if (low > 0) add('warn', 'H61', `Alarme 61 LOW ADAPT GAIN (${low}×)`, 'Instabilité gravimétrique prolongée.', 'Vérifier l\'écoulement produit, les perturbations et les paramètres de régulation.', null, false);
@@ -3816,9 +3837,10 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         const br = {};
         br.constats = (findings || []).reduce((a, x) => a + (x.metro ? (x.sev === 'crit' ? 10 : x.sev === 'warn' ? 3 : 0) : (x.sev === 'crit' ? 4 : x.sev === 'warn' ? 1 : 0)), 0);
         br.pert200 = S ? Math.min(15, S.pert200 * 0.5) : 0;
-        br.overrange = H ? 2 * alarmOcc(H, 53) : 0;
-        br.underrange = H ? 1.5 * alarmOcc(H, 54) : 0;
-        br.ffTol = H ? 2 * alarmOcc(H, 52) : 0;
+        const poids = (c) => H ? alarmOccRecent(H, c) + 0.1 * (alarmOcc(H, c) - alarmOccRecent(H, c)) : 0; // anciennes : 10 %
+        br.overrange = 2 * poids(53);
+        br.underrange = 1.5 * poids(54);
+        br.ffTol = 2 * poids(52);
         const score = Object.values(br).reduce((a, b) => a + b, 0);
         return { score: Math.round(score * 10) / 10, breakdown: br };
     }
@@ -4171,7 +4193,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
         ] });
 
         const AIDES = {
-            'Synthèse': 'État global de la machine, période couverte par les fichiers et score de priorité (0 à 100) qui sert à classer les interventions du parc.',
+            'Synthèse': 'État global de la machine, période couverte par les fichiers et score de priorité (sans maximum : plus il est élevé, plus la machine est prioritaire) qui sert à classer les interventions du parc.',
             'Constats': 'Chaque ligne est un défaut détecté automatiquement. Prioritaire = à traiter rapidement ; À surveiller = dérive à suivre. Le code renvoie au détecteur (D = balance, R = remplissage, C = production, M = métrologie…).',
             'Plan d\'action': 'Les actions recommandées, regroupées et triées par priorité. Les codes entre parenthèses indiquent les constats à l\'origine de chaque action.',
             'Fiche de vie': 'Chronologie de l\'équipement reconstituée à partir des History, traces, CatchTests et configurations : calibrations, tares, alarmes, coupures, collectes. Utile pour relier un défaut à une intervention.',
@@ -6653,7 +6675,7 @@ function ouvrirRapport() {
     const ecrit = gas && droitEcriture();
     document.querySelectorAll('[data-rapport-gas]').forEach(l => { const i = l.querySelector('input'); i.disabled = !ecrit; l.classList.toggle('attenue', !ecrit); });
     $('rapport-pdf-note').textContent = ecrit ? '(rangé dans Drive)' : '(fenêtre d\'impression du navigateur : « Enregistrer au format PDF »)';
-    $('rapport-dest').textContent = ecrit ? 'Chaque rapport est rangé dans le dossier Drive de la machine (sous-dossier Rapports) avec son fichier de suivi Suivi_<machine>. Le HTML est aussi téléchargé sur cet appareil ; le JSON reste local.'
+    $('rapport-dest').textContent = ecrit ? 'HTML, PDF et Google Sheet : dossier Drive de la machine (sous-dossier Rapports), avec le fichier de suivi Suivi_<machine>. Google Doc : un document par machine dans le dossier « Synthèse machines » à la racine du parc, chaque rapport ajouté à la suite, avec une version texte pour une IA. Le HTML est aussi téléchargé ; le JSON reste local.'
         : gas ? 'Lecture seule : Google Doc et Google Sheet réservés aux comptes Éditeur du dossier du parc.' : 'Mode local : Google Doc et Google Sheet disponibles dans l\'app déployée sur Google Apps Script.';
     $('rapport-resultats').innerHTML = '';
     ouvrirTiroir('rapport-modal');
@@ -6725,10 +6747,11 @@ async function genererRapports() {
                 } else {
                     const r = await GASBridge.call('genererRapportAudit', m, format, format === 'pdf' ? KCM.rapportHtml(m) : '');
                     lien = r.url; nom = r.name; suivi = r.suivi || '';
+                    if (format === 'doc') { archive = ''; lien = r.url; nom = `${r.name} (Synthèse machines, rapport ajouté à la suite)`; if (r.texteIa) suivi = ''; m.texteIa = r.texteIa || ''; }
                 }
                 ok++;
                 const lienDe = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`;
-                sortie.insertAdjacentHTML('beforeend', `<li>${santeEtat(m.etat)} <b>${id}</b> ${lien ? lienDe(lien, nom) : esc(format === 'pdf' ? 'envoyé à l\'impression' : nom + '.html' + (zipHtml ? ' (dans le ZIP)' : ' téléchargé'))}${archive ? ` ; ${lienDe(archive, 'copie dans Drive')} (${id}/Rapports)` : lien ? ` (dans ${id}/Rapports)` : ''}${suivi ? ` ; ${lienDe(suivi, 'fichier de suivi')}` : ''}</li>`);
+                sortie.insertAdjacentHTML('beforeend', `<li>${santeEtat(m.etat)} <b>${id}</b> ${lien ? lienDe(lien, nom) : esc(format === 'pdf' ? 'envoyé à l\'impression' : nom + '.html' + (zipHtml ? ' (dans le ZIP)' : ' téléchargé'))}${archive ? ` ; ${lienDe(archive, 'copie dans Drive')} (${id}/Rapports)` : lien && format !== 'doc' ? ` (dans ${id}/Rapports)` : ''}${m.texteIa ? ` ; ${lienDe(m.texteIa, 'version texte pour IA')}` : ''}${suivi ? ` ; ${lienDe(suivi, 'fichier de suivi')}` : ''}</li>`);
             } catch (e) {
                 ko++;
                 sortie.insertAdjacentHTML('beforeend', `<li>${etat('nok', 'Échec')} <b>${id}</b> ${esc(e.message)}</li>`);
@@ -8060,7 +8083,7 @@ const AIDE = {
     // ---------- Accès
     'liens-kcm': { titre: 'Interfaces web des KCM', texte: 'Chaque KCM-III a une page web sur le réseau de l\'usine (liste des fichiers dir.cgi, page About avec n° de série, version logicielle et options). Enregistrez son adresse une fois : le bouton de la barre du haut ouvre celle de la machine affichée, dans un nouvel onglet. Le lien ne fonctionne que depuis un poste branché sur le réseau des machines. L\'app elle-même ne peut pas lire ces pages : elle est servie en HTTPS par Google et le KCM en http local, ce que les navigateurs bloquent.' },
     'favori-kcm': { titre: 'Collecter les fichiers du KCM', texte: 'Un favori est un petit programme lancé sur la page affichée. « Collecter » ouvre la page des fichiers du KCM (List Directory) depuis l\'app ; le favori, cliqué dans cette page, lit les dossiers Log et Log/Trace/AAAAMMJJ (il ouvre lui-même les dossiers fermés), télécharge les fichiers que l\'app n\'a pas encore et ceux en cours d\'écriture (en gras dans la liste), et les envoie à l\'app qui les range dans Drive : un fichier identique est ignoré, un fichier qui a grossi remplace l\'ancien. Les traces sont nommées Trace_AAAAMMJJTHHMMSS_LWF.txt, comme un téléchargement manuel. La configuration Modbus KGR_BuiltIn.txt est reprise à chaque collecte et remplacée dans Drive si elle a changé. Un fichier reçu pendant son écriture est repris à la collecte suivante, jusqu\'à ce qu\'il soit terminé. Compte lecteur ou mode local : les fichiers sont affichés mais pas enregistrés, le favori télécharge aussi un ZIP. Page du KCM ouverte à la main : un seul ZIP à importer. Le favori contient une clé propre à cette app : recréez-le après une mise à jour. Il ne modifie rien sur le KCM et n\'envoie rien ailleurs qu\'à l\'app. S\'il ne trouve aucun fichier, il télécharge kcm-diagnostic.txt (adresses et code de la page) pour adapter le favori.' },
-    'rapport': { titre: 'Rapport d\'audit', texte: 'Un rapport par machine, ou un par machine analysée du parc. Le rapport interactif (HTML) se télécharge et s\'ouvre dans n\'importe quel navigateur, même sans connexion : menu des sections, fiche de vie de l\'équipement et visite guidée qui explique chaque partie. Avec un compte Éditeur, chaque rapport (HTML, PDF, Google Doc ou Google Sheet) est rangé dans le dossier Drive de la machine, sous-dossier Rapports, avec un fichier de suivi Suivi_<machine> qui garde une ligne par rapport (date, auteur, état, score, constats, lien) : la vie de la machine d\'un audit à l\'autre. Les rapports sont aussi journalisés dans l\'onglet Audits de la Google Sheet de synthèse. En mode local, le PDF passe par la fenêtre d\'impression du navigateur (« Enregistrer au format PDF »). Les indicateurs sont ceux de la dernière analyse : lancez « Analyser le parc » avant si des fichiers ont été ajoutés.' },
+    'rapport': { titre: 'Rapport d\'audit', texte: 'Un rapport par machine, ou un par machine analysée du parc. Le rapport interactif (HTML) se télécharge et s\'ouvre dans n\'importe quel navigateur, même sans connexion : menu des sections, fiche de vie de l\'équipement et visite guidée qui explique chaque partie. Google Doc : un seul document par machine (Synthese_<machine>) dans le dossier « Synthèse machines » à la racine du parc ; chaque nouveau rapport s\'ajoute à la suite, avec une copie texte Synthese_<machine>.md et un LISEZ-MOI_IA.md : le dossier peut être confié tel quel à une IA pour analyse. Avec un compte Éditeur, les rapports HTML, PDF et Google Sheet sont rangés dans le dossier Drive de la machine, sous-dossier Rapports, avec un fichier de suivi Suivi_<machine> qui garde une ligne par rapport (date, auteur, état, score, constats, lien) : la vie de la machine d\'un audit à l\'autre. Les rapports sont aussi journalisés dans l\'onglet Audits de la Google Sheet de synthèse. En mode local, le PDF passe par la fenêtre d\'impression du navigateur (« Enregistrer au format PDF »). Les indicateurs sont ceux de la dernière analyse : lancez « Analyser le parc » avant si des fichiers ont été ajoutés.' },
     'comparer': { titre: 'Comparer deux K-Tron', texte: 'Choisissez deux machines : leurs indicateurs de la dernière analyse (dosage, bruit, dérive, remplissages, alarmes, réglages du History) sont affichés côte à côte avec l\'écart. Un écart au-delà du seuil indiqué est marqué en ambre ; « Écarts seulement » masque le reste. En dessous, la configuration Modbus (fichier KGR_BuiltIn du KCM) est comparée : liaison série, adresse IP, masque, passerelle, n° de nœud, registres ajoutés, retirés ou modifiés. Le KGR_BuiltIn est récupéré à chaque collecte depuis le KCM et remplacé dans Drive (dossier Config) s\'il a changé. Le synoptique signale une même adresse IP sur deux machines et une table de registres différente de celle de la majorité du parc.' },
     'partage': { titre: 'Plusieurs utilisateurs', texte: 'L\'app s\'exécute avec le compte Google de chaque personne : chacun ne voit que ce que Drive lui autorise. Le dossier racine du parc décide des droits. Éditeur : déposer des fichiers, enregistrer des CatchTests et les synthèses. Lecteur : consulter le parc et analyser des fichiers sur son appareil, sans rien enregistrer. La Google Sheet de synthèse, rangée dans ce dossier, suit le même partage. Les administrateurs choisissent le dossier racine et gèrent la liste des administrateurs.' },
     // ---------- Parc

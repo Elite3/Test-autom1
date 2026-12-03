@@ -172,6 +172,7 @@ function createDrive(clock) {
     getMimeType() { return this._r.mime; }
     isTrashed() { return !!this._r.trashed; }
     setTrashed(t) { this._r.trashed = !!t; return this; }
+    setContent(c) { this._r.buf = Buffer.from(String(c), 'utf8'); this._r.updated = Date.now(); return this; }
     getBlob() {
       stats.getBlob++;
       if (this._r.mime === 'application/vnd.google-apps.spreadsheet') return new MockBlob(Buffer.from('%PDF-mock'), 'application/pdf', this._r.name + '.pdf');
@@ -375,14 +376,16 @@ function createDocs(drive) {
     getParagraphs() { return this.items.filter(i => i instanceof Par); }
     appendParagraph(t) { const p = new Par(t); this.items.push(p); return p; }
     appendListItem(t) { const p = new Par(t, 'li'); this.items.push(p); return p; }
-    appendTable(rows) { const tb = new Table(rows); this.items.push(tb); return tb; } }
+    appendTable(rows) { const tb = new Table(rows); this.items.push(tb); return tb; }
+    appendPageBreak() { const p = new Par('', 'pagebreak'); this.items.push(p); return p; } }
   class Doc { constructor(rec) { this._rec = rec; this.body = new Body(); this.closed = false; }
     getId() { return this._rec.id; } getUrl() { return 'https://docs.google.com/document/d/' + this._rec.id + '/edit'; }
     getBody() { return this.body; } saveAndClose() { this.closed = true; } }
   const DocumentApp = {
     ParagraphHeading: { TITLE: 'TITLE', SUBTITLE: 'SUBTITLE', HEADING1: 'H1', HEADING2: 'H2' },
     GlyphType: { BULLET: 'BULLET', NUMBER: 'NUMBER' },
-    create(name) { const rec = drive.helpers._createRaw(drive.helpers.ROOT_ID, name, 'application/vnd.google-apps.document'); const d = new Doc(rec); docs.set(rec.id, d); return d; }
+    create(name) { const rec = drive.helpers._createRaw(drive.helpers.ROOT_ID, name, 'application/vnd.google-apps.document'); const d = new Doc(rec); docs.set(rec.id, d); return d; },
+    openById(id) { const d = docs.get(id); if (!d) throw new Error('Mock: document introuvable ' + id); d.closed = false; return d; }
   };
   return { DocumentApp, docs };
 }
