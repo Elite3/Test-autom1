@@ -589,11 +589,21 @@ function refreshActiveDiagnostics() {
     }
 
     // Débit ligne déduit du taux de dosage
-    const recipePct = Math.max(0.1, parseFloat(String($('input-recipe-pct').value).replace(',', '.')) || 5.0);
+    const recipePct = Math.min(99, Math.max(0.1, parseFloat(String($('input-recipe-pct').value).replace(',', '.')) || 5.0));
+    const modeSel = $('input-recipe-mode');
+    if (modeSel && !modeSel.dataset.init) { modeSel.dataset.init = '1'; modeSel.value = stock.lire('ktron:modeTaux') === 'absolu' ? 'absolu' : 'recette'; }
+    const modeTaux = modeSel ? modeSel.value : 'recette';
+    const L0 = KCM.debitsLigne(1, recipePct, modeTaux);
+    $('calc-line-coef').textContent = L0 ? `${NB_FR(L0.coefConsigne * 100, 2)} kg/h d'arôme (taux absolu ${NB_FR(L0.tauxAbsoluPct, 2)} %)` : '-';
+    $('calc-line-note').textContent = !L0 ? '' : modeTaux === 'recette'
+        ? `Taux recette ${NB_FR(recipePct, 1)} % : ${NB_FR(recipePct, 1)} kg d'arôme pour ${NB_FR(100 - recipePct, 1)} kg de produit. Si le KCM reçoit le poids de produit passant en consigne analogique, son rapport doit être de ${NB_FR(L0.tauxAbsoluPct, 2)} % (et non ${NB_FR(recipePct, 1)} %).`
+        : `Taux absolu ${NB_FR(recipePct, 1)} % : ${NB_FR(recipePct, 1)} kg d'arôme pour 100 kg de produit, soit ${NB_FR(L0.tauxRecettePct, 2)} % en taux recette.`;
     if (S && S.spCnt > 0) {
-        $('calc-line-avg').textContent = `${NB_FR((S.spSum / S.spCnt) / (recipePct / 100), 0)} kg/h`;
-        $('calc-line-minmax').textContent = `${NB_FR(S.spMin / (recipePct / 100), 0)} à ${NB_FR(S.spMax / (recipePct / 100), 0)} kg/h`;
-    } else { $('calc-line-avg').textContent = '-'; $('calc-line-minmax').textContent = '-'; }
+        const moy = KCM.debitsLigne(S.spSum / S.spCnt, recipePct, modeTaux), mi = KCM.debitsLigne(S.spMin, recipePct, modeTaux), ma = KCM.debitsLigne(S.spMax, recipePct, modeTaux);
+        $('calc-line-avg').textContent = `${NB_FR(moy.produit, 0)} kg/h`;
+        $('calc-line-minmax').textContent = `${NB_FR(mi.produit, 0)} à ${NB_FR(ma.produit, 0)} kg/h`;
+        $('calc-line-total').textContent = `${NB_FR(moy.total, 0)} kg/h`;
+    } else { $('calc-line-avg').textContent = '-'; $('calc-line-minmax').textContent = '-'; $('calc-line-total').textContent = '-'; }
 
     const aTraiter = app.findings.filter(f => f.sev !== 'ok').length;
     $('badge-anom-count').textContent = aTraiter;

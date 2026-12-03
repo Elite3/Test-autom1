@@ -479,6 +479,21 @@
         return { minutes, verdict, heures, ecrit, texte };
     }
 
+    /**
+     * Débits de ligne déduits du débit du doseur (arôme) et du taux de la recette.
+     *  - taux « recette » : t = arôme / (produit + arôme) -> produit = arôme × (1 − t) / t, total = arôme / t ;
+     *  - taux « absolu »  : t = arôme / produit           -> produit = arôme / t, total = arôme × (1 + t) / t.
+     * coefConsigne : débit d'arôme à demander au KCM par kg de produit réel passant (signal analogique = poids produit) :
+     * t / (1 − t) en recette (6 % -> 0,0638 : 6 kg d'arôme pour 94 kg de produit), t en absolu.
+     */
+    function debitsLigne(debitDoseur, pct, mode) {
+        const t = Number(pct) / 100;
+        if (!(t > 0 && t < 1) || !Number.isFinite(debitDoseur)) return null;
+        const recette = mode !== 'absolu';
+        const produit = recette ? debitDoseur * (1 - t) / t : debitDoseur / t;
+        return { produit, total: produit + debitDoseur, coefConsigne: recette ? t / (1 - t) : t, tauxAbsoluPct: recette ? t / (1 - t) * 100 : t * 100, tauxRecettePct: recette ? t * 100 : t / (1 + t) * 100 };
+    }
+
     // ------------------------------------------------------------------
     // Classification de fichier
     // ------------------------------------------------------------------
@@ -2797,7 +2812,7 @@ if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es
     const KCM = {
         ANALYSIS_VERSION, TH, TUBE_NUMBERS, MACHINE_IDS, MDU_STATUS, ALARM_NAMES,
         isValidTubeNum, zoneOf, extractMachineIdFromPath, decodeBytes, parseTs, fmtTs, fmtDuration, normMdu,
-        classifyText, parseKgr, compareKgr, parseReglages, compareReglages, decalageHorloge, reglagesPrincipaux, controlesReglages, fleetReglagesChecks, ipDeEntier, REGLAGES, compareTubes, fleetKgrChecks, rapportAudit, rapportHtml, ficheDeVie, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
+        classifyText, parseKgr, compareKgr, parseReglages, compareReglages, decalageHorloge, debitsLigne, reglagesPrincipaux, controlesReglages, fleetReglagesChecks, ipDeEntier, REGLAGES, compareTubes, fleetKgrChecks, rapportAudit, rapportHtml, ficheDeVie, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
         analyzeHistory, alarmOcc, buildFindings, priorityScore, healthOf, summarizeTube,
         fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, zeroChecks, evolution, catchSummary, tubeExtras, fileDateKey, sortFilesNewestFirst,
         encTs, decTs, refillStats, precisionStats, drvCentile, pertStats, ffTendance, fleetCrossDisturbances, actionPlan

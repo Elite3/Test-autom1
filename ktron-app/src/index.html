@@ -737,11 +737,19 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             <section class="carte" aria-labelledby="t-ratio">
               <header><span class="titre-aide"><h2 id="t-ratio">Débit ligne déduit</h2><button class="aide" type="button" data-aide="ratio">?</button></span></header>
               <div class="corps">
-                <label class="champ">Taux de dosage de la recette (%)<input id="input-recipe-pct" type="number" step="0.1" min="0.1" value="5.0" inputmode="decimal" oninput="refreshActiveDiagnostics()"></label>
+                <label class="champ">Taux d'aromatisation (%)<input id="input-recipe-pct" type="number" step="0.1" min="0.1" max="99" value="5.0" inputmode="decimal" oninput="refreshActiveDiagnostics()"></label>
+                <label class="champ">Le taux est exprimé en
+                  <select id="input-recipe-mode" onchange="stock.ecrire('ktron:modeTaux', this.value); refreshActiveDiagnostics()">
+                    <option value="recette">Taux recette : arôme ÷ (produit + arôme)</option>
+                    <option value="absolu">Taux absolu : arôme ÷ produit</option>
+                  </select></label>
                 <dl class="valeurs">
-                  <dt>Débit ligne moyen</dt><dd id="calc-line-avg">-</dd>
-                  <dt>Plage déduite</dt><dd id="calc-line-minmax">-</dd>
+                  <dt>Débit produit moyen (sans arôme)</dt><dd id="calc-line-avg">-</dd>
+                  <dt>Plage produit</dt><dd id="calc-line-minmax">-</dd>
+                  <dt>Débit total (produit + arôme)</dt><dd id="calc-line-total">-</dd>
+                  <dt>Consigne KCM pour 100 kg de produit</dt><dd id="calc-line-coef">-</dd>
                 </dl>
+                <p class="attenue" id="calc-line-note"></p>
               </div>
             </section>
           </div>
@@ -1992,6 +2000,21 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             verdict = 'heure'; texte = `${sens(heures * 60)} sur l'heure du PC : changement d'heure été / hiver non fait, ou fuseau mal réglé. Les heures des traces et du History sont celles du KCM : à corriger dans les réglages du KCM.`;
         } else if (minutes > 3 || ecrit === true) { verdict = 'decale'; texte = `${sens(minutes)} sur l'heure du PC : remettre le KCM à l'heure.`; }
         return { minutes, verdict, heures, ecrit, texte };
+    }
+
+    /**
+     * Débits de ligne déduits du débit du doseur (arôme) et du taux de la recette.
+     *  - taux « recette » : t = arôme / (produit + arôme) -> produit = arôme × (1 − t) / t, total = arôme / t ;
+     *  - taux « absolu »  : t = arôme / produit           -> produit = arôme / t, total = arôme × (1 + t) / t.
+     * coefConsigne : débit d'arôme à demander au KCM par kg de produit réel passant (signal analogique = poids produit) :
+     * t / (1 − t) en recette (6 % -> 0,0638 : 6 kg d'arôme pour 94 kg de produit), t en absolu.
+     */
+    function debitsLigne(debitDoseur, pct, mode) {
+        const t = Number(pct) / 100;
+        if (!(t > 0 && t < 1) || !Number.isFinite(debitDoseur)) return null;
+        const recette = mode !== 'absolu';
+        const produit = recette ? debitDoseur * (1 - t) / t : debitDoseur / t;
+        return { produit, total: produit + debitDoseur, coefConsigne: recette ? t / (1 - t) : t, tauxAbsoluPct: recette ? t / (1 - t) * 100 : t * 100, tauxRecettePct: recette ? t * 100 : t / (1 + t) * 100 };
     }
 
     // ------------------------------------------------------------------
@@ -4312,7 +4335,7 @@ if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es
     const KCM = {
         ANALYSIS_VERSION, TH, TUBE_NUMBERS, MACHINE_IDS, MDU_STATUS, ALARM_NAMES,
         isValidTubeNum, zoneOf, extractMachineIdFromPath, decodeBytes, parseTs, fmtTs, fmtDuration, normMdu,
-        classifyText, parseKgr, compareKgr, parseReglages, compareReglages, decalageHorloge, reglagesPrincipaux, controlesReglages, fleetReglagesChecks, ipDeEntier, REGLAGES, compareTubes, fleetKgrChecks, rapportAudit, rapportHtml, ficheDeVie, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
+        classifyText, parseKgr, compareKgr, parseReglages, compareReglages, decalageHorloge, debitsLigne, reglagesPrincipaux, controlesReglages, fleetReglagesChecks, ipDeEntier, REGLAGES, compareTubes, fleetKgrChecks, rapportAudit, rapportHtml, ficheDeVie, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
         analyzeHistory, alarmOcc, buildFindings, priorityScore, healthOf, summarizeTube,
         fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, zeroChecks, evolution, catchSummary, tubeExtras, fileDateKey, sortFilesNewestFirst,
         encTs, decTs, refillStats, precisionStats, drvCentile, pertStats, ffTendance, fleetCrossDisturbances, actionPlan
@@ -4913,11 +4936,21 @@ function refreshActiveDiagnostics() {
     }
 
     // Débit ligne déduit du taux de dosage
-    const recipePct = Math.max(0.1, parseFloat(String($('input-recipe-pct').value).replace(',', '.')) || 5.0);
+    const recipePct = Math.min(99, Math.max(0.1, parseFloat(String($('input-recipe-pct').value).replace(',', '.')) || 5.0));
+    const modeSel = $('input-recipe-mode');
+    if (modeSel && !modeSel.dataset.init) { modeSel.dataset.init = '1'; modeSel.value = stock.lire('ktron:modeTaux') === 'absolu' ? 'absolu' : 'recette'; }
+    const modeTaux = modeSel ? modeSel.value : 'recette';
+    const L0 = KCM.debitsLigne(1, recipePct, modeTaux);
+    $('calc-line-coef').textContent = L0 ? `${NB_FR(L0.coefConsigne * 100, 2)} kg/h d'arôme (taux absolu ${NB_FR(L0.tauxAbsoluPct, 2)} %)` : '-';
+    $('calc-line-note').textContent = !L0 ? '' : modeTaux === 'recette'
+        ? `Taux recette ${NB_FR(recipePct, 1)} % : ${NB_FR(recipePct, 1)} kg d'arôme pour ${NB_FR(100 - recipePct, 1)} kg de produit. Si le KCM reçoit le poids de produit passant en consigne analogique, son rapport doit être de ${NB_FR(L0.tauxAbsoluPct, 2)} % (et non ${NB_FR(recipePct, 1)} %).`
+        : `Taux absolu ${NB_FR(recipePct, 1)} % : ${NB_FR(recipePct, 1)} kg d'arôme pour 100 kg de produit, soit ${NB_FR(L0.tauxRecettePct, 2)} % en taux recette.`;
     if (S && S.spCnt > 0) {
-        $('calc-line-avg').textContent = `${NB_FR((S.spSum / S.spCnt) / (recipePct / 100), 0)} kg/h`;
-        $('calc-line-minmax').textContent = `${NB_FR(S.spMin / (recipePct / 100), 0)} à ${NB_FR(S.spMax / (recipePct / 100), 0)} kg/h`;
-    } else { $('calc-line-avg').textContent = '-'; $('calc-line-minmax').textContent = '-'; }
+        const moy = KCM.debitsLigne(S.spSum / S.spCnt, recipePct, modeTaux), mi = KCM.debitsLigne(S.spMin, recipePct, modeTaux), ma = KCM.debitsLigne(S.spMax, recipePct, modeTaux);
+        $('calc-line-avg').textContent = `${NB_FR(moy.produit, 0)} kg/h`;
+        $('calc-line-minmax').textContent = `${NB_FR(mi.produit, 0)} à ${NB_FR(ma.produit, 0)} kg/h`;
+        $('calc-line-total').textContent = `${NB_FR(moy.total, 0)} kg/h`;
+    } else { $('calc-line-avg').textContent = '-'; $('calc-line-minmax').textContent = '-'; $('calc-line-total').textContent = '-'; }
 
     const aTraiter = app.findings.filter(f => f.sev !== 'ok').length;
     $('badge-anom-count').textContent = aTraiter;
@@ -8046,7 +8079,7 @@ const AIDE = {
     'constats': { titre: 'Constats', texte: 'Ce que l\'app a repéré, du plus grave au moins grave, avec l\'action conseillée. Le code à gauche indique d\'où vient le constat : D1 à D5 pour la santé de la balance, P1 à P4 pour le fonctionnement du doseur, H pour une alarme du History, C1 pour ce qui a été écarté hors production. « Voir sur la courbe » montre le moment concerné.' },
     'apercu': { titre: 'Vue d\'ensemble de la trace', texte: 'Toute la trace en une courbe : consigne (pointillés), débit mesuré et poids de la trémie. Les zones colorées marquent les arrêts et les passages en volumétrique ; un trait gris marque un trou dans l\'enregistrement ; les hachures marquent les périodes hors production (machine arrêtée loin de toute marche : préventif, manutention, essais de vis), non prises en compte dans l\'analyse. Cliquer place le curseur ; l\'onglet Oscilloscope permet de zoomer.' },
     'fichiers': { titre: 'Fichiers de la machine', texte: 'Trace : enregistrement seconde par seconde du doseur (débit, poids, vitesse de vis…). History : journal des événements (démarrages, arrêts, alarmes, tarages, calibrations). Le plus récent est en tête ; cliquer sur une trace l\'affiche, cliquer sur un History ouvre le journal.' },
-    'ratio': { titre: 'Débit ligne déduit', texte: 'Si ce doseur ajoute un ingrédient à un pourcentage connu de la recette, on peut en déduire le débit total de la ligne : débit du doseur ÷ pourcentage. Saisir le pourcentage de la recette pour voir le résultat.' },
+    'ratio': { titre: 'Débit ligne déduit', texte: 'Déduit du débit du doseur (arôme) et du taux d\'aromatisation. Taux recette = arôme ÷ (produit + arôme) : pour 6 %, 6 kg d\'arôme dans 100 kg de produit fini, donc 6 kg pour 94 kg de produit nu. Taux absolu = arôme ÷ produit : 6 kg pour 100 kg de produit nu. Quand le KCM reçoit en consigne analogique le poids de produit passant, un taux recette t correspond à un rapport t ÷ (1 − t) : 6 % recette = 6,38 % du poids produit. Envoyer 6 % du poids produit ne donne que 5,66 % en recette. Débit produit = débit doseur × (1 − t) ÷ t en recette, débit doseur ÷ t en absolu ; débit total = produit + arôme.' },
     // ---------- Oscilloscope
     'oscillo': { titre: 'Oscilloscope', texte: 'Quatre courbes alignées sur le même temps, comme sur un oscilloscope. Cliquer ou glisser sur une courbe déplace le curseur : le pupitre à droite affiche alors toutes les valeurs à cet instant. Les boutons du haut zooment sur la 1re perturbation, le 1er arrêt ou le débit maximal ; les curseurs Début et Fin règlent la fenêtre.' },
     'pupitre': { titre: 'Pupitre au curseur', texte: 'Les valeurs exactes du doseur à l\'instant choisi sur les courbes, comme sur l\'écran du KCM : état (marche, mode, recharge, perturbation), consigne, débit, poids, vitesse de vis, réglage appris (FeedFactor) et code d\'état du variateur.' },

@@ -191,11 +191,19 @@
             <section class="carte" aria-labelledby="t-ratio">
               <header><span class="titre-aide"><h2 id="t-ratio">Débit ligne déduit</h2><button class="aide" type="button" data-aide="ratio">?</button></span></header>
               <div class="corps">
-                <label class="champ">Taux de dosage de la recette (%)<input id="input-recipe-pct" type="number" step="0.1" min="0.1" value="5.0" inputmode="decimal" oninput="refreshActiveDiagnostics()"></label>
+                <label class="champ">Taux d'aromatisation (%)<input id="input-recipe-pct" type="number" step="0.1" min="0.1" max="99" value="5.0" inputmode="decimal" oninput="refreshActiveDiagnostics()"></label>
+                <label class="champ">Le taux est exprimé en
+                  <select id="input-recipe-mode" onchange="stock.ecrire('ktron:modeTaux', this.value); refreshActiveDiagnostics()">
+                    <option value="recette">Taux recette : arôme ÷ (produit + arôme)</option>
+                    <option value="absolu">Taux absolu : arôme ÷ produit</option>
+                  </select></label>
                 <dl class="valeurs">
-                  <dt>Débit ligne moyen</dt><dd id="calc-line-avg">-</dd>
-                  <dt>Plage déduite</dt><dd id="calc-line-minmax">-</dd>
+                  <dt>Débit produit moyen (sans arôme)</dt><dd id="calc-line-avg">-</dd>
+                  <dt>Plage produit</dt><dd id="calc-line-minmax">-</dd>
+                  <dt>Débit total (produit + arôme)</dt><dd id="calc-line-total">-</dd>
+                  <dt>Consigne KCM pour 100 kg de produit</dt><dd id="calc-line-coef">-</dd>
                 </dl>
+                <p class="attenue" id="calc-line-note"></p>
               </div>
             </section>
           </div>

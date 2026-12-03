@@ -1384,6 +1384,16 @@ test('Horloge du KCM : à l\'heure, retard d\'une heure confirmé, trace arrêt�
     assert.equal(K.decalageHorloge({ dernierTs: loc + 17 * 60000, tPc, tzMin: tz }).verdict, 'decale');
 });
 
+test('Débit ligne : taux recette (arôme ÷ (produit + arôme)) et taux absolu (arôme ÷ produit)', () => {
+    const r = K.debitsLigne(6, 6, 'recette');
+    assert.ok(Math.abs(r.produit - 94) < 1e-9 && Math.abs(r.total - 100) < 1e-9);
+    assert.ok(Math.abs(r.coefConsigne - 6 / 94) < 1e-12); // 6,38 % du poids produit
+    const a = K.debitsLigne(6, 6, 'absolu');
+    assert.ok(Math.abs(a.produit - 100) < 1e-9 && Math.abs(a.total - 106) < 1e-9 && Math.abs(a.tauxRecettePct - 600 / 106) < 1e-9);
+    assert.equal(K.debitsLigne(6, 0, 'recette'), null);
+    assert.equal(K.debitsLigne(6, 100, 'recette'), null);
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {
