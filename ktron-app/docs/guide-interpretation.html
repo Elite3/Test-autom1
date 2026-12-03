@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>K-Tron Diag : lire les résultats d'une machine</title>
+<style>
+@page{size:A4;margin:10mm 11mm}
+*{box-sizing:border-box}
+body{font-family:Arial,Helvetica,sans-serif;font-size:8.6pt;line-height:1.3;color:#101828;margin:0}
+h1{font-size:15pt;margin:0 0 1mm}
+.sous{color:#475467;margin:0 0 3mm}
+h2{font-size:10.5pt;margin:3.2mm 0 1.4mm;padding-bottom:.6mm;border-bottom:1.5px solid #101828}
+p{margin:0 0 1.4mm}
+table{border-collapse:collapse;width:100%;margin:0 0 1.5mm}
+th,td{border:1px solid #D0D5DD;padding:1mm 1.4mm;vertical-align:top;text-align:left}
+th{background:#F2F4F7;font-weight:bold}
+td.ok{background:#ECFDF3}td.res{background:#FFFAEB}td.nok{background:#FEF3F2}
+.c{white-space:nowrap}
+ol,ul{margin:0 0 1.4mm;padding-left:4.5mm}li{margin:0 0 .5mm}
+.deux{display:grid;grid-template-columns:1fr 1fr;gap:4mm}
+.encadre{border:1px solid #98A2B3;border-left:3px solid #101828;padding:1.5mm 2.2mm;margin:1.5mm 0;background:#F9FAFB}
+.saut{break-before:page}
+b.code{font-family:Consolas,monospace;font-size:8pt;background:#EAECF0;padding:0 1mm;border-radius:2px}
+small{color:#475467}
+</style></head><body>
+
+<h1>Lire les résultats d'une machine K-Tron</h1>
+<p class="sous">Guide d'interprétation de K-Tron Diag (doseurs KCM-III, exports Trace, History et KGR_BuiltIn). Les seuils sont ceux de l'app : indicatifs, à adapter au site et au produit.</p>
+
+<h2>1. Dans quel ordre lire</h2>
+<ol>
+<li><b>État de la machine</b> : <i>Conforme</i>, <i>À surveiller</i>, <i>Critique</i>, ou <i>À analyser</i> (fichiers pas encore analysés). Le <b>score de priorité</b> (0 à 100) sert à classer les machines du parc : traiter d'abord les scores élevés.</li>
+<li><b>Période et temps de marche</b> : vérifier que les fichiers couvrent bien de la production. Les indicateurs de dosage ne sont calculés que sur les marches de production. Le constat <b class="code">C1</b> « Aucune production » indique un fichier pris à l'arrêt ou pendant des essais : il ne permet pas de juger le dosage.</li>
+<li><b>Constats prioritaires</b>, puis <b>plan d'action</b> : les actions sont regroupées et triées. Le code (D, P, R, H…) indique le domaine.</li>
+<li><b>Indicateurs</b> détaillés, à comparer au parc (rapport d'audit, colonne « Médiane parc ») ou à une machine identique (bouton « Comparer deux K-Tron »).</li>
+<li><b>Fiche de vie</b> : relier un défaut à une date (calibration, tare, changement de trémie, alarme, changement de configuration).</li>
+</ol>
+
+<h2>2. Les indicateurs qui comptent</h2>
+<table>
+<tr><th style="width:22%">Indicateur</th><th class="c" style="width:9%">Bon</th><th class="c" style="width:11%">À surveiller</th><th class="c" style="width:9%">Critique</th><th>Ce qu'il indique</th></tr>
+<tr><td><b>% gravimétrique</b> (part de la marche)</td><td class="ok">≥ 94 %</td><td class="res">80 à 94 %</td><td class="nok">&lt; 80 %</td><td>Temps passé en régulation par pesée. Le reste est en volumétrique (remplissages, perturbations), donc moins précis. <b class="code">P3</b></td></tr>
+<tr><td><b>Bilan masse</b> (débit intégré / perte de poids)</td><td class="ok">≤ 1,8 %</td><td class="res">1,8 à 3 %</td><td class="nok">&gt; 3 %</td><td>Cohérence entre ce que le doseur annonce et ce que la balance mesure. Un écart signale un problème de métrologie : <b>à confirmer par un CatchTest</b>. <b class="code">P4</b></td></tr>
+<tr><td><b>Précision 2σ</b> (débit / consigne, fenêtres de 30 s)</td><td class="ok">≤ 2 %</td><td class="res">2 à 5 %</td><td class="nok">&gt; 5 %</td><td>Stabilité de la régulation. La fiche du doseur fait foi. <b class="code">P5</b></td></tr>
+<tr><td><b>R² min</b> (poids / commande vis)</td><td class="ok">≥ 0,990</td><td class="res" colspan="2">&lt; 0,990</td><td>Linéarité de la pesée pendant le dosage. Une baisse signale un frottement, un point dur, un soufflet ou un câble qui touche. <b class="code">D1</b></td></tr>
+<tr><td><b>Bruit à l'arrêt σ</b></td><td class="ok">≤ 5 g</td><td class="res">5 à 15 g</td><td class="nok">&gt; 15 g</td><td>Vibrations, courants d'air, peson ou mise à la terre défaillants. <b class="code">D2</b></td></tr>
+<tr><td><b>Dérive à l'arrêt</b></td><td class="ok">≤ 20 g/min</td><td class="res" colspan="2">&gt; 20 g/min</td><td>Poids qui bouge vis arrêtée : fuite de produit, contrainte mécanique, température. <b class="code">D2</b></td></tr>
+<tr><td><b>DriveCommand</b> moyen / P95</td><td class="ok">15 à 85 % / &lt; 90 %</td><td class="res">P95 90 à 97 %</td><td class="nok">P95 ≥ 97 %</td><td>Dimensionnement de la vis et marge du moteur. Moyenne &lt; 15 % : vis surdimensionnée (<b class="code">P1</b>). P95 élevé : le moteur est en butée (<b class="code">P6</b>).</td></tr>
+<tr><td><b>FeedFactor</b> (AveFeedFactor)</td><td class="ok" colspan="2">écart &lt; 10 % de l'InitialFeedFact</td><td class="res">baisse ≥ 5 %</td><td>Rendement de la vis. Une baisse dans le temps signale une usure de la vis, un changement de densité ou un encrassement (<b class="code">P8</b>, <b class="code">D3</b>).</td></tr>
+<tr><td><b>Remplissages</b> : durée médiane, nombre par heure, départ, incomplets</td><td class="ok">≤ 20 s (viser 6 à 10 s), ≤ 15/h, départ ≥ 15 %</td><td class="res">&gt; 20 s, &gt; 15/h, &lt; 15 %, incomplets ≥ 20 %</td><td class="nok">&gt; 40 s</td><td>Pendant un remplissage, le doseur est en volumétrique. Des remplissages lents, fréquents ou partiels font chuter la précision (<b class="code">R1</b>, <b class="code">R2</b>). Un retour à la consigne de plus de 30 s après un remplissage est à surveiller.</td></tr>
+<tr><td><b>Résidu après vidange</b></td><td class="ok">≤ 0,5 kg</td><td class="res" colspan="2">&gt; 0,5 kg, ou variation &gt; 0,2 kg</td><td>Produit resté dans la trémie ou zéro décalé.</td></tr>
+<tr><td><b>CatchTest</b> (pesée de contrôle)</td><td class="ok">± 0,5 %</td><td class="res">0,5 à 1 %</td><td class="nok">&gt; 1 %</td><td>La seule preuve de l'exactitude réelle du débit. À faire après toute intervention sur la balance.</td></tr>
+</table>
+<p><small>Alarmes du History à suivre : 53 OVERRANGE et 54 UNDERRANGE (balance saturée ou déchargée), 52 FF TOLERANCE, 57 REFILL EXPIRED (remplissage trop long), 61 LOW ADAPT GAIN, 16 MDU NO ENCODER (codeur variateur), 49 RESETWHILERUNNING (coupure électrique en marche). Les alarmes de balance relevées hors production sont écartées (<b class="code">C1</b>).</small></p>
+
+<div class="saut"></div>
+<h2>3. Selon le problème recherché</h2>
+<table>
+<tr><th style="width:22%">Symptôme</th><th style="width:33%">Où regarder</th><th>Interprétation</th></tr>
+<tr><td><b>Débit faux</b> (recette, écart au produit fini)</td><td>Bilan masse <b class="code">P4</b>, CatchTest, R² <b class="code">D1</b>, calibrations du History (CalibCorrLimit ≥ 85 %), tare</td><td>Bilan masse correct mais CatchTest faux : balance mal calibrée. R² en baisse : frottement mécanique. Calibration en échec ou InitialFeedFact = 0 : refaire la calibration du FeedFactor.</td></tr>
+<tr><td><b>Débit instable</b></td><td>Précision 2σ <b class="code">P5</b>, bruit à l'arrêt <b class="code">D2</b>, pics PertValue &gt; 200 %, perturbations après remplissage <b class="code">P9</b>, alarmes 43 MASSFLOW HIGH / LOW</td><td>Bruit élevé même à l'arrêt : cause mécanique ou environnement (vibrations d'une machine voisine). Perturbations synchronisées sur plusieurs doseurs : source commune (analyse des perturbations croisées entre doseurs).</td></tr>
+<tr><td><b>Trop de volumétrique</b></td><td>% gravimétrique <b class="code">P3</b>, durée et nombre de remplissages <b class="code">R1</b>, retour à la consigne <b class="code">R2</b></td><td>Remplissages trop lents ou trop fréquents : trémie trop petite, vanne lente, alimentation amont insuffisante.</td></tr>
+<tr><td><b>Le doseur force ou bloque</b></td><td>Marge moteur <b class="code">P6</b>, voûte / blocage <b class="code">P7</b>, alarmes 16 et 61</td><td>Commande ≥ 80 % avec un débit faible et un poids immobile : voûte de produit. P95 proche de 100 % en permanence : vis sous-dimensionnée ou usée.</td></tr>
+<tr><td><b>Remplissage anormal</b></td><td><b class="code">R1</b> à <b class="code">R4</b>, alarme 57, niveau de départ, part d'incomplets</td><td>Demande sans prise de poids (<b class="code">R4</b>) : silo vide, vanne fermée. Produit qui continue d'entrer après la fin (<b class="code">R3</b>) : vanne qui fuit. Remplissage incomplet : silo ou vanne insuffisants.</td></tr>
+<tr><td><b>Arrêts</b></td><td>Micro-arrêts <b class="code">P2</b> (&lt; 5 min), coupures en marche <b class="code">H49</b></td><td>Arrêts courts et répétés : verrouillages ligne, défaut d'amont. Coupures en marche : alimentation électrique.</td></tr>
+<tr><td><b>Dérive lente</b></td><td>Onglet Métrologie balance (évolution du bruit), tendance du FeedFactor, dérive de tare</td><td>Une évolution × 2 entre le début et la fin de la période signale une dégradation progressive : encrassement, usure, peson fatigué.</td></tr>
+<tr><td><b>Communication / supervision</b></td><td>Configuration Modbus (KGR), bandeau du parc, historique des modifications</td><td>Même adresse IP sur deux KCM, table de registres différente du reste du parc, ou modification inattendue de la configuration.</td></tr>
+</table>
+
+<h2>4. Repérer une intervention sur la balance (fiche de vie)</h2>
+<div class="deux"><div>
+<ul>
+<li><b>Trémie simple ou double hauteur</b> : la tare a deux niveaux habituels (par exemple 4,7 kg et 8,5 kg). L'app les reconnaît comme <b>deux paliers</b>. Passer de l'un à l'autre est noté « Changement de trémie » (point vert sur le graphique D4) : ce n'est <b>pas un défaut</b>. La dérive de tare est calculée dans le palier du dernier tarage.</li>
+<li><b>Saut de tare</b> (point rouge) : ≥ 0,3 kg et ≥ 5 % <b>dans la même trémie</b>, ou vers une valeur isolée. Causes probables : peson changé ou remonté, trémie modifiée, tarage fait trémie non vide. Noté « Balance » dans la fiche de vie.</li>
+<li><b>Calibration du FeedFactor</b> : date, correction appliquée, réussite ou échec.</li>
+</ul></div><div>
+<ul>
+<li><b>Variation du résidu après vidange</b> (&gt; 0,2 kg) entre deux vidanges : zéro déplacé.</li>
+<li><b>Changement brusque du bruit à l'arrêt</b> entre deux fichiers : avant et après une intervention.</li>
+<li><b>Alarmes 53 / 54</b> en production : peson saturé, déconnecté ou trémie en butée.</li>
+<li><b>Configuration Modbus modifiée</b> : ancienne version archivée, détail avant / après dans le tiroir « Configuration Modbus ».</li>
+</ul>
+<div class="encadre"><b>Méthode</b> : repérer la date dans la fiche de vie, puis comparer tare, bruit, R² et bilan masse avant et après cette date. Après toute intervention, refaire la tare trémie vide et un CatchTest.</div>
+</div></div>
+
+<h2>5. Pièges à éviter</h2>
+<ul>
+<li>Juger le dosage sur un fichier sans production (<b class="code">C1</b>), ou sur des traces dont l'horloge du KCM a été remise à l'heure (<b class="code">T1</b>).</li>
+<li>Oublier de relancer « Analyser le parc » après l'ajout de fichiers : l'état et le rapport sont ceux de la dernière analyse.</li>
+<li>Conclure à un défaut de métrologie sans CatchTest : le bilan masse et le R² sont des indices, pas une mesure de référence.</li>
+<li>Comparer deux machines qui n'ont ni le même produit ni la même trémie : les écarts de FeedFactor et de tare sont alors normaux.</li>
+</ul>
+</body></html>
