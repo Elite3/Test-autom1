@@ -471,7 +471,7 @@ function sanitizeFileName_(name) {
 function getSubFolder_(tubeFolder, sub) {
   if (!sub) return tubeFolder;
   var allowed = { Traces: 1, Histories: 1, Screens: 1, Config: 1 };
-  if (!allowed[sub]) return tubeFolder;
+  if (!allowed[sub] && !kindOfFolder_(sub)) return tubeFolder; // nom existant reconnu (Trace, History, Historiques…)
   var it = tubeFolder.getFoldersByName(sub);
   return it.hasNext() ? it.next() : tubeFolder.createFolder(sub);
 }
@@ -547,6 +547,15 @@ function uploadFileToTube(tubeId, fileName, payload, meta) {
   lock.waitLock(30000);
   try {
     var tubeFolder = getOrCreateTubeFolder_(tube);
+    // Sans sous-dossier demandé (collecte KCM, envoi « à plat ») : suivre le rangement existant de la machine
+    // (un dossier Histories / Traces / Config déjà présent reçoit les fichiers de son type).
+    if (!sub) {
+      var voulu = (meta.kind === 'history' || classifyName_(name) === 'histories') ? 'histories' : (meta.kind === 'trace' || classifyName_(name) === 'traces') ? 'traces' : null;
+      if (voulu) {
+        var sd = tubeFolder.getFolders();
+        while (sd.hasNext()) { var dd = sd.next(); if (!dd.isTrashed() && kindOfFolder_(dd.getName()) === voulu) { sub = dd.getName(); break; } }
+      }
+    }
     var dot = name.lastIndexOf('.');
     var base = dot > 0 ? name.slice(0, dot) : name;
     var ext = dot > 0 ? name.slice(dot) : '';

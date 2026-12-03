@@ -164,6 +164,14 @@ function check(name, cond, detail) {
             && d.closed && d.body.items.some(i => i.kind === 'table') && d.body.items.some(i => i.kind === 'li')
             && /Remplissages lents/.test(vals) && /'=1\+1/.test(vals) && sh.getName() === 'Rapport E09' && la.filter(r => r[2] === 'E09').length === 3,
             { rp, rd, rs, aud, vals: vals.slice(0, 300), la });
+        // Collecte (sans sous-dossier demandé) : le History va dans le dossier Histories existant, la trace reste à la racine
+        const e10 = env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'E10']);
+        env2.DriveApp.getFolderById(e10.id).createFolder('Histories');
+        const hc = env2.call('uploadFileToTube', ['E10', 'History_20261127T000000.txt', b64(l1), { kind: 'history' }]);
+        const tc = env2.call('uploadFileToTube', ['E10', 'Trace_20261127T052651_LWF.txt', b64('Date\tMassflow[kg/h]\n'), { kind: 'trace' }]);
+        const parentDe = (id) => [...env2.drive.items.get(id).parents].map(x => env2.drive.items.get(x).name).join();
+        check('Server: collected History goes into the existing Histories folder, trace stays at the machine root',
+            hc.status === 'created' && parentDe(hc.id) === 'Histories' && parentDe(tc.id) === 'E10', { h: parentDe(hc.id), t: parentDe(tc.id) });
         let refus = '';
         try { env2.call('genererRapportAudit', [{ machine: 'E99', sections: [] }, 'pdf', 'x']); } catch (e) { refus = e.message; }
         check('Server: audit report refused for an unknown machine', /invalide/.test(refus), refus);
