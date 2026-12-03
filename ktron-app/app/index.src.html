@@ -210,8 +210,17 @@
             <p class="resume">4 voies synchronisées ; cliquer ou glisser sur une courbe pour déplacer le curseur.</p>
           </div>
         </div>
+        <div class="outils source-osc">
+          <label class="champ">Trace affichée <select id="osc-trace" onchange="choisirTraceOsc(this.value)"></select></label>
+          <button class="btn petit" type="button" onclick="traceVoisine(1)" title="Trace précédente (plus ancienne)" aria-label="Trace précédente">◀</button>
+          <button class="btn petit" type="button" onclick="traceVoisine(-1)" title="Trace suivante (plus récente)" aria-label="Trace suivante">▶</button>
+          <label class="champ">Du <input type="date" id="osc-du"></label>
+          <label class="champ">au <input type="date" id="osc-au"></label>
+          <button class="btn petit" type="button" onclick="afficherPeriodeOsc()" title="Enchaîne toutes les traces de la machine entre ces deux dates">Afficher la période</button>
+        </div>
+        <p class="attenue" id="osc-source-info"></p>
         <div class="outils">
-          <button class="btn petit" type="button" onclick="setZoomWindow(0, 100)">Toute la trace</button>
+          <button class="btn petit" type="button" onclick="setZoomWindow(0, 100)">Tout afficher</button>
           <button class="btn petit" type="button" onclick="jumpToFirstEvent('pert')">1re perturbation</button>
           <button class="btn petit" type="button" onclick="jumpToFirstEvent('stop')">1er arrêt</button>
           <button class="btn petit" type="button" onclick="jumpToFirstEvent('peak')">Débit maximal</button>

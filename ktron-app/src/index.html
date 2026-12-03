@@ -751,8 +751,17 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
             <p class="resume">4 voies synchronisées ; cliquer ou glisser sur une courbe pour déplacer le curseur.</p>
           </div>
         </div>
+        <div class="outils source-osc">
+          <label class="champ">Trace affichée <select id="osc-trace" onchange="choisirTraceOsc(this.value)"></select></label>
+          <button class="btn petit" type="button" onclick="traceVoisine(1)" title="Trace précédente (plus ancienne)" aria-label="Trace précédente">◀</button>
+          <button class="btn petit" type="button" onclick="traceVoisine(-1)" title="Trace suivante (plus récente)" aria-label="Trace suivante">▶</button>
+          <label class="champ">Du <input type="date" id="osc-du"></label>
+          <label class="champ">au <input type="date" id="osc-au"></label>
+          <button class="btn petit" type="button" onclick="afficherPeriodeOsc()" title="Enchaîne toutes les traces de la machine entre ces deux dates">Afficher la période</button>
+        </div>
+        <p class="attenue" id="osc-source-info"></p>
         <div class="outils">
-          <button class="btn petit" type="button" onclick="setZoomWindow(0, 100)">Toute la trace</button>
+          <button class="btn petit" type="button" onclick="setZoomWindow(0, 100)">Tout afficher</button>
           <button class="btn petit" type="button" onclick="jumpToFirstEvent('pert')">1re perturbation</button>
           <button class="btn petit" type="button" onclick="jumpToFirstEvent('stop')">1er arrêt</button>
           <button class="btn petit" type="button" onclick="jumpToFirstEvent('peak')">Débit maximal</button>
@@ -5103,6 +5112,46 @@ function jetons() {
     };
 }
 
+// ---------------------------------------------------------------------
+// Axe du temps « resserré » : proportionnel au temps pendant l'enregistrement, chaque interruption
+// (> GAP_SEC sans point) ne prend que 10 s ; elle est marquée par un repère pointillé avec sa durée.
+// ---------------------------------------------------------------------
+const AXE_RUPTURE_SEC = 10;
+const axesTemps = new WeakMap();
+function axeTemps(rows) {
+    let a = axesTemps.get(rows);
+    if (a && a.length === rows.length) return a;
+    a = new Float64Array(rows.length);
+    const cap = TH.GAP_SEC;
+    for (let i = 1; i < rows.length; i++) {
+        const dt = (rows[i].ts - rows[i - 1].ts) / 1000;
+        a[i] = a[i - 1] + (!(dt >= 0) ? 0 : dt > cap ? AXE_RUPTURE_SEC : dt);
+    }
+    // Trace sans durée exploitable : axe par numéro de point
+    if (rows.length > 1 && !(a[rows.length - 1] > 0)) for (let i = 0; i < rows.length; i++) a[i] = i;
+    axesTemps.set(rows, a);
+    return a;
+}
+/** Premier indice dont la position sur l'axe est ≥ v. */
+function indiceAxe(xe, v, lo, hi) {
+    lo = lo || 0; hi = hi == null ? xe.length - 1 : hi;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (xe[m] < v) lo = m + 1; else hi = m; }
+    return lo;
+}
+/** Fenêtre affichée (indices) d'après les curseurs Début / Fin, en % de l'axe du temps. */
+function fenetreOsc() {
+    const n = app.rows.length, xe = axeTemps(app.rows), tot = xe[n - 1] || 1;
+    let i0 = indiceAxe(xe, tot * app.zoomStartPct / 100), i1 = indiceAxe(xe, tot * app.zoomEndPct / 100);
+    i1 = Math.min(n - 1, Math.max(i1, i0 + 2)); i0 = Math.max(0, Math.min(i0, i1 - 2));
+    return [i0, i1];
+}
+const pctAxe = (i) => { const xe = axeTemps(app.rows); const tot = xe[xe.length - 1] || 1; return (xe[Math.max(0, Math.min(xe.length - 1, i))] / tot) * 100; };
+function dureeCourte(sec) {
+    if (sec < 3600) return Math.round(sec / 60) + ' min';
+    if (sec < 48 * 3600) return Math.round(sec / 3600) + ' h';
+    return Math.round(sec / 86400) + ' j';
+}
+
 function drawMultiSeriesCanvas(canvasId, startIdx, endIdx, seriesList, showBands) {
     const canvas = $(canvasId);
     if (!canvas || !canvas.parentElement) return;
@@ -5128,10 +5177,12 @@ function drawMultiSeriesCanvas(canvasId, startIdx, endIdx, seriesList, showBands
     }
     const count = endIdx - startIdx + 1;
     const cols = Math.max(1, Math.floor(plotW));
+    const xe = axeTemps(rows), e0 = xe[startIdx], span = Math.max(1e-9, xe[endIdx] - e0);
     const xOfCol = (c) => padL + c + 0.5;
-    const xOf = (i) => padL + ((i - startIdx) / Math.max(1, count - 1)) * plotW;
+    const xOf = (i) => padL + ((xe[i] - e0) / span) * plotW;
     const colStart = new Int32Array(cols + 1);
-    for (let c = 0; c <= cols; c++) colStart[c] = startIdx + Math.floor((c / cols) * count);
+    for (let c = 0; c < cols; c++) colStart[c] = Math.max(startIdx, Math.min(endIdx + 1, indiceAxe(xe, e0 + (c / cols) * span, startIdx, endIdx + 1)));
+    colStart[0] = startIdx;
     colStart[cols] = endIdx + 1;
 
     if (showBands !== false) {
@@ -5144,21 +5195,42 @@ function drawMultiSeriesCanvas(canvasId, startIdx, endIdx, seriesList, showBands
             mc.beginPath(); mc.moveTo(0, 8); mc.lineTo(8, 0); mc.stroke();
             motif = ctx.createPattern(m, 'repeat');
         }
+        // État par colonne de pixels (0 rien, 1 volumétrique, 2 arrêt, 3 hors production), puis plages fusionnées
+        const etatCol = new Uint8Array(cols);
         for (let c = 0; c < cols; c++) {
-            // Colonne sans échantillon (zoom serré) : état de l'échantillon le plus proche
-            const i0 = Math.max(startIdx, colStart[c]);
-            let stop = false, vol = false, gap = false, prod = !masque || (i0 >= colStart[c + 1] && masque[Math.min(i0, endIdx)] === 1);
-            for (let i = i0; i < colStart[c + 1]; i++) {
+            const a = colStart[c], z = colStart[c + 1];
+            if (z <= a) { etatCol[c] = c ? etatCol[c - 1] : 0; continue; } // colonne vide : état du point précédent
+            let stop = false, vol = false, prod = !masque;
+            for (let i = a; i < z; i++) {
                 const r = rows[i];
                 if (r.DENA === 0) stop = true; else if (r.GRAV === 0) vol = true;
-                if (i > 0 && r.ts - rows[i - 1].ts > TH.GAP_SEC * 1000) gap = true;
                 if (masque && masque[i]) prod = true;
             }
-            if (!prod && motif) { ctx.fillStyle = motif; ctx.fillRect(padL + c, padT, 1, plotH); continue; }
-            if (gap) { ctx.fillStyle = T.axe; ctx.fillRect(padL + c, padT, 1.5, plotH); }
-            else if (stop) { ctx.fillStyle = T.nokF; ctx.fillRect(padL + c, padT, 1.2, plotH); }
-            else if (vol) { ctx.fillStyle = T.resF; ctx.fillRect(padL + c, padT, 1.2, plotH); }
+            etatCol[c] = !prod && motif ? 3 : stop ? 2 : vol ? 1 : 0;
         }
+        const remplir = { 1: T.resF, 2: T.nokF, 3: motif };
+        for (let c = 0; c < cols;) {
+            let z = c; while (z < cols && etatCol[z] === etatCol[c]) z++;
+            if (etatCol[c]) { ctx.fillStyle = remplir[etatCol[c]]; ctx.fillRect(padL + c, padT, z - c, plotH); }
+            c = z;
+        }
+        // Interruptions d'enregistrement : repère pointillé + durée (repères proches regroupés)
+        const ruptures = [];
+        for (let i = startIdx + 1; i <= endIdx; i++) {
+            const dt = (rows[i].ts - rows[i - 1].ts) / 1000;
+            if (!(dt > TH.GAP_SEC)) continue;
+            const x = (xOf(i - 1) + xOf(i)) / 2, d = ruptures[ruptures.length - 1];
+            if (d && x - d.x < 30) { d.sec += dt; d.n++; } else ruptures.push({ x, sec: dt, n: 1 });
+        }
+        ctx.save(); ctx.setLineDash([2, 3]); ctx.strokeStyle = T.axe; ctx.lineWidth = 1;
+        ctx.font = `11px ${T.mono}`; ctx.textAlign = 'center'; ctx.fillStyle = T.axe;
+        let derniereEtiquette = -Infinity;
+        for (const g of ruptures) {
+            const x = Math.round(g.x) + 0.5;
+            ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+            if (x - derniereEtiquette > 46 && g.sec >= 600) { ctx.fillText((g.n > 1 ? '' : '+') + dureeCourte(g.sec), Math.max(padL + 14, Math.min(W - padR - 14, x)), padT + 10); derniereEtiquette = x; }
+        }
+        ctx.restore();
     }
     ctx.strokeStyle = T.grille; ctx.lineWidth = 1;
     for (let g = 0; g <= 4; g++) { const y = Math.round(padT + (g / 4) * plotH) + 0.5; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke(); }
@@ -5206,17 +5278,20 @@ function drawMultiSeriesCanvas(canvasId, startIdx, endIdx, seriesList, showBands
     ctx.fillText(fmtAxis(bL.max), padL - 6, padT + 10); ctx.fillText(fmtAxis(bL.min), padL - 6, padT + plotH);
     if (bR) { ctx.textAlign = 'left'; ctx.fillText(fmtAxis(bR.max), W - padR + 6, padT + 10); ctx.fillText(fmtAxis(bR.min), W - padR + 6, padT + plotH); }
     ctx.textAlign = 'center';
-    const nTicks = plotW < 360 ? 2 : 4;
+    const nTicks = plotW < 360 ? 2 : plotW < 700 ? 3 : 5;
+    const d0 = rows[startIdx].dateStr || '', d1 = rows[endIdx].dateStr || '';
+    const avecDate = d0.slice(0, 10) !== d1.slice(0, 10);
+    const etiquette = (r) => avecDate && r.dateStr ? `${r.dateStr.slice(8, 10)}/${r.dateStr.slice(5, 7)} ${r.dateStr.slice(11, 16)}` : r.timeShort.slice(0, 8);
     for (let t = 0; t <= nTicks; t++) {
-        const i = Math.min(endIdx, Math.round(startIdx + (t / nTicks) * (count - 1)));
-        ctx.fillText(rows[i].timeShort.slice(0, 8), Math.max(padL + 26, Math.min(W - padR - 26, xOf(i))), H - 6);
+        const i = Math.min(endIdx, indiceAxe(xe, e0 + (t / nTicks) * span, startIdx, endIdx));
+        ctx.fillText(etiquette(rows[i]), Math.max(padL + 34, Math.min(W - padR - 34, xOf(i))), H - 6);
     }
     if (app.cursorIdx >= startIdx && app.cursorIdx <= endIdx) {
         const cx = Math.round(xOf(app.cursorIdx)) + 0.5;
         ctx.strokeStyle = T.focus; ctx.lineWidth = 2 * T.trait;
         ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + plotH); ctx.stroke();
     }
-    canvas._plotMeta = { startIdx, endIdx, padL, plotW };
+    canvas._plotMeta = { startIdx, endIdx, padL, plotW, e0, span };
     if (!canvas._boundInteract) {
         canvas._boundInteract = true;
         const pick = (ev) => {
@@ -5225,7 +5300,10 @@ function drawMultiSeriesCanvas(canvasId, startIdx, endIdx, seriesList, showBands
             const r = canvas.getBoundingClientRect();
             const clientX = ev.touches ? ev.touches[0].clientX : ev.clientX;
             const rel = Math.max(0, Math.min(1, (clientX - r.left - m.padL) / Math.max(1, m.plotW)));
-            inspectPoint(Math.round(m.startIdx + rel * (m.endIdx - m.startIdx)));
+            const xa = axeTemps(app.rows), v = m.e0 + rel * m.span;
+            let k = indiceAxe(xa, v, m.startIdx, m.endIdx);
+            if (k > m.startIdx && v - xa[k - 1] < xa[k] - v) k--;
+            inspectPoint(k);
         };
         let dragging = false;
         canvas.addEventListener('mousedown', (e) => { dragging = true; pick(e); });
@@ -5251,8 +5329,7 @@ function drawAllChartsNow() {
             { get: r => r.nw, color: 'texte', width: 1.5, axis: 1 }
         ]);
     } else if (app.activeTab === 'oscillo') {
-        const i1 = Math.min(n - 1, Math.max(Math.floor((app.zoomStartPct / 100) * (n - 1)) + 2, Math.floor((app.zoomEndPct / 100) * (n - 1))));
-        const i0 = Math.max(0, Math.min(Math.floor((app.zoomStartPct / 100) * (n - 1)), i1 - 2));
+        const [i0, i1] = fenetreOsc();
         drawMultiSeriesCanvas('osc-1', i0, i1, [
             { get: r => r.sp, color: 'discret', width: 1.2, dashed: true, axis: 0 },
             { get: r => r.mf, color: 'cours', width: 1.6, axis: 0 },
@@ -5329,9 +5406,9 @@ function onZoomSliderChange() {
 function zoomAroundIndex(targetIdx) {
     const n = app.rows.length;
     if (!n || targetIdx == null) return;
-    const centerPct = (targetIdx / n) * 100;
-    const spanSec = (app.rows[n - 1].ts - app.rows[0].ts) / 1000;
-    const halfPct = spanSec > 0 ? Math.max(0.3, Math.min(8, (300 / spanSec) * 100)) : 8;
+    const centerPct = pctAxe(targetIdx);
+    const spanSec = axeTemps(app.rows)[n - 1];
+    const halfPct = spanSec > 0 ? Math.max(0.05, Math.min(8, (300 / spanSec) * 100)) : 8;
     switchMainTab('oscillo');
     setZoomWindow(centerPct - halfPct, centerPct + halfPct);
     inspectPoint(targetIdx);
@@ -5339,9 +5416,10 @@ function zoomAroundIndex(targetIdx) {
 function zoomSegment(iStart, iEnd) {
     const n = app.rows.length;
     if (!n) return;
-    const pad = Math.max(0.2, ((iEnd - iStart) / n) * 15);
+    const a = pctAxe(iStart), b = pctAxe(iEnd);
+    const pad = Math.max(0.2, (b - a) * 0.15);
     switchMainTab('oscillo');
-    setZoomWindow((iStart / n) * 100 - pad, (iEnd / n) * 100 + pad);
+    setZoomWindow(a - pad, b + pad);
     inspectPoint(iStart);
 }
 function jumpToFirstEvent(kind) {
@@ -5360,7 +5438,8 @@ function jumpToFirstEvent(kind) {
 // 8. SÉLECTION MACHINE / TRACE
 // =====================================================================
 function clearActiveTrace(label) {
-    app.rows = []; app.analysis = null; app.meta = null;
+    app.rows = []; app.analysis = null; app.meta = null; app.periode = null;
+    setTimeout(renderOscSource, 0);
     $('meta-badge-source').textContent = label;
     $('trace-period-label').textContent = 'Aucune trace affichée';
     majContexte();
@@ -5411,6 +5490,89 @@ function promptImportForMachine(machineId) {
     $('input-files-forced').click();
 }
 
+// ---------------------------------------------------------------------
+// Oscilloscope : choix de la trace affichée ou d'une période (traces enchaînées)
+// ---------------------------------------------------------------------
+const OSC_PERIODE_MAX_POINTS = 400000;
+const jourIso = (ms) => KCM.fmtTs(ms).slice(0, 10);
+/** Début / fin d'une trace : synthèse (cache) ou points chargés, sinon date du nom de fichier. */
+function bornesTrace(t) {
+    if (t.rows && t.rows.length) return [t.rows[0].ts, t.rows[t.rows.length - 1].ts];
+    if (t.summary && Number.isFinite(t.summary.tStart)) return [t.summary.tStart, t.summary.tEnd];
+    const k = KCM.fileDateKey(t.name);
+    if (!k) return [NaN, NaN];
+    const d = Date.UTC(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8), +k.slice(9, 11), +k.slice(11, 13), +k.slice(13, 15));
+    return [d, NaN];
+}
+function renderOscSource() {
+    const sel = $('osc-trace');
+    if (!sel) return;
+    const slot = curSlot();
+    const L = slot.traces;
+    const lib = (t) => { const [a, b] = bornesTrace(t); return Number.isFinite(a) ? `${KCM.fmtTs(a).slice(0, 16)}${Number.isFinite(b) ? ' → ' + (jourIso(b) === jourIso(a) ? KCM.fmtTs(b).slice(11, 16) : KCM.fmtTs(b).slice(0, 16)) + ` (${KCM.fmtDuration((b - a) / 1000)})` : ''}` : t.name; };
+    sel.innerHTML = (app.periode ? `<option value="p" selected>Période du ${app.periode.du} au ${app.periode.au} (${nb(app.periode.n, 'trace')})</option>` : '')
+        + L.map((t, i) => `<option value="${i}" ${!app.periode && i === slot.activeTraceIdx ? 'selected' : ''}>${esc(lib(t))}${t.demo ? ' (démo)' : ''}</option>`).join('');
+    sel.disabled = !L.length;
+    const deb = L.map(t => bornesTrace(t)[0]).filter(Number.isFinite), fin = L.map(t => { const [a, b] = bornesTrace(t); return Number.isFinite(b) ? b : a; }).filter(Number.isFinite);
+    const du = $('osc-du'), au = $('osc-au');
+    if (deb.length) {
+        const min = jourIso(Math.min(...deb)), max = jourIso(Math.max(...fin));
+        du.min = au.min = min; du.max = au.max = max;
+        if (!du.value || du.value < min || du.value > max) du.value = jourIso(Math.max(...fin) - 86400000) < min ? min : jourIso(Math.max(...fin) - 86400000);
+        if (!au.value || au.value < min || au.value > max) au.value = max;
+    }
+    $('osc-source-info').textContent = !L.length ? '' : (app.periode
+        ? `${nb(app.periode.n, 'trace enchaînée', 'traces enchaînées')}, ${nb(app.rows.length, 'point')}${app.periode.tronque ? ` (limité à ${NB_FR(OSC_PERIODE_MAX_POINTS, 0)} points : période raccourcie au ${app.periode.finReelle})` : ''}.`
+        : `Trace ${slot.activeTraceIdx + 1} sur ${L.length}.`) + (deb.length ? ` Traces de ${slot.id} : du ${jourIso(Math.min(...deb))} au ${jourIso(Math.max(...fin))}.` : '')
+        + ' Les interruptions d\'enregistrement sont resserrées sur l\'axe (repère pointillé avec leur durée).';
+}
+function choisirTraceOsc(v) { if (v === 'p') return; loadActiveTrace(+v); }
+function traceVoisine(sens) {
+    const slot = curSlot();
+    const k = (app.periode ? 0 : slot.activeTraceIdx) + sens;
+    if (k < 0 || k >= slot.traces.length) { showToast(sens > 0 ? 'C\'est la trace la plus ancienne.' : 'C\'est la trace la plus récente.'); return; }
+    loadActiveTrace(k);
+}
+/** Enchaîne les traces de la période choisie (jours inclus) dans l'oscilloscope. */
+async function afficherPeriodeOsc() {
+    const slot = curSlot();
+    const du = $('osc-du').value, au = $('osc-au').value;
+    if (!du || !au || au < du) { showToast('Choisissez une date de début et une date de fin (fin après le début).', true); return; }
+    const t0 = Date.UTC(+du.slice(0, 4), +du.slice(5, 7) - 1, +du.slice(8, 10)), t1 = Date.UTC(+au.slice(0, 4), +au.slice(5, 7) - 1, +au.slice(8, 10)) + 86400000;
+    const choix = slot.traces.filter(t => { const [a, b] = bornesTrace(t); return Number.isFinite(a) && a < t1 && (Number.isFinite(b) ? b : a) >= t0; })
+        .sort((x, y) => bornesTrace(x)[0] - bornesTrace(y)[0]);
+    if (!choix.length) { showToast(`Aucune trace de ${slot.id} entre le ${du} et le ${au}.`, true); return; }
+    const tok = ++app.viewSeq;
+    const morceaux = []; let total = 0, tronque = false, n = 0, meta = null;
+    busy.start('Lecture des traces de la période…');
+    try {
+        for (let i = 0; i < choix.length && !tronque; i++) {
+            const t = choix[i];
+            busy.set(`${slot.id} : ${t.name} (${i + 1} sur ${choix.length})`, ((i + 1) / choix.length) * 100);
+            if (!t.rows || !t.rows.length) { try { await ensureTraceLoaded(t); } catch (e) { showToast(e.message, true); continue; } }
+            if (tok !== app.viewSeq || slot !== curSlot()) return;
+            let r = t.rows.filter(x => x.ts >= t0 && x.ts < t1);
+            if (total + r.length > OSC_PERIODE_MAX_POINTS) { r = r.slice(0, OSC_PERIODE_MAX_POINTS - total); tronque = true; }
+            if (r.length) { morceaux.push(r); total += r.length; n++; meta = t.meta || meta; }
+            if (t !== slot.traces[slot.activeTraceIdx]) releaseRows(t);
+        }
+    } finally { busy.end(); }
+    if (!total) { showToast('Aucun point dans cette période.', true); return; }
+    // Fusion chronologique ; un chevauchement entre fichiers ne garde que les points postérieurs au dernier retenu
+    const rows = [];
+    morceaux.sort((a, b) => a[0].ts - b[0].ts).forEach(m => { for (const x of m) if (!rows.length || x.ts > rows[rows.length - 1].ts) rows.push(x); });
+    app.periode = { du, au, n, tronque, finReelle: tronque ? KCM.fmtTs(rows[rows.length - 1].ts).slice(0, 16) : '' };
+    app.rows = rows; app.meta = meta;
+    app.analysis = KCM.analyzeTrace(rows, meta);
+    app.events = app.analysis.events; app.segments = app.analysis.segments;
+    app.zoomStartPct = 0; app.zoomEndPct = 100;
+    $('zoom-start').value = 0; $('zoom-end').value = 100; $('zoom-range-lbl').textContent = '0 % à 100 %';
+    $('trace-period-label').textContent = `Période du ${rows[0].dateStr.slice(0, 16)} au ${rows[rows.length - 1].dateStr.slice(0, 16)} : ${nb(n, 'trace enchaînée', 'traces enchaînées')}, ${nb(rows.length, 'point')}`;
+    renderOscSource();
+    inspectPoint(Math.min(20, rows.length - 1));
+    drawAllCharts();
+}
+
 async function loadActiveTrace(idx, skipDiag, tok) {
     if (tok == null) tok = ++app.viewSeq;
     const slot = curSlot();
@@ -5427,6 +5589,7 @@ async function loadActiveTrace(idx, skipDiag, tok) {
     const prev = slot.traces[slot.activeTraceIdx];
     if (prev && prev !== item && prev.driveId) releaseRows(prev);
     slot.activeTraceIdx = idx;
+    app.periode = null;
     app.rows = item.rows;
     app.meta = item.meta;
     app.analysis = KCM.analyzeTrace(item.rows, item.meta);
@@ -5440,7 +5603,9 @@ async function loadActiveTrace(idx, skipDiag, tok) {
     app.cursorIdx = Math.min(20, app.rows.length - 1);
     majContexte();
     if (!skipDiag) { refreshTubeSummary(slot); refreshActiveDiagnostics(); renderVirtualTree(); renderFleetUI(); }
+    renderOscSource();
     inspectPoint(app.cursorIdx);
+    drawAllCharts();
     return true;
 }
 
