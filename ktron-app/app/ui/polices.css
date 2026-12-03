@@ -1,0 +1,15 @@
+/* Polices (texte + mono assortie) et densités. Chaque police vise aussi [data-apercu-p=nom] pour l'échantillon
+   du panneau. Les familles doivent être chargées par la page (voir references/typo-densite.md). */
+:root[data-p=inter],[data-apercu-p=inter]{--police:Inter,system-ui,sans-serif}
+:root[data-p=dmsans],[data-apercu-p=dmsans]{--police:'DM Sans',system-ui,sans-serif;--police-titre:Manrope,'DM Sans',sans-serif}
+:root[data-p=plex],[data-apercu-p=plex]{--police:'IBM Plex Sans',system-ui,sans-serif;--mono:'IBM Plex Mono',ui-monospace,monospace}
+:root[data-p=atkinson],[data-apercu-p=atkinson]{--police:'Atkinson Hyperlegible',system-ui,sans-serif}
+:root[data-p=source],[data-apercu-p=source]{--police:'Source Sans 3',system-ui,sans-serif}
+:root[data-p=barlow],[data-apercu-p=barlow]{--police:Barlow,system-ui,sans-serif}
+:root[data-p=hanken],[data-apercu-p=hanken]{--police:'Hanken Grotesk',system-ui,sans-serif}
+:root[data-p=systeme],[data-apercu-p=systeme]{--police:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--mono:ui-monospace,Consolas,Menlo,monospace}
+/* Densités : « confort » = valeurs de jetons.css (pas de règle propre). Jamais de texte courant sous 13 px. */
+:root[data-d=compacte]{--corps:13px;--second:12px;--titre:16px;--cible:32px;--esp:8px}
+:root[data-d=tactile]{--corps:17px;--second:15px;--titre:21px;--cible:52px;--esp:14px}
+/* Règle croisée palette × densité : en plein soleil, cibles de 56 px sauf si l'utilisateur a choisi « compacte ». */
+:root[data-c=soleil]:not([data-d=compacte]){--cible:56px}

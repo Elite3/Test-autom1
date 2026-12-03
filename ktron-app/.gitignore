@@ -1,0 +1,3 @@
+tests/gas-tmp/
+tests/ui-tmp/
+tests/*-results.json
