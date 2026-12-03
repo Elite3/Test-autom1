@@ -1013,13 +1013,16 @@ function genererRapportAudit(modele, format, html) {
   } else throw new Error('Format de rapport inconnu : ' + format);
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
+  var suivi = '';
   try {
-    getSheet_().getSheetByName(SHEETS.AUDITS.name).appendRow([
-      Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'),
-      currentUser_(), id, String(format).toUpperCase(), url
-    ]);
-  } catch (e) { /* journal facultatif */ } finally { lock.releaseLock(); }
-  var suivi = noterSuiviMachine_(dossier, id, modele, format, url);
+    try {
+      getSheet_().getSheetByName(SHEETS.AUDITS.name).appendRow([
+        Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'),
+        currentUser_(), id, String(format).toUpperCase(), url
+      ]);
+    } catch (e) { /* journal facultatif */ }
+    suivi = noterSuiviMachine_(dossier, id, modele, format, url); // sous verrou : un seul fichier de suivi même si deux rapports partent ensemble
+  } finally { lock.releaseLock(); }
   return { url: url, name: nom, format: format, machine: id, suivi: suivi, dossier: dossier.getUrl() };
 }
 
