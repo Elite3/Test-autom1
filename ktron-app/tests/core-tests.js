@@ -1248,6 +1248,47 @@ test('Demandes de remplissage sans prise de poids : exclues des remplissages, co
     assert.equal(K.refillStats({ runSec: 0, refills: [[0, 10, -5.9, 20, 1], [0, 10, -5.9, 21, 1], [0, 10, -5.8, 22, 1]] }).departMedPct, null);
 });
 
+// ---------------------------------------------------------------- KGR_BuiltIn et comparaison
+const kgrTxt = (ip, extra) => ['KCM Modbus/TCP protocl', 'PLC_CHAN 9600 RTU 8 NO_PARITY 1STOPBIT MSBYTE_FIRST', 'REGMAX 0', 'NODENUM 0',
+    'MBTCP ' + ip + ' 255.255.255.0 192.168.0.1', 'HREG',
+    '40001 0 2 7 0 0 F:0 Massflow', '40003 0 2 7 0 0 F:0 Setpoint', '40005 0 2 7 0 0 F:0 NetWeight'].concat(extra || [], ['F:0 0 0']).join('\n');
+test('KGR : classé avant Trace malgré les noms de registres, analysé', () => {
+    assert.equal(K.classifyText('KGR_BuiltIn.txt', kgrTxt('192.168.0.80')), 'kgr');
+    assert.equal(K.classifyText('export.txt', kgrTxt('192.168.0.80')), 'kgr');
+    const k = K.parseKgr(kgrTxt('192.168.0.80'), 'KGR_BuiltIn.txt');
+    assert.ok(k);
+    assert.equal(k.mbtcp.ip, '192.168.0.80');
+    assert.equal(k.registres.length, 3);
+    assert.equal(K.parseKgr('bonjour\nrien', 'x.txt'), null);
+});
+test('KGR : différences de réglages et de registres', () => {
+    const a = K.parseKgr(kgrTxt('192.168.0.80'), 'a'), b = K.parseKgr(kgrTxt('192.168.0.81', ['40007 0 2 7 0 0 F:0 Totalizer']), 'b');
+    assert.equal(K.compareKgr(a, a).length, 0);
+    const d = K.compareKgr(a, b);
+    assert.ok(d.some(x => x.type === 'reglage' && /IP/i.test(x.libelle)), JSON.stringify(d));
+    assert.ok(d.some(x => x.type === 'registre'), JSON.stringify(d));
+});
+test('KGR parc : IP en double et table de registres atypique', () => {
+    const c = { E01: K.parseKgr(kgrTxt('10.0.0.1'), 'k'), E02: K.parseKgr(kgrTxt('10.0.0.1'), 'k'), E03: K.parseKgr(kgrTxt('10.0.0.3', ['40007 0 2 7 0 0 F:0 X']), 'k') };
+    const r = K.fleetKgrChecks(c);
+    assert.deepEqual(r.ipDoublons, [{ ip: '10.0.0.1', machines: ['E01', 'E02'] }]);
+    assert.deepEqual(r.atypiques, ['E03']);
+    assert.deepEqual(K.fleetKgrChecks({}).ipDoublons, []);
+});
+test('compareTubes : écarts au-delà du seuil, constats propres, sans données', () => {
+    const A = { tube: { health: 'ok', score: 10, gravPct: 95, depErrPct: 0.2, findings: [] } };
+    const B = { tube: { health: 'crit', score: 60, gravPct: 70, depErrPct: 0.3, findings: [{ sev: 'crit', det: 'D2', title: 'Bruit' }] } };
+    const r = K.compareTubes(A, B);
+    const l = (lib) => r.lignes.find(x => x.libelle === lib);
+    assert.equal(l('État').alerte, true);
+    assert.equal(l('Gravimétrique (% de la marche)').alerte, true);
+    assert.equal(l('Bilan masse (%)').alerte, false);
+    assert.deepEqual(r.seulB, ['D2']);
+    assert.equal(r.kgrA, false);
+    const vide = K.compareTubes({}, {});
+    assert.equal(vide.ecarts, 0);
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {

@@ -168,7 +168,8 @@ function favoriKcmSource(M, SN, CFG) {
             if ((m = t.match(/^(\d{8})\/?$/))) { date = m[1]; res.dates.push({ date: date, el: el }); continue; }
             if (/^Log\/?$/i.test(t)) { res.log = el; continue; }
             if (/^Trace\/?$/i.test(t)) { res.trace = el; continue; }
-            if ((m = t.match(/^History_\d{8}T\d{6}[A-Za-z0-9_\-]*\.txt$/i))) f = { type: 'history', nom: t, chemins: ['Log/' + t] };
+            if (/^KGR[A-Za-z0-9_\-]*\.txt$/i.test(t)) f = { type: 'kgr', nom: t, chemins: [t, 'Log/' + t, 'Config/' + t] };
+            else if ((m = t.match(/^History_\d{8}T\d{6}[A-Za-z0-9_\-]*\.txt$/i))) f = { type: 'history', nom: t, chemins: ['Log/' + t] };
             else if ((m = t.match(/^Trace_(\d{8})T(\d{6})_LWF\.txt$/i))) f = { type: 'trace', nom: t, date: m[1], chemins: ['Log/Trace/' + m[1] + '/' + m[2] + '_LWF', 'Log/Trace/' + m[1] + '/' + m[2] + '_LWF.txt', 'Log/Trace/' + t] };
             else if (date && (m = t.match(/^(\d{6})_LWF(\.txt)?$/i))) f = { type: 'trace', nom: 'Trace_' + date + 'T' + m[1] + '_LWF.txt', date: date, chemins: ['Log/Trace/' + date + '/' + t, 'Log/Trace/' + date + '/' + m[1] + '_LWF' + (m[2] ? '' : '.txt')] };
             if (!f) continue;
@@ -257,6 +258,7 @@ function favoriKcmSource(M, SN, CFG) {
         var debut = txt.slice(0, 600);
         if (/^\s*</.test(debut)) return false;
         if (f.type === 'trace') return /massflow|netweight|setpoint/i.test(debut);
+        if (f.type === 'kgr') return /HREG|MBTCP|PLC_CHAN|Modbus/i.test(debut);
         return /\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(txt);
     }
     async function telecharger(f) {
@@ -399,14 +401,17 @@ function favoriKcmSource(M, SN, CFG) {
             var l = L.fichiers.filter(function (f) { return f.type === ty; }).sort(function (a, b) { return cleDate(b).localeCompare(cleDate(a)); });
             if (l.length) recents[l[0].nom] = 1;
         });
-        L.fichiers.forEach(function (f) { f.ouvert = !!(f.actif || recents[f.nom]); });
+        // Configuration Modbus (KGR_BuiltIn) : reprise à CHAQUE collecte (petit fichier, mis à jour dans Drive s'il a changé).
+        // Absente de la liste : essayée quand même aux emplacements habituels, sans compter d'échec si elle n'existe pas.
+        if (!L.fichiers.some(function (f) { return f.type === 'kgr'; })) L.fichiers.push({ type: 'kgr', nom: 'KGR_BuiltIn.txt', texte: 'KGR_BuiltIn.txt', lien: '', attrs: [], optionnel: true, chemins: ['KGR_BuiltIn.txt', 'Log/KGR_BuiltIn.txt', 'Config/KGR_BuiltIn.txt'] });
+        L.fichiers.forEach(function (f) { f.ouvert = !!(f.actif || recents[f.nom] || f.type === 'kgr'); });
         var liste = L.fichiers.filter(function (f) { return !own(connus, f.nom) || f.ouvert || own(aRevoir, f.nom); });
-        var nNouveaux = L.fichiers.filter(function (f) { return !own(connus, f.nom); }).length;
+        var nNouveaux = L.fichiers.filter(function (f) { return f.type !== 'kgr' && !own(connus, f.nom); }).length;
         if (!nNouveaux && !confirm(L.fichiers.length + ' fichiers sur ce KCM, tous déjà récupérés.\n\nOK : reprendre seulement les ' + liste.length + ' fichiers en cours d\'écriture ou récemment modifiés.\nAnnuler : tout reprendre.')) liste = L.fichiers.slice();
         var ok = [], echecs = [];
         for (var i = 0; i < liste.length; i++) {
             dire('téléchargement ' + (i + 1) + ' sur ' + liste.length + ' : ' + liste[i].nom);
-            if (await telecharger(liste[i])) ok.push(liste[i]); else echecs.push(liste[i].nom);
+            if (await telecharger(liste[i])) ok.push(liste[i]); else if (!liste[i].optionnel) echecs.push(liste[i].nom);
         }
         if (!ok.length) { diagnostic('Aucun des ' + liste.length + ' fichiers n\'a pu être téléchargé depuis cette page.'); return; }
         var sn = (ok.filter(function (f) { return f.sn; })[0] || {}).sn || '';
@@ -528,7 +533,7 @@ function noterARevoir(cles, recus, ajoutSeul) {
 }
 const droitDriveKcm = () => GASBridge.isGasEnv() && droitEcriture();
 
-const NOM_FICHIER_KCM = /^(Trace_\d{8}T\d{6}_LWF|History_\d{8}T\d{6}[A-Za-z0-9_-]*)\.txt$/i;
+const NOM_FICHIER_KCM = /^(Trace_\d{8}T\d{6}_LWF|History_\d{8}T\d{6}[A-Za-z0-9_-]*|KGR[A-Za-z0-9_-]*)\.txt$/i;
 function recevoirMessageKcm(ev) {
     const d = ev.data;
     if (!d || typeof d !== 'object' || typeof d.type !== 'string' || d.type.indexOf('ktron-kcm-') !== 0) return;

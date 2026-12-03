@@ -55,7 +55,8 @@
       <a href="#captures" data-vue="screens" id="mtab-screens"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>Captures<span class="compte" id="badge-screen-count">0</span></a>
     </div>
     <div class="contexte"><small>Machine en cours</small><b id="ctx-machine">E01 · zone 1</b><small id="ctx-sn">N° de série inconnu</small><a id="ctx-kcm" href="#" target="_blank" rel="noopener noreferrer" onclick="return clicInterfaceKcm(event)">Ajouter l'adresse du KCM</a><button class="lien" id="ctx-collecte" type="button" onclick="collecterDepuisKcm()" hidden>Collecter les fichiers du KCM</button></div>
-    <div class="pied-lateral"><p class="etat-systeme attente" id="etat-systeme">Fichiers lus sur cet appareil, rien n'est enregistré</p></div>
+    <div class="pied-lateral"><button class="lien" type="button" id="btn-visite-menu" onclick="Visite.lancer()">Visite guidée (tutoriel)</button>
+      <p class="etat-systeme attente" id="etat-systeme">Fichiers lus sur cet appareil, rien n'est enregistré</p></div>
   </nav>
 
   <div class="corps-app">
@@ -71,7 +72,7 @@
         <button class="btn icone petit" type="button" data-gas-only hidden id="btn-gas-sync" onclick="GASBridge.syncFromDrive()" aria-label="Relire Google Drive" title="Relire Google Drive"><svg class="ico" aria-hidden="true"><use href="#i-relire"/></svg></button>
         <button class="btn icone petit" type="button" data-gas-only hidden onclick="openSettings()" aria-label="Connexion Google Drive" title="Connexion Google Drive"><svg class="ico" aria-hidden="true"><use href="#i-reglage"/></svg></button>
         <button class="btn icone petit" type="button" onclick="exportAuditReport()" aria-label="Rapport d'audit" title="Rapport d'audit"><svg class="ico" aria-hidden="true"><use href="#i-rapport"/></svg></button>
-        <button class="btn icone petit" type="button" id="btn-visite" onclick="Visite.lancer()" aria-label="Visite guidée" title="Visite guidée de l'app">?</button>
+        <button class="btn icone petit" type="button" id="btn-visite" onclick="Visite.lancer()" aria-label="Visite guidée (tutoriel)" title="Visite guidée (tutoriel)">?</button>
         <button class="btn icone petit" type="button" data-apparence="taille" aria-label="Taille d'affichage">Aa</button>
         <button class="btn icone petit" type="button" data-apparence="soleil" aria-label="Plein soleil" aria-pressed="false">☀</button>
         <button class="btn petit" type="button" data-apparence="panneau" aria-expanded="false" aria-label="Apparence"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg><span class="txt">Apparence</span></button>
@@ -101,12 +102,14 @@
         </div>
         <p class="bandeau cours" id="fleet-bandeau" role="status" hidden></p>
         <p class="bandeau res" id="fleet-collecte" role="status" hidden></p>
+        <p class="bandeau res" id="fleet-kgr" role="status" hidden></p>
 
         <section aria-labelledby="t-syno" class="voies">
           <div class="outils">
             <span class="titre-aide"><h2 id="t-syno">Synoptique</h2><button class="aide" type="button" data-aide="parc">?</button></span>
             <span class="attenue" id="fleet-loaded-badge">Aucune machine avec fichiers</span>
             <button class="btn petit" type="button" data-admin-only hidden onclick="initFolders()">Créer les 28 dossiers Drive</button>
+            <button class="btn petit" type="button" id="btn-comparer" onclick="ouvrirComparaison()">Comparer deux K-Tron</button>
             <button class="btn petit" type="button" onclick="document.getElementById('input-folder').click()">Importer un dossier</button>
             <button class="btn petit discret" type="button" onclick="downloadFolderTemplateZip()">Modèle d'arborescence (ZIP)</button>
             <button class="btn petit" type="button" id="btn-liens-kcm" onclick="ouvrirLiensKcm()">Interfaces web des KCM</button>
@@ -512,6 +515,24 @@
   </ol>
   <p class="attenue">Page du KCM ouverte à la main (sans passer par Collecter) : le favori télécharge un seul fichier <span class="mono">E05_KCM_….zip</span>, à importer avec <b>Importer des fichiers</b>. S'il ne trouve rien, il télécharge <span class="mono">kcm-diagnostic.txt</span> : envoyez-le pour adapter le favori.</p>
   <div class="rang"><button class="btn discret" type="button" onclick="copierFavoriKcm()">Copier le code du favori</button><span class="attenue">Recréez le favori après avoir ajouté des adresses et après chaque mise à jour de l'app : il les contient, avec la clé qui le relie à cette app.</span></div>
+</aside>
+
+<!-- Tiroir : comparaison de deux machines -->
+<aside class="tiroir large" id="compare-modal" aria-labelledby="t-compare" tabindex="-1" hidden>
+  <header><h2 id="t-compare" class="titre-aide">Comparer deux K-Tron<button class="aide" type="button" data-aide="comparer">?</button></h2><button class="btn discret" type="button" onclick="fermerTiroir('compare-modal')">Fermer</button></header>
+  <p class="attenue">Indicateurs de la dernière analyse et configuration Modbus (KGR_BuiltIn) côte à côte. Les écarts au-delà du seuil sont marqués en ambre.</p>
+  <div class="outils">
+    <label class="champ">Machine A <select id="cmp-a" onchange="rendreComparaison()"></select></label>
+    <label class="champ">Machine B <select id="cmp-b" onchange="rendreComparaison()"></select></label>
+    <label class="case"><input id="cmp-ecarts" type="checkbox" onchange="rendreComparaison()"> Écarts seulement</label>
+  </div>
+  <p class="resume" id="cmp-resume" role="status"></p>
+  <table class="tableau empilable">
+    <thead><tr><th scope="col">Indicateur</th><th scope="col" id="cmp-th-a">A</th><th scope="col" id="cmp-th-b">B</th><th scope="col">Écart</th></tr></thead>
+    <tbody id="cmp-tbody"></tbody>
+  </table>
+  <h3>Configuration Modbus (KGR_BuiltIn)</h3>
+  <div id="cmp-kgr"></div>
 </aside>
 
 <!-- Tiroir : visionneuse de capture -->

@@ -28,6 +28,7 @@ function fauxKcm(opts) {
   const fichiers = {
     '/Log/History_20261016T131045.txt': HIST_TXT,
     '/Log/History_20250124T192909.txt': HIST_TXT.split('\n').slice(0, 20).join('\n'),
+    '/Log/KGR_BuiltIn.txt': 'KCM Modbus/TCP protocl\nPLC_CHAN 9600 RTU 8 NO_PARITY 1STOPBIT MSBYTE_FIRST\nMBTCP 192.168.0.80 255.255.255.0 192.168.0.1\nHREG\n40001 0 2 7 0 0 F:0 Massflow\n',
     '/Log/Trace/20250318/071914_LWF': TRACE_TXT.replace(/2025-03-14/g, '2025-03-18'),
     '/Log/Trace/20261013/073056_LWF': TRACE_TXT.replace(/2025-03-14/g, '2026-10-13'),
     '/Log/Trace/20261117/101010_LWF': TRACE_TXT.replace(/2025-03-14/g, '2026-11-17'),
@@ -132,34 +133,37 @@ const attendre = async (page, f, ms) => { for (let i = 0; i < (ms || 15000) / 15
       check('Collecte : traces nommées comme un téléchargement manuel (Trace_AAAAMMJJTHHMMSS_LWF.txt)', JSON.stringify(noms) === JSON.stringify(['History_20250124T192909.txt', 'History_20261016T131045.txt', 'Trace_20250318T071914_LWF.txt', 'Trace_20261013T073056_LWF.txt', 'Trace_20261117T101010_LWF.txt']), noms);
       const reqs = srv.log.slice(avant);
       check('Collecte : dossier chargé au clic ouvert par le favori', reqs.some(r => /dir\.cgi\?path=Log\/Trace\/20261117/.test(r)), reqs);
-      check('Collecte : KGR_BuiltIn.txt ignoré', !reqs.some(r => /KGR/.test(r)), reqs);
+      check('Collecte : KGR_BuiltIn.txt récupéré', reqs.includes('/Log/KGR_BuiltIn.txt'), reqs);
+      await attendre(q, () => q.evaluate(() => app.fleet.E05.configs.length === 1 && !!app.fleet.E05.configs[0].parsed));
+      const cfg = await q.evaluate(() => { const c = app.fleet.E05.configs[0]; return c && c.parsed ? { n: c.parsed.registres.length, ip: c.parsed.mbtcp.ip, drive: !!c.driveId } : null; });
+      check('Collecte : configuration Modbus intégrée à E05', cfg && cfg.n === 1 && cfg.ip === '192.168.0.80', cfg);
       check('Collecte : aucune question posée (machine donnée par l\'app)', dlg.length === 0, dlg);
-      await attendre(q, () => Promise.resolve(C.logs.serverCalls.filter(c => c.fn === 'uploadFileToTube').length >= 5));
+      await attendre(q, () => Promise.resolve(C.logs.serverCalls.filter(c => c.fn === 'uploadFileToTube').length >= 6));
       const e05 = env.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'E05']);
       const vivants = () => { const all = []; const walk = id => env.drive.listChildren(id).forEach(r => { if (r.trashed) return; if (r.type === 'folder') walk(r.id); else all.push(r.name); }); walk(e05.id); return all.sort(); };
-      check('Collecte : 5 fichiers rangés dans le dossier Drive de E05', vivants().length === 5, vivants());
+      check('Collecte : 6 fichiers rangés dans le dossier Drive de E05 (dont Config/KGR_BuiltIn.txt)', vivants().length === 6 && vivants().includes('KGR_BuiltIn.txt'), vivants());
       const bandeau = await k.evaluate(() => [...document.querySelectorAll('div')].map(d => d.textContent).find(t => /^K-Tron Diag/.test(t)) || '');
-      check('Collecte : bilan Drive affiché dans la page du KCM', /Drive \(E05\) : 5 enregistré/.test(bandeau), bandeau);
+      check('Collecte : bilan Drive affiché dans la page du KCM', /Drive \(E05\) : 6 enregistré/.test(bandeau), bandeau);
 
       // Deuxième passage : seuls les fichiers en gras et les plus récents sont repris ; rien de nouveau dans Drive
       await attendre(k, () => k.evaluate(() => !window.__ktronCollecte));
       const avant2 = srv.log.length, appels2 = C.logs.serverCalls.length;
       await k.evaluate(decodeURIComponent(code2.slice('javascript:'.length)));
-      await attendre(q, () => Promise.resolve(C.logs.serverCalls.filter((c, i) => i >= appels2 && c.fn === 'uploadFileToTube').length >= 4));
+      await attendre(q, () => Promise.resolve(C.logs.serverCalls.filter((c, i) => i >= appels2 && c.fn === 'uploadFileToTube').length >= 5));
       const reqs2 = srv.log.slice(avant2).filter(r => /^\/Log\//.test(r)).sort();
-      check('2e passage : seulement les fichiers en cours d\'écriture et les plus récents', JSON.stringify(reqs2) === JSON.stringify(['/Log/History_20250124T192909.txt', '/Log/History_20261016T131045.txt', '/Log/Trace/20250318/071914_LWF', '/Log/Trace/20261117/101010_LWF']), reqs2);
+      check('2e passage : seulement les fichiers en cours d\'écriture et les plus récents', JSON.stringify(reqs2) === JSON.stringify(['/Log/History_20250124T192909.txt', '/Log/History_20261016T131045.txt', '/Log/KGR_BuiltIn.txt', '/Log/Trace/20250318/071914_LWF', '/Log/Trace/20261117/101010_LWF']), reqs2);
       const st2 = C.logs.serverCalls.slice(appels2).filter(c => c.fn === 'uploadFileToTube').map(c => c.status);
-      check('2e passage : doublons écartés par le serveur', st2.length === 4 && st2.every(x => x === 'duplicate'), st2);
-      check('2e passage : toujours 5 fichiers dans Drive', vivants().length === 5, vivants());
+      check('2e passage : doublons écartés par le serveur', st2.length === 5 && st2.every(x => x === 'duplicate'), st2);
+      check('2e passage : toujours 6 fichiers dans Drive', vivants().length === 6, vivants());
 
       // Troisième passage : le History en cours d'écriture a grossi -> remplacé sous le même nom
       srv.fichiers['/Log/History_20250124T192909.txt'] += '\n' + HIST_TXT.split('\n').slice(20, 40).join('\n');
       await attendre(k, () => k.evaluate(() => !window.__ktronCollecte));
       const appels3 = C.logs.serverCalls.length;
       await k.evaluate(decodeURIComponent(code2.slice('javascript:'.length)));
-      await attendre(q, () => Promise.resolve(C.logs.serverCalls.filter((c, i) => i >= appels3 && c.fn === 'uploadFileToTube').length >= 4));
+      await attendre(q, () => Promise.resolve(C.logs.serverCalls.filter((c, i) => i >= appels3 && c.fn === 'uploadFileToTube').length >= 5));
       const st3 = C.logs.serverCalls.slice(appels3).filter(c => c.fn === 'uploadFileToTube').map(c => c.status).sort();
-      check('3e passage : fichier qui a grossi mis à jour, sans copie', st3.join() === 'duplicate,duplicate,duplicate,updated' && vivants().length === 5, { st3, vivants: vivants() });
+      check('3e passage : fichier qui a grossi mis à jour, sans copie', st3.join() === 'duplicate,duplicate,duplicate,duplicate,updated' && vivants().length === 6, { st3, vivants: vivants() });
 
       // Quatrième passage : le History et la trace ne sont plus en gras (terminés) ; le History a encore grossi
       // entre-temps : repris une dernière fois (liste « à revoir » de l'app), puis plus jamais
@@ -169,7 +173,7 @@ const attendre = async (page, f, ms) => { for (let i = 0; i < (ms || 15000) / 15
       await k.reload(); await k.waitForLoadState('load');
       let avantN = srv.log.length, appelsN = C.logs.serverCalls.length;
       await k.evaluate(decodeURIComponent(code2.slice('javascript:'.length)));
-      await attendre(q, () => Promise.resolve(C.logs.serverCalls.filter((c, i) => i >= appelsN && c.fn === 'uploadFileToTube').length >= 4));
+      await attendre(q, () => Promise.resolve(C.logs.serverCalls.filter((c, i) => i >= appelsN && c.fn === 'uploadFileToTube').length >= 5));
       const reqs4 = srv.log.slice(avantN).filter(r => /^\/Log\//.test(r)).sort();
       const st4 = C.logs.serverCalls.slice(appelsN).filter(c => c.fn === 'uploadFileToTube').map(c => c.status).sort();
       check('4e passage : fichiers terminés depuis la collecte précédente repris (fin d\'écriture récupérée)', reqs4.includes('/Log/History_20250124T192909.txt') && reqs4.includes('/Log/Trace/20250318/071914_LWF') && st4.includes('updated'), { reqs4, st4 });
@@ -178,10 +182,10 @@ const attendre = async (page, f, ms) => { for (let i = 0; i < (ms || 15000) / 15
       await attendre(k, () => k.evaluate(() => !window.__ktronCollecte));
       avantN = srv.log.length; appelsN = C.logs.serverCalls.length;
       await k.evaluate(decodeURIComponent(code2.slice('javascript:'.length)));
-      await attendre(q, () => Promise.resolve(C.logs.serverCalls.filter((c, i) => i >= appelsN && c.fn === 'uploadFileToTube').length >= 2));
+      await attendre(q, () => Promise.resolve(C.logs.serverCalls.filter((c, i) => i >= appelsN && c.fn === 'uploadFileToTube').length >= 3));
       const reqs5 = srv.log.slice(avantN).filter(r => /^\/Log\//.test(r)).sort();
-      check('5e passage : plus que les fichiers les plus récents', JSON.stringify(reqs5) === JSON.stringify(['/Log/History_20261016T131045.txt', '/Log/Trace/20261117/101010_LWF']), reqs5);
-      check('Drive : toujours 5 fichiers après 5 collectes', vivants().length === 5, vivants());
+      check('5e passage : plus que les fichiers les plus récents', JSON.stringify(reqs5) === JSON.stringify(['/Log/History_20261016T131045.txt', '/Log/KGR_BuiltIn.txt', '/Log/Trace/20261117/101010_LWF']), reqs5);
+      check('Drive : toujours 6 fichiers après 5 collectes', vivants().length === 6, vivants());
 
       // « Collecter » à nouveau pour une machine dont la page est déjà ouverte : pas de rechargement, onglet remis devant
       let popups = 0; const surPop = () => popups++; q.on('popup', surPop);
@@ -292,7 +296,7 @@ const attendre = async (page, f, ms) => { for (let i = 0; i < (ms || 15000) / 15
       await I.page.setInputFiles('#input-files', [zp]);
       await attendre(I.page, () => I.page.evaluate(() => app.fleet.E05.traces.length + app.fleet.E05.histories.length === 5 || !document.getElementById('upload-modal').hidden));
       const zinfo = await I.page.evaluate(() => ({ pend: (app.pending || []).map(c => c.tube + '/' + c.name), n: app.fleet.E05.traces.length + app.fleet.E05.histories.length }));
-      check('ZIP importé : 5 fichiers reconnus et rangés dans E05 (dossier E05/ du ZIP)', zinfo.n === 5 || (zinfo.pend.length === 5 && zinfo.pend.every(x => x.startsWith('E05/'))), zinfo);
+      check('ZIP importé : 6 fichiers reconnus (dont KGR_BuiltIn) et rangés dans E05 (dossier E05/ du ZIP)', zinfo.n === 5 || (zinfo.pend.length === 6 && zinfo.pend.every(x => x.startsWith('E05/'))), zinfo);
       errors.push(...I.logs.pageerror);
       await I.context.close();
 

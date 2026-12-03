@@ -414,6 +414,7 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 #ctx-kcm,#ctx-collecte{font-size:var(--second);color:var(--prim);overflow-wrap:anywhere}
 #ctx-collecte{background:none;border:0;padding:0;text-align:left;cursor:pointer;text-decoration:underline;font:inherit;font-size:var(--second)}
 #ctx-collecte[hidden]{display:none}
+#btn-visite-menu{background:none;border:0;padding:0 0 6px;text-align:left;cursor:pointer;text-decoration:underline;font:inherit;font-size:var(--second);color:var(--prim)}
 #kcm-tbody input{width:100%;min-width:0}
 #kcm-tbody tr.actif td{background:var(--select)}
 #kcm-favori{cursor:grab}

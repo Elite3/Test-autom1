@@ -124,6 +124,18 @@ function check(name, cond, detail) {
         const r4 = env2.call('uploadFileToTube', ['E09', M, b64(l3), { kind: 'history' }]);
         const liveM = env2.drive.listChildren(e09.id).filter(r => /^History_20260202/.test(r.name) && !r.trashed).map(r => r.name);
         check('Server: every prefix version (name and name__2) replaced by the grown file', copie.status === 'renamed' && items.length === 1 && r4.status === 'updated' && (r4.replacedIds || []).length === 2 && liveM.join() === M, { copie: copie.status, r4, liveM });
+        // Configuration Modbus (KGR_BuiltIn) : sous-dossier Config, contenu différent -> remplace l'ancien, identique -> doublon
+        const K1 = 'KCM Modbus/TCP protocl\nMBTCP 10.0.0.1 255.255.255.0 10.0.0.254\nHREG\n40001 0 2 7 0 0 F:0 Massflow\n';
+        const k1 = env2.call('uploadFileToTube', ['E09', 'KGR_BuiltIn.txt', b64(K1), { kind: 'kgr' }]);
+        const k1b = env2.call('uploadFileToTube', ['E09', 'KGR_BuiltIn.txt', b64(K1), { kind: 'kgr' }]);
+        const k2 = env2.call('uploadFileToTube', ['E09', 'KGR_BuiltIn.txt', b64(K1.replace('10.0.0.1 ', '10.0.0.2 ')), { kind: 'kgr' }]);
+        const cfgDir = env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'E09', 'Config']);
+        const liveK = cfgDir ? env2.drive.listChildren(cfgDir.id).filter(r => !r.trashed).map(r => r.name) : [];
+        const idx = env2.call('getFleetIndexFromDrive');
+        const cfgIdx = (idx.E09.configs || []).map(f => f.name);
+        check('Server: KGR_BuiltIn stored in Config, identical = duplicate, changed = replaced (one file), indexed as configs',
+            k1.status === 'created' && k1b.status === 'duplicate' && k2.status === 'updated' && (k2.replacedIds || []).length === 1 && liveK.join() === 'KGR_BuiltIn.txt' && cfgIdx.join() === 'KGR_BuiltIn.txt' && !(idx.E09.others || []).some(f => /KGR/.test(f.name)),
+            { k1: k1.status, k1b: k1b.status, k2, liveK, cfgIdx });
       }
       await S1.context.close(); await S2.context.close();
     }

@@ -340,6 +340,7 @@ function classifyName_(name) {
   if (IMAGE_EXT.test(name)) return 'screens';
   if (!TEXT_EXT.test(name)) return null;
   var base = name.toLowerCase();
+  if (/^kgr/.test(base)) return 'configs';
   if (/hist|alarm|event/.test(base)) return 'histories';
   if (/trace|_lwf/.test(base)) return 'traces';
   return 'others';
@@ -351,6 +352,7 @@ function kindOfFolder_(name) {
   if (/^traces?$/.test(n)) return 'traces';
   if (/^histor(y|ies|ique|iques)$/.test(n)) return 'histories';
   if (/^(screens?|captures?)$/.test(n)) return 'screens';
+  if (/^configs?$/.test(n)) return 'configs';
   return null;
 }
 
@@ -381,7 +383,7 @@ function getFleetIndexFromDrive() {
   var out = {};
   var known = {};
   allTubeIds_().forEach(function (id) {
-    var bucket = { traces: [], histories: [], screens: [], others: [] };
+    var bucket = { traces: [], histories: [], screens: [], configs: [], others: [] };
     var folder = map[id];
     if (folder) {
       scanFolder_(folder.getId(), '', 0, bucket, null);
@@ -466,7 +468,7 @@ function sanitizeFileName_(name) {
 /** Sous-dossier de rangement (Traces/Histories/Screens) ; vide = à plat. */
 function getSubFolder_(tubeFolder, sub) {
   if (!sub) return tubeFolder;
-  var allowed = { Traces: 1, Histories: 1, Screens: 1 };
+  var allowed = { Traces: 1, Histories: 1, Screens: 1, Config: 1 };
   if (!allowed[sub]) return tubeFolder;
   var it = tubeFolder.getFoldersByName(sub);
   return it.hasNext() ? it.next() : tubeFolder.createFolder(sub);
@@ -536,6 +538,8 @@ function uploadFileToTube(tubeId, fileName, payload, meta) {
   var sub = meta.subFolder || '';
   var expected = meta.kind === 'trace' ? 'traces' : meta.kind === 'history' ? 'histories' : null;
   if (expected && classifyName_(name) !== expected) sub = expected === 'traces' ? 'Traces' : 'Histories';
+  var estConfig = meta.kind === 'kgr' || classifyName_(name) === 'configs';
+  if (estConfig && !meta.subFolder) sub = 'Config';
 
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -554,6 +558,19 @@ function uploadFileToTube(tubeId, fileName, payload, meta) {
         if (meta.sn) saveSn_(meta.sn, tube);
         return { status: 'duplicate', id: f.id, name: f.name, url: 'https://drive.google.com/file/d/' + f.id + '/view', tube: tube };
       }
+    }
+    // Configuration Modbus (KGR_BuiltIn) : une seule version par machine. Un contenu différent
+    // REMPLACE l'ancien (nouveau fichier créé d'abord, anciens mis à la corbeille ensuite).
+    if (estConfig) {
+      var dossierCfg = null;
+      if (family.length) { try { var pc = DriveApp.getFileById(family[0].id).getParents(); if (pc.hasNext()) dossierCfg = pc.next(); } catch (e) { dossierCfg = null; } }
+      var nfc = (dossierCfg || getSubFolder_(tubeFolder, sub)).createFile(blob);
+      var remplC = [];
+      family.forEach(function (o) { try { DriveApp.getFileById(o.id).setTrashed(true); remplC.push(o.id); } catch (e) { /* conservé */ } });
+      if (meta.sn) saveSn_(meta.sn, tube);
+      var resC = { status: remplC.length ? 'updated' : 'created', id: nfc.getId(), name: name, url: nfc.getUrl(), tube: tube, size: size, updated: nfc.getLastUpdated().getTime() };
+      if (remplC.length) { resC.replacedId = remplC[0]; resC.replacedIds = remplC; }
+      return resC;
     }
     // Versions successives d'un fichier en cours d'écriture (History, Trace collectée pendant l'enregistrement) :
     //  - le nouveau contenu est le DÉBUT d'une version plus grande déjà présente -> doublon, rien n'est écrit ;

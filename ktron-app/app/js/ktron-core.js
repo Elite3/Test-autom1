@@ -208,11 +208,69 @@
     }
 
     // ------------------------------------------------------------------
+    // Configuration Modbus du KCM (fichier KGR_BuiltIn.txt de la carte SD)
+    // ------------------------------------------------------------------
+    function estKgr(head) { return /KCM\s+Modbus/i.test(head) || (/^\s*HREG\s*$/m.test(head) && /^\s*(MBTCP|PLC_CHAN|REGMAX|NODENUM)\b/m.test(head)); }
+    /**
+     * Lit un KGR_BuiltIn : protocole, liaison série (PLC_CHAN), Modbus/TCP (IP, masque, passerelle), nœud, table des registres
+     * (adresse, nombre de mots, décimales, nom). Retourne null si ce n'est pas un KGR.
+     */
+    function parseKgr(text, name) {
+        const t = String(text || '');
+        if (!estKgr(t.slice(0, 4000))) return null;
+        const K = { nom: name || '', protocole: '', serie: '', mbtcp: { ip: '', masque: '', passerelle: '' }, regmax: null, noeud: null, registres: [], doublons: [], lignes: 0 };
+        let section = '';
+        for (const brut of t.split(/\r?\n/)) {
+            const l = brut.trim();
+            if (!l) continue;
+            K.lignes++;
+            const m = l.split(/\s+/);
+            if (/modbus/i.test(l) && !K.protocole && !/^\d/.test(l)) K.protocole = l;
+            else if (m[0] === 'PLC_CHAN') K.serie = m.slice(1).join(' ');
+            else if (m[0] === 'MBTCP') K.mbtcp = { ip: m[1] || '', masque: m[2] || '', passerelle: m[3] || '' };
+            else if (m[0] === 'REGMAX') K.regmax = Number(m[1]);
+            else if (m[0] === 'NODENUM') K.noeud = Number(m[1]);
+            else if (/^(HREG|IREG|COIL|DISC)/.test(m[0]) && m.length === 1) section = m[0];
+            else if (/^\d{5}$/.test(m[0]) && m.length >= 8) {
+                K.registres.push({ adr: Number(m[0]), mots: Number(m[2]), dec: Number(m[3]), nom: m.slice(7).join(' ') || m[m.length - 1], zone: section || 'HREG' });
+            }
+        }
+        const vus = {};
+        K.registres.forEach(r => { if (vus[r.nom]) K.doublons.push(r.nom); vus[r.nom] = 1; });
+        K.doublons = [...new Set(K.doublons)];
+        return K;
+    }
+    /** Différences entre deux KGR : réglages de communication et registres (ajoutés, retirés, déplacés, format changé). */
+    function compareKgr(a, b) {
+        const D = [];
+        if (!a || !b) return D;
+        const champ = (lib, va, vb) => { if (String(va) !== String(vb)) D.push({ type: 'reglage', libelle: lib, a: va, b: vb }); };
+        champ('Liaison série (PLC_CHAN)', a.serie, b.serie);
+        champ('Adresse IP Modbus/TCP', a.mbtcp.ip, b.mbtcp.ip);
+        champ('Masque réseau', a.mbtcp.masque, b.mbtcp.masque);
+        champ('Passerelle', a.mbtcp.passerelle, b.mbtcp.passerelle);
+        champ('N° de nœud (NODENUM)', a.noeud, b.noeud);
+        champ('REGMAX', a.regmax, b.regmax);
+        const parAdr = (K) => new Map(K.registres.map(r => [r.zone + r.adr, r]));
+        const A = parAdr(a), B = parAdr(b);
+        const fmt = (r) => `${r.nom} (${r.mots} mot${r.mots > 1 ? 's' : ''}${r.dec ? ', ' + r.dec + ' déc.' : ''})`;
+        A.forEach((r, k) => {
+            const q = B.get(k);
+            if (!q) D.push({ type: 'registre', libelle: `Registre ${r.adr}`, a: fmt(r), b: '(absent)' });
+            else if (q.nom !== r.nom || String(q.mots) !== String(r.mots) || String(q.dec) !== String(r.dec)) D.push({ type: 'registre', libelle: `Registre ${r.adr}`, a: fmt(r), b: fmt(q) });
+        });
+        B.forEach((q, k) => { if (!A.has(k)) D.push({ type: 'registre', libelle: `Registre ${q.adr}`, a: '(absent)', b: fmt(q) }); });
+        return D;
+    }
+
+    // ------------------------------------------------------------------
     // Classification de fichier
     // ------------------------------------------------------------------
     function classifyText(filename, text) {
         const fn = String(filename || '').toLowerCase();
         const head = String(text || '').slice(0, 2000);
+        // Configuration Modbus du KCM (KGR_BuiltIn) : contient aussi des noms de registres (Massflow…), à tester en premier
+        if (estKgr(head) || (/^kgr/i.test(fn.split(/[\\/]/).pop()) && /^\s*4\d{4}\s/m.test(head))) return 'kgr';
         if (/massflow|netweight|drivecommand|avefeedfactor/i.test(head.split(/\r?\n/)[0] || '')) return 'trace';
         if (/^\s*HW\s*:/i.test(head) || /\t(?:CommandStatus|StartedBy|StoppedBy|TareWeight|PENDING ALARM|NEW ALARM|RESET PENDING ALARM)\t/.test(head) || /KCM-III START UP/i.test(head)) return 'history';
         if (/^history/i.test(fn.split(/[\\/]/).pop()) || /hist/.test(fn)) return 'history';
@@ -2071,6 +2129,78 @@
         };
     }
 
+    /**
+     * Comparaison de deux K-Tron (synthèses machine + configuration KGR) : une ligne par grandeur, écart et alerte
+     * quand l'écart dépasse le seuil propre à la grandeur (abs : en unité, rel : en % de la plus grande des deux valeurs).
+     */
+    const COMPARAISON = [
+        ['Santé', 'Score de priorité', t => t.score, { abs: 10 }, 0],
+        ['Dosage', 'Temps de marche (h)', t => t.runH, null, 1],
+        ['Dosage', 'Gravimétrique (% de la marche)', t => t.gravPct, { abs: 5 }, 1],
+        ['Dosage', 'Bilan masse (%)', t => t.depErrPct, { abs: 1 }, 2],
+        ['Dosage', 'Précision 2σ (%)', t => t.prec2s, { abs: 1 }, 2],
+        ['Dosage', 'DriveCommand moyen (%)', t => t.avgDrv, { abs: 10 }, 1],
+        ['Dosage', 'DriveCommand P95 (%)', t => t.drvP95, { abs: 10 }, 1],
+        ['Dosage', 'AveFeedFactor moyen (kg/h)', t => t.ffMean, { rel: 5 }, 1],
+        ['Dosage', 'Micro-arrêts', t => t.microStops, { abs: 5 }, 0],
+        ['Dosage', 'Chute FF max au redémarrage (%)', t => t.ffDropMaxPct, { abs: 3 }, 1],
+        ['Balance', 'R² min (frottement)', t => t.r2Min, { abs: 0.01 }, 4],
+        ['Balance', 'Bruit à l\'arrêt σ max (g)', t => t.noiseMaxG, { abs: 3 }, 1],
+        ['Balance', 'Dérive à l\'arrêt max (g/min)', t => t.driftMaxGmin, { abs: 10 }, 1],
+        ['Balance', 'Pics PertValue > 200 %', t => t.pert200, { abs: 5 }, 0],
+        ['Balance', 'Résidu après vidange (kg)', t => t.zero && t.zero.last, { abs: 0.2 }, 3],
+        ['Remplissages', 'Remplissages par heure', t => t.refill && t.refill.perH, { rel: 30 }, 1],
+        ['Remplissages', 'Durée médiane (s)', t => t.refill && t.refill.durMed, { rel: 30 }, 0],
+        ['Remplissages', 'Départ médian (% du plein)', t => t.refill && t.refill.departMedPct, { abs: 10 }, 0],
+        ['History', 'InitialFeedFact (kg/h)', t => t.hist && t.hist.iffLast, { rel: 5 }, 1],
+        ['History', 'Tare (kg)', t => t.hist && t.hist.tareLast, { abs: 0.3 }, 3],
+        ['History', 'CalibCorrLimit dernière calibration (%)', t => t.hist && t.hist.calibCorrLast, { abs: 2 }, 1],
+        ['History', 'Alarmes 53 OVERRANGE', t => t.hist && t.hist.a53, { abs: 3 }, 0],
+        ['History', 'Alarmes 54 UNDERRANGE', t => t.hist && t.hist.a54, { abs: 3 }, 0],
+        ['History', 'Alarmes 52 FF TOLERANCE', t => t.hist && t.hist.a52, { abs: 3 }, 0],
+        ['History', 'Coupures secteur en marche (49)', t => t.hist && t.hist.a49, { abs: 2 }, 0],
+        ['CatchTest', 'Dernier CatchTest (%)', t => t.catchTest && t.catchTest.errPct, { abs: 0.5 }, 2]
+    ];
+    function compareTubes(A, B) {
+        const ta = (A && A.tube) || {}, tb = (B && B.tube) || {};
+        const val = (f, t) => { try { const v = f(t); return Number.isFinite(v) ? v : null; } catch (e) { return null; } };
+        const lignes = COMPARAISON.map(([groupe, libelle, f, seuil, dec]) => {
+            const a = val(f, ta), b = val(f, tb);
+            const ecart = a != null && b != null ? b - a : null;
+            let alerte = false;
+            if (ecart != null && seuil) {
+                if (seuil.abs != null) alerte = Math.abs(ecart) > seuil.abs;
+                else if (seuil.rel != null) { const ref = Math.max(Math.abs(a), Math.abs(b)); alerte = ref > 0 && Math.abs(ecart) / ref * 100 > seuil.rel; }
+            }
+            return { groupe, libelle, a, b, ecart, dec, alerte, seuil: seuil ? (seuil.abs != null ? '± ' + seuil.abs : '± ' + seuil.rel + ' %') : '' };
+        });
+        const sev = { crit: 0, warn: 1, ok: 2, none: 3 };
+        lignes.unshift({ groupe: 'Santé', libelle: 'État', a: ta.health || 'none', b: tb.health || 'none', texte: true, alerte: (ta.health || 'none') !== (tb.health || 'none') && sev[ta.health] < 2 !== sev[tb.health] < 2 });
+        // Constats présents d'un côté seulement (par détecteur)
+        const dets = (t) => new Set((t.findings || []).filter(f => f.sev === 'crit' || f.sev === 'warn').map(f => f.det));
+        const da = dets(ta), db = dets(tb);
+        const seulA = [...da].filter(d => !db.has(d)), seulB = [...db].filter(d => !da.has(d));
+        const kgr = compareKgr(A && A.kgr, B && B.kgr);
+        return { lignes, ecarts: lignes.filter(l => l.alerte).length, seulA, seulB, kgr, kgrA: !!(A && A.kgr), kgrB: !!(B && B.kgr) };
+    }
+
+    /**
+     * Contrôles KGR à l'échelle du parc : adresse IP Modbus/TCP utilisée par plusieurs machines,
+     * table de registres différente de celle de la majorité. cfgs = { E01: parsedKgr, ... }.
+     */
+    function fleetKgrChecks(cfgs) {
+        const ids = Object.keys(cfgs || {}).filter(id => cfgs[id] && cfgs[id].registres);
+        const parIp = {};
+        ids.forEach(id => { const ip = cfgs[id].mbtcp && cfgs[id].mbtcp.ip; if (ip && ip !== '0.0.0.0') (parIp[ip] = parIp[ip] || []).push(id); });
+        const ipDoublons = Object.keys(parIp).filter(ip => parIp[ip].length > 1).map(ip => ({ ip, machines: parIp[ip].sort() }));
+        const sig = (k) => k.registres.map(r => r.zone + r.adr + ':' + r.nom).join('|');
+        const compte = {};
+        ids.forEach(id => { const g = sig(cfgs[id]); compte[g] = (compte[g] || 0) + 1; });
+        const maj = Object.keys(compte).sort((a, b) => compte[b] - compte[a])[0];
+        const atypiques = ids.length >= 3 && compte[maj] > ids.length / 2 ? ids.filter(id => sig(cfgs[id]) !== maj).sort() : [];
+        return { n: ids.length, ipDoublons, atypiques };
+    }
+
     /** Comparaison inter-machines de l'écart AveFeedFactor / InitialFeedFact (z-score robuste). */
     function fleetFeedFactorOutliers(tubeSummaries) {
         const devs = [];
@@ -2109,7 +2239,7 @@
     const KCM = {
         ANALYSIS_VERSION, TH, TUBE_NUMBERS, MACHINE_IDS, MDU_STATUS, ALARM_NAMES,
         isValidTubeNum, zoneOf, extractMachineIdFromPath, decodeBytes, parseTs, fmtTs, fmtDuration, normMdu,
-        classifyText, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
+        classifyText, parseKgr, compareKgr, compareTubes, fleetKgrChecks, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
         analyzeHistory, alarmOcc, buildFindings, priorityScore, healthOf, summarizeTube,
         fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, zeroChecks, evolution, catchSummary, tubeExtras, fileDateKey, sortFilesNewestFirst,
         encTs, decTs, refillStats, precisionStats, drvCentile, pertStats, ffTendance, fleetCrossDisturbances, actionPlan
