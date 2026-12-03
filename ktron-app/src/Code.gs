@@ -361,12 +361,14 @@ function scanFolder_(folderId, prefix, depth, bucket, folderKind) {
   ch.files.forEach(function (f) {
     var kind = classifyName_(f.name);
     if (!kind) return;
+    if (folderKind === 'configsHist') { if (kind !== 'configs') return; kind = 'configsHist'; }
     if (kind === 'others' && folderKind && folderKind !== 'screens') kind = folderKind;
     bucket[kind].push({ id: f.id, name: f.name, path: prefix + f.name, size: f.size, updated: f.updated, mimeType: f.mimeType });
   });
   if (depth >= APP.MAX_SCAN_DEPTH) return;
   ch.folders.forEach(function (d) {
-    scanFolder_(d.id, prefix + d.name + '/', depth + 1, bucket, kindOfFolder_(d.name) || folderKind);
+    var k = folderKind === 'configs' && /^historique$/i.test(String(d.name).trim()) ? 'configsHist' : (kindOfFolder_(d.name) || folderKind);
+    scanFolder_(d.id, prefix + d.name + '/', depth + 1, bucket, k);
   });
 }
 
@@ -383,7 +385,7 @@ function getFleetIndexFromDrive() {
   var out = {};
   var known = {};
   allTubeIds_().forEach(function (id) {
-    var bucket = { traces: [], histories: [], screens: [], configs: [], others: [] };
+    var bucket = { traces: [], histories: [], screens: [], configs: [], configsHist: [], others: [] };
     var folder = map[id];
     if (folder) {
       scanFolder_(folder.getId(), '', 0, bucket, null);
@@ -564,12 +566,27 @@ function uploadFileToTube(tubeId, fileName, payload, meta) {
     if (estConfig) {
       var dossierCfg = null;
       if (family.length) { try { var pc = DriveApp.getFileById(family[0].id).getParents(); if (pc.hasNext()) dossierCfg = pc.next(); } catch (e) { dossierCfg = null; } }
-      var nfc = (dossierCfg || getSubFolder_(tubeFolder, sub)).createFile(blob);
-      var remplC = [];
-      family.forEach(function (o) { try { DriveApp.getFileById(o.id).setTrashed(true); remplC.push(o.id); } catch (e) { /* conservé */ } });
+      var dossierNeuf = dossierCfg || getSubFolder_(tubeFolder, sub);
+      var nfc = dossierNeuf.createFile(blob);
+      // Les versions précédentes sont ARCHIVÉES (Config/Historique/KGR_BuiltIn_vAAAAMMJJ-HHMMSS.txt), pas supprimées
+      var remplC = [], archives = [];
+      var stampC = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd-HHmmss');
+      var histo = null;
+      family.forEach(function (o, k) {
+        try {
+          if (!histo) { var ih = dossierNeuf.getFoldersByName('Historique'); histo = ih.hasNext() ? ih.next() : dossierNeuf.createFolder('Historique'); }
+          var fo = DriveApp.getFileById(o.id);
+          var nomA = base + '_v' + stampC + (k ? '-' + (k + 1) : '') + ext;
+          fo.setName(nomA); fo.moveTo(histo);
+          remplC.push(o.id); archives.push({ id: o.id, name: nomA });
+        } catch (e) {
+          try { DriveApp.getFileById(o.id).setTrashed(true); remplC.push(o.id); } catch (e2) { /* conservé */ }
+        }
+      });
       if (meta.sn) saveSn_(meta.sn, tube);
       var resC = { status: remplC.length ? 'updated' : 'created', id: nfc.getId(), name: name, url: nfc.getUrl(), tube: tube, size: size, updated: nfc.getLastUpdated().getTime() };
-      if (remplC.length) { resC.replacedId = remplC[0]; resC.replacedIds = remplC; }
+      if (remplC.length) { resC.replacedId = remplC[0]; resC.replacedIds = remplC; resC.archives = archives; }
+      journaliserConfig_(tube, meta.kgrDiff, archives.length ? archives[0] : null);
       return resC;
     }
     // Versions successives d'un fichier en cours d'écriture (History, Trace collectée pendant l'enregistrement) :
@@ -632,6 +649,20 @@ function uploadFileToTube(tubeId, fileName, payload, meta) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/** Journal des changements de configuration Modbus (onglet « Configurations KCM »). */
+function journaliserConfig_(tube, diff, archive) {
+  if (!Array.isArray(diff) || !diff.length) return;
+  try {
+    var det = diff.slice(0, 60).map(function (d) {
+      return String(d && d.libelle || '').slice(0, 80) + ' : ' + String(d && d.a != null ? d.a : '-').slice(0, 80) + ' -> ' + String(d && d.b != null ? d.b : '-').slice(0, 80);
+    }).join('\n') + (diff.length > 60 ? '\n(+' + (diff.length - 60) + ')' : '');
+    getSheet_().getSheetByName(SHEETS.CONFIGS.name).appendRow([
+      Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'),
+      currentUser_(), tube, diff.length, "'" + det, archive ? 'https://drive.google.com/file/d/' + archive.id + '/view' : ''
+    ]);
+  } catch (e) { /* journal facultatif : le fichier est déjà enregistré */ }
 }
 
 // ---------------------------------------------------------------------
@@ -718,6 +749,7 @@ var SHEETS = {
   FILES: { name: 'Fichiers', textCols: [1, 2, 3], head: ['FileId', 'Machine', 'Nom', 'Type', 'Version', 'MAJ', 'Début', 'Fin', 'Points', '% GRAV', 'Bilan masse %', 'R² min', 'Vis moy. %', 'Arrêts', 'Pics PERT>200', 'JSON'] },
   TUBES: { name: 'Machines', textCols: [1, 2, 7], head: ['Machine', 'Signature', 'Version', 'MAJ', 'Santé', 'Score priorité', 'SN', '% GRAV', 'Bilan masse %', 'R² min', 'CalibCorr %', 'Alarmes 53', 'Alarmes 54', 'Dérive tare kg/30j', 'Constats', 'JSON'] },
   AUDITS: { name: 'Audits', head: ['Date', 'Utilisateur', 'Machine active', 'Machines analysées', 'Fichier JSON'] },
+  CONFIGS: { name: 'Configurations KCM', textCols: [3], head: ['Date', 'Utilisateur', 'Machine', 'Différences', 'Détail', 'Ancienne version'] },
   CATCH: { name: 'CatchTests', textCols: [2], head: ['Date', 'Machine', 'Masse étalon (kg)', 'Totalisateur KCM (kg)', 'Écart (%)', 'Durée (min)', 'Note', 'Utilisateur', 'Horodatage (ms)'] }
 };
 
@@ -879,6 +911,152 @@ function saveAuditReportToDrive(reportJsonString) {
     lock.releaseLock();
   }
   return { url: file.getUrl(), name: name };
+}
+
+// ---------------------------------------------------------------------
+// Rapport d'audit d'une machine : PDF, Google Doc ou Google Sheet dans _Audits/<machine>
+// (modèle neutre construit par l'app : sections de paragraphes, tableaux et listes)
+// ---------------------------------------------------------------------
+var RAPPORT_TONS_ = { crit: '#FEE4E2', warn: '#FEF0C7' };
+function dossierAudit_(machine) {
+  var root = getRootFolder_();
+  var it = root.getFoldersByName(APP.AUDIT_FOLDER);
+  var audits = it.hasNext() ? it.next() : root.createFolder(APP.AUDIT_FOLDER);
+  var it2 = audits.getFoldersByName(machine);
+  return it2.hasNext() ? it2.next() : audits.createFolder(machine);
+}
+function texteRapport_(v) { return String(v == null ? '' : v).slice(0, 5000); }
+function verifierModeleRapport_(m) {
+  if (!m || typeof m !== 'object' || !Array.isArray(m.sections)) throw new Error('Rapport invalide.');
+  var id = assertTube_(m.machine);
+  if (m.sections.length > 30) throw new Error('Rapport trop long.');
+  return id;
+}
+function nomRapport_(m, id) {
+  var stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmm');
+  return 'Audit_KTron_' + id + '_' + stamp;
+}
+
+/**
+ * @param {Object} modele  rapportAudit() de l'app
+ * @param {string} format  'pdf' | 'doc' | 'sheet'
+ * @param {string} html    rendu HTML (format pdf uniquement)
+ * @return {{url, name, format, machine}}
+ */
+function genererRapportAudit(modele, format, html) {
+  var id = verifierModeleRapport_(modele);
+  var dossier = dossierAudit_(id);
+  var nom = nomRapport_(modele, id);
+  try { var qui = currentUser_(); if (qui) modele.auteur = qui; } catch (e) { /* anonyme */ }
+  var url, fichier;
+  if (format === 'pdf') {
+    if (typeof html !== 'string' || !html || html.length > 3000000) throw new Error('Contenu du rapport manquant.');
+    var pdf = Utilities.newBlob(html, 'text/html', nom + '.html').getAs('application/pdf').setName(nom + '.pdf');
+    fichier = dossier.createFile(pdf);
+    url = fichier.getUrl(); nom += '.pdf';
+  } else if (format === 'doc') {
+    var doc;
+    try { doc = DocumentApp.create(nom); }
+    catch (e) { throw new Error('Création du Google Doc refusée : ajoutez l\'autorisation Google Docs (fichier appsscript.json, scope documents) puis redéployez. Détail : ' + e.message); }
+    remplirDocRapport_(doc, modele);
+    doc.saveAndClose();
+    fichier = DriveApp.getFileById(doc.getId()); fichier.moveTo(dossier);
+    url = doc.getUrl();
+  } else if (format === 'sheet') {
+    var ss = SpreadsheetApp.create(nom);
+    remplirSheetRapport_(ss, modele);
+    fichier = DriveApp.getFileById(ss.getId()); fichier.moveTo(dossier);
+    url = ss.getUrl();
+  } else throw new Error('Format de rapport inconnu : ' + format);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    getSheet_().getSheetByName(SHEETS.AUDITS.name).appendRow([
+      Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'),
+      currentUser_(), id, String(format).toUpperCase(), url
+    ]);
+  } catch (e) { /* journal facultatif */ } finally { lock.releaseLock(); }
+  return { url: url, name: nom, format: format, machine: id };
+}
+
+function remplirDocRapport_(doc, m) {
+  var body = doc.getBody();
+  body.setMarginTop(42).setMarginBottom(42).setMarginLeft(48).setMarginRight(48);
+  var t = body.getParagraphs()[0];
+  t.setText(texteRapport_(m.titre)).setHeading(DocumentApp.ParagraphHeading.TITLE);
+  body.appendParagraph(texteRapport_(m.sousTitre + ' - édité le ' + m.date + ' à ' + m.heure + (m.auteur ? ' par ' + m.auteur : ''))).setHeading(DocumentApp.ParagraphHeading.SUBTITLE);
+  m.sections.forEach(function (s) {
+    body.appendParagraph(texteRapport_(s.titre)).setHeading(DocumentApp.ParagraphHeading.HEADING2);
+    (s.blocs || []).forEach(function (b) {
+      if (b.t === 'p') { var p = body.appendParagraph(texteRapport_(b.texte)); if (b.petit) p.editAsText().setFontSize(9); }
+      else if (b.t === 'etat') {
+        var lib = '[' + texteRapport_(b.libelle) + '] ';
+        var q = body.appendParagraph(lib + texteRapport_(b.texte));
+        q.editAsText().setBold(0, lib.length - 1, true);
+        if (RAPPORT_TONS_[b.code]) q.editAsText().setBackgroundColor(0, lib.length - 2, RAPPORT_TONS_[b.code]);
+      } else if (b.t === 'liste') {
+        (b.items || []).forEach(function (it) { body.appendListItem(texteRapport_(it)).setGlyphType(b.ordonnee ? DocumentApp.GlyphType.NUMBER : DocumentApp.GlyphType.BULLET); });
+      } else if (b.t === 'kv' || b.t === 'table') {
+        var lignes = b.t === 'kv' ? b.lignes : [b.entetes].concat(b.lignes);
+        if (!lignes.length) return;
+        var tab = body.appendTable(lignes.map(function (l) { return l.map(texteRapport_); }));
+        tab.setBorderColor('#D0D5DD');
+        for (var r = 0; r < tab.getNumRows(); r++) {
+          var row = tab.getRow(r);
+          var ton = b.t === 'table' && r > 0 && b.tons ? RAPPORT_TONS_[b.tons[r - 1]] : null;
+          for (var c = 0; c < row.getNumCells(); c++) {
+            var cell = row.getCell(c);
+            cell.editAsText().setFontSize(9);
+            if ((b.t === 'table' && r === 0) || (b.t === 'kv' && c === 0)) { cell.editAsText().setBold(true); if (b.t === 'table') cell.setBackgroundColor('#F2F4F7'); }
+            if (ton) cell.setBackgroundColor(ton);
+          }
+        }
+      }
+    });
+  });
+}
+
+function remplirSheetRapport_(ss, m) {
+  var sh = ss.getSheets()[0];
+  sh.setName('Rapport ' + m.machine);
+  var L = 5, rows = [], fmt = [];
+  var push = function (vals, style) {
+    var r = [];
+    for (var i = 0; i < L; i++) { var v = i < vals.length ? texteRapport_(vals[i]) : ''; r.push(/^[=+@]/.test(v) ? "'" + v : v); }
+    rows.push(r); fmt.push(style || null);
+  };
+  push([m.titre], 'titre');
+  push([m.sousTitre + ' - édité le ' + m.date + ' à ' + m.heure + (m.auteur ? ' par ' + m.auteur : '')], 'note');
+  m.sections.forEach(function (s) {
+    push([]);
+    push([s.titre], 'section');
+    (s.blocs || []).forEach(function (b) {
+      if (b.t === 'p' || b.t === 'etat') push([b.t === 'etat' ? b.libelle + ' : ' + b.texte : b.texte], b.t === 'etat' && RAPPORT_TONS_[b.code] ? 'ton:' + b.code : (b.petit ? 'note' : null));
+      else if (b.t === 'liste') (b.items || []).forEach(function (it, i) { push([(b.ordonnee ? (i + 1) + '. ' : '• ') + it]); });
+      else if (b.t === 'kv') b.lignes.forEach(function (l) { push(l, 'cle'); });
+      else if (b.t === 'table') {
+        push(b.entetes, 'entete');
+        b.lignes.forEach(function (l, i) { push(l, b.tons && RAPPORT_TONS_[b.tons[i]] ? 'ton:' + b.tons[i] : null); });
+      }
+    });
+  });
+  var range = sh.getRange(1, 1, rows.length, L);
+  range.setNumberFormat('@');
+  range.setValues(rows);
+  range.setWrap(true).setVerticalAlignment('top');
+  for (var r = 0; r < fmt.length; r++) {
+    var f = fmt[r];
+    if (!f) continue;
+    var ligne = sh.getRange(r + 1, 1, 1, L);
+    if (f === 'titre') ligne.setFontWeight('bold').setFontSize(16);
+    else if (f === 'section') ligne.setFontWeight('bold').setFontSize(12).setBackground('#101828').setFontColor('#FFFFFF');
+    else if (f === 'entete') ligne.setFontWeight('bold').setBackground('#F2F4F7');
+    else if (f === 'note') ligne.setFontColor('#475467');
+    else if (f === 'cle') sh.getRange(r + 1, 1).setFontWeight('bold');
+    else if (f.indexOf('ton:') === 0) ligne.setBackground(RAPPORT_TONS_[f.slice(4)]);
+  }
+  sh.setColumnWidth(1, 200); sh.setColumnWidth(2, 260); sh.setColumnWidth(3, 300); sh.setColumnWidth(4, 130); sh.setColumnWidth(5, 130);
+  sh.setFrozenRows(2);
 }
 
 // ---------------------------------------------------------------------

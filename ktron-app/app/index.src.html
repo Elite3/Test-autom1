@@ -71,7 +71,7 @@
         <button class="btn prim petit" type="button" id="btn-importer" onclick="promptImport()"><svg class="ico" aria-hidden="true"><use href="#i-depot"/></svg><span class="txt">Importer des fichiers</span></button>
         <button class="btn icone petit" type="button" data-gas-only hidden id="btn-gas-sync" onclick="GASBridge.syncFromDrive()" aria-label="Relire Google Drive" title="Relire Google Drive"><svg class="ico" aria-hidden="true"><use href="#i-relire"/></svg></button>
         <button class="btn icone petit" type="button" data-gas-only hidden onclick="openSettings()" aria-label="Connexion Google Drive" title="Connexion Google Drive"><svg class="ico" aria-hidden="true"><use href="#i-reglage"/></svg></button>
-        <button class="btn icone petit" type="button" onclick="exportAuditReport()" aria-label="Rapport d'audit" title="Rapport d'audit"><svg class="ico" aria-hidden="true"><use href="#i-rapport"/></svg></button>
+        <button class="btn icone petit" type="button" onclick="ouvrirRapport()" aria-label="Rapport d'audit" title="Rapport d'audit"><svg class="ico" aria-hidden="true"><use href="#i-rapport"/></svg></button>
         <button class="btn icone petit" type="button" id="btn-visite" onclick="Visite.lancer()" aria-label="Visite guidée (tutoriel)" title="Visite guidée (tutoriel)">?</button>
         <button class="btn icone petit" type="button" data-apparence="taille" aria-label="Taille d'affichage">Aa</button>
         <button class="btn icone petit" type="button" data-apparence="soleil" aria-label="Plein soleil" aria-pressed="false">☀</button>
@@ -515,6 +515,30 @@
   </ol>
   <p class="attenue">Page du KCM ouverte à la main (sans passer par Collecter) : le favori télécharge un seul fichier <span class="mono">E05_KCM_….zip</span>, à importer avec <b>Importer des fichiers</b>. S'il ne trouve rien, il télécharge <span class="mono">kcm-diagnostic.txt</span> : envoyez-le pour adapter le favori.</p>
   <div class="rang"><button class="btn discret" type="button" onclick="copierFavoriKcm()">Copier le code du favori</button><span class="attenue">Recréez le favori après avoir ajouté des adresses et après chaque mise à jour de l'app : il les contient, avec la clé qui le relie à cette app.</span></div>
+</aside>
+
+<!-- Tiroir : configuration Modbus et historique -->
+<aside class="tiroir large" id="config-modal" aria-labelledby="t-config" tabindex="-1" hidden>
+  <header><h2 id="t-config" class="titre-aide">Configuration Modbus</h2><button class="btn discret" type="button" onclick="fermerTiroir('config-modal')">Fermer</button></header>
+  <p class="attenue">Fichier KGR_BuiltIn du KCM, repris à chaque collecte. Une modification est annoncée, l'ancienne version est archivée (Drive : dossier Config/Historique) et le détail est journalisé dans la Google Sheet, onglet « Configurations KCM ».</p>
+  <div id="config-corps"></div>
+</aside>
+
+<!-- Tiroir : rapport d'audit -->
+<aside class="tiroir" id="rapport-modal" aria-labelledby="t-rapport" tabindex="-1" hidden>
+  <header><h2 id="t-rapport" class="titre-aide">Rapport d'audit<button class="aide" type="button" data-aide="rapport">?</button></h2><button class="btn discret" type="button" onclick="fermerTiroir('rapport-modal')">Fermer</button></header>
+  <p class="attenue">Synthèse, constats, plan d'action, fiche de vie, indicateurs comparés au parc, CatchTests et configuration Modbus de la machine.</p>
+  <label class="champ">Machine <select id="rapport-machine"></select></label>
+  <fieldset class="choix-format"><legend>Format</legend>
+    <label class="case"><input type="radio" name="rapport-format" value="html" checked> Rapport interactif (HTML) : navigation par section et visite guidée, s'ouvre sans connexion</label>
+    <label class="case"><input type="radio" name="rapport-format" value="pdf"> PDF <span class="attenue" id="rapport-pdf-note"></span></label>
+    <label class="case" data-rapport-gas><input type="radio" name="rapport-format" value="doc"> Google Doc (modifiable)</label>
+    <label class="case" data-rapport-gas><input type="radio" name="rapport-format" value="sheet"> Google Sheet</label>
+    <label class="case"><input type="radio" name="rapport-format" value="json"> Données brutes (JSON)</label>
+  </fieldset>
+  <p class="attenue" id="rapport-dest"></p>
+  <div class="rang"><button class="btn prim" type="button" id="btn-rapport" onclick="genererRapports()">Générer</button></div>
+  <ul class="liste-resultats" id="rapport-resultats"></ul>
 </aside>
 
 <!-- Tiroir : comparaison de deux machines -->

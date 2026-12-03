@@ -433,7 +433,10 @@ function favoriKcmSource(M, SN, CFG) {
                         dire('Drive (' + machine + ') : ' + (b.erreur ? 'enregistrement impossible (' + b.erreur + ')' : (b.envoyes || 0) + ' enregistré(s), ' + (b.maj || 0) + ' mis à jour, ' + (b.doublons || 0) + ' déjà présent(s), ' + b.echecs + ' échec(s)') + '.\nPar sécurité, les fichiers sont aussi dans ' + nz + ' (Téléchargements) : à importer dans K-Tron Diag, ou relancez la collecte plus tard.' + bilanEchecs);
                         return;
                     }
-                    dire('Drive (' + machine + ') : ' + (b.envoyes || 0) + ' enregistré(s), ' + (b.maj || 0) + ' mis à jour, ' + (b.doublons || 0) + ' déjà présent(s). Vous pouvez fermer cet onglet.' + bilanEchecs);
+                    var cfgs = Array.isArray(b.configs) ? b.configs : [], cfgTxt = '';
+                    cfgs.forEach(function (c) { cfgTxt += '\nConfiguration Modbus (KGR_BuiltIn) ' + (c.nouvelle ? 'enregistrée pour la première fois.' : 'MODIFIÉE : ' + c.n + ' différence(s) (' + (c.libelles || []).join(', ') + (c.n > (c.libelles || []).length ? '…' : '') + '). Ancienne version archivée, détail dans K-Tron Diag.'); });
+                    dire('Drive (' + machine + ') : ' + (b.envoyes || 0) + ' enregistré(s), ' + (b.maj || 0) + ' mis à jour, ' + (b.doublons || 0) + ' déjà présent(s). Vous pouvez fermer cet onglet.' + cfgTxt + bilanEchecs);
+                    if (cfgs.some(function (c) { return c.n > 0; })) alert('Configuration Modbus de ' + machine + ' modifiée depuis la dernière collecte :\n' + cfgs.filter(function (c) { return c.n > 0; }).map(function (c) { return c.n + ' différence(s) : ' + (c.libelles || []).join(', '); }).join('\n'));
                 };
                 var rep = await envoyerApp(lien, machine, ok);
                 if (rep.drive) {

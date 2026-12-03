@@ -1229,6 +1229,22 @@ test('Remplissages (revue) : sans colonne NetWeight, pas de « sans prise » ni 
     near(K.refillStats({ runSec: 0, refills: [[0, 10, -0.01, 20, 1], [0, 10, -0.01, 20, 1], [0, 10, -0.01, 20, 1]] }).departMedPct, 0, 1e-9);
 });
 
+test('REFIL qui clignote pendant le remplissage (1 s sur 2) : un seul remplissage', () => {
+    const L = [HDR];
+    let t = T0, nw = 10;
+    const run = (n) => { for (let k = 0; k < n; k++) { L.push(row(t, { nw })); t += 1000; nw -= 0.01; } };
+    run(120);
+    for (let c = 0; c < 3; c++) {
+        for (let k = 0; k < 20; k++) { L.push(row(t, { nw, REFIL: k % 2 === 0 ? 1 : 0, GRAV: 0, mdu: '0247' })); t += 1000; nw += 0.25; }
+        run(300);
+    }
+    const { a } = analyze(L);
+    const ok = a.refills.filter(r => !r.sansPrise);
+    assert.equal(a.summary.refils, 3, JSON.stringify(a.refills.map(r => r.durSec)));
+    assert.equal(ok.length, 3);
+    assert.ok(ok.every(r => r.durSec >= 17 && r.durSec <= 21), JSON.stringify(ok.map(r => r.durSec)));
+});
+
 test('Demandes de remplissage sans prise de poids : exclues des remplissages, constat R4', () => {
     const L = [HDR];
     let t = T0, nw = 10;

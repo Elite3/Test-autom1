@@ -3,7 +3,7 @@
 
     // Version de l'algorithme : toute modification des calculs DOIT l'incrémenter
     // (invalide les synthèses mises en cache dans la Google Sheet).
-    const ANALYSIS_VERSION = 16;
+    const ANALYSIS_VERSION = 17;
 
     // ------------------------------------------------------------------
     // Seuils (spec §4) - centralisés pour réglage terrain
@@ -55,6 +55,7 @@
         // ---- Remplissages et process (recommandations Coperion / K-Tron ; seuils indicatifs, à ajuster au site)
         REFILLS_MAX: 120,         // remplissages détaillés gardés par trace (synthèses envoyées au navigateur au démarrage)
         REFILL_PRISE_MIN_KG: 0.02, // remplissage terminé sans prise de poids supérieure : demande sans effet
+        REFILL_FUSION_SEC: 5,     // impulsions REFIL séparées de moins de 5 s : un seul remplissage (sortie qui clignote pendant le cycle)
         REFILL_DUR_WARN: 20,      // durée médiane d'un remplissage (s) : Coperion vise environ 6 à 10 s
         REFILL_DUR_CRIT: 40,
         REFILL_PER_H_MAX: 15,     // remplissages par heure de marche (règle de dimensionnement Brabender)
@@ -651,7 +652,31 @@
         return { masque, marches: marches.length };
     }
 
+    /**
+     * Certains KCM font clignoter REFIL pendant le remplissage (environ 1 s allumé, 1 s éteint) :
+     * les creux de moins de REFILL_FUSION_SEC entre deux impulsions sont comblés, sans traverser
+     * une coupure d'enregistrement. Les lignes modifiées sont des copies : la trace brute reste intacte.
+     */
+    function lisserRefil(rows) {
+        let out = null, dernier = -1;
+        const gapMs = (TH.GAP_SEC || 10) * 1000;
+        for (let i = 0; i < rows.length; i++) {
+            if (rows[i].REFIL !== 1) continue;
+            if (dernier >= 0 && i - dernier > 1 && rows[i].ts - rows[dernier].ts <= TH.REFILL_FUSION_SEC * 1000) {
+                let coupe = false;
+                for (let k = dernier + 1; k <= i; k++) if (rows[k].ts - rows[k - 1].ts > gapMs) { coupe = true; break; }
+                if (!coupe) {
+                    if (!out) out = rows.slice();
+                    for (let k = dernier + 1; k < i; k++) out[k] = Object.assign({}, rows[k], { REFIL: 1 });
+                }
+            }
+            dernier = i;
+        }
+        return out || rows;
+    }
+
     function analyzeTrace(rows, meta) {
+        if (rows && rows.length > 2) rows = lisserRefil(rows);
         const S = emptySummary();
         const res = { summary: S, segments: [], events: [], stopWindows: [], restarts: [], gaps: [], refs: {} };
         if (!rows || rows.length < 2) return res;
@@ -2201,6 +2226,267 @@
         return { n: ids.length, ipDoublons, atypiques };
     }
 
+    // ------------------------------------------------------------------
+    // Rapport d'audit d'une machine : modèle neutre (sections, paragraphes, tableaux, listes),
+    // rendu ensuite en HTML (impression / PDF), Google Doc ou Google Sheet par le même contenu.
+    // ------------------------------------------------------------------
+    const ETAT_RAPPORT = { crit: 'Critique', warn: 'À surveiller', ok: 'Conforme', none: 'Non analysée' };
+    const PRIO_RAPPORT = { crit: 'Prioritaire', warn: 'À surveiller', info: 'Information', ok: 'Conforme' };
+    function nombreFr(v, d) {
+        if (v == null || !Number.isFinite(v)) return '-';
+        const neg = v < 0, f = Math.abs(v).toFixed(d || 0).split('.');
+        return (neg ? '-' : '') + f[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (f[1] ? ',' + f[1] : '');
+    }
+    /**
+     * @param t   synthèse machine (summarizeTube)
+     * @param ctx { parc: [synthèses], kgr: parseKgr|null, kgrParc: fleetKgrChecks|null, fichiers: {traces:[], histories:[]},
+     *              catchTests: [{date, refKg, kcmKg, errPct, ...}], auteur, genereLe (ms), lienKcm }
+     */
+    function rapportAudit(t, ctx) {
+        ctx = ctx || {};
+        t = t || { tube: ctx.tube || '?', health: 'none', findings: [], plan: [] };
+        const id = t.tube, z = zoneOf(id);
+        const date = new Date(Number.isFinite(ctx.genereLe) ? ctx.genereLe : Date.now());
+        const jour = date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate());
+        const heure = pad2(date.getHours()) + ':' + pad2(date.getMinutes());
+        const sections = [];
+        const H = t.hist, R = t.refill;
+        const periode = Number.isFinite(t.tStart) && Number.isFinite(t.tEnd) ? `${fmtTs(t.tStart).slice(0, 16)} au ${fmtTs(t.tEnd).slice(0, 16)}` : '-';
+        const findings = (t.findings || []).filter(f => f.sev !== 'ok');
+        const nCrit = findings.filter(f => f.sev === 'crit').length, nWarn = findings.filter(f => f.sev === 'warn').length;
+
+        // 1. Synthèse
+        const verdict = t.health === 'none' ? 'Aucune donnée analysée pour cette machine : importez ou collectez ses fichiers Trace et History, puis lancez l\'analyse.'
+            : t.health === 'ok' ? 'Aucun défaut significatif détecté sur la période analysée.'
+            : `${nb(nCrit, 'constat prioritaire', 'constats prioritaires', 'aucun constat prioritaire')} et ${nb(nWarn, 'point à surveiller', 'points à surveiller', 'aucun point à surveiller')}. Le plan d'action ci-dessous les classe par priorité.`;
+        sections.push({ titre: 'Synthèse', blocs: [
+            { t: 'etat', code: t.health || 'none', libelle: ETAT_RAPPORT[t.health] || ETAT_RAPPORT.none, texte: verdict },
+            { t: 'kv', lignes: [
+                ['Machine', `${id} (zone ${z || '-'})`],
+                ['N° de série KCM', t.sn && t.sn !== '-' ? t.sn : 'inconnu'],
+                ['Logiciel / appareil', [t.sw, t.dev].filter(x => x && x !== '-').join(' / ') || '-'],
+                ['Période analysée', periode],
+                ['Temps de marche', `${nombreFr(t.runH, 1)} h`],
+                ['Score de priorité', `${nombreFr(t.score, 0)} / 100 (plus il est élevé, plus l'intervention est urgente)`],
+                ['Fichiers analysés', `${nb(t.traceFiles || 0, 'trace')} (${nombreFr(t.pts || 0, 0)} points), ${nb(H ? (ctx.fichiers && ctx.fichiers.histories ? ctx.fichiers.histories.length : 1) : 0, 'History', 'History')}`]
+            ] }
+        ] });
+
+        // 2. Constats
+        sections.push({ titre: 'Constats', blocs: findings.length
+            ? [{ t: 'table', entetes: ['Priorité', 'Code', 'Constat'], tons: findings.map(f => f.sev), lignes: findings.map(f => [PRIO_RAPPORT[f.sev] || f.sev, f.det, f.title + (f.metro ? ' (métrologie)' : '')]) }]
+            : [{ t: 'p', texte: t.health === 'none' ? 'Pas de constat : machine non analysée.' : 'Aucun constat : fonctionnement conforme sur la période analysée.' }] });
+
+        // 3. Plan d'action
+        const plan = t.plan || [];
+        sections.push({ titre: 'Plan d\'action', blocs: plan.length
+            ? [{ t: 'liste', ordonnee: true, items: plan.map(a => `${PRIO_RAPPORT[a.sev] || a.sev} : ${a.action} (${(a.dets || []).join(', ')})`) }]
+            : [{ t: 'p', texte: 'Aucune action requise.' }] });
+
+        // 3 bis. Fiche de vie (chronologie de l'équipement)
+        const vie = (ctx.vie || []).filter(v => Number.isFinite(v.ts)).sort((a, b) => b.ts - a.ts);
+        sections.push({ titre: 'Fiche de vie', blocs: vie.length
+            ? [{ t: 'p', texte: `${nb(vie.length, 'événement')} du ${fmtTs(vie[vie.length - 1].ts).slice(0, 10)} au ${fmtTs(vie[0].ts).slice(0, 10)}${vie.length > 150 ? ' (150 plus récents affichés)' : ''}.` },
+               { t: 'table', entetes: ['Date', 'Type', 'Détail'], tons: vie.slice(0, 150).map(v => v.ton || ''), lignes: vie.slice(0, 150).map(v => [fmtTs(v.ts).slice(0, 16), v.type, v.texte]) }]
+            : [{ t: 'p', texte: 'Pas d\'historique disponible (fichiers History non chargés).' }] });
+
+        // 4. Indicateurs, comparés à la médiane du parc
+        const parc = (ctx.parc || []).filter(x => x && x.tube !== id && x.health !== 'none');
+        const val = (f, x) => { try { const v = f(x); return Number.isFinite(v) ? v : null; } catch (e) { return null; } };
+        const lignes = [], tons = [];
+        COMPARAISON.forEach(([groupe, libelle, f, seuil, dec]) => {
+            const v = val(f, t);
+            const autres = parc.map(x => val(f, x)).filter(x => x != null);
+            const med = autres.length >= 3 ? median(autres) : null;
+            if (v == null && med == null) return;
+            let alerte = false;
+            if (v != null && med != null && seuil) {
+                const e = v - med;
+                if (seuil.abs != null) alerte = Math.abs(e) > seuil.abs;
+                else { const ref = Math.max(Math.abs(v), Math.abs(med)); alerte = ref > 0 && Math.abs(e) / ref * 100 > seuil.rel; }
+            }
+            lignes.push([groupe, libelle, nombreFr(v, dec), med == null ? '-' : nombreFr(med, dec), alerte ? 'Écart au parc' : '']);
+            tons.push(alerte ? 'warn' : '');
+        });
+        sections.push({ titre: 'Indicateurs', blocs: lignes.length
+            ? [{ t: 'p', texte: parc.length >= 3 ? `Médiane calculée sur ${nb(parc.length, 'autre machine analysée', 'autres machines analysées')} du parc. « Écart au parc » : différence supérieure au seuil de comparaison.` : 'Moins de trois autres machines analysées : pas de médiane du parc.' },
+               { t: 'table', entetes: ['Rubrique', 'Indicateur', id, 'Médiane parc', 'Remarque'], lignes, tons }]
+            : [{ t: 'p', texte: 'Aucun indicateur disponible.' }] });
+
+        // 5. Balance, remplissages, History
+        const det = [];
+        if (R) det.push(['Remplissages', `${nombreFr(R.n, 0)} sur la période, ${nombreFr(R.perH, 1)} par heure, durée médiane ${nombreFr(R.durMed, 0)} s, départ médian ${nombreFr(R.departMedPct, 0)} % du plein`]);
+        if (t.zero) det.push(['Résidu après vidange', `${nombreFr(t.zero.last, 3)} kg (${nb(t.zero.n, 'vidange')}, ${nb(t.zero.jumps, 'saut')})`]);
+        if (t.evol && t.evol.files > 1) det.push(['Évolution entre fichiers', `σ à l'arrêt ${nombreFr(t.evol.sigmaDebut, 1)} → ${nombreFr(t.evol.sigmaFin, 1)} g sur ${nombreFr(t.evol.spanDays, 0)} j`]);
+        if (t.ffTendance) det.push(['Tendance FeedFactor', `${nombreFr(t.ffTendance.pct, 1)} % sur ${nombreFr(t.ffTendance.jours, 0)} j (DriveCommand ${nombreFr(t.ffTendance.drvPct, 1)} %)`]);
+        if (H) {
+            det.push(['Calibrations (History)', `${nb(H.calibs, 'calibration')}${H.calibFails ? `, dont ${nb(H.calibFails, 'échec')}` : ''}${H.lastCalibTs ? `, dernière le ${fmtTs(H.lastCalibTs).slice(0, 10)}` : ''}`]);
+            det.push(['Tare', `${nombreFr(H.tareLast, 3)} kg${Number.isFinite(H.tareDriftKg30d) ? `, dérive ${nombreFr(H.tareDriftKg30d, 3)} kg / 30 j` : ''}${H.tareJumps ? `, ${nb(H.tareJumps, 'saut')}` : ''}`]);
+            det.push(['Alarmes', `53 OVERRANGE : ${H.a53 || 0}, 54 UNDERRANGE : ${H.a54 || 0}, 52 FF TOLERANCE : ${H.a52 || 0}, 61 : ${H.a61 || 0}, 16 : ${H.a16 || 0}`]);
+            det.push(['Coupures et redémarrages', `${nb(H.a49 || 0, 'coupure secteur', 'coupures secteur', 'aucune coupure secteur')}, ${nb(H.boots || 0, 'démarrage')}`]);
+        }
+        if (det.length) sections.push({ titre: 'Balance, remplissages et History', blocs: [{ t: 'kv', lignes: det }] });
+
+        // 6. CatchTests
+        const cts = (ctx.catchTests || []).slice(-10).reverse();
+        sections.push({ titre: 'CatchTests (pesée de contrôle)', blocs: cts.length
+            ? [{ t: 'table', entetes: ['Date', 'Masse pesée (kg)', 'Totalisateur KCM (kg)', 'Erreur (%)', 'Verdict'], tons: cts.map(c => { const r = catchTest(c.refKg, c.kcmKg); return r ? r.verdict : ''; }),
+                lignes: cts.map(c => { const r = catchTest(c.refKg, c.kcmKg); return [String(c.date || '-').slice(0, 16), nombreFr(c.refKg, 3), nombreFr(c.kcmKg, 3), r ? nombreFr(r.errPct, 2) : '-', r ? ({ ok: 'Conforme', warn: 'À surveiller', crit: 'Hors tolérance' })[r.verdict] : '-']; }) }]
+            : [{ t: 'p', texte: 'Aucun CatchTest enregistré pour cette machine.' }] });
+
+        // 7. Configuration Modbus
+        const K = ctx.kgr;
+        if (K) {
+            const kp = ctx.kgrParc || { ipDoublons: [], atypiques: [] };
+            const dbl = (kp.ipDoublons || []).filter(d => d.machines.includes(id));
+            const rem = dbl.map(d => `Adresse IP ${d.ip} aussi déclarée sur ${d.machines.filter(m => m !== id).join(', ')}.`)
+                .concat((kp.atypiques || []).includes(id) ? ['Table de registres différente de celle de la majorité du parc.'] : []);
+            sections.push({ titre: 'Configuration Modbus (KGR_BuiltIn)', blocs: [
+                { t: 'kv', lignes: [
+                    ['Adresse IP / masque / passerelle', K.mbtcp ? `${K.mbtcp.ip} / ${K.mbtcp.masque} / ${K.mbtcp.passerelle}` : '-'],
+                    ['Liaison série (PLC_CHAN)', K.serie || '-'],
+                    ['N° de nœud / REGMAX', `${K.noeud == null ? '-' : K.noeud} / ${K.regmax == null ? '-' : K.regmax}`],
+                    ['Registres déclarés', nombreFr(K.registres.length, 0)]
+                ] },
+                rem.length ? { t: 'etat', code: 'warn', libelle: 'À vérifier', texte: rem.join(' ') } : { t: 'p', texte: 'Pas d\'incohérence avec le reste du parc.' }
+            ] });
+        } else sections.push({ titre: 'Configuration Modbus (KGR_BuiltIn)', blocs: [{ t: 'p', texte: 'Fichier KGR_BuiltIn non disponible : il est récupéré à chaque collecte depuis le KCM.' }] });
+
+        // 8. Fichiers et méthode
+        const F = ctx.fichiers || {};
+        const fl = [];
+        if ((F.traces || []).length) fl.push(`Traces : ${F.traces.slice(0, 30).join(', ')}${F.traces.length > 30 ? ` (+${F.traces.length - 30})` : ''}`);
+        if ((F.histories || []).length) fl.push(`History : ${F.histories.slice(0, 30).join(', ')}${F.histories.length > 30 ? ` (+${F.histories.length - 30})` : ''}`);
+        if (t.dupTraces) fl.push(`${nb(t.dupTraces, 'trace en double ignorée', 'traces en double ignorées')}.`);
+        sections.push({ titre: 'Fichiers et méthode', blocs: [
+            fl.length ? { t: 'liste', items: fl } : { t: 'p', texte: 'Aucun fichier.' },
+            { t: 'p', petit: true, texte: `Analyse automatique K-Tron Diag (version d'analyse ${ANALYSIS_VERSION}) à partir des exports du KCM-III. Seules les périodes de production sont prises en compte pour les indicateurs de dosage. Les seuils sont indicatifs (recommandations constructeur) et à adapter au site ; un constat de métrologie doit être confirmé par un CatchTest.` }
+        ] });
+
+        const AIDES = {
+            'Synthèse': 'État global de la machine, période couverte par les fichiers et score de priorité (0 à 100) qui sert à classer les interventions du parc.',
+            'Constats': 'Chaque ligne est un défaut détecté automatiquement. Prioritaire = à traiter rapidement ; À surveiller = dérive à suivre. Le code renvoie au détecteur (D = balance, R = remplissage, C = production, M = métrologie…).',
+            'Plan d\'action': 'Les actions recommandées, regroupées et triées par priorité. Les codes entre parenthèses indiquent les constats à l\'origine de chaque action.',
+            'Fiche de vie': 'Chronologie de l\'équipement reconstituée à partir des History, traces, CatchTests et configurations : calibrations, tares, alarmes, coupures, collectes. Utile pour relier un défaut à une intervention.',
+            'Indicateurs': 'Valeurs mesurées sur la machine comparées à la médiane des autres machines analysées. Une ligne surlignée s\'écarte du parc au-delà du seuil de comparaison.',
+            'Balance, remplissages et History': 'Détails de la pesée (résidu, bruit, dérive), des remplissages de la trémie et des réglages lus dans le History (calibrations, tare, alarmes).',
+            'CatchTests (pesée de contrôle)': 'Comparaison entre une masse pesée sur une balance étalon et le totalisateur du KCM. Au-delà de ±0,5 % : à surveiller ; au-delà de ±1 % : hors tolérance.',
+            'Configuration Modbus (KGR_BuiltIn)': 'Configuration de communication du KCM (adresse IP, liaison série, table des registres) et cohérence avec le reste du parc.',
+            'Fichiers et méthode': 'Liste des fichiers utilisés et principes de l\'analyse, pour la traçabilité du rapport.'
+        };
+        sections.forEach((sc, i) => { sc.id = 's' + (i + 1); sc.aide = AIDES[sc.titre] || ''; });
+        return {
+            machine: id, zone: z, etat: t.health || 'none', score: t.score,
+            titre: `Rapport d'audit ${id}`, sousTitre: `Doseur K-Tron KCM-III, zone ${z || '-'}`,
+            date: jour, heure, auteur: ctx.auteur || '', nomFichier: `Audit_KTron_${id}_${jour.replace(/-/g, '')}`,
+            sections
+        };
+    }
+
+    /** Rendu HTML autonome (impression navigateur, conversion PDF par Drive). */
+    function rapportHtml(m, opts) {
+        if (opts && opts.interactif) return rapportHtmlInteractif(m);
+        const e = (x) => String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const couleur = { crit: ['#B42318', '#FEE4E2'], warn: ['#93370D', '#FEF0C7'], ok: ['#05603A', '#D1FADF'], none: ['#344054', '#EAECF0'], info: ['#344054', '#EAECF0'] };
+        const pastille = (code, lib) => { const c = couleur[code] || couleur.none; return `<span style="display:inline-block;padding:2px 10px;border-radius:10px;border:1px solid ${c[0]};color:${c[0]};background:${c[1]};font-weight:bold">${e(lib)}</span>`; };
+        const bloc = (b) => {
+            if (b.t === 'p') return `<p style="${b.petit ? 'font-size:9pt;color:#475467' : ''}">${e(b.texte)}</p>`;
+            if (b.t === 'etat') return `<p>${pastille(b.code, b.libelle)} ${e(b.texte)}</p>`;
+            if (b.t === 'kv') return `<table style="border-collapse:collapse;width:100%">${b.lignes.map(([k, v]) => `<tr><th style="text-align:left;vertical-align:top;width:34%;padding:4px 8px;border-bottom:1px solid #EAECF0;font-weight:600">${e(k)}</th><td style="padding:4px 8px;border-bottom:1px solid #EAECF0">${e(v)}</td></tr>`).join('')}</table>`;
+            if (b.t === 'liste') { const tag = b.ordonnee ? 'ol' : 'ul'; return `<${tag}>${b.items.map(i => `<li style="margin:2px 0">${e(i)}</li>`).join('')}</${tag}>`; }
+            if (b.t === 'table') return `<table style="border-collapse:collapse;width:100%;font-size:9.5pt"><thead><tr>${b.entetes.map(h => `<th style="text-align:left;padding:4px 6px;background:#F2F4F7;border-bottom:2px solid #98A2B3">${e(h)}</th>`).join('')}</tr></thead><tbody>${b.lignes.map((l, i) => { const c = b.tons && couleur[b.tons[i]] && b.tons[i] !== 'ok' && b.tons[i] !== 'none' ? couleur[b.tons[i]][1] : ''; return `<tr${c ? ` style="background:${c}"` : ''}>${l.map(v => `<td style="padding:4px 6px;border-bottom:1px solid #EAECF0">${e(v)}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
+            return '';
+        };
+        return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${e(m.titre)}</title>
+<style>@page{size:A4;margin:16mm 14mm}body{font-family:Arial,Helvetica,sans-serif;font-size:10.5pt;color:#101828;line-height:1.4}h1{font-size:18pt;margin:0}h2{font-size:12.5pt;margin:18px 0 6px;padding-bottom:3px;border-bottom:2px solid #101828;page-break-after:avoid}table{page-break-inside:auto}tr{page-break-inside:avoid}</style></head><body>
+<table style="width:100%;border-collapse:collapse;margin-bottom:8px"><tr><td><h1>${e(m.titre)}</h1><div style="color:#475467">${e(m.sousTitre)}</div></td><td style="text-align:right;vertical-align:top;color:#475467;font-size:9pt">Édité le ${e(m.date)} à ${e(m.heure)}${m.auteur ? `<br>par ${e(m.auteur)}` : ''}<br>K-Tron Diag</td></tr></table>
+${m.sections.map(s => `<h2>${e(s.titre)}</h2>${s.blocs.map(bloc).join('')}`).join('\n')}
+</body></html>`;
+    }
+
+    /**
+     * Fiche de vie : événements datés de l'équipement.
+     * @param H analyzeHistory (ou null), traces [{name, summary:{tStart,tEnd}}], catches CatchTests, cfg {name, updated}, changements [{ts, n, libelles}]
+     */
+    function ficheDeVie(H, traces, catches, cfg, changements) {
+        const L = [];
+        if (H) {
+            (H.calibs || []).forEach(c => L.push({ ts: c.ts, type: 'Calibration', ton: c.ok ? '' : 'warn', texte: `${c.ok ? 'Réussie' : 'Échec ou ignorée'}${Number.isFinite(c.corr) ? `, correction ${nombreFr(c.corr, 1)} %` : ''}${Number.isFinite(c.iff) ? `, InitialFeedFact ${nombreFr(c.iff, 1)} kg/h` : ''}${c.origin ? ` (${c.origin})` : ''}` }));
+            (H.tares || []).forEach(x => L.push({ ts: x.ts, type: 'Tare', texte: `${nombreFr(x.value, 3)} kg${x.origin ? ` (${x.origin})` : ''}` }));
+            (H.tareJumps || []).forEach(j => L.push({ ts: j.ts, type: 'Balance', ton: 'warn', texte: `Saut de tare ${nombreFr(j.from, 3)} → ${nombreFr(j.to, 3)} kg (${j.delta > 0 ? '+' : ''}${nombreFr(j.delta, 3)} kg) : intervention sur la balance probable (peson changé ou remonté, trémie modifiée, recalibrage)` }));
+            Object.values(H.alarms || {}).forEach(a => {
+                const n = Math.max(a.occ || 0, a.timed || 0);
+                if (!n) return;
+                const lib = `${a.code}${a.name ? ' ' + a.name : ''}`;
+                L.push({ ts: a.last, type: 'Alarme', ton: 'warn', texte: n > 1 ? `${lib} : dernière de ${n} occurrences (première le ${fmtTs(a.first).slice(0, 16)})` : `${lib}` });
+            });
+        }
+        (traces || []).forEach(t => { const S = t && t.summary; if (S && Number.isFinite(S.tStart)) L.push({ ts: S.tStart, type: 'Trace', texte: `${t.name}${Number.isFinite(S.tEnd) ? ` (${fmtDuration((S.tEnd - S.tStart) / 1000)})` : ''}` }); });
+        (catches || []).forEach(c => {
+            const ts = Number.isFinite(c.ts) ? c.ts : Date.parse(String(c.date || '').replace(' ', 'T') + 'Z');
+            const r = catchTest(c.refKg, c.kcmKg);
+            if (Number.isFinite(ts) && r) L.push({ ts, type: 'CatchTest', ton: r.verdict === 'ok' ? '' : r.verdict, texte: `Erreur ${nombreFr(r.errPct, 2)} % (${nombreFr(c.refKg, 3)} kg pesés)` });
+        });
+        if (cfg && Number.isFinite(cfg.updated) && !(changements || []).length) L.push({ ts: cfg.updated, type: 'Configuration', texte: `${cfg.name || 'KGR_BuiltIn.txt'} enregistrée` });
+        (changements || []).forEach(c => { if (Number.isFinite(c.ts)) L.push({ ts: c.ts, type: 'Configuration', ton: 'warn', texte: `Configuration Modbus modifiée : ${nb(c.n, 'différence')} (${(c.libelles || []).join(', ')}${c.n > (c.libelles || []).length ? '…' : ''})` }); });
+        return L.sort((a, b) => b.ts - a.ts);
+    }
+
+    /** Rapport HTML autonome et navigable : menu des sections, visite guidée, impression. */
+    function rapportHtmlInteractif(m) {
+        const base = rapportHtml(m);
+        const e = (x) => String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const corps = base.slice(base.indexOf('<body>') + 6, base.lastIndexOf('</body>'));
+        // Chaque <h2> devient le début d'une <section id="sN">
+        let k = 0;
+        const sectionne = corps.replace(/<h2>/g, () => (k++ ? '</section>' : '') + `<section id="s${k}" class="sec"><h2>`) + (k ? '</section>' : '');
+        const etapes = m.sections.map(sc => ({ id: sc.id, titre: sc.titre, aide: sc.aide }));
+        const nav = m.sections.map(sc => {
+            const tab = sc.blocs.find(b => b.t === 'table');
+            const n = tab && sc.titre !== 'Indicateurs' ? tab.lignes.length : (tab ? tab.tons.filter(Boolean).length : 0);
+            return `<a href="#${sc.id}" data-id="${sc.id}">${e(sc.titre)}${n ? `<span class="nb">${n}</span>` : ''}</a>`;
+        }).join('');
+        const donnees = JSON.stringify(etapes).replace(/</g, '\\u003c');
+        return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(m.titre)}</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#101828;background:#F9FAFB;line-height:1.45}
+.cadre{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
+nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;background:#fff;border-right:1px solid #EAECF0;padding:16px 10px}
+nav .tete{padding:0 8px 12px;border-bottom:1px solid #EAECF0;margin-bottom:8px}nav .tete b{font-size:18px;display:block}nav .tete small{color:#475467}
+nav a{display:flex;justify-content:space-between;gap:6px;padding:8px 10px;border-radius:6px;color:#101828;text-decoration:none}
+nav a:hover{background:#F2F4F7}nav a.actif{background:#EEF4FF;color:#1D4ED8;font-weight:bold}
+nav .nb{align-self:center;white-space:nowrap;background:#EAECF0;border-radius:9px;padding:0 7px;font-size:12px;color:#344054;font-weight:normal}
+nav button{width:100%;margin-top:8px;padding:9px;border:1px solid #1D4ED8;background:#1D4ED8;color:#fff;border-radius:6px;font:inherit;cursor:pointer}
+nav button.sec2{background:#fff;color:#1D4ED8}
+main{padding:24px 32px;max-width:1100px}
+.sec{background:#fff;border:1px solid #EAECF0;border-radius:10px;padding:6px 20px 16px;margin:0 0 18px;scroll-margin-top:16px;transition:box-shadow .2s}
+.sec.focus{box-shadow:0 0 0 3px #1D4ED8}
+.sec h2{border-bottom:2px solid #101828}
+.bulle{position:fixed;right:24px;bottom:24px;width:min(420px,calc(100vw - 48px));background:#101828;color:#fff;border-radius:10px;padding:16px 18px;box-shadow:0 10px 30px rgba(0,0,0,.3);z-index:9}
+.bulle h3{margin:0 0 6px;font-size:16px}.bulle p{margin:0 0 12px}.bulle .pas{color:#98A2B3;font-size:12px}
+.bulle .bt{display:flex;gap:8px;justify-content:flex-end}.bulle button{padding:7px 12px;border-radius:6px;border:1px solid #fff;background:transparent;color:#fff;font:inherit;cursor:pointer}.bulle button.prim{background:#fff;color:#101828}
+@media (max-width:800px){.cadre{grid-template-columns:1fr}nav{position:static;height:auto}main{padding:14px}}
+@media print{nav,.bulle{display:none!important}.cadre{display:block}main{padding:0}.sec{border:0;padding:0}body{background:#fff}}
+</style></head><body><div class="cadre">
+<nav aria-label="Sections du rapport"><div class="tete"><b>${e(m.machine)}</b><small>${e(m.sousTitre)}<br>Édité le ${e(m.date)} à ${e(m.heure)}</small></div>${nav}
+<button type="button" onclick="visite(0)">Visite guidée</button><button type="button" class="sec2" onclick="window.print()">Imprimer / PDF</button></nav>
+<main>${sectionne}</main></div>
+<div class="bulle" id="bulle" hidden role="dialog" aria-live="polite"><div class="pas" id="b-pas"></div><h3 id="b-titre"></h3><p id="b-texte"></p>
+<div class="bt"><button type="button" onclick="fin()">Fermer</button><button type="button" id="b-prec" onclick="visite(cur-1)">Précédent</button><button type="button" class="prim" id="b-suiv" onclick="visite(cur+1)">Suivant</button></div></div>
+<script>
+var ETAPES=${donnees},cur=-1;
+function el(i){return document.getElementById(i)}
+function visite(i){if(i<0)i=0;if(i>=ETAPES.length)return fin();cur=i;var s=ETAPES[i];
+document.querySelectorAll('.sec.focus').forEach(function(x){x.classList.remove('focus')});var c=el(s.id);if(c){c.classList.add('focus');c.scrollIntoView({behavior:'smooth',block:'start'})}
+el('b-pas').textContent='Étape '+(i+1)+' sur '+ETAPES.length;el('b-titre').textContent=s.titre;el('b-texte').textContent=s.aide;
+el('b-prec').disabled=i===0;el('b-suiv').textContent=i===ETAPES.length-1?'Terminer':'Suivant';el('bulle').hidden=false}
+function fin(){el('bulle').hidden=true;cur=-1;document.querySelectorAll('.sec.focus').forEach(function(x){x.classList.remove('focus')})}
+document.addEventListener('keydown',function(ev){if(cur<0)return;if(ev.key==='Escape')fin();if(ev.key==='ArrowRight')visite(cur+1);if(ev.key==='ArrowLeft')visite(cur-1)});
+var liens=document.querySelectorAll('nav a[data-id]');
+if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){liens.forEach(function(a){a.classList.toggle('actif',a.getAttribute('data-id')===x.target.id)})}})},{rootMargin:'-20% 0px -70% 0px'});document.querySelectorAll('.sec').forEach(function(s){io.observe(s)})}
+<\/script></body></html>`;
+    }
+
     /** Comparaison inter-machines de l'écart AveFeedFactor / InitialFeedFact (z-score robuste). */
     function fleetFeedFactorOutliers(tubeSummaries) {
         const devs = [];
@@ -2239,7 +2525,7 @@
     const KCM = {
         ANALYSIS_VERSION, TH, TUBE_NUMBERS, MACHINE_IDS, MDU_STATUS, ALARM_NAMES,
         isValidTubeNum, zoneOf, extractMachineIdFromPath, decodeBytes, parseTs, fmtTs, fmtDuration, normMdu,
-        classifyText, parseKgr, compareKgr, compareTubes, fleetKgrChecks, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
+        classifyText, parseKgr, compareKgr, compareTubes, fleetKgrChecks, rapportAudit, rapportHtml, ficheDeVie, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
         analyzeHistory, alarmOcc, buildFindings, priorityScore, healthOf, summarizeTube,
         fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, zeroChecks, evolution, catchSummary, tubeExtras, fileDateKey, sortFilesNewestFirst,
         encTs, decTs, refillStats, precisionStats, drvCentile, pertStats, ffTendance, fleetCrossDisturbances, actionPlan

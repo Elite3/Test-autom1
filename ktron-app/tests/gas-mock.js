@@ -75,6 +75,13 @@ class MockBlob {
   copyBlob() { return new MockBlob(this._buf, this._type, this._name); }
   getBlob() { return this; }
   isGoogleType() { return false; }
+  getAs(t) {
+    if (t === 'application/pdf') {
+      if (this._type !== 'text/html') throw new Error('Mock: conversion PDF attendue depuis text/html');
+      return new MockBlob(Buffer.concat([Buffer.from('%PDF-mock\n'), this._buf]), 'application/pdf', (this._name || 'x').replace(/\.[^.]*$/, '') + '.pdf');
+    }
+    return new MockBlob(this._buf, t, this._name);
+  }
 }
 
 // ------------------------------------------------------------------
@@ -270,10 +277,16 @@ function createSheets(drive, clock, tzOf) {
     setFontWeight() { return this; }
     setNumberFormat() { return this; }
     setWrap() { return this; }
+    setFontSize() { return this; }
+    setFontColor() { return this; }
+    setBackground(c) { this._s._bg = this._s._bg || []; this._s._bg.push([this._r, c]); return this; }
+    setVerticalAlignment() { return this; }
   }
   class MockSheet {
     constructor(book, name) { this._b = book; this._name = name; this._cells = []; this._frozen = 0; }
     getName() { return this._name; }
+    setName(n) { this._name = String(n); return this; }
+    setColumnWidth() { return this; }
     _set(r, c, v) {
       while (this._cells.length < r) this._cells.push([]);
       const row = this._cells[r - 1];
@@ -344,6 +357,34 @@ function createSheets(drive, clock, tzOf) {
     flush() { }
   };
   return { SpreadsheetApp, books };
+}
+
+function createDocs(drive) {
+  const docs = new Map();
+  const texte = (o) => ({ setBold() { return this; }, setFontSize() { return this; }, setBackgroundColor() { return this; } });
+  class Par { constructor(t, kind) { this.t = String(t); this.kind = kind || 'p'; this.heading = null; }
+    setText(t) { this.t = String(t); return this; } setHeading(h) { this.heading = h; return this; } editAsText() { return texte(this); }
+    setGlyphType(g) { this.glyph = g; return this; } }
+  class Cell { constructor(t) { this.t = t; } editAsText() { return texte(this); } setBackgroundColor(c) { this.bg = c; return this; } }
+  class Row { constructor(cells) { this.cells = cells.map(c => new Cell(c)); } getNumCells() { return this.cells.length; } getCell(i) { return this.cells[i]; } }
+  class Table { constructor(rows) { if (!Array.isArray(rows) || rows.some(r => !Array.isArray(r) || r.some(c => typeof c !== 'string'))) throw new Error('Mock: appendTable(string[][]) expected');
+      this.rows = rows.map(r => new Row(r)); this.kind = 'table'; }
+    getNumRows() { return this.rows.length; } getRow(i) { return this.rows[i]; } setBorderColor() { return this; } }
+  class Body { constructor() { this.items = [new Par('')]; }
+    setMarginTop() { return this; } setMarginBottom() { return this; } setMarginLeft() { return this; } setMarginRight() { return this; }
+    getParagraphs() { return this.items.filter(i => i instanceof Par); }
+    appendParagraph(t) { const p = new Par(t); this.items.push(p); return p; }
+    appendListItem(t) { const p = new Par(t, 'li'); this.items.push(p); return p; }
+    appendTable(rows) { const tb = new Table(rows); this.items.push(tb); return tb; } }
+  class Doc { constructor(rec) { this._rec = rec; this.body = new Body(); this.closed = false; }
+    getId() { return this._rec.id; } getUrl() { return 'https://docs.google.com/document/d/' + this._rec.id + '/edit'; }
+    getBody() { return this.body; } saveAndClose() { this.closed = true; } }
+  const DocumentApp = {
+    ParagraphHeading: { TITLE: 'TITLE', SUBTITLE: 'SUBTITLE', HEADING1: 'H1', HEADING2: 'H2' },
+    GlyphType: { BULLET: 'BULLET', NUMBER: 'NUMBER' },
+    create(name) { const rec = drive.helpers._createRaw(drive.helpers.ROOT_ID, name, 'application/vnd.google-apps.document'); const d = new Doc(rec); docs.set(rec.id, d); return d; }
+  };
+  return { DocumentApp, docs };
 }
 
 function wallToDate(w, tz) {
@@ -459,6 +500,7 @@ function createGasEnv(opts) {
 
   const drive = createDrive(clock);
   const sheets = createSheets(drive, clock, (book) => book.getSpreadsheetTimeZone());
+  const docsMock = createDocs(drive);
   const utils = createUtilities();
   const props = createProperties();
   const lock = createLock();
@@ -495,6 +537,7 @@ function createGasEnv(opts) {
   const sandbox = {
     DriveApp: drive.DriveApp,
     SpreadsheetApp: sheets.SpreadsheetApp,
+    DocumentApp: docsMock.DocumentApp,
     Utilities: utils,
     PropertiesService: props.PropertiesService,
     LockService: lock.LockService,
@@ -569,7 +612,7 @@ function createGasEnv(opts) {
 
   return {
     context, call, callLog, publicFns, logs,
-    drive: drive.helpers, DriveApp: drive.DriveApp, sheets, props: props.store, lock: lock.state, Utilities: utils,
+    drive: drive.helpers, DriveApp: drive.DriveApp, sheets, docs: docsMock.docs, props: props.store, lock: lock.state, Utilities: utils,
     setNow(ms) { now = ms; }, scriptTz,
     setUser(email) { user = email; }
   };

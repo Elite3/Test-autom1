@@ -128,14 +128,45 @@ function check(name, cond, detail) {
         const K1 = 'KCM Modbus/TCP protocl\nMBTCP 10.0.0.1 255.255.255.0 10.0.0.254\nHREG\n40001 0 2 7 0 0 F:0 Massflow\n';
         const k1 = env2.call('uploadFileToTube', ['E09', 'KGR_BuiltIn.txt', b64(K1), { kind: 'kgr' }]);
         const k1b = env2.call('uploadFileToTube', ['E09', 'KGR_BuiltIn.txt', b64(K1), { kind: 'kgr' }]);
-        const k2 = env2.call('uploadFileToTube', ['E09', 'KGR_BuiltIn.txt', b64(K1.replace('10.0.0.1 ', '10.0.0.2 ')), { kind: 'kgr' }]);
+        const k2 = env2.call('uploadFileToTube', ['E09', 'KGR_BuiltIn.txt', b64(K1.replace('10.0.0.1 ', '10.0.0.2 ')), { kind: 'kgr', kgrDiff: [{ libelle: 'Adresse IP Modbus/TCP', a: '10.0.0.1', b: '10.0.0.2' }] }]);
         const cfgDir = env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'E09', 'Config']);
-        const liveK = cfgDir ? env2.drive.listChildren(cfgDir.id).filter(r => !r.trashed).map(r => r.name) : [];
+        const liveK = cfgDir ? env2.drive.listChildren(cfgDir.id).filter(r => !r.trashed && r.type !== 'folder').map(r => r.name) : [];
+        const histDir = env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'E09', 'Config', 'Historique']);
+        const arch = histDir ? env2.drive.listChildren(histDir.id).filter(r => !r.trashed).map(r => r.name) : [];
         const idx = env2.call('getFleetIndexFromDrive');
         const cfgIdx = (idx.E09.configs || []).map(f => f.name);
         check('Server: KGR_BuiltIn stored in Config, identical = duplicate, changed = replaced (one file), indexed as configs',
             k1.status === 'created' && k1b.status === 'duplicate' && k2.status === 'updated' && (k2.replacedIds || []).length === 1 && liveK.join() === 'KGR_BuiltIn.txt' && cfgIdx.join() === 'KGR_BuiltIn.txt' && !(idx.E09.others || []).some(f => /KGR/.test(f.name)),
             { k1: k1.status, k1b: k1b.status, k2, liveK, cfgIdx });
+        const book = env2.sheets.SpreadsheetApp.openById(env2.props[Object.keys(env2.props).find(k => /SHEET/i.test(k))]);
+        const jr = book.getSheetByName('Configurations KCM');
+        const lignesJ = jr ? jr.getRange(1, 1, jr.getLastRow(), 6).getValues() : [];
+        check('Server: old KGR archived in Config/Historique (indexed as configsHist, same file id), change journaled with detail',
+            arch.length === 1 && /^KGR_BuiltIn_v\d{8}-\d{6}\.txt$/.test(arch[0]) && (idx.E09.configsHist || []).length === 1 && idx.E09.configsHist[0].id === k1.id && k2.archives && k2.archives[0].id === k1.id
+            && lignesJ.length === 2 && lignesJ[1][2] === 'E09' && lignesJ[1][3] === 1 && /10\.0\.0\.1 -> 10\.0\.0\.2/.test(lignesJ[1][4]),
+            { arch, hist: idx.E09.configsHist, archives: k2.archives, lignesJ });
+        // Rapport d'audit : PDF, Google Doc, Google Sheet rangés dans _Audits/E09 et journalisés
+        const modele = { machine: 'E09', titre: 'Rapport d\'audit E09', sousTitre: 'Doseur', date: '2026-12-03', heure: '10:00', sections: [
+            { titre: 'Synthèse', blocs: [{ t: 'etat', code: 'warn', libelle: 'À surveiller', texte: '1 point' }, { t: 'kv', lignes: [['Machine', 'E09'], ['Score', '=1+1']] }] },
+            { titre: 'Constats', blocs: [{ t: 'table', entetes: ['Priorité', 'Code', 'Constat'], tons: ['warn'], lignes: [['À surveiller', 'R1', 'Remplissages lents']] }] },
+            { titre: 'Plan', blocs: [{ t: 'liste', ordonnee: true, items: ['Vérifier la vanne'] }, { t: 'p', texte: 'Note', petit: true }] }] };
+        const rp = env2.call('genererRapportAudit', [modele, 'pdf', '<!DOCTYPE html><html><body><h1>E09</h1></body></html>']);
+        const rd = env2.call('genererRapportAudit', [modele, 'doc', '']);
+        const rs = env2.call('genererRapportAudit', [modele, 'sheet', '']);
+        const audDir = env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', '_Audits', 'E09']);
+        const aud = audDir ? env2.drive.listChildren(audDir.id).filter(r => !r.trashed).map(r => r.mime) .sort() : [];
+        const d = [...env2.docs.values()].pop();
+        const sh = env2.sheets.SpreadsheetApp.openById(rs.url.split('/d/')[1].split('/')[0]).getSheets()[0];
+        const vals = sh.getRange(1, 1, sh.getLastRow(), 5).getValues().map(r => r.join('|')).join('\n');
+        const ja = book.getSheetByName('Audits'); const la = ja.getRange(1, 1, ja.getLastRow(), 5).getValues();
+        check('Server: audit report as PDF, Google Doc and Google Sheet in _Audits/E09, formula text neutralised, journaled',
+            /\.pdf$/.test(rp.name) && aud.length === 3 && aud.includes('application/pdf') && aud.includes('application/vnd.google-apps.document') && aud.includes('application/vnd.google-apps.spreadsheet')
+            && d.closed && d.body.items.some(i => i.kind === 'table') && d.body.items.some(i => i.kind === 'li')
+            && /Remplissages lents/.test(vals) && /'=1\+1/.test(vals) && sh.getName() === 'Rapport E09' && la.filter(r => r[2] === 'E09').length === 3,
+            { rp, rd, rs, aud, vals: vals.slice(0, 300), la });
+        let refus = '';
+        try { env2.call('genererRapportAudit', [{ machine: 'E99', sections: [] }, 'pdf', 'x']); } catch (e) { refus = e.message; }
+        check('Server: audit report refused for an unknown machine', /invalide/.test(refus), refus);
       }
       await S1.context.close(); await S2.context.close();
     }

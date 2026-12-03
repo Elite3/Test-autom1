@@ -180,7 +180,7 @@ if (require.main === module) (async () => {
     check('No folder for 17-20', ['E17', 'E18', 'E19', 'E20'].every(id => !env.drive.findFolderByPath(['KTRON_KCM_III_Parc', id])));
     const sheetId = env.props.SHEET_ID;
     const book = sheetId && env.sheets.books.get(sheetId);
-    check('Synthesis Sheet created with 4 tabs, default tab removed', book && book.getSheets().map(s => s.getName()).join(',') === 'Fichiers,Machines,Audits,CatchTests', book && book.getSheets().map(s => s.getName()));
+    check('Synthesis Sheet created with 5 tabs, default tab removed', book && book.getSheets().map(s => s.getName()).join(',') === 'Fichiers,Machines,Audits,Configurations KCM,CatchTests', book && book.getSheets().map(s => s.getName()));
     check('Sheet moved into root folder', env.drive.items.get(sheetId).parents.has(root.id));
     check('Toast after init', /Dossiers créés/.test(await toast(p1)), await toast(p1));
 
