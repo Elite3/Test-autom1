@@ -148,11 +148,19 @@ const GASBridge = {
             slot.screens = (payload.screens || []).map(f => keepS.get(f.id) || { name: f.name, path: f.path || f.name, driveId: f.id, url: f.dataUrl || '' });
             keepS.forEach(s => { if (!s.driveId && !slot.screens.includes(s)) slot.screens.push(s); });
             const keepC = new Map((slot.configs || []).map(c => [c.driveId || c.name, c]));
-            slot.configs = (payload.configs || []).slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 1)
+            const keepR = new Map((slot.reglages || []).map(c => [c.driveId || c.name, c]));
+            slot.reglages = (payload.configs || []).filter(f => estNomReglages(f.name)).sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 1)
+                .map(f => keepR.get(f.id) || { name: f.name, path: f.path || f.name, driveId: f.id, size: f.size, updated: f.updated, lazy: true, parsed: null, kind: 'reglages' });
+            keepR.forEach(c => { if (!c.driveId && !slot.reglages.length) slot.reglages.push(c); });
+            const keepRH = new Map((slot.reglagesHist || []).filter(c => c.driveId).map(c => [c.driveId, c]));
+            slot.reglagesHist = (payload.configsHist || []).filter(f => estNomReglages(f.name)).map(f => keepRH.get(f.id) || { name: f.name, path: f.path || f.name, driveId: f.id, updated: f.updated, parsed: null, kind: 'reglages' })
+                .concat((slot.reglagesHist || []).filter(c => !c.driveId))
+                .sort((a, b) => dateVersionKgr(b) - dateVersionKgr(a));
+            slot.configs = (payload.configs || []).filter(f => !estNomReglages(f.name)).slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 1)
                 .map(f => keepC.get(f.id) || { name: f.name, path: f.path || f.name, driveId: f.id, size: f.size, updated: f.updated, lazy: true, parsed: null, kind: 'kgr' });
             keepC.forEach(c => { if (!c.driveId && !slot.configs.length) slot.configs.push(c); });
             const keepCH = new Map((slot.configsHist || []).filter(c => c.driveId).map(c => [c.driveId, c]));
-            slot.configsHist = (payload.configsHist || []).map(f => keepCH.get(f.id) || { name: f.name, path: f.path || f.name, driveId: f.id, updated: f.updated, parsed: null, kind: 'kgr' })
+            slot.configsHist = (payload.configsHist || []).filter(f => !estNomReglages(f.name)).map(f => keepCH.get(f.id) || { name: f.name, path: f.path || f.name, driveId: f.id, updated: f.updated, parsed: null, kind: 'kgr' })
                 .concat((slot.configsHist || []).filter(c => !c.driveId))
                 .sort((a, b) => dateVersionKgr(b) - dateVersionKgr(a));
             KCM.sortFilesNewestFirst(slot.traces);
@@ -194,7 +202,7 @@ const busy = {
 // 2. ÉTAT APPLICATIF
 // =====================================================================
 function createEmptyMachineSlot(id) {
-    return { id, traces: [], histories: [], screens: [], configs: [], configsHist: [], activeTraceIdx: 0, histView: -1,
+    return { id, traces: [], histories: [], screens: [], configs: [], configsHist: [], reglages: [], reglagesHist: [], activeTraceIdx: 0, histView: -1,
         histMerged: null, histAnalysis: null, tubeSummary: null, summaryStale: false, folderUrl: null };
 }
 const app = {
@@ -370,6 +378,30 @@ async function ensureKgrLoaded(slot) {
     }
     return c.parsed || null;
 }
+/** Réglages du doseur (LWF_Settings.json) */
+const estNomReglages = (n) => /settings[^\/]*\.json$/i.test(String(n || ''));
+async function ensureReglagesLoaded(slot) {
+    const c = (slot.reglages || [])[0];
+    if (!c) return null;
+    if (!c.parsed && c.driveId) {
+        try { c.parsed = KCM.parseReglages(await GASBridge.fetchText(c.driveId), c.name); c.lazy = false; } catch (e) { c.erreur = e.message; }
+    }
+    return c.parsed || null;
+}
+/** Dernière mesure de l'horloge du KCM (prise à la collecte), ou null. */
+function horlogeMachine(id) { const h = lireJson('ktron:horloges', {})[id]; return h && Number.isFinite(h.ts) ? h : null; }
+async function historiqueReglages(slot) {
+    const cur = await ensureReglagesLoaded(slot);
+    const H = slot.reglagesHist || [];
+    for (const v of H) if (!v.parsed && v.driveId) { try { v.parsed = KCM.parseReglages(await GASBridge.fetchText(v.driveId), v.name); } catch (e) { v.erreur = e.message; } }
+    const out = [];
+    let suivante = cur;
+    for (const v of H) {
+        out.push({ ts: dateVersionKgr(v), ancienne: v, diff: v.parsed && suivante ? KCM.compareReglages(v.parsed, suivante) : null });
+        if (v.parsed) suivante = v.parsed;
+    }
+    return out;
+}
 /** Date de remplacement d'une version archivée (KGR_BuiltIn_vAAAAMMJJ-HHMMSS.txt), sinon date du fichier. */
 function dateVersionKgr(c) {
     const m = String(c && c.name || '').match(/_v(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/);
@@ -391,7 +423,7 @@ async function historiqueConfig(slot) {
 }
 async function ouvrirConfig(id) {
     const slot = app.fleet[id || app.activeMachineId];
-    $('t-config').textContent = `Configuration Modbus ${slot.id}`;
+    $('t-config').textContent = `Réglages et configuration ${slot.id}`;
     $('config-corps').innerHTML = '<p class="attenue">Lecture…</p>';
     ouvrirTiroir('config-modal');
     const K = await ensureKgrLoaded(slot);
@@ -408,11 +440,26 @@ async function ouvrirConfig(id) {
         ${x.diff && x.diff.length ? `<table class="tableau empilable"><thead><tr><th scope="col">Paramètre ou registre</th><th scope="col">Avant</th><th scope="col">Après</th></tr></thead><tbody>${x.diff.slice(0, 200).map(d => `<tr><td data-l="Paramètre">${esc(d.libelle)}</td><td data-l="Avant" class="mono">${esc(d.a == null ? '-' : String(d.a))}</td><td data-l="Après" class="mono">${esc(d.b == null ? '-' : String(d.b))}</td></tr>`).join('')}</tbody></table>` : ''}
         ${x.ancienne.driveId ? `<p class="attenue">Ancienne version : <a href="https://drive.google.com/file/d/${encodeURIComponent(x.ancienne.driveId)}/view" target="_blank" rel="noopener">${esc(x.ancienne.name)}</a></p>` : ''}</details>`).join('')
         : '<p class="attenue">Aucune modification enregistrée depuis la première collecte.</p>';
-    $('config-corps').innerHTML = kv + `<h3>Historique des modifications</h3>` + h +
+    const RG = await ensureReglagesLoaded(slot), histoR = await historiqueReglages(slot), cr = (slot.reglages || [])[0];
+    const horl = horlogeMachine(slot.id);
+    const tonCtl = { warn: 'res', info: 'cours', ok: 'ok' };
+    const reg = `<h3>Réglages du doseur (LWF_Settings)</h3>` + (RG ? `<p class="attenue">Fichier <span class="mono">${esc(cr.name)}</span>${cr.driveId ? '' : ' (local)'}, ${nb(RG.n, 'paramètre')}.</p>` +
+        (() => { const C = KCM.controlesReglages(RG, slot.tubeSummary); return C.length ? `<ul class="liste-resultats">${C.map(c => `<li>${etat(tonCtl[c.sev] || 'cours', c.sev === 'warn' ? 'À vérifier' : c.sev === 'ok' ? 'Conforme' : 'Info')} <b>${esc(c.titre)}</b><br><span class="attenue">${esc(c.detail)}</span></li>`).join('')}</ul>` : ''; })() +
+        KCM.reglagesPrincipaux(RG).map(g => `<details><summary><b>${esc(g.groupe)}</b> (${g.lignes.length})</summary><table class="tableau"><tbody>${g.lignes.map(l => `<tr><th scope="row">${esc(l[0])} <span class="attenue mono">${esc(l[2])}</span></th><td class="mono">${esc(l[1])}</td></tr>`).join('')}</tbody></table></details>`).join('') +
+        `<h4>Modifications des réglages</h4>` + (histoR.length ? histoR.map(x => `<details ${x === histoR[0] ? 'open' : ''}><summary><b>${esc(KCM.fmtTs(x.ts - new Date(x.ts).getTimezoneOffset() * 60000).slice(0, 16))}</b> : ${x.diff ? (x.diff.length ? etat('res', nb(x.diff.length, 'modification')) : etat('ok', 'contenu identique')) : etat('cours', 'version illisible')}</summary>
+        ${x.diff && x.diff.length ? `<table class="tableau empilable"><thead><tr><th scope="col">Réglage</th><th scope="col">Avant</th><th scope="col">Après</th></tr></thead><tbody>${x.diff.slice(0, 200).map(d => `<tr${d.important ? ' class="important"' : ''}><td data-l="Réglage">${d.important ? '<b>' + esc(d.libelle) + '</b>' : esc(d.libelle)}</td><td data-l="Avant" class="mono">${esc(String(d.a))}</td><td data-l="Après" class="mono">${esc(String(d.b))}</td></tr>`).join('')}</tbody></table>` : ''}
+        ${x.ancienne.driveId ? `<p class="attenue">Ancienne version : <a href="https://drive.google.com/file/d/${encodeURIComponent(x.ancienne.driveId)}/view" target="_blank" rel="noopener">${esc(x.ancienne.name)}</a></p>` : ''}</details>`).join('') : '<p class="attenue">Aucune modification enregistrée depuis la première collecte.</p>')
+        : '<p class="vide">Pas encore de fichier LWF_Settings.json pour cette machine : il est récupéré à chaque collecte depuis le KCM.</p>');
+    const hz = horl ? `<h3>Horloge du KCM</h3><p>${etat(horl.verdict === 'ok' ? 'ok' : 'res', horl.verdict === 'ok' ? 'À l\'heure' : 'Décalée')} ${esc(horl.texte)} <span class="attenue">(mesure du ${esc(new Date(horl.ts).toLocaleString('fr-FR').slice(0, 16))})</span></p>` : '';
+    $('config-corps').innerHTML = reg + hz + `<h3>Configuration Modbus (KGR_BuiltIn)</h3>` + kv + `<h4>Modifications de la configuration Modbus</h4>` + h +
         `<div class="rang"><button class="btn" type="button" onclick="fermerTiroir('config-modal'); ouvrirComparaison('${slot.id}')">Comparer avec une autre machine</button></div>`;
 }
 async function chargerToutesConfigs() {
-    for (const id of MACHINE_IDS) { const sl = app.fleet[id]; if (sl.configs && sl.configs[0] && !sl.configs[0].parsed && sl.configs[0].driveId) await ensureKgrLoaded(sl); }
+    for (const id of MACHINE_IDS) {
+        const sl = app.fleet[id];
+        if (sl.configs && sl.configs[0] && !sl.configs[0].parsed && sl.configs[0].driveId) await ensureKgrLoaded(sl);
+        if (sl.reglages && sl.reglages[0] && !sl.reglages[0].parsed && sl.reglages[0].driveId) await ensureReglagesLoaded(sl);
+    }
 }
 /** Libère la mémoire d'une trace issue de Drive (rechargeable à la demande). */
 function releaseRows(item) {
@@ -1545,7 +1592,7 @@ async function collectCandidates(fileList, sourceType) {
             out.push({ name, relPath, bytes, kind: 'screen', tube: tubeImg, tubeFrom: forcedId ? 'choix' : (tubeImg ? 'dossier' : null) });
             return;
         }
-        if (!/\.(txt|tsv|csv|log)$/.test(lower)) return;
+        if (!/\.(txt|tsv|csv|log|json)$/.test(lower)) return;
         const text = KCM.decodeBytes(bytes);
         const kind = KCM.classifyText(name, text);
         const c = { name, relPath, bytes, kind, parsed: null, sn: null, tube: null, error: null };
@@ -1553,6 +1600,9 @@ async function collectCandidates(fileList, sourceType) {
             c.parsed = KCM.parseTrace(text, name);
             if (c.parsed.error) { c.error = c.parsed.error; c.kind = 'other'; }
             else c.sn = c.parsed.meta.sn;
+        } else if (kind === 'reglages') {
+            c.parsed = KCM.parseReglages(text, name);
+            if (!c.parsed) { c.error = 'réglages illisibles'; c.kind = 'other'; }
         } else if (kind === 'kgr') {
             c.parsed = KCM.parseKgr(text, name);
             if (!c.parsed) { c.error = 'configuration Modbus illisible'; c.kind = 'other'; }
@@ -1617,7 +1667,7 @@ function fermerTiroir(id) {
     if (ouvreurTiroir && ouvreurTiroir.focus) ouvreurTiroir.focus();
 }
 
-const TYPE_FICHIER = { trace: 'Trace', history: 'History', kgr: 'Config. Modbus (KGR)', screen: 'Capture', other: 'Non reconnu' };
+const TYPE_FICHIER = { trace: 'Trace', history: 'History', kgr: 'Config. Modbus (KGR)', reglages: 'Réglages doseur', screen: 'Capture', other: 'Non reconnu' };
 function openUploadModal(files) {
     app.pending = files.map(c => Object.assign(c, { tube: c.tube || app.activeMachineId, upload: c.kind === 'other' ? false : (c.upload !== undefined ? c.upload : true) }));
     const gas = GASBridge.isGasEnv() && droitEcriture();
@@ -1628,7 +1678,7 @@ function openUploadModal(files) {
     $('upload-all-tube').innerHTML = '<option value="">Choisir…</option>' + opts(null);
     $('upload-all-tube').value = '';
     $('upload-tbody').innerHTML = app.pending.map((c, i) => {
-        const info = c.kind === 'trace' ? `${nb(c.parsed.rows.length, 'point')}, début ${c.parsed.rows[0].dateStr.slice(0, 16)}` : c.kind === 'kgr' ? `${nb(c.parsed.registres.length, 'registre')}${c.parsed.mbtcp ? ', IP ' + esc(c.parsed.mbtcp.ip) : ''}` : c.kind === 'history' ? nb(c.parsed.entries.length, 'événement') : (c.error ? esc(c.error) : `${NB_FR(Math.round(c.bytes.length / 1024), 0)} Ko`);
+        const info = c.kind === 'trace' ? `${nb(c.parsed.rows.length, 'point')}, début ${c.parsed.rows[0].dateStr.slice(0, 16)}` : c.kind === 'kgr' ? `${nb(c.parsed.registres.length, 'registre')}${c.parsed.mbtcp ? ', IP ' + esc(c.parsed.mbtcp.ip) : ''}` : c.kind === 'reglages' ? `${nb(c.parsed.n, 'paramètre')}${c.parsed.valeurs.FeederName ? ', ' + esc(c.parsed.valeurs.FeederName) : ''}` : c.kind === 'history' ? nb(c.parsed.entries.length, 'événement') : (c.error ? esc(c.error) : `${NB_FR(Math.round(c.bytes.length / 1024), 0)} Ko`);
         return `<tr>
             <td data-l="Drive"><input type="checkbox" aria-label="Envoyer ${esc(c.name)} vers Drive" ${c.upload ? 'checked' : ''} ${c.kind === 'other' ? 'disabled' : ''} onchange="app.pending[${i}].upload=this.checked"></td>
             <td data-l="Fichier" class="mono" title="${esc(c.relPath)}">${esc(c.name)}</td>
@@ -1704,6 +1754,23 @@ async function commitCandidates(files, uploadToDrive) {
                     }
                 } else changementsKgr.push({ machine: slot.id, n: 0, nouvelle: true });
                 nK++;
+            } else if (c.kind === 'reglages') {
+                const prev = (slot.reglages || [])[0] || null;
+                const avant = prev ? (prev.parsed || await ensureReglagesLoaded(slot)) : null;
+                c.replaced = prev;
+                item = { name: c.name, path: c.relPath, driveId: prev && prev.name === c.name ? prev.driveId : null, size: c.bytes.length, lazy: false, parsed: c.parsed, updated: Date.now() };
+                slot.reglages = [item];
+                const quoi = 'Réglages du doseur (LWF_Settings)';
+                if (avant) {
+                    const d = KCM.compareReglages(avant, c.parsed);
+                    if (d.length) {
+                        item.kgrDiff = d;
+                        slot.reglagesHist = [Object.assign({}, prev, { parsed: avant, remplaceLe: Date.now(), driveId: null, ancienId: prev.driveId })].concat(slot.reglagesHist || []);
+                        changementsKgr.push({ machine: slot.id, quoi, n: d.length, libelles: d.slice(0, 4).map(x => x.libelle) });
+                        showToast(`${slot.id} : réglages du doseur modifiés (${nb(d.length, 'différence')}) : ${d.slice(0, 3).map(x => x.libelle).join(', ')}${d.length > 3 ? '…' : ''}`);
+                    }
+                } else changementsKgr.push({ machine: slot.id, quoi, n: 0, nouvelle: true });
+                nK++;
             } else if (c.kind === 'screen') {
                 item = { name: c.name, path: c.relPath, driveId: null, url: URL.createObjectURL(new Blob([c.bytes])) };
                 slot.screens.push(item); nS++;
@@ -1737,7 +1804,7 @@ async function commitCandidates(files, uploadToDrive) {
     if (arr.length) await selectMachine(arr.includes(app.activeMachineId) ? app.activeMachineId : arr[0]);
     if (arr.length > 1) switchMainTab('fleet');
     renderFleetUI();
-    const parts = [nT ? nb(nT, 'trace') : '', nH ? nb(nH, 'History', 'History') : '', nK ? nb(nK, 'config. Modbus', 'config. Modbus') : '', nS ? nb(nS, 'capture') : ''].filter(Boolean).join(', ');
+    const parts = [nT ? nb(nT, 'trace') : '', nH ? nb(nH, 'History', 'History') : '', nK ? nb(nK, 'configuration') : '', nS ? nb(nS, 'capture') : ''].filter(Boolean).join(', ');
     showToast(`${arr.join(', ')} : ${parts || 'aucun fichier'} importé${nT + nH + nK + nS > 1 ? 's' : ''}` +
         (uploadToDrive ? `. Drive : ${nb(up, 'fichier envoyé', 'fichiers envoyés', 'aucun fichier envoyé')}${maj ? `, ${nb(maj, 'mis à jour', 'mis à jour')}` : ''}${dup ? `, ${nb(dup, 'déjà présent', 'déjà présents')}` : ''}${upErr ? `, ${nb(upErr, 'échec')}` : ''}` : ''), upErr > 0);
     return { envoyes: up, maj, doublons: dup, echecs: upErr, configs: changementsKgr };
@@ -1751,6 +1818,15 @@ async function commitCandidates(files, uploadToDrive) {
  *  - duplicate identique sous un autre nom : une seule entrée, la version remplacée par erreur est remise.
  */
 function reconcilierEnvoi(slot, item, replaced, res) {
+    if (item.kind === 'reglages') {
+        slot.reglages = [item];
+        (res && res.archives || []).forEach(a => {
+            const h = (slot.reglagesHist || []).find(x => x.ancienId === a.id) || null;
+            if (h) { h.driveId = a.id; h.name = a.name; delete h.ancienId; }
+            else if (!(slot.reglagesHist || []).some(x => x.driveId === a.id)) slot.reglagesHist = [{ name: a.name, driveId: a.id, parsed: null, kind: 'reglages' }].concat(slot.reglagesHist || []);
+        });
+        return;
+    }
     if (item.kind === 'kgr') {
         slot.configs = [item];
         // Version archivée par le serveur : même fichier Drive, renommé dans Config/Historique
@@ -1808,9 +1884,9 @@ async function uploadItemToDrive(slot, item, useSub) {
     if (!bytes) throw new Error('contenu brut indisponible');
     const kind = item.kind || 'trace';
     const payload = (kind !== 'screen' && HAS_STREAMS) ? { enc: 'gzip-b64', data: bytesToB64(await gzipBytes(bytes)) } : { enc: 'b64', data: bytesToB64(bytes) };
-    const sub = kind === 'kgr' ? 'Config' : useSub ? (kind === 'trace' ? 'Traces' : kind === 'history' ? 'Histories' : 'Screens') : '';
+    const sub = kind === 'kgr' || kind === 'reglages' ? 'Config' : useSub ? (kind === 'trace' ? 'Traces' : kind === 'history' ? 'Histories' : 'Screens') : '';
     const meta = { sn: kind !== 'screen' && item.sn && item.sn !== '-' ? item.sn : '', kind, subFolder: sub };
-    if (kind === 'kgr' && item.kgrDiff) meta.kgrDiff = item.kgrDiff.slice(0, 300).map(d => ({ libelle: String(d.libelle), a: d.a == null ? null : String(d.a), b: d.b == null ? null : String(d.b) }));
+    if ((kind === 'kgr' || kind === 'reglages') && item.kgrDiff) meta.kgrDiff = item.kgrDiff.slice(0, 300).map(d => ({ libelle: String(d.libelle), a: d.a == null ? null : String(d.a), b: d.b == null ? null : String(d.b) }));
     const res = await GASBridge.call('uploadFileToTube', slot.id, item.name, payload, meta);
     item.driveId = res.id;
     item.name = res.name;
@@ -1827,7 +1903,7 @@ async function uploadItemToDrive(slot, item, useSub) {
 /** Envoie vers Drive les fichiers importés localement non encore déposés (machine active). */
 async function uploadLocalOnly() {
     const slot = curSlot();
-    const items = [...slot.traces, ...slot.histories, ...(slot.configs || []), ...slot.screens].filter(x => !x.driveId && !x.demo && x.rawBytes);
+    const items = [...slot.traces, ...slot.histories, ...(slot.configs || []), ...(slot.reglages || []), ...slot.screens].filter(x => !x.driveId && !x.demo && x.rawBytes);
     if (!items.length) { showToast('Aucun fichier local à envoyer.'); return; }
     if (!droitEcriture()) { showToast('Lecture seule : votre compte ne peut pas déposer dans le dossier du parc.', true); return; }
     busy.start(`Envoi de ${nb(items.length, 'fichier')} vers Drive…`);
@@ -1885,10 +1961,15 @@ function renderFleetUI() {
         const cfgs = {};
         MACHINE_IDS.forEach(id => { const c = (app.fleet[id].configs || [])[0]; if (c && c.parsed) cfgs[id] = c.parsed; });
         const k = KCM.fleetKgrChecks(cfgs);
-        const msgs = k.ipDoublons.map(d => `adresse IP ${d.ip} déclarée sur ${d.machines.join(', ')}`)
-            .concat(k.atypiques.length ? [`table de registres Modbus différente de la majorité : ${k.atypiques.join(', ')}`] : []);
+        const regs = {};
+        MACHINE_IDS.forEach(id => { const c = (app.fleet[id].reglages || [])[0]; if (c && c.parsed) regs[id] = c.parsed; });
+        const kr = KCM.fleetReglagesChecks(regs);
+        const msgs = k.ipDoublons.map(d => `adresse IP Modbus ${d.ip} déclarée sur ${d.machines.join(', ')}`)
+            .concat(k.atypiques.length ? [`table de registres Modbus différente de la majorité : ${k.atypiques.join(', ')}`] : [])
+            .concat(kr.ipDoublons.map(d => `adresse IP de KCM ${d.valeur} réglée sur ${d.machines.join(', ')}`))
+            .concat(kr.nomDoublons.map(d => `nom de doseur « ${d.valeur} » sur ${d.machines.join(', ')}`));
         bk.hidden = !msgs.length;
-        bk.innerHTML = msgs.length ? `Configuration Modbus (KGR) : ${esc(msgs.join(' ; '))}. <button class="btn petit" type="button" onclick="ouvrirComparaison('${(k.atypiques[0] || (k.ipDoublons[0] && k.ipDoublons[0].machines[0]) || '')}')">Comparer</button>` : '';
+        bk.innerHTML = msgs.length ? `Configurations KCM : ${esc(msgs.join(' ; '))}. <button class="btn petit" type="button" onclick="ouvrirComparaison('${(k.atypiques[0] || (k.ipDoublons[0] && k.ipDoublons[0].machines[0]) || (kr.ipDoublons[0] && kr.ipDoublons[0].machines[0]) || (kr.nomDoublons[0] && kr.nomDoublons[0].machines[0]) || '')}')">Comparer</button>` : '';
     }
     const band = $('fleet-bandeau');
     band.hidden = !stale;
@@ -1990,7 +2071,7 @@ function renderFleetUI() {
 // Comparaison de deux machines (indicateurs + configuration Modbus KGR)
 // ---------------------------------------------------------------------
 async function ouvrirComparaison(idA) {
-    const avec = MACHINE_IDS.filter(id => app.fleet[id].tubeSummary || (app.fleet[id].configs || []).length);
+    const avec = MACHINE_IDS.filter(id => app.fleet[id].tubeSummary || (app.fleet[id].configs || []).length || (app.fleet[id].reglages || []).length);
     const a = idA && MACHINE_IDS.includes(idA) ? idA : (avec.includes(app.activeMachineId) ? app.activeMachineId : (avec[0] || app.activeMachineId));
     const b = avec.find(id => id !== a) || MACHINE_IDS.find(id => id !== a);
     const opts = (sel) => [1, 2].map(z => `<optgroup label="Zone ${z}">` + MACHINE_IDS.filter(id => KCM.zoneOf(id) === z)
@@ -2003,8 +2084,8 @@ async function rendreComparaison() {
     const ida = $('cmp-a').value, idb = $('cmp-b').value;
     const sa = app.fleet[ida], sb = app.fleet[idb];
     $('cmp-resume').textContent = 'Lecture des configurations…';
-    const [ka, kb] = await Promise.all([ensureKgrLoaded(sa), ensureKgrLoaded(sb)]);
-    const r = KCM.compareTubes({ tube: sa.tubeSummary, kgr: ka }, { tube: sb.tubeSummary, kgr: kb });
+    const [ka, kb, ra, rb] = await Promise.all([ensureKgrLoaded(sa), ensureKgrLoaded(sb), ensureReglagesLoaded(sa), ensureReglagesLoaded(sb)]);
+    const r = KCM.compareTubes({ tube: sa.tubeSummary, kgr: ka, reglages: ra }, { tube: sb.tubeSummary, kgr: kb, reglages: rb });
     const seul = $('cmp-ecarts').checked;
     $('cmp-th-a').textContent = ida; $('cmp-th-b').textContent = idb;
     const fmt = (v, d) => v == null ? '-' : NB_FR(v, d);
@@ -2033,6 +2114,16 @@ async function rendreComparaison() {
             r.kgr.slice(0, 200).map(d => `<tr><td data-l="Paramètre">${esc(d.libelle)}</td><td data-l="${ida}" class="mono">${esc(d.a == null ? '-' : String(d.a))}</td><td data-l="${idb}" class="mono">${esc(d.b == null ? '-' : String(d.b))}</td></tr>`).join('') +
             `</tbody></table>${r.kgr.length > 200 ? `<p class="attenue">${nb(r.kgr.length - 200, 'différence supplémentaire', 'différences supplémentaires')} non affichées.</p>` : ''}`;
     }
+    const rz = $('cmp-reglages');
+    if (rz) {
+        if (!r.reglagesA || !r.reglagesB) {
+            const manque = [!r.reglagesA ? ida : '', !r.reglagesB ? idb : ''].filter(Boolean).join(' et ');
+            rz.innerHTML = `<p class="vide">Pas de fichier LWF_Settings.json pour ${manque}. Il est récupéré à chaque collecte depuis le KCM (ou importez-le).</p>`;
+        } else if (!r.reglages.length) rz.innerHTML = `<p>${etat('ok', 'Identiques')} ${nb(ra.n, 'paramètre')}.</p>`;
+        else rz.innerHTML = `<p class="attenue">${nb(r.reglages.length, 'réglage différent', 'réglages différents')} ; en gras, ceux qui agissent sur le dosage (étalonnage, régulation, remplissage, alarmes).</p><table class="tableau empilable"><thead><tr><th scope="col">Réglage</th><th scope="col">${ida}</th><th scope="col">${idb}</th></tr></thead><tbody>` +
+            r.reglages.slice(0, 200).map(d => `<tr><td data-l="Réglage">${d.important ? '<b>' + esc(d.libelle) + '</b>' : esc(d.libelle)}</td><td data-l="${ida}" class="mono">${esc(String(d.a))}</td><td data-l="${idb}" class="mono">${esc(String(d.b))}</td></tr>`).join('') +
+            `</tbody></table>${r.reglages.length > 200 ? `<p class="attenue">${nb(r.reglages.length - 200, 'différence supplémentaire', 'différences supplémentaires')} non affichées.</p>` : ''}`;
+    }
 }
 
 function renderVirtualTree() {
@@ -2046,8 +2137,10 @@ function renderVirtualTree() {
         <span class="code">History</span><span class="libelle">${esc(h.name)}<small>${h.parsed ? nb(h.parsed.entries.length, 'événement') : 'non chargé'}, ${src(h)}</small></span></button>`).join('');
     const cfg = (slot.configs || []).map(c => `<button class="rangee fichier" type="button" onclick="ouvrirConfig('${slot.id}')">
         <span class="code">Config</span><span class="libelle">${esc(c.name)}<small>${c.parsed ? nb(c.parsed.registres.length, 'registre') + (c.parsed.mbtcp ? ', IP ' + esc(c.parsed.mbtcp.ip) : '') : 'non chargée'}, ${src(c)}${(slot.configsHist || []).length ? `, ${nb(slot.configsHist.length, 'modification')}` : ''}</small></span></button>`).join('');
+ + (slot.reglages || []).map(c => `<button class="rangee fichier" type="button" onclick="ouvrirConfig('${slot.id}')">
+        <span class="code">Réglages</span><span class="libelle">${esc(c.name)}<small>${c.parsed ? nb(c.parsed.n, 'paramètre') + (c.parsed.valeurs.FeederName ? ', ' + esc(c.parsed.valeurs.FeederName) : '') : 'non chargés'}, ${src(c)}${(slot.reglagesHist || []).length ? `, ${nb(slot.reglagesHist.length, 'modification')}` : ''}</small></span></button>`).join('');
     const caps = slot.screens.length ? `<button class="rangee fichier" type="button" onclick="switchMainTab('screens')"><span class="code">Captures</span><span class="libelle">${nb(slot.screens.length, 'capture')}</span></button>` : '';
-    const locaux = slot.traces.concat(slot.histories, slot.configs || [], slot.screens).filter(f => !f.driveId && !f.demo && f.rawBytes).length;
+    const locaux = slot.traces.concat(slot.histories, slot.configs || [], slot.reglages || [], slot.screens).filter(f => !f.driveId && !f.demo && f.rawBytes).length;
     container.innerHTML = (traces + hist + cfg + caps) || `<p class="vide">Aucun fichier pour ${app.activeMachineId}. <button class="btn petit" type="button" onclick="promptImportForMachine('${app.activeMachineId}')">Importer pour ${app.activeMachineId}</button>${lienKcm(app.activeMachineId) ? ` <button class="btn petit" type="button" onclick="collecterDepuisKcm('${app.activeMachineId}')">Collecter depuis le KCM</button>` : ''}</p>`;
     if (locaux && GASBridge.isGasEnv()) container.innerHTML += `<div class="rangee"><span class="libelle">${nb(locaux, 'fichier local non envoyé', 'fichiers locaux non envoyés')}</span><button class="btn petit" type="button" onclick="uploadLocalOnly()">Envoyer vers Drive</button></div>`;
     $('badge-screen-count').textContent = slot.screens.length;
@@ -2203,7 +2296,7 @@ function ouvrirRapport() {
     const ecrit = gas && droitEcriture();
     document.querySelectorAll('[data-rapport-gas]').forEach(l => { const i = l.querySelector('input'); i.disabled = !ecrit; l.classList.toggle('attenue', !ecrit); });
     $('rapport-pdf-note').textContent = ecrit ? '(rangé dans Drive)' : '(fenêtre d\'impression du navigateur : « Enregistrer au format PDF »)';
-    $('rapport-dest').textContent = ecrit ? 'PDF, Google Doc et Google Sheet : dossier _Audits/<machine> du parc dans Drive. HTML et JSON : téléchargés sur cet appareil.'
+    $('rapport-dest').textContent = ecrit ? 'Chaque rapport est rangé dans le dossier Drive de la machine (sous-dossier Rapports) avec son fichier de suivi Suivi_<machine>. Le HTML est aussi téléchargé sur cet appareil ; le JSON reste local.'
         : gas ? 'Lecture seule : Google Doc et Google Sheet réservés aux comptes Éditeur du dossier du parc.' : 'Mode local : Google Doc et Google Sheet disponibles dans l\'app déployée sur Google Apps Script.';
     $('rapport-resultats').innerHTML = '';
     ouvrirTiroir('rapport-modal');
@@ -2220,11 +2313,16 @@ async function contexteRapport(id) {
     const catches = app.catchTests[id] || [];
     const cfg = (slot.configs || [])[0];
     const chg = (await historiqueConfig(slot)).filter(x => x.diff && x.diff.length).map(x => ({ ts: x.ts, n: x.diff.length, libelles: x.diff.slice(0, 4).map(d => d.libelle) }));
+    const reglages = await ensureReglagesLoaded(slot);
+    const regs = {};
+    MACHINE_IDS.forEach(m => { const c = (app.fleet[m].reglages || [])[0]; if (c && c.parsed) regs[m] = c.parsed; });
+    const chgR = (await historiqueReglages(slot)).filter(x => x.diff && x.diff.length).map(x => ({ ts: x.ts, n: x.diff.length, libelles: x.diff.slice(0, 4).map(d => d.libelle), quoi: 'Réglages du doseur' }));
     return {
         parc: MACHINE_IDS.map(m => app.fleet[m].tubeSummary).filter(Boolean),
         kgr, kgrParc: KCM.fleetKgrChecks(cfgs), catchTests: catches,
+        reglages, reglagesParc: KCM.fleetReglagesChecks(regs), reglagesChg: chgR, horloge: horlogeMachine(id),
         fichiers: { traces: slot.traces.filter(t => !t.demo).map(t => t.name), histories: slot.histories.filter(h => !h.demo).map(h => h.name) },
-        vie: KCM.ficheDeVie(slot.histAnalysis, slot.traces, catches, cfg && cfg.parsed ? { name: cfg.name, updated: cfg.updated } : null, chg),
+        vie: KCM.ficheDeVie(slot.histAnalysis, slot.traces, catches, cfg && cfg.parsed ? { name: cfg.name, updated: cfg.updated } : null, chg.concat(chgR)),
         genereLe: Date.now()
     };
 }
@@ -2243,7 +2341,7 @@ async function genererRapports() {
     const ids = choix === '*' ? MACHINE_IDS.filter(id => app.fleet[id].tubeSummary) : [choix];
     if (!ids.length) { showToast('Aucune machine analysée : lancez « Analyser le parc » d\'abord.', true); return; }
     if (format === 'json') { const prec = app.activeMachineId; if (choix !== '*' && choix !== prec) await selectMachine(choix); return exportAuditReport(); }
-    const drive = GASBridge.isGasEnv() && droitEcriture() && format !== 'html';
+    const drive = GASBridge.isGasEnv() && droitEcriture();
     if ((format === 'doc' || format === 'sheet') && !drive) { showToast('Google Doc et Google Sheet : disponibles avec un compte Éditeur dans l\'app Apps Script.', true); return; }
     const sortie = $('rapport-resultats');
     sortie.innerHTML = '';
@@ -2258,19 +2356,22 @@ async function genererRapports() {
             try {
                 const ctx = await contexteRapport(id);
                 const m = KCM.rapportAudit(app.fleet[id].tubeSummary || { tube: id, health: 'none', findings: [], plan: [] }, ctx);
-                let lien = '', nom = m.nomFichier;
+                let lien = '', nom = m.nomFichier, suivi = '', archive = '';
                 if (format === 'html') {
                     const html = KCM.rapportHtml(m, { interactif: true });
+                    // Copie dans le dossier Rapports de la machine (Drive), en plus du téléchargement
+                    if (drive) { try { const r = await GASBridge.call('genererRapportAudit', m, 'html', html); archive = r.url; suivi = r.suivi || ''; } catch (e) { showToast(`${id} : copie du rapport dans Drive impossible (${e.message})`, true); } }
                     if (zipHtml) zipHtml.file(nom + '.html', html);
                     else if (!(await enregistrerFichier(nom + '.html', new Blob([html], { type: 'text/html' })))) throw new Error('téléchargement annulé');
                 } else if (format === 'pdf' && !drive) {
                     imprimerHtml(KCM.rapportHtml(m));
                 } else {
                     const r = await GASBridge.call('genererRapportAudit', m, format, format === 'pdf' ? KCM.rapportHtml(m) : '');
-                    lien = r.url; nom = r.name;
+                    lien = r.url; nom = r.name; suivi = r.suivi || '';
                 }
                 ok++;
-                sortie.insertAdjacentHTML('beforeend', `<li>${santeEtat(m.etat)} <b>${id}</b> ${lien ? `<a href="${esc(lien)}" target="_blank" rel="noopener">${esc(nom)}</a>` : esc(format === 'pdf' ? 'envoyé à l\'impression' : nom + '.html' + (zipHtml ? ' (dans le ZIP)' : ' téléchargé'))}</li>`);
+                const lienDe = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>`;
+                sortie.insertAdjacentHTML('beforeend', `<li>${santeEtat(m.etat)} <b>${id}</b> ${lien ? lienDe(lien, nom) : esc(format === 'pdf' ? 'envoyé à l\'impression' : nom + '.html' + (zipHtml ? ' (dans le ZIP)' : ' téléchargé'))}${archive ? ` ; ${lienDe(archive, 'copie dans Drive')} (${id}/Rapports)` : lien ? ` (dans ${id}/Rapports)` : ''}${suivi ? ` ; ${lienDe(suivi, 'fichier de suivi')}` : ''}</li>`);
             } catch (e) {
                 ko++;
                 sortie.insertAdjacentHTML('beforeend', `<li>${etat('nok', 'Échec')} <b>${id}</b> ${esc(e.message)}</li>`);

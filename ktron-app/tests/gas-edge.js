@@ -145,7 +145,23 @@ function check(name, cond, detail) {
             arch.length === 1 && /^KGR_BuiltIn_v\d{8}-\d{6}\.txt$/.test(arch[0]) && (idx.E09.configsHist || []).length === 1 && idx.E09.configsHist[0].id === k1.id && k2.archives && k2.archives[0].id === k1.id
             && lignesJ.length === 2 && lignesJ[1][2] === 'E09' && lignesJ[1][3] === 1 && /10\.0\.0\.1 -> 10\.0\.0\.2/.test(lignesJ[1][4]),
             { arch, hist: idx.E09.configsHist, archives: k2.archives, lignesJ });
-        // Rapport d'audit : PDF, Google Doc, Google Sheet rangés dans _Audits/E09 et journalisés
+        // Réglages du doseur (LWF_Settings.json) : même traitement que le KGR (Config, archive, journal avec nom du fichier)
+        const RG1 = JSON.stringify({ FeederName: { Value: ['F1'] }, TareWeight: { Value: ['5.25'] } }, null, 4);
+        const rg1 = env2.call('uploadFileToTube', ['E09', 'LWF_Settings.json', b64(RG1), { kind: 'reglages' }]);
+        const rg1b = env2.call('uploadFileToTube', ['E09', 'LWF_Settings.json', b64(RG1), { kind: 'reglages' }]);
+        const rg2 = env2.call('uploadFileToTube', ['E09', 'LWF_Settings.json', b64(RG1.replace('5.25', '9.1')), { kind: 'reglages', kgrDiff: [{ libelle: 'Tare (TareWeight)', a: '5.25 kg', b: '9.1 kg' }] }]);
+        env2.call('uploadFileToTube', ['E09', 'autre.json', b64('{"x":1}'), { kind: 'other' }]);
+        const idxR = env2.call('getFleetIndexFromDrive');
+        const parentR = (id) => [...env2.drive.items.get(id).parents].map(x => env2.drive.items.get(x).name).join();
+        const lignesR = jr.getRange(1, 1, jr.getLastRow(), 7).getValues();
+        check('Server: LWF_Settings.json stored in Config, changed = archived in Config/Historique, journaled with file name; other JSON not indexed',
+            rg1.status === 'created' && rg1b.status === 'duplicate' && rg2.status === 'updated' && parentR(rg2.id) === 'Config' && rg2.archives && rg2.archives[0].id === rg1.id && parentR(rg1.id) === 'Historique'
+            && /^LWF_Settings_v\d{8}-\d{6}\.json$/.test(rg2.archives[0].name)
+            && (idxR.E09.configs || []).map(f => f.name).sort().join() === 'KGR_BuiltIn.txt,LWF_Settings.json' && (idxR.E09.configsHist || []).length === 2
+            && !['traces', 'histories', 'others'].some(k => (idxR.E09[k] || []).some(f => /\.json$/.test(f.name)))
+            && lignesR[0][6] === 'Fichier' && lignesR[lignesR.length - 1][6] === 'LWF_Settings.json' && /9\.1 kg/.test(lignesR[lignesR.length - 1][4]),
+            { rg1: rg1.status, rg2, cfg: idxR.E09.configs, hist: idxR.E09.configsHist, lignesR });
+        // Rapport d'audit : HTML, PDF, Google Doc, Google Sheet rangés dans E09/Rapports, fichier de suivi, journalisés
         const modele = { machine: 'E09', titre: 'Rapport d\'audit E09', sousTitre: 'Doseur', date: '2026-12-03', heure: '10:00', sections: [
             { titre: 'Synthèse', blocs: [{ t: 'etat', code: 'warn', libelle: 'À surveiller', texte: '1 point' }, { t: 'kv', lignes: [['Machine', 'E09'], ['Score', '=1+1']] }] },
             { titre: 'Constats', blocs: [{ t: 'table', entetes: ['Priorité', 'Code', 'Constat'], tons: ['warn'], lignes: [['À surveiller', 'R1', 'Remplissages lents']] }] },
@@ -153,16 +169,23 @@ function check(name, cond, detail) {
         const rp = env2.call('genererRapportAudit', [modele, 'pdf', '<!DOCTYPE html><html><body><h1>E09</h1></body></html>']);
         const rd = env2.call('genererRapportAudit', [modele, 'doc', '']);
         const rs = env2.call('genererRapportAudit', [modele, 'sheet', '']);
-        const audDir = env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', '_Audits', 'E09']);
-        const aud = audDir ? env2.drive.listChildren(audDir.id).filter(r => !r.trashed).map(r => r.mime) .sort() : [];
+        const rh = env2.call('genererRapportAudit', [Object.assign({}, modele, { etatLibelle: 'À surveiller', score: 42, resume: '=HACK()' }), 'html', '<!DOCTYPE html><html><body>E09</body></html>']);
+        const audDir = env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'E09', 'Rapports']);
+        const sv = rh.suivi ? env2.sheets.SpreadsheetApp.openById(rh.suivi.split('/d/')[1].split('/')[0]).getSheets()[0] : null;
+        const lignesSv = sv ? sv.getRange(1, 1, sv.getLastRow(), 7).getValues() : [];
+        const idxA = env2.call('getFleetIndexFromDrive');
+        check('Server: reports land in E09/Rapports with a Suivi_E09 sheet (one row per report, formulas neutralised), not indexed as machine files',
+            !!audDir && /\.html$/.test(rh.name) && rp.suivi === rh.suivi && lignesSv.length === 5 && lignesSv[0][0] === 'Date' && lignesSv[4][2] === 'À surveiller' && lignesSv[4][3] === 42 && lignesSv[4][4] === "'=HACK()" && lignesSv[4][5] === 'HTML'
+            && !['traces', 'histories', 'others', 'configs'].some(k => (idxA.E09[k] || []).some(f => /Audit_KTron|Suivi_/.test(f.name))), { rh, lignesSv });
+        const aud = audDir ? env2.drive.listChildren(audDir.id).filter(r => !r.trashed && !/^Suivi_/.test(r.name) && !/\.html$/.test(r.name)).map(r => r.mime).sort() : [];
         const d = [...env2.docs.values()].pop();
         const sh = env2.sheets.SpreadsheetApp.openById(rs.url.split('/d/')[1].split('/')[0]).getSheets()[0];
         const vals = sh.getRange(1, 1, sh.getLastRow(), 5).getValues().map(r => r.join('|')).join('\n');
         const ja = book.getSheetByName('Audits'); const la = ja.getRange(1, 1, ja.getLastRow(), 5).getValues();
-        check('Server: audit report as PDF, Google Doc and Google Sheet in _Audits/E09, formula text neutralised, journaled',
+        check('Server: audit report as PDF, Google Doc and Google Sheet in E09/Rapports, formula text neutralised, journaled',
             /\.pdf$/.test(rp.name) && aud.length === 3 && aud.includes('application/pdf') && aud.includes('application/vnd.google-apps.document') && aud.includes('application/vnd.google-apps.spreadsheet')
             && d.closed && d.body.items.some(i => i.kind === 'table') && d.body.items.some(i => i.kind === 'li')
-            && /Remplissages lents/.test(vals) && /'=1\+1/.test(vals) && sh.getName() === 'Rapport E09' && la.filter(r => r[2] === 'E09').length === 3,
+            && /Remplissages lents/.test(vals) && /'=1\+1/.test(vals) && sh.getName() === 'Rapport E09' && la.filter(r => r[2] === 'E09').length === 4,
             { rp, rd, rs, aud, vals: vals.slice(0, 300), la });
         // Collecte (sans sous-dossier demandé) : le History va dans le dossier Histories existant, la trace reste à la racine
         const e10 = env2.drive.findFolderByPath(['KTRON_KCM_III_Parc', 'E10']);

@@ -435,3 +435,8 @@ a.rangee:focus-visible,button.rangee:focus-visible{outline-offset:-3px} /* le gr
 .choix-format legend{padding:0 4px;font-weight:600}
 .liste-resultats{list-style:none;padding:0;margin:10px 0;display:grid;gap:6px}
 .liste-resultats li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* Tiroir Réglages et configuration : sections espacées */
+#config-corps h3 { margin: 22px 0 8px; }
+#config-corps h3:first-child { margin-top: 4px; }
+#config-corps h4 { margin: 16px 0 6px; }

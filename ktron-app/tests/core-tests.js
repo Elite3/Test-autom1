@@ -1324,6 +1324,66 @@ test('compareTubes : écarts au-delà du seuil, constats propres, sans données'
     assert.equal(vide.ecarts, 0);
 });
 
+// ---------------------------------------------------------------- LWF_Settings.json et horloge
+const regTxt = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { Value: Array.isArray(v) ? v : [v] }])), null, 4);
+const REG0 = { FeederName: 'FDR_TEST', ScaleSpan: '1.000250', TareWeight: '5.250000', IP: '3221225995', InitialFeedFact: '120.5000', MaximumFlow: '500', MinimumFlow: '0.5', DrvCmdHiLimit: '98', MassflowLowLim: '5', MassflowHiLim: '5', RefillEna: '1', RefillLevelMax: '8.5', RefillLevelMin: '2.5', AlmBitMode: ['2', '2', '3'], CalibCorrLimit: '50' };
+test('Réglages : reconnus, lus, IP convertie, JSON quelconque refusé', () => {
+    assert.equal(K.classifyText('LWF_Settings.json', regTxt(REG0)), 'reglages');
+    const r = K.parseReglages(regTxt(REG0), 'LWF_Settings.json');
+    assert.equal(r.valeurs.IP, '192.0.2.11');
+    assert.deepEqual(r.valeurs.AlmBitMode, ['2', '2', '3']);
+    assert.equal(K.parseReglages('{"a":1}'), null);
+    assert.equal(K.parseReglages('{"a":{"Value":["1"]'), null); // JSON tronqué
+    assert.ok(K.reglagesPrincipaux(r).some(g => g.groupe === 'Remplissage' && g.lignes.some(l => l[2] === 'RefillLevelMin' && l[1] === '2.5 kg')));
+});
+test('Réglages : différences (valeur numérique identique ignorée, tableaux case par case, importants en tête)', () => {
+    const a = K.parseReglages(regTxt(REG0));
+    const b = K.parseReglages(regTxt(Object.assign({}, REG0, { ScaleSpan: '1.00025', TareWeight: '9.1', AlmBitMode: ['2', '4', '3', '1'], Nouveau: '7' })));
+    const d = K.compareReglages(a, b);
+    assert.deepEqual(d.map(x => x.cle), ['TareWeight', 'AlmBitMode', 'AlmBitMode', 'Nouveau']);
+    assert.equal(d[0].libelle, 'Tare (TareWeight)');
+    assert.equal(d[0].b, '9.1 kg');
+    assert.equal(d[3].important, false);
+    assert.deepEqual(K.compareReglages(a, K.parseReglages(regTxt(REG0))), []);
+});
+test('Réglages : contrôles croisés avec les données (tare/trémie, IFF, débit, saturation, remplissage)', () => {
+    const r = K.parseReglages(regTxt(Object.assign({}, REG0, { TareWeight: '9.1', RefillLevelMin: '1' })));
+    const C = K.controlesReglages(r, { ffMean: 150, spMax: 520, drvP95: 97, prec2s: 6, hist: { tareLast: 5.2, tarePaliers: [{ libelle: 'trémie simple', centre: 5.2, n: 4 }, { libelle: 'trémie double', centre: 9.0, n: 5 }], iffLast: 120.5, calibCorrLast: 60 }, refill: { n: 10, departMedKg: 2.4, pleinKg: 6 } });
+    const t = C.map(c => c.sev + ':' + c.titre).join(' | ');
+    for (const re of [/info:Tare réglée 9,100 kg : configuration « trémie double »/, /warn:Tare réglée 9,100 kg, dernier tarage du History 5,200/, /warn:Facteur d'alimentation mesuré 150,0/, /warn:Consigne maxi observée 520,0 kg\/h au-dessus/, /warn:DriveCommand P95/, /warn:Précision 2σ 6,00 % au-delà/, /warn:Niveau bas de remplissage à 12 %/, /info:Départ médian observé 2,40 kg/, /info:Plein observé 6,00 kg/, /warn:Dernière correction de calibration 60,0 %/]) assert.ok(re.test(t), re + ' absent de ' + t);
+    assert.deepEqual(K.controlesReglages(null, {}), []);
+    assert.ok(K.controlesReglages(K.parseReglages(regTxt(REG0)), null).every(c => c.sev === 'ok')); // sans données : rien à signaler
+});
+test('Réglages parc : IP de KCM et nom de doseur en double ; comparaison de deux machines', () => {
+    const a = K.parseReglages(regTxt(REG0)), b = K.parseReglages(regTxt(Object.assign({}, REG0, { MaximumFlow: '400' })));
+    const f = K.fleetReglagesChecks({ E01: a, E02: b, E03: K.parseReglages(regTxt(Object.assign({}, REG0, { IP: '3221225996', FeederName: 'AUTRE' }))) });
+    assert.deepEqual(f.ipDoublons, [{ valeur: '192.0.2.11', machines: ['E01', 'E02'] }]);
+    assert.deepEqual(f.nomDoublons, [{ valeur: 'FDR_TEST', machines: ['E01', 'E02'] }]);
+    const c = K.compareTubes({ reglages: a }, { reglages: b });
+    assert.equal(c.reglages.length, 1);
+    assert.equal(c.reglagesA && c.reglagesB, true);
+});
+test('Réglages dans le rapport d\'audit et la fiche de vie', () => {
+    const r = K.parseReglages(regTxt(REG0));
+    const m = K.rapportAudit({ tube: 'E05', health: 'ok', findings: [], plan: [] }, { reglages: r, reglagesChg: [{ ts: Date.UTC(2026, 10, 2, 10, 0), n: 2, libelles: ['Tare (TareWeight)'] }], horloge: { texte: 'en retard de 1 h', ts: Date.now() } });
+    const s = m.sections.find(x => x.titre === 'Réglages du doseur (LWF_Settings)');
+    assert.ok(s && s.blocs.length >= 2);
+    assert.ok(K.rapportHtml(m).includes('Horloge du KCM'));
+    const v = K.ficheDeVie(null, [], [], null, [{ ts: Date.UTC(2026, 10, 2), n: 2, libelles: ['Tare'], quoi: 'Réglages du doseur' }]);
+    assert.ok(JSON.stringify(v).includes('Réglages du doseur modifiée'));
+});
+test('Horloge du KCM : à l\'heure, retard d\'une heure confirmé, trace arrêtée non concluante', () => {
+    const tPc = Date.UTC(2026, 10, 3, 9, 0, 0), tz = -60; // PC à UTC+1 : 10:00 locale
+    const loc = Date.UTC(2026, 10, 3, 10, 0, 0);
+    assert.equal(K.decalageHorloge({ dernierTs: loc - 20000, tPc, tzMin: tz }).verdict, 'ok');
+    const h = K.decalageHorloge({ dernierTs: loc - 3600000 - 5000, tPc, tzMin: tz, httpDate: 'Tue, 03 Nov 2026 09:00:00 GMT', httpModif: 'Tue, 03 Nov 2026 08:59:58 GMT' });
+    assert.equal(h.verdict, 'heure'); assert.equal(h.heures, -1); assert.ok(/en retard de 1 h/.test(h.texte));
+    assert.equal(K.decalageHorloge({ dernierTs: loc - 3600000, tPc, tzMin: tz }).verdict, 'inconnu'); // pas de preuve d'écriture en cours
+    assert.equal(K.decalageHorloge({ dernierTs: loc - 3600000, tPc, tzMin: tz, httpDate: 'Tue, 03 Nov 2026 09:00:00 GMT', httpModif: 'Tue, 03 Nov 2026 07:00:00 GMT' }).verdict, 'inconnu');
+    assert.equal(K.decalageHorloge({ dernierTs: loc + 3600000, tPc, tzMin: tz }).verdict, 'heure'); // en avance : forcément l'horloge
+    assert.equal(K.decalageHorloge({ dernierTs: loc + 17 * 60000, tPc, tzMin: tz }).verdict, 'decale');
+});
+
 // ---------------------------------------------------------------- rapport
 let fail = 0;
 for (const r of results) {

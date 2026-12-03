@@ -169,6 +169,7 @@ function favoriKcmSource(M, SN, CFG) {
             if (/^Log\/?$/i.test(t)) { res.log = el; continue; }
             if (/^Trace\/?$/i.test(t)) { res.trace = el; continue; }
             if (/^KGR[A-Za-z0-9_\-]*\.txt$/i.test(t)) f = { type: 'kgr', nom: t, chemins: [t, 'Log/' + t, 'Config/' + t] };
+            else if (/^[A-Za-z0-9_\-]*Settings\.json$/i.test(t)) f = { type: 'reglages', nom: t, chemins: [t, 'Config/' + t, 'Log/' + t, 'Settings/' + t] };
             else if ((m = t.match(/^History_\d{8}T\d{6}[A-Za-z0-9_\-]*\.txt$/i))) f = { type: 'history', nom: t, chemins: ['Log/' + t] };
             else if ((m = t.match(/^Trace_(\d{8})T(\d{6})_LWF\.txt$/i))) f = { type: 'trace', nom: t, date: m[1], chemins: ['Log/Trace/' + m[1] + '/' + m[2] + '_LWF', 'Log/Trace/' + m[1] + '/' + m[2] + '_LWF.txt', 'Log/Trace/' + t] };
             else if (date && (m = t.match(/^(\d{6})_LWF(\.txt)?$/i))) f = { type: 'trace', nom: 'Trace_' + date + 'T' + m[1] + '_LWF.txt', date: date, chemins: ['Log/Trace/' + date + '/' + t, 'Log/Trace/' + date + '/' + m[1] + '_LWF' + (m[2] ? '' : '.txt')] };
@@ -197,20 +198,37 @@ function favoriKcmSource(M, SN, CFG) {
         return R;
     }
     var cliques = [];
+    // Page « stable » : ni éléments ni texte ajoutés pendant `calme` ms (le KCM charge ses dossiers en plusieurs fois)
+    function empreinteDom() {
+        if (!document.body) return 0;
+        var b = bandeau && document.body.contains(bandeau) ? bandeau : null; // le bandeau d'état change à chaque message : exclu
+        return (document.body.getElementsByTagName('*').length - (b ? b.getElementsByTagName('*').length + 1 : 0)) * 100003 + (document.body.textContent || '').length - (b ? (b.textContent || '').length : 0);
+    }
+    async function attendreStable(calme, max) {
+        var t0 = Date.now(), der = empreinteDom(), tDer = Date.now();
+        while (Date.now() - t0 < max) {
+            await dormir(150);
+            var e = empreinteDom();
+            if (e !== der) { der = e; tDer = Date.now(); } else if (Date.now() - tDer >= calme) return true;
+        }
+        return false;
+    }
+    var dernierClic = 0;
     async function deplier(el) {
         if (cliques.indexOf(el) >= 0) return '';
         cliques.push(el);
         var h = lienReel(el.closest ? el.closest('a') : null);
         if (h) return h;
         if (!document.body.contains(el)) return '';
-        var avant = document.body.getElementsByTagName('*').length;
+        var avant = empreinteDom();
         el.click();
-        for (var i = 0; i < 25; i++) { await dormir(120); if (document.body.getElementsByTagName('*').length !== avant) break; }
-        await dormir(120);
+        dernierClic = Date.now();
+        // Attendre le début de l'ouverture (3 s maxi), puis la fin du chargement (page stable 1,5 s, 12 s maxi)
+        for (var i = 0; i < 20; i++) { await dormir(150); if (empreinteDom() !== avant) break; }
+        await attendreStable(1500, 12000);
         return '';
     }
-    async function inventaire() {
-        var pages = [], L = lister(document);
+    async function ouvrirDossiers(L, pages) {
         for (var passe = 0; passe < 4; passe++) {
             var aOuvrir = [];
             if (L.log && !L.trace && !L.fichiers.length) aOuvrir.push({ el: L.log });
@@ -230,6 +248,25 @@ function favoriKcmSource(M, SN, CFG) {
                 }
             }
             L = fusionner([lister(document)].concat(pages.map(function (p) { return lister(p.doc, p.date); })));
+        }
+        return L;
+    }
+    var GARDE_MS = 5000;
+    async function inventaire() {
+        // Page encore en chargement (favori cliqué tout de suite) : attendre la fin avant de lire la liste
+        if (document.readyState !== 'complete') { dire('attente du chargement de la page du KCM…'); await new Promise(function (ok) { window.addEventListener('load', ok, { once: true }); setTimeout(ok, 15000); }); }
+        dire('attente de l\'affichage des dossiers du KCM…');
+        await attendreStable(1500, 8000);
+        var pages = [];
+        var L = await ouvrirDossiers(lister(document), pages);
+        if (dernierClic) {
+            // Garde : au moins 5 s après la dernière ouverture de dossier, puis relecture (dossiers lents à se remplir)
+            var reste = GARDE_MS - (Date.now() - dernierClic);
+            if (reste > 0) { dire('vérification de la liste des fichiers…'); await dormir(reste); }
+            await attendreStable(1500, 8000);
+            var avant = L.fichiers.length;
+            L = await ouvrirDossiers(fusionner([lister(document)].concat(pages.map(function (p) { return lister(p.doc, p.date); }))), pages);
+            if (L.fichiers.length > avant) journal.push('garde : ' + (L.fichiers.length - avant) + ' fichier(s) apparu(s) après le chargement des dossiers');
         }
         return L;
     }
@@ -259,6 +296,7 @@ function favoriKcmSource(M, SN, CFG) {
         if (/^\s*</.test(debut)) return false;
         if (f.type === 'trace') return /massflow|netweight|setpoint/i.test(debut);
         if (f.type === 'kgr') return /HREG|MBTCP|PLC_CHAN|Modbus/i.test(debut);
+        if (f.type === 'reglages') return /^\s*\{/.test(debut) && /"Value"\s*:/.test(debut);
         return /\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(txt);
     }
     async function telecharger(f) {
@@ -271,6 +309,8 @@ function favoriKcmSource(M, SN, CFG) {
                 var buf = await r.arrayBuffer(), txt = new TextDecoder('iso-8859-1').decode(buf.slice(0, 6000));
                 if (!valide(f, txt)) { journal.push('   contenu refusé : ' + JSON.stringify(txt.slice(0, 100))); continue; }
                 f.octets = buf; f.taille = buf.byteLength;
+                // Horloge : en-têtes HTTP du KCM (Date = heure du KCM, Last-Modified = dernière écriture) et heure du PC
+                f.http = { date: r.headers.get('Date') || '', modif: r.headers.get('Last-Modified') || '', t: Date.now() };
                 f.sn = (txt.match(/\bSN\s*:\s*([A-Za-z0-9\-]{4,})/) || [])[1] || '';
                 if (!recettes[f.type]) for (var k = 0; k < RACINES.length; k++) for (var c = 0; c < f.chemins.length; c++) if (C[i] === new URL(RACINES[k] + f.chemins[c], location.href).href) recettes[f.type] = { racine: RACINES[k], i: c };
                 return true;
@@ -360,7 +400,7 @@ function favoriKcmSource(M, SN, CFG) {
                 else if (d.type === 'ktron-kcm-bilan') { window.removeEventListener('message', ecoute); if (lien.surBilan) lien.surBilan(d); }
             };
             window.addEventListener('message', ecoute);
-            try { op.postMessage({ type: 'ktron-kcm-fichiers', v: 3, jeton: CFG.jeton, cid: CID, machine: machine, fichiers: liste.map(function (f) { return { nom: f.nom, octets: f.octets, ouvert: !!f.ouvert }; }) }, cible); }
+            try { op.postMessage({ type: 'ktron-kcm-fichiers', v: 3, jeton: CFG.jeton, cid: CID, machine: machine, fichiers: liste.map(function (f) { return { nom: f.nom, octets: f.octets, ouvert: !!f.ouvert, http: f.http || null }; }) }, cible); }
             catch (x) { window.removeEventListener('message', ecoute); return ko(x); }
             setTimeout(function () { if (!fini) { window.removeEventListener('message', ecoute); ko(new Error('l\'app n\'a pas répondu')); } }, 20000);
             setTimeout(function () { window.removeEventListener('message', ecoute); }, 600000);
@@ -404,9 +444,10 @@ function favoriKcmSource(M, SN, CFG) {
         // Configuration Modbus (KGR_BuiltIn) : reprise à CHAQUE collecte (petit fichier, mis à jour dans Drive s'il a changé).
         // Absente de la liste : essayée quand même aux emplacements habituels, sans compter d'échec si elle n'existe pas.
         if (!L.fichiers.some(function (f) { return f.type === 'kgr'; })) L.fichiers.push({ type: 'kgr', nom: 'KGR_BuiltIn.txt', texte: 'KGR_BuiltIn.txt', lien: '', attrs: [], optionnel: true, chemins: ['KGR_BuiltIn.txt', 'Log/KGR_BuiltIn.txt', 'Config/KGR_BuiltIn.txt'] });
-        L.fichiers.forEach(function (f) { f.ouvert = !!(f.actif || recents[f.nom] || f.type === 'kgr'); });
+        if (!L.fichiers.some(function (f) { return f.type === 'reglages'; })) L.fichiers.push({ type: 'reglages', nom: 'LWF_Settings.json', texte: 'LWF_Settings.json', lien: '', attrs: [], optionnel: true, chemins: ['LWF_Settings.json', 'Config/LWF_Settings.json', 'Log/LWF_Settings.json', 'Settings/LWF_Settings.json'] });
+        L.fichiers.forEach(function (f) { f.ouvert = !!(f.actif || recents[f.nom] || f.type === 'kgr' || f.type === 'reglages'); });
         var liste = L.fichiers.filter(function (f) { return !own(connus, f.nom) || f.ouvert || own(aRevoir, f.nom); });
-        var nNouveaux = L.fichiers.filter(function (f) { return f.type !== 'kgr' && !own(connus, f.nom); }).length;
+        var nNouveaux = L.fichiers.filter(function (f) { return f.type !== 'kgr' && f.type !== 'reglages' && !own(connus, f.nom); }).length;
         if (!nNouveaux && !confirm(L.fichiers.length + ' fichiers sur ce KCM, tous déjà récupérés.\n\nOK : reprendre seulement les ' + liste.length + ' fichiers en cours d\'écriture ou récemment modifiés.\nAnnuler : tout reprendre.')) liste = L.fichiers.slice();
         var ok = [], echecs = [];
         for (var i = 0; i < liste.length; i++) {
@@ -434,9 +475,10 @@ function favoriKcmSource(M, SN, CFG) {
                         return;
                     }
                     var cfgs = Array.isArray(b.configs) ? b.configs : [], cfgTxt = '';
-                    cfgs.forEach(function (c) { cfgTxt += '\nConfiguration Modbus (KGR_BuiltIn) ' + (c.nouvelle ? 'enregistrée pour la première fois.' : 'MODIFIÉE : ' + c.n + ' différence(s) (' + (c.libelles || []).join(', ') + (c.n > (c.libelles || []).length ? '…' : '') + '). Ancienne version archivée, détail dans K-Tron Diag.'); });
+                    cfgs.forEach(function (c) { var q = c.quoi || 'Configuration Modbus (KGR_BuiltIn)'; cfgTxt += '\n' + q + ' : ' + (c.nouvelle ? 'enregistrée pour la première fois.' : 'MODIFIÉE, ' + c.n + ' différence(s) (' + (c.libelles || []).join(', ') + (c.n > (c.libelles || []).length ? '…' : '') + '). Ancienne version archivée, détail dans K-Tron Diag.'); });
+                    if (b.horloge && b.horloge.texte) cfgTxt += '\nHorloge du KCM : ' + b.horloge.texte;
                     dire('Drive (' + machine + ') : ' + (b.envoyes || 0) + ' enregistré(s), ' + (b.maj || 0) + ' mis à jour, ' + (b.doublons || 0) + ' déjà présent(s). Vous pouvez fermer cet onglet.' + cfgTxt + bilanEchecs);
-                    if (cfgs.some(function (c) { return c.n > 0; })) alert('Configuration Modbus de ' + machine + ' modifiée depuis la dernière collecte :\n' + cfgs.filter(function (c) { return c.n > 0; }).map(function (c) { return c.n + ' différence(s) : ' + (c.libelles || []).join(', '); }).join('\n'));
+                    if (cfgs.some(function (c) { return c.n > 0; })) alert('Configuration de ' + machine + ' modifiée depuis la dernière collecte :\n' + cfgs.filter(function (c) { return c.n > 0; }).map(function (c) { return (c.quoi || 'Configuration Modbus') + ', ' + c.n + ' différence(s) : ' + (c.libelles || []).join(', '); }).join('\n'));
                 };
                 var rep = await envoyerApp(lien, machine, ok);
                 if (rep.drive) {
@@ -536,7 +578,7 @@ function noterARevoir(cles, recus, ajoutSeul) {
 }
 const droitDriveKcm = () => GASBridge.isGasEnv() && droitEcriture();
 
-const NOM_FICHIER_KCM = /^(Trace_\d{8}T\d{6}_LWF|History_\d{8}T\d{6}[A-Za-z0-9_-]*|KGR[A-Za-z0-9_-]*)\.txt$/i;
+const NOM_FICHIER_KCM = /^(?:(Trace_\d{8}T\d{6}_LWF|History_\d{8}T\d{6}[A-Za-z0-9_-]*|KGR[A-Za-z0-9_-]*)\.txt|[A-Za-z0-9_-]*Settings\.json)$/i;
 function recevoirMessageKcm(ev) {
     const d = ev.data;
     if (!d || typeof d !== 'object' || typeof d.type !== 'string' || d.type.indexOf('ktron-kcm-') !== 0) return;
@@ -556,6 +598,7 @@ function recevoirMessageKcm(ev) {
         if (!f || typeof f.nom !== 'string' || !NOM_FICHIER_KCM.test(f.nom) || !(f.octets instanceof ArrayBuffer) || f.octets.byteLength > 60e6) continue;
         const file = new File([f.octets], f.nom, { type: 'text/plain' });
         file._customRelPath = machine + '/' + f.nom;
+        if (f.http && typeof f.http === 'object') file._http = { date: String(f.http.date || '').slice(0, 64), modif: String(f.http.modif || '').slice(0, 64), t: Number(f.http.t) || 0 };
         files.push(file);
         recus.push({ nom: f.nom, ouvert: !!f.ouvert });
     }
@@ -577,6 +620,27 @@ function recevoirMessageKcm(ev) {
 }
 window.addEventListener('message', recevoirMessageKcm);
 
+/**
+ * Horloge du KCM à la collecte : dernière ligne de la trace la plus récente comparée à l'heure du PC au téléchargement.
+ * Mesure gardée par machine (ktron:horloges) ; aucune heure n'est modifiée dans les fichiers.
+ */
+const CLE_HORLOGES = 'ktron:horloges';
+function horlogesKcm() { try { return JSON.parse(stock.lire(CLE_HORLOGES) || '{}') || {}; } catch (e) { return {}; } }
+function mesurerHorloge(files, cands, machine) {
+    const http = new Map(files.map(f => [f.name, f._http || null]));
+    const traces = cands.filter(c => c.kind === 'trace' && c.parsed && c.parsed.rows && c.parsed.rows.length && http.get(c.name) && http.get(c.name).t > 0);
+    if (!traces.length) return null;
+    const der = (c) => c.parsed.rows[c.parsed.rows.length - 1].ts;
+    const c = traces.sort((a, b) => der(b) - der(a))[0], h = http.get(c.name);
+    const m = KCM.decalageHorloge({ dernierTs: der(c), tPc: h.t, tzMin: new Date(h.t).getTimezoneOffset(), httpDate: h.date, httpModif: h.modif });
+    if (!m || m.verdict === 'inconnu') return m;
+    const t = horlogesKcm();
+    t[machine] = { ts: h.t, minutes: m.minutes, verdict: m.verdict, texte: m.texte, trace: c.name };
+    stock.ecrire(CLE_HORLOGES, JSON.stringify(t));
+    if (m.verdict !== 'ok') showToast(`${machine} : horloge du KCM ${m.texte}`, true);
+    return m;
+}
+
 /** Intègre les fichiers collectés : rangés dans Drive (doublons écartés par le serveur) quand le compte peut écrire. */
 async function importerCollecte(files, machine) {
     if (!files.length) { showToast(`Collecte ${machine} : aucun fichier exploitable reçu.`, true); return null; }
@@ -587,7 +651,9 @@ async function importerCollecte(files, machine) {
     if (!usable.length) { showToast(`Collecte ${machine} : aucun fichier Trace ou History reconnu.`, true); return null; }
     usable.forEach(c => { c.tube = machine; c.tubeFrom = 'collecte'; c.upload = true; });
     const drive = droitDriveKcm();
+    const horloge = mesurerHorloge(files, usable, machine);
     const b = await commitCandidates(usable, drive);
+    if (b && horloge) b.horloge = { minutes: horloge.minutes, verdict: horloge.verdict, texte: horloge.texte };
     if (GASBridge.isGasEnv() && !drive) showToast('Lecture seule : les fichiers collectés sont affichés mais pas enregistrés dans Drive.', true);
     return b;
 }

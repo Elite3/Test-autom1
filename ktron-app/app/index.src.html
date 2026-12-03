@@ -529,7 +529,7 @@
 <!-- Tiroir : configuration Modbus et historique -->
 <aside class="tiroir large" id="config-modal" aria-labelledby="t-config" tabindex="-1" hidden>
   <header><h2 id="t-config" class="titre-aide">Configuration Modbus</h2><button class="btn discret" type="button" onclick="fermerTiroir('config-modal')">Fermer</button></header>
-  <p class="attenue">Fichier KGR_BuiltIn du KCM, repris à chaque collecte. Une modification est annoncée, l'ancienne version est archivée (Drive : dossier Config/Historique) et le détail est journalisé dans la Google Sheet, onglet « Configurations KCM ».</p>
+  <p class="attenue">Fichiers LWF_Settings.json (réglages du doseur) et KGR_BuiltIn (configuration Modbus) du KCM, repris à chaque collecte. Une modification est annoncée, l'ancienne version est archivée (Drive : dossier Config/Historique) et le détail est journalisé dans la Google Sheet, onglet « Configurations KCM ».</p>
   <div id="config-corps"></div>
 </aside>
 
@@ -566,6 +566,8 @@
   </table>
   <h3>Configuration Modbus (KGR_BuiltIn)</h3>
   <div id="cmp-kgr"></div>
+  <h3>Réglages du doseur (LWF_Settings)</h3>
+  <div id="cmp-reglages"></div>
 </aside>
 
 <!-- Tiroir : visionneuse de capture -->

@@ -50,7 +50,7 @@ var APP = {
   PROP_KCMLINKS: 'KCM_LINKS'       // { E05: 'http://192.168.x.x/dir.cgi' } : interface web de chaque KCM
 };
 
-var TEXT_EXT = /\.(txt|tsv|csv|log)$/i;
+var TEXT_EXT = /\.(txt|tsv|csv|log|json)$/i;
 var IMAGE_EXT = /\.(png|jpe?g|webp|bmp|gif)$/i;
 
 // ---------------------------------------------------------------------
@@ -340,7 +340,8 @@ function classifyName_(name) {
   if (IMAGE_EXT.test(name)) return 'screens';
   if (!TEXT_EXT.test(name)) return null;
   var base = name.toLowerCase();
-  if (/^kgr/.test(base)) return 'configs';
+  if (/^kgr/.test(base) || /settings[^\/]*\.json$/.test(base)) return 'configs';
+  if (/\.json$/.test(base)) return null; // autre JSON : ignoré
   if (/hist|alarm|event/.test(base)) return 'histories';
   if (/trace|_lwf/.test(base)) return 'traces';
   return 'others';
@@ -367,6 +368,7 @@ function scanFolder_(folderId, prefix, depth, bucket, folderKind) {
   });
   if (depth >= APP.MAX_SCAN_DEPTH) return;
   ch.folders.forEach(function (d) {
+    if (/^rapports?$/i.test(String(d.name).trim())) return; // rapports d'audit : pas des fichiers de la machine
     var k = folderKind === 'configs' && /^historique$/i.test(String(d.name).trim()) ? 'configsHist' : (kindOfFolder_(d.name) || folderKind);
     scanFolder_(d.id, prefix + d.name + '/', depth + 1, bucket, k);
   });
@@ -540,7 +542,7 @@ function uploadFileToTube(tubeId, fileName, payload, meta) {
   var sub = meta.subFolder || '';
   var expected = meta.kind === 'trace' ? 'traces' : meta.kind === 'history' ? 'histories' : null;
   if (expected && classifyName_(name) !== expected) sub = expected === 'traces' ? 'Traces' : 'Histories';
-  var estConfig = meta.kind === 'kgr' || classifyName_(name) === 'configs';
+  var estConfig = meta.kind === 'kgr' || meta.kind === 'reglages' || classifyName_(name) === 'configs';
   if (estConfig && !meta.subFolder) sub = 'Config';
 
   var lock = LockService.getScriptLock();
@@ -595,7 +597,7 @@ function uploadFileToTube(tubeId, fileName, payload, meta) {
       if (meta.sn) saveSn_(meta.sn, tube);
       var resC = { status: remplC.length ? 'updated' : 'created', id: nfc.getId(), name: name, url: nfc.getUrl(), tube: tube, size: size, updated: nfc.getLastUpdated().getTime() };
       if (remplC.length) { resC.replacedId = remplC[0]; resC.replacedIds = remplC; resC.archives = archives; }
-      journaliserConfig_(tube, meta.kgrDiff, archives.length ? archives[0] : null);
+      journaliserConfig_(tube, meta.kgrDiff, archives.length ? archives[0] : null, name);
       return resC;
     }
     // Versions successives d'un fichier en cours d'écriture (History, Trace collectée pendant l'enregistrement) :
@@ -661,15 +663,17 @@ function uploadFileToTube(tubeId, fileName, payload, meta) {
 }
 
 /** Journal des changements de configuration Modbus (onglet « Configurations KCM »). */
-function journaliserConfig_(tube, diff, archive) {
+function journaliserConfig_(tube, diff, archive, fichier) {
   if (!Array.isArray(diff) || !diff.length) return;
   try {
     var det = diff.slice(0, 60).map(function (d) {
       return String(d && d.libelle || '').slice(0, 80) + ' : ' + String(d && d.a != null ? d.a : '-').slice(0, 80) + ' -> ' + String(d && d.b != null ? d.b : '-').slice(0, 80);
     }).join('\n') + (diff.length > 60 ? '\n(+' + (diff.length - 60) + ')' : '');
-    getSheet_().getSheetByName(SHEETS.CONFIGS.name).appendRow([
+    var sh = getSheet_().getSheetByName(SHEETS.CONFIGS.name);
+    if (sh.getRange(1, 7).getValue() === '') sh.getRange(1, 7).setValue('Fichier').setFontWeight('bold'); // onglet créé avant cette colonne
+    sh.appendRow([
       Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'),
-      currentUser_(), tube, diff.length, "'" + det, archive ? 'https://drive.google.com/file/d/' + archive.id + '/view' : ''
+      currentUser_(), tube, diff.length, "'" + det, archive ? 'https://drive.google.com/file/d/' + archive.id + '/view' : '', String(fichier || '').slice(0, 80)
     ]);
   } catch (e) { /* journal facultatif : le fichier est déjà enregistré */ }
 }
@@ -758,7 +762,7 @@ var SHEETS = {
   FILES: { name: 'Fichiers', textCols: [1, 2, 3], head: ['FileId', 'Machine', 'Nom', 'Type', 'Version', 'MAJ', 'Début', 'Fin', 'Points', '% GRAV', 'Bilan masse %', 'R² min', 'Vis moy. %', 'Arrêts', 'Pics PERT>200', 'JSON'] },
   TUBES: { name: 'Machines', textCols: [1, 2, 7], head: ['Machine', 'Signature', 'Version', 'MAJ', 'Santé', 'Score priorité', 'SN', '% GRAV', 'Bilan masse %', 'R² min', 'CalibCorr %', 'Alarmes 53', 'Alarmes 54', 'Dérive tare kg/30j', 'Constats', 'JSON'] },
   AUDITS: { name: 'Audits', head: ['Date', 'Utilisateur', 'Machine active', 'Machines analysées', 'Fichier JSON'] },
-  CONFIGS: { name: 'Configurations KCM', textCols: [3], head: ['Date', 'Utilisateur', 'Machine', 'Différences', 'Détail', 'Ancienne version'] },
+  CONFIGS: { name: 'Configurations KCM', textCols: [3], head: ['Date', 'Utilisateur', 'Machine', 'Différences', 'Détail', 'Ancienne version', 'Fichier'] },
   CATCH: { name: 'CatchTests', textCols: [2], head: ['Date', 'Machine', 'Masse étalon (kg)', 'Totalisateur KCM (kg)', 'Écart (%)', 'Durée (min)', 'Note', 'Utilisateur', 'Horodatage (ms)'] }
 };
 
@@ -923,16 +927,42 @@ function saveAuditReportToDrive(reportJsonString) {
 }
 
 // ---------------------------------------------------------------------
-// Rapport d'audit d'une machine : PDF, Google Doc ou Google Sheet dans _Audits/<machine>
+// Rapport d'audit d'une machine : HTML, PDF, Google Doc ou Google Sheet dans <machine>/Rapports (+ fichier de suivi)
 // (modèle neutre construit par l'app : sections de paragraphes, tableaux et listes)
 // ---------------------------------------------------------------------
 var RAPPORT_TONS_ = { crit: '#FEE4E2', warn: '#FEF0C7' };
+/** Dossier « Rapports » de la machine (dans son dossier Drive) : rapports et fichier de suivi au même endroit que ses fichiers. */
 function dossierAudit_(machine) {
-  var root = getRootFolder_();
-  var it = root.getFoldersByName(APP.AUDIT_FOLDER);
-  var audits = it.hasNext() ? it.next() : root.createFolder(APP.AUDIT_FOLDER);
-  var it2 = audits.getFoldersByName(machine);
-  return it2.hasNext() ? it2.next() : audits.createFolder(machine);
+  var tf = getOrCreateTubeFolder_(machine);
+  var sd = tf.getFolders();
+  while (sd.hasNext()) { var d = sd.next(); if (!d.isTrashed() && /^rapports?$/i.test(String(d.getName()).trim())) return d; }
+  return tf.createFolder('Rapports');
+}
+/**
+ * Fichier de suivi de la machine (Google Sheet « Suivi_<machine> » dans Rapports) : une ligne par rapport généré,
+ * pour garder la vie de la machine (état, score, auteur, lien) d'un audit à l'autre.
+ */
+function noterSuiviMachine_(dossier, id, modele, format, url) {
+  try {
+    var nom = 'Suivi_' + id, it = dossier.getFilesByName(nom), ss;
+    if (it.hasNext()) ss = SpreadsheetApp.openById(it.next().getId());
+    else {
+      ss = SpreadsheetApp.create(nom);
+      DriveApp.getFileById(ss.getId()).moveTo(dossier);
+      var sh0 = ss.getSheets()[0];
+      sh0.setName('Suivi ' + id);
+      sh0.getRange(1, 1, 1, 7).setValues([['Date', 'Auteur', 'État', 'Score de priorité', 'Constats', 'Format', 'Rapport']]).setFontWeight('bold');
+      sh0.setFrozenRows(1);
+    }
+    var sh = ss.getSheets()[0];
+    var cel = function (v) { var t = texteRapport_(v).slice(0, 500); return /^[=+@-]/.test(t) ? "'" + t : t; };
+    sh.appendRow([
+      Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'),
+      cel(modele.auteur || ''), cel(modele.etatLibelle || modele.etat || ''), Number.isFinite(Number(modele.score)) ? Number(modele.score) : '',
+      cel(modele.resume || ''), String(format).toUpperCase(), url
+    ]);
+    return ss.getUrl();
+  } catch (e) { return ''; } // suivi facultatif : le rapport est déjà enregistré
 }
 function texteRapport_(v) { return String(v == null ? '' : v).slice(0, 5000); }
 function verifierModeleRapport_(m) {
@@ -958,7 +988,11 @@ function genererRapportAudit(modele, format, html) {
   var nom = nomRapport_(modele, id);
   try { var qui = currentUser_(); if (qui) modele.auteur = qui; } catch (e) { /* anonyme */ }
   var url, fichier;
-  if (format === 'pdf') {
+  if (format === 'html') {
+    if (typeof html !== 'string' || !html || html.length > 3000000) throw new Error('Contenu du rapport manquant.');
+    fichier = dossier.createFile(Utilities.newBlob(html, 'text/html', nom + '.html'));
+    url = fichier.getUrl(); nom += '.html';
+  } else if (format === 'pdf') {
     if (typeof html !== 'string' || !html || html.length > 3000000) throw new Error('Contenu du rapport manquant.');
     var pdf = Utilities.newBlob(html, 'text/html', nom + '.html').getAs('application/pdf').setName(nom + '.pdf');
     fichier = dossier.createFile(pdf);
@@ -985,7 +1019,8 @@ function genererRapportAudit(modele, format, html) {
       currentUser_(), id, String(format).toUpperCase(), url
     ]);
   } catch (e) { /* journal facultatif */ } finally { lock.releaseLock(); }
-  return { url: url, name: nom, format: format, machine: id };
+  var suivi = noterSuiviMachine_(dossier, id, modele, format, url);
+  return { url: url, name: nom, format: format, machine: id, suivi: suivi, dossier: dossier.getUrl() };
 }
 
 function remplirDocRapport_(doc, m) {

@@ -267,6 +267,219 @@
     }
 
     // ------------------------------------------------------------------
+    // Réglages du doseur (LWF_Settings.json de la carte SD du KCM) : { Param: { Value: ["..."] } }
+    // ------------------------------------------------------------------
+    // [groupe, libellé, unité, important] ; important = modification signalée en tête (étalonnage, régulation, remplissage)
+    const REGLAGES = {
+        FeederName: ['Identité', 'Nom du doseur', '', true], FeederModel: ['Identité', 'Modèle de doseur (code)', '', true], FeederAddress: ['Identité', 'Adresse du doseur', '', true],
+        ScaleSpan: ['Balance', 'Span balance (ScaleSpan)', '', true], ScaleSpan2: ['Balance', 'Span balance 2', '', true],
+        TareWeight: ['Balance', 'Tare (TareWeight)', 'kg', true], TareWeight2: ['Balance', 'Tare 2', 'kg', true],
+        AutoSpanLimit: ['Balance', 'Limite d\'auto-span', '%', false], SampleTime: ['Balance', 'Période d\'échantillonnage', 'ms', false],
+        MassflowFiltLen: ['Balance', 'Filtre du débit (longueur)', '', true], MFDispFilter2: ['Balance', 'Filtre d\'affichage du débit', '', false],
+        InitialFeedFact: ['Régulation', 'Facteur d\'alimentation initial (IFF)', 'kg/h', true], FeedFactAlrmLim: ['Régulation', 'Limite d\'alarme facteur d\'alimentation', '%', false],
+        ControlType: ['Régulation', 'Type de régulation', '', true], FdrCtrlMode: ['Régulation', 'Mode de commande', '', true],
+        AdaptTuning: ['Régulation', 'Réglage adaptatif', '', true], TuningMethod: ['Régulation', 'Méthode de réglage', '', true],
+        AdaptGain: ['Régulation', 'Gain adaptatif', '', true], MotorCtrlGain: ['Régulation', 'Gain de commande moteur', '', true],
+        MaximumFlow: ['Régulation', 'Débit maximal', 'kg/h', true], MinimumFlow: ['Régulation', 'Débit minimal', 'kg/h', true],
+        DrvCmdHiLimit: ['Régulation', 'DriveCommand maxi', '%', true], DrvCmdLoLimit: ['Régulation', 'DriveCommand mini', '%', true], DrvCmdCeiling: ['Régulation', 'Plafond DriveCommand', '%', false],
+        MassflowLowLim: ['Régulation', 'Tolérance débit basse (alarme)', '%', true], MassflowHiLim: ['Régulation', 'Tolérance débit haute (alarme)', '%', true],
+        RefArrDevlimit: ['Régulation', 'Écart maxi du tableau de référence', '%', false], PertValueMode: ['Régulation', 'Mode de détection des perturbations', '', false],
+        SetpointRatio: ['Régulation', 'Rapport de consigne', '', false], SpRampInc: ['Régulation', 'Rampe de consigne', '', false],
+        RefillEna: ['Remplissage', 'Remplissage activé', '', true], RefillMode: ['Remplissage', 'Mode de remplissage', '', true],
+        RefillLevelMax: ['Remplissage', 'Niveau haut (fin de remplissage)', 'kg', true], RefillLevelMin: ['Remplissage', 'Niveau bas (départ du remplissage)', 'kg', true],
+        RefillDelTime: ['Remplissage', 'Temps maxi de remplissage', 's', true], PostRefillDelay: ['Remplissage', 'Délai après remplissage', 's', true],
+        RefillMinTime: ['Remplissage', 'Temps mini de remplissage', 's', false], RefillRestartTime: ['Remplissage', 'Temps de relance du remplissage', 's', false],
+        NetWtHighLimit: ['Remplissage', 'Limite haute du poids net', 'kg', false], NetWtLowLimit: ['Remplissage', 'Limite basse du poids net', 'kg', false],
+        AlarmDelay: ['Alarmes', 'Temporisation des alarmes', 's', true], AlarmStartupDel: ['Alarmes', 'Temporisation au démarrage', 's', true], AlmBitMode: ['Alarmes', 'Mode d\'alarme', '', true],
+        CalibTime: ['Calibration', 'Durée de calibration', 's', true], CalibDriveCmd: ['Calibration', 'DriveCommand de calibration', '%', true], CalibCorrLimit: ['Calibration', 'Limite de correction de calibration', '%', true],
+        MDU1NominalSpeed: ['Moteur', 'Vitesse nominale moteur', 'tr/min', true], MDU1NominalPower: ['Moteur', 'Puissance nominale moteur', 'W', true], MDU1NominalVoltage: ['Moteur', 'Tension nominale moteur', 'V', false],
+        MDU1GearReduction: ['Moteur', 'Rapport de réduction', '', true], MDU1EncoderTeeth: ['Moteur', 'Dents du codeur', '', false], MDU1MotorDirection: ['Moteur', 'Sens de rotation', '', true],
+        GearSwitch: ['Moteur', 'Commutation de réducteur', '', false], GearReductionLo: ['Moteur', 'Rapport de réduction (petite vitesse)', '', false],
+        IP: ['Réseau', 'Adresse IP du KCM', '', true], NM: ['Réseau', 'Masque réseau', '', false], GW: ['Réseau', 'Passerelle', '', false],
+        HostIP: ['Réseau', 'Adresse IP de l\'hôte', '', true], HostNM: ['Réseau', 'Masque réseau hôte', '', false], HostGW: ['Réseau', 'Passerelle hôte', '', false], HostProt: ['Réseau', 'Protocole hôte', '', true],
+        TraceSel: ['Enregistrement', 'Sélection de la trace', '', false], TraceStop: ['Enregistrement', 'Arrêt de la trace', '', false]
+    };
+    const REGLAGES_IP = { IP: 1, NM: 1, GW: 1, HostIP: 1, HostNM: 1, HostGW: 1 };
+    function ipDeEntier(v) {
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 0 || n > 4294967295) return String(v);
+        return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+    }
+    function estReglages(text) { return /^\s*\{/.test(String(text || '')) && /"Value"\s*:\s*\[/.test(String(text).slice(0, 4000)); }
+    /**
+     * Lit un LWF_Settings.json : { nom, valeurs: { Param: 'texte' | ['texte', ...] }, n }. Retourne null si ce n'est pas un fichier de réglages.
+     * Les adresses IP (entiers 32 bits) sont converties en notation pointée.
+     */
+    function parseReglages(text, name) {
+        if (!estReglages(text)) return null;
+        let o;
+        try { o = JSON.parse(String(text).replace(/^﻿/, '')); } catch (e) { return null; }
+        if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+        const valeurs = {};
+        Object.keys(o).forEach(k => {
+            const v = o[k] && Array.isArray(o[k].Value) ? o[k].Value.map(x => String(x == null ? '' : x)) : null;
+            if (!v) return;
+            const w = REGLAGES_IP[k] ? v.map(ipDeEntier) : v;
+            valeurs[k] = w.length === 1 ? w[0] : w;
+        });
+        const n = Object.keys(valeurs).length;
+        return n ? { nom: name || '', valeurs, n } : null;
+    }
+    /** Valeur numérique d'un réglage (null si absent ou non numérique). */
+    function reglageNum(R, k) {
+        const v = R && R.valeurs ? R.valeurs[k] : null;
+        if (v == null || Array.isArray(v) || String(v).trim() === '') return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : null;
+    }
+    function infoReglage(k) { const d = REGLAGES[k]; return d ? { groupe: d[0], libelle: d[1], unite: d[2], important: d[3] } : { groupe: 'Autres', libelle: k, unite: '', important: false }; }
+    function memeValeur(a, b) {
+        if (a == null || b == null) return a == null && b == null;
+        const x = Number(a), y = Number(b);
+        if (String(a).trim() !== '' && String(b).trim() !== '' && Number.isFinite(x) && Number.isFinite(y)) return Math.abs(x - y) <= 1e-9 * Math.max(1, Math.abs(x), Math.abs(y));
+        return String(a) === String(b);
+    }
+    /**
+     * Différences entre deux réglages : [{ type:'reglage', cle, groupe, libelle, a, b, important }], importants d'abord.
+     * Un tableau (AlmBitMode, entrées/sorties…) est comparé case par case : « Mode d'alarme [5] ».
+     */
+    function compareReglages(a, b) {
+        const D = [];
+        if (!a || !b || !a.valeurs || !b.valeurs) return D;
+        const cles = [...new Set([...Object.keys(a.valeurs), ...Object.keys(b.valeurs)])];
+        cles.forEach(k => {
+            const I = infoReglage(k), va = a.valeurs[k], vb = b.valeurs[k];
+            const avecCle = (l) => l + (l.indexOf(k) < 0 ? ` (${k})` : '');
+            const lib = avecCle(I.libelle);
+            const unite = (v) => v == null ? null : (I.unite && v !== '' ? `${v} ${I.unite}` : v);
+            if (Array.isArray(va) || Array.isArray(vb)) {
+                const A = Array.isArray(va) ? va : (va == null ? [] : [va]), B = Array.isArray(vb) ? vb : (vb == null ? [] : [vb]);
+                const n = Math.max(A.length, B.length);
+                for (let i = 0; i < n; i++) if (!memeValeur(A[i], B[i])) D.push({ type: 'reglage', cle: k, groupe: I.groupe, libelle: avecCle(`${I.libelle} [${i}]`), a: A[i] == null ? '(absent)' : A[i], b: B[i] == null ? '(absent)' : B[i], important: I.important });
+            } else if (!memeValeur(va, vb)) D.push({ type: 'reglage', cle: k, groupe: I.groupe, libelle: lib, a: va == null ? '(absent)' : unite(va), b: vb == null ? '(absent)' : unite(vb), important: I.important });
+        });
+        return D.sort((x, y) => (y.important ? 1 : 0) - (x.important ? 1 : 0));
+    }
+    /** Réglages principaux, regroupés pour l'affichage : [{ groupe, lignes: [[libellé, valeur, clé]] }]. */
+    function reglagesPrincipaux(R) {
+        if (!R || !R.valeurs) return [];
+        const G = [];
+        Object.keys(REGLAGES).forEach(k => {
+            const d = REGLAGES[k], v = R.valeurs[k];
+            if (!d[3] || v == null || Array.isArray(v)) return;
+            let g = G.find(x => x.groupe === d[0]);
+            if (!g) G.push(g = { groupe: d[0], lignes: [] });
+            g.lignes.push([d[1], d[2] && v !== '' ? `${v} ${d[2]}` : String(v), k]);
+        });
+        return G;
+    }
+    /**
+     * Contrôles croisés réglages / données observées (synthèse machine t, facultative) :
+     * [{ sev: 'warn'|'info'|'ok', titre, detail }]. Aucun réglage n'est jugé « faux » : les écarts sont des pistes à vérifier.
+     */
+    function controlesReglages(R, t) {
+        const out = [];
+        if (!R || !R.valeurs) return out;
+        const g = (k) => reglageNum(R, k), f = (v, d) => nombreFr(v, d);
+        const add = (sev, titre, detail) => out.push({ sev, titre, detail });
+        t = t || {};
+        const H = t.hist || null, Rf = t.refill || null;
+        // Balance : span éloigné de 1 = correction d'étalonnage importante
+        const span = g('ScaleSpan');
+        if (span != null && span > 0) {
+            const ec = (span - 1) * 100;
+            if (Math.abs(ec) > 2) add('warn', `Span balance ${f(span, 5)} (${ec >= 0 ? '+' : ''}${f(ec, 2)} %)`, 'Correction d\'étalonnage de la balance importante : vérifier les capteurs de pesage et refaire un étalonnage aux poids.');
+            else add('ok', `Span balance ${f(span, 5)} (${ec >= 0 ? '+' : ''}${f(ec, 2)} %)`, 'Correction d\'étalonnage faible.');
+        }
+        // Tare : réglage actuel comparé au dernier tarage du History et aux configurations de trémie
+        const tare = g('TareWeight');
+        if (tare != null && H) {
+            const P = (H.tarePaliers || []).filter(p => Number.isFinite(p.centre));
+            const proche = P.length ? P.slice().sort((a, b) => Math.abs(a.centre - tare) - Math.abs(b.centre - tare))[0] : null;
+            if (proche && P.length > 1 && Math.abs(proche.centre - tare) <= TH.TARE_PALIER_ECART_KG) add('info', `Tare réglée ${f(tare, 3)} kg : configuration « ${proche.libelle} »`, `Le KCM est réglé pour la ${proche.libelle} (tarages du History autour de ${f(proche.centre, 2)} kg).`);
+            if (Number.isFinite(H.tareLast) && Math.abs(H.tareLast - tare) > 0.3) add('warn', `Tare réglée ${f(tare, 3)} kg, dernier tarage du History ${f(H.tareLast, 3)} kg`, 'Écart de plus de 0,3 kg : réglages lus avant le dernier tarage, ou changement de trémie depuis. Vérifier la tare trémie vide.');
+        }
+        // Facteur d'alimentation initial : réglage, dernier IFF du History et facteur réellement mesuré
+        const iff = g('InitialFeedFact');
+        if (iff != null && iff > 0) {
+            if (H && H.iffLast > 0 && Math.abs(H.iffLast - iff) / iff > 0.02) add('info', `IFF réglé ${f(iff, 1)} kg/h, dernier IFF du History ${f(H.iffLast, 1)} kg/h`, 'Le facteur d\'alimentation initial a changé depuis la dernière écriture du History.');
+            if (t.ffMean > 0) {
+                const dev = (t.ffMean - iff) / iff * 100;
+                if (Math.abs(dev) > 15) add('warn', `Facteur d'alimentation mesuré ${f(t.ffMean, 1)} kg/h, IFF réglé ${f(iff, 1)} kg/h (${dev >= 0 ? '+' : ''}${f(dev, 0)} %)`, 'L\'IFF sert au démarrage et pendant les remplissages (volumétrique) : trop éloigné du facteur réel, le débit dévie à chaque redémarrage et remplissage. Mettre l\'IFF à jour (calibration).');
+            }
+        }
+        // Débit : consigne maximale observée par rapport au débit maximal réglé
+        const qmax = g('MaximumFlow'), qmin = g('MinimumFlow');
+        if (qmax > 0 && t.spMax > 0) {
+            const pct = t.spMax / qmax * 100;
+            if (pct > 100) add('warn', `Consigne maxi observée ${f(t.spMax, 1)} kg/h au-dessus du débit maximal réglé ${f(qmax, 1)} kg/h`, 'Consigne hors plage du doseur : vérifier MaximumFlow ou la consigne envoyée par l\'automate.');
+            else if (pct > 85) add('info', `Consigne maxi à ${f(pct, 0)} % du débit maximal réglé (${f(qmax, 1)} kg/h)`, 'Peu de réserve de débit : la vis peut saturer si le produit coule moins bien.');
+        }
+        if (qmin > 0 && t.spMin > 0 && t.spMin < qmin) add('warn', `Consigne mini observée ${f(t.spMin, 2)} kg/h sous le débit minimal réglé ${f(qmin, 2)} kg/h`, 'Consigne hors plage basse du doseur.');
+        // DriveCommand : saturation sur la limite haute
+        const dhi = g('DrvCmdHiLimit');
+        if (dhi > 0 && Number.isFinite(t.drvP95) && t.drvP95 >= dhi - 3) add('warn', `DriveCommand P95 ${f(t.drvP95, 1)} % proche de la limite réglée ${f(dhi, 0)} %`, 'Vis en butée une partie du temps : le débit demandé n\'est plus tenu. Voir constats de saturation et débit maximal.');
+        // Tolérance de débit : précision observée par rapport aux seuils d'alarme
+        const tol = Math.min(...['MassflowLowLim', 'MassflowHiLim'].map(g).filter(v => v > 0));
+        if (Number.isFinite(tol) && Number.isFinite(t.prec2s)) {
+            if (t.prec2s > tol) add('warn', `Précision 2σ ${f(t.prec2s, 2)} % au-delà de la tolérance d'alarme ${f(tol, 1)} %`, 'Alarmes de débit hors tolérance probables en marche normale.');
+            else if (t.prec2s > tol * 0.7) add('info', `Précision 2σ ${f(t.prec2s, 2)} % proche de la tolérance d'alarme ${f(tol, 1)} %`, 'Peu de marge avant les alarmes de débit.');
+        }
+        // Remplissage : réglage par rapport aux remplissages observés
+        const enaRaw = R.valeurs.RefillEna;
+        const lmin = g('RefillLevelMin'), lmax = g('RefillLevelMax');
+        if (String(enaRaw) === '0' && Rf && Rf.n > 0) add('info', 'Remplissage désactivé dans les réglages, remplissages vus dans les traces', 'Réglages lus après une modification, ou remplissage commandé autrement (manuel, automate).');
+        if (lmin != null && lmax != null && lmax > 0) {
+            if (lmin >= lmax) add('warn', `Niveau bas ${f(lmin, 2)} kg ≥ niveau haut ${f(lmax, 2)} kg`, 'Seuils de remplissage incohérents.');
+            else {
+                const pct = lmin / lmax * 100;
+                if (pct < 15) add('warn', `Niveau bas de remplissage à ${f(pct, 0)} % du niveau haut (${f(lmin, 2)} / ${f(lmax, 2)} kg)`, 'Coperion recommande de garder environ 20 % de produit dans la trémie au départ du remplissage.');
+                if (Rf && Number.isFinite(Rf.departMedKg) && Math.abs(Rf.departMedKg - lmin) > Math.max(0.5, lmax * 0.1)) add('info', `Départ médian observé ${f(Rf.departMedKg, 2)} kg, niveau bas réglé ${f(lmin, 2)} kg`, 'Les remplissages ne partent pas au seuil réglé : demande retardée (automate, temporisation) ou réglages modifiés depuis les traces.');
+                if (Rf && Number.isFinite(Rf.pleinKg) && Rf.pleinKg < lmax * 0.85) add('info', `Plein observé ${f(Rf.pleinKg, 2)} kg, niveau haut réglé ${f(lmax, 2)} kg`, 'Les remplissages s\'arrêtent avant le niveau haut : temps maxi de remplissage atteint ou arrivée de produit insuffisante.');
+            }
+        }
+        // Calibration
+        const ccl = g('CalibCorrLimit');
+        if (ccl != null && H && Number.isFinite(H.calibCorrLast) && Math.abs(H.calibCorrLast) > ccl) add('warn', `Dernière correction de calibration ${f(H.calibCorrLast, 1)} % au-delà de la limite réglée ${f(ccl, 0)} %`, 'Calibration refusée ou forcée : vérifier le produit et la vis.');
+        return out;
+    }
+    /** Contrôles réglages à l'échelle du parc : même adresse IP de KCM sur plusieurs machines, même nom de doseur. */
+    function fleetReglagesChecks(regs) {
+        const ids = Object.keys(regs || {}).filter(id => regs[id] && regs[id].valeurs);
+        const dbl = (k) => {
+            const m = {};
+            ids.forEach(id => { const v = regs[id].valeurs[k]; if (v && !Array.isArray(v) && v !== '0.0.0.0' && v !== '0') (m[v] = m[v] || []).push(id); });
+            return Object.keys(m).filter(v => m[v].length > 1).map(v => ({ valeur: v, machines: m[v].sort() }));
+        };
+        return { n: ids.length, ipDoublons: dbl('IP'), nomDoublons: dbl('FeederName') };
+    }
+
+    /**
+     * Décalage de l'horloge du KCM, mesuré à la collecte : dernière ligne de la trace (heure KCM, ms naïf)
+     * comparée à l'heure locale du PC au téléchargement. Fiable seulement si la trace est en cours d'écriture :
+     * confirmé par les en-têtes HTTP du KCM (Last-Modified ≈ Date, tous deux à l'heure du KCM), sinon une trace
+     * arrêtée depuis une heure ressemblerait à un retard d'une heure.
+     * @returns { minutes, verdict: 'ok'|'heure'|'decale'|'inconnu', heures, ecrit, texte }
+     */
+    function decalageHorloge(o) {
+        o = o || {};
+        if (!Number.isFinite(o.dernierTs) || !Number.isFinite(o.tPc)) return null;
+        const maintenant = o.tPc - (Number(o.tzMin) || 0) * 60000;
+        const minutes = Math.round((o.dernierTs - maintenant) / 60000);
+        const dD = Date.parse(o.httpDate || ''), dM = Date.parse(o.httpModif || '');
+        const ecrit = Number.isFinite(dD) && Number.isFinite(dM) ? Math.abs(dD - dM) <= 120000 : null;
+        const heures = Math.round(minutes / 60);
+        const sens = (m) => `${m > 0 ? 'en avance' : 'en retard'} de ${Math.abs(m) >= 60 && Math.abs(m) % 60 === 0 ? Math.abs(m) / 60 + ' h' : Math.abs(m) >= 60 ? Math.floor(Math.abs(m) / 60) + ' h ' + pad2(Math.abs(m) % 60) : Math.abs(m) + ' min'}`;
+        let verdict = 'inconnu', texte = 'décalage non mesurable (trace pas en cours d\'écriture au moment de la collecte)';
+        if (ecrit === false && minutes < -3) { /* trace arrêtée : inconnu */ }
+        else if (Math.abs(minutes) <= 3) { verdict = 'ok'; texte = 'à l\'heure (écart de ' + Math.abs(minutes) + ' min avec le PC)'; }
+        else if (heures !== 0 && Math.abs(minutes - heures * 60) <= 5 && (minutes > 0 || ecrit === true)) {
+            verdict = 'heure'; texte = `${sens(heures * 60)} sur l'heure du PC : changement d'heure été / hiver non fait, ou fuseau mal réglé. Les heures des traces et du History sont celles du KCM : à corriger dans les réglages du KCM.`;
+        } else if (minutes > 3 || ecrit === true) { verdict = 'decale'; texte = `${sens(minutes)} sur l'heure du PC : remettre le KCM à l'heure.`; }
+        return { minutes, verdict, heures, ecrit, texte };
+    }
+
+    // ------------------------------------------------------------------
     // Classification de fichier
     // ------------------------------------------------------------------
     function classifyText(filename, text) {
@@ -274,6 +487,7 @@
         const head = String(text || '').slice(0, 2000);
         // Configuration Modbus du KCM (KGR_BuiltIn) : contient aussi des noms de registres (Massflow…), à tester en premier
         if (estKgr(head) || (/^kgr/i.test(fn.split(/[\\/]/).pop()) && /^\s*4\d{4}\s/m.test(head))) return 'kgr';
+        if (estReglages(head)) return 'reglages';
         if (/massflow|netweight|drivecommand|avefeedfactor/i.test(head.split(/\r?\n/)[0] || '')) return 'trace';
         if (/^\s*HW\s*:/i.test(head) || /\t(?:CommandStatus|StartedBy|StoppedBy|TareWeight|PENDING ALARM|NEW ALARM|RESET PENDING ALARM)\t/.test(head) || /KCM-III START UP/i.test(head)) return 'history';
         if (/^history/i.test(fn.split(/[\\/]/).pop()) || /hist/.test(fn)) return 'history';
@@ -2163,6 +2377,7 @@
             noiseMaxG: D.noiseMaxG, driftMaxGmin: D.driftMaxGmin,
             stops: S ? S.stops : 0, microStops: S ? S.microStops : 0, pertEdges: S ? S.pertEdges : 0, pert200: S ? S.pert200 : 0, maxPert: S ? S.maxPert : 0,
             ffDropMaxPct: S ? S.ffDropMaxPct : 0,
+            spMax: S && Number.isFinite(S.spMax) ? S.spMax : null, spMin: S && Number.isFinite(S.spMin) ? S.spMin : null,
             hist: H ? {
                 n: H.n, a53: alarmOcc(H, 53), a54: alarmOcc(H, 54), a52: alarmOcc(H, 52), a61: alarmOcc(H, 61), a16: alarmOcc(H, 16), a49: H.powerCuts,
                 calibs: H.calibs.length, calibFails: H.calibs.filter(c => !c.ok).length,
@@ -2177,7 +2392,7 @@
                 sigmaDebut: X.evol.sigma ? X.evol.sigma.debut : null, sigmaFin: X.evol.sigma ? X.evol.sigma.fin : null,
                 deriveDebut: X.evol.derive ? X.evol.derive.debut : null, deriveFin: X.evol.derive ? X.evol.derive.fin : null },
             catchTest: X.catches ? { n: X.catches.n, errPct: X.catches.last.errPct, date: X.catches.last.date || '', verdict: X.catches.verdict } : null,
-            refill: S ? (() => { const R = refillStats(S); return { n: R.n, perH: R.perH, volPct: R.volPct, durMed: R.durMed, departMedPct: R.departMedPct, incompletPart: R.incompletPart, retourMed: R.retourMed, montees: R.montees }; })() : null,
+            refill: S ? (() => { const R = refillStats(S); return { n: R.n, perH: R.perH, volPct: R.volPct, durMed: R.durMed, departMedPct: R.departMedPct, departMedKg: R.departMedKg, pleinKg: R.pleinKg, incompletPart: R.incompletPart, retourMed: R.retourMed, montees: R.montees }; })() : null,
             prec2s: S ? precisionStats(S).deuxSigmaPct : null, drvP95: S ? drvCentile(S, 0.95) : null, blocEpisodes: S ? S.blocEpisodes : 0,
             ffTendance: X.evol.ff ? { pct: X.evol.ff.ffPct, drvPct: X.evol.ff.drvPct, jours: X.evol.ff.spanDays } : null,
             // Pour les perturbations croisées entre doseurs (débuts de remplissage, perturbations hors arrivée du produit)
@@ -2239,7 +2454,9 @@
         const da = dets(ta), db = dets(tb);
         const seulA = [...da].filter(d => !db.has(d)), seulB = [...db].filter(d => !da.has(d));
         const kgr = compareKgr(A && A.kgr, B && B.kgr);
-        return { lignes, ecarts: lignes.filter(l => l.alerte).length, seulA, seulB, kgr, kgrA: !!(A && A.kgr), kgrB: !!(B && B.kgr) };
+        const reglages = compareReglages(A && A.reglages, B && B.reglages);
+        return { lignes, ecarts: lignes.filter(l => l.alerte).length, seulA, seulB, kgr, kgrA: !!(A && A.kgr), kgrB: !!(B && B.kgr),
+            reglages, reglagesA: !!(A && A.reglages), reglagesB: !!(B && B.reglages) };
     }
 
     /**
@@ -2298,6 +2515,7 @@
                 ['Machine', `${id} (zone ${z || '-'})`],
                 ['N° de série KCM', t.sn && t.sn !== '-' ? t.sn : 'inconnu'],
                 ['Logiciel / appareil', [t.sw, t.dev].filter(x => x && x !== '-').join(' / ') || '-'],
+                ...(ctx.horloge && ctx.horloge.texte ? [['Horloge du KCM', ctx.horloge.texte + (Number.isFinite(ctx.horloge.ts) ? ` (mesure du ${fmtTs(ctx.horloge.ts - new Date(ctx.horloge.ts).getTimezoneOffset() * 60000).slice(0, 16)})` : '')]] : []),
                 ['Période analysée', periode],
                 ['Temps de marche', `${nombreFr(t.runH, 1)} h`],
                 ['Score de priorité', `${nombreFr(t.score, 0)} / 100 (plus il est élevé, plus l'intervention est urgente)`],
@@ -2386,6 +2604,23 @@
             ] });
         } else sections.push({ titre: 'Configuration Modbus (KGR_BuiltIn)', blocs: [{ t: 'p', texte: 'Fichier KGR_BuiltIn non disponible : il est récupéré à chaque collecte depuis le KCM.' }] });
 
+        // 7 bis. Réglages du doseur (LWF_Settings.json)
+        const RG = ctx.reglages;
+        if (RG) {
+            const ctl = controlesReglages(RG, t);
+            const rp = ctx.reglagesParc || { ipDoublons: [], nomDoublons: [] };
+            const remP = (rp.ipDoublons || []).filter(d => d.machines.includes(id)).map(d => `Adresse IP ${d.valeur} aussi réglée sur ${d.machines.filter(m => m !== id).join(', ')}.`)
+                .concat((rp.nomDoublons || []).filter(d => d.machines.includes(id)).map(d => `Nom de doseur « ${d.valeur} » aussi utilisé sur ${d.machines.filter(m => m !== id).join(', ')}.`));
+            const blocsR = [{ t: 'table', entetes: ['Groupe', 'Réglage', 'Valeur'], lignes: reglagesPrincipaux(RG).flatMap(g => g.lignes.map(l => [g.groupe, l[0], l[1]])) }];
+            const pistes = ctl.filter(c => c.sev !== 'ok');
+            if (pistes.length || remP.length) blocsR.push({ t: 'table', entetes: ['Contrôle', 'Constat', 'À faire'], tons: pistes.map(c => c.sev === 'warn' ? 'warn' : 'none').concat(remP.map(() => 'warn')),
+                lignes: pistes.map(c => [c.sev === 'warn' ? 'À vérifier' : 'Information', c.titre, c.detail]).concat(remP.map(r => ['À vérifier', r, 'Corriger le réglage réseau ou le nom du doseur.'])) });
+            else blocsR.push({ t: 'p', texte: 'Réglages cohérents avec les données observées.' });
+            const chg = (ctx.reglagesChg || []).slice(0, 10);
+            if (chg.length) blocsR.push({ t: 'table', entetes: ['Date', 'Modifications', 'Principales'], lignes: chg.map(c => [fmtTs(c.ts - new Date(c.ts).getTimezoneOffset() * 60000).slice(0, 16), nombreFr(c.n, 0), (c.libelles || []).join(', ')]) });
+            sections.push({ titre: 'Réglages du doseur (LWF_Settings)', blocs: blocsR });
+        }
+
         // 8. Fichiers et méthode
         const F = ctx.fichiers || {};
         const fl = [];
@@ -2405,12 +2640,14 @@
             'Indicateurs': 'Valeurs mesurées sur la machine comparées à la médiane des autres machines analysées. Une ligne surlignée s\'écarte du parc au-delà du seuil de comparaison.',
             'Balance, remplissages et History': 'Détails de la pesée (résidu, bruit, dérive), des remplissages de la trémie et des réglages lus dans le History (calibrations, tare, alarmes).',
             'CatchTests (pesée de contrôle)': 'Comparaison entre une masse pesée sur une balance étalon et le totalisateur du KCM. Au-delà de ±0,5 % : à surveiller ; au-delà de ±1 % : hors tolérance.',
+            'Réglages du doseur (LWF_Settings)': 'Paramètres du KCM (étalonnage, régulation, remplissage, alarmes) comparés aux données mesurées, et leurs modifications successives.',
             'Configuration Modbus (KGR_BuiltIn)': 'Configuration de communication du KCM (adresse IP, liaison série, table des registres) et cohérence avec le reste du parc.',
             'Fichiers et méthode': 'Liste des fichiers utilisés et principes de l\'analyse, pour la traçabilité du rapport.'
         };
         sections.forEach((sc, i) => { sc.id = 's' + (i + 1); sc.aide = AIDES[sc.titre] || ''; });
         return {
-            machine: id, zone: z, etat: t.health || 'none', score: t.score,
+            machine: id, zone: z, etat: t.health || 'none', etatLibelle: ETAT_RAPPORT[t.health] || ETAT_RAPPORT.none, score: t.score,
+            resume: `${nb(nCrit, 'prioritaire', 'prioritaires', '0 prioritaire')}, ${nb(nWarn, 'à surveiller', 'à surveiller', '0 à surveiller')}` + (findings.length ? ' : ' + findings.slice(0, 3).map(f => f.det).join(', ') : ''),
             titre: `Rapport d'audit ${id}`, sousTitre: `Doseur K-Tron KCM-III, zone ${z || '-'}`,
             date: jour, heure, auteur: ctx.auteur || '', nomFichier: `Audit_KTron_${id}_${jour.replace(/-/g, '')}`,
             sections
@@ -2463,7 +2700,7 @@ ${m.sections.map(s => `<h2>${e(s.titre)}</h2>${s.blocs.map(bloc).join('')}`).joi
             if (Number.isFinite(ts) && r) L.push({ ts, type: 'CatchTest', ton: r.verdict === 'ok' ? '' : r.verdict, texte: `Erreur ${nombreFr(r.errPct, 2)} % (${nombreFr(c.refKg, 3)} kg pesés)` });
         });
         if (cfg && Number.isFinite(cfg.updated) && !(changements || []).length) L.push({ ts: cfg.updated, type: 'Configuration', texte: `${cfg.name || 'KGR_BuiltIn.txt'} enregistrée` });
-        (changements || []).forEach(c => { if (Number.isFinite(c.ts)) L.push({ ts: c.ts, type: 'Configuration', ton: 'warn', texte: `Configuration Modbus modifiée : ${nb(c.n, 'différence')} (${(c.libelles || []).join(', ')}${c.n > (c.libelles || []).length ? '…' : ''})` }); });
+        (changements || []).forEach(c => { if (Number.isFinite(c.ts)) L.push({ ts: c.ts, type: 'Configuration', ton: 'warn', texte: `${c.quoi || 'Configuration Modbus'} modifiée : ${nb(c.n, 'différence')} (${(c.libelles || []).join(', ')}${c.n > (c.libelles || []).length ? '…' : ''})` }); });
         return L.sort((a, b) => b.ts - a.ts);
     }
 
@@ -2560,7 +2797,7 @@ if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es
     const KCM = {
         ANALYSIS_VERSION, TH, TUBE_NUMBERS, MACHINE_IDS, MDU_STATUS, ALARM_NAMES,
         isValidTubeNum, zoneOf, extractMachineIdFromPath, decodeBytes, parseTs, fmtTs, fmtDuration, normMdu,
-        classifyText, parseKgr, compareKgr, compareTubes, fleetKgrChecks, rapportAudit, rapportHtml, ficheDeVie, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
+        classifyText, parseKgr, compareKgr, parseReglages, compareReglages, decalageHorloge, reglagesPrincipaux, controlesReglages, fleetReglagesChecks, ipDeEntier, REGLAGES, compareTubes, fleetKgrChecks, rapportAudit, rapportHtml, ficheDeVie, parseTrace, parseHistory, mergeHistories, analyzeTrace, mergeSummaries, derive,
         analyzeHistory, alarmOcc, buildFindings, priorityScore, healthOf, summarizeTube,
         fleetFeedFactorOutliers, catchTest, linReg, median, dedupeTraceSummaries, zeroChecks, evolution, catchSummary, tubeExtras, fileDateKey, sortFilesNewestFirst,
         encTs, decTs, refillStats, precisionStats, drvCentile, pertStats, ffTendance, fleetCrossDisturbances, actionPlan
